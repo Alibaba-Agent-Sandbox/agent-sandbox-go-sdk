@@ -1,0 +1,1559 @@
+[
+  {
+    "action": "ListQuota",
+    "service": "Quota",
+    "method": "List",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/quotas",
+    "input": {
+      "maxResults": 10,
+      "nextToken": "continuation +/="
+    },
+    "query": {
+      "maxResults": [
+        "10"
+      ],
+      "nextToken": [
+        "continuation +/="
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "quotas": [
+        {
+          "tagValue": "t",
+          "cpu": 2,
+          "instanceCount": 0
+        }
+      ],
+      "maxResults": 10
+    }
+  },
+  {
+    "action": "DeleteTeamQuota",
+    "service": "Quota",
+    "method": "Delete",
+    "verb": "DELETE",
+    "path": "/pop/2026-12-15/teams/t/quota",
+    "input": {
+      "teamId": "t"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "GetTeamQuota",
+    "service": "Quota",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/quota",
+    "input": {
+      "teamId": "t"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "quota": {
+        "tagValue": "t",
+        "cpu": 2,
+        "instanceCount": 0
+      },
+      "usage": {
+        "cpu": 1.5,
+        "instanceCount": 1
+      }
+    }
+  },
+  {
+    "action": "UpdateTeamQuota",
+    "service": "Quota",
+    "method": "Update",
+    "verb": "PUT",
+    "path": "/pop/2026-12-15/teams/t/quota",
+    "input": {
+      "teamId": "t",
+      "cpu": 2,
+      "memorySize": 4096,
+      "instanceCount": 0
+    },
+    "query": {},
+    "body": {
+      "cpu": 2,
+      "memorySize": 4096,
+      "instanceCount": 0
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "quota": {
+        "tagValue": "t",
+        "cpu": 2,
+        "instanceCount": 0
+      },
+      "usage": {
+        "cpu": 1.5,
+        "instanceCount": 1
+      }
+    }
+  },
+  {
+    "action": "CreateApiKey",
+    "service": "APIKey",
+    "method": "Create",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/apiKeys",
+    "input": {
+      "teamId": "t",
+      "name": "demo",
+      "ipWhitelist": [
+        {
+          "ipAddress": "192.0.2.4/32",
+          "description": "office"
+        }
+      ]
+    },
+    "query": {},
+    "body": {
+      "name": "demo",
+      "ipWhitelist": [
+        {
+          "ipAddress": "192.0.2.4/32",
+          "description": "office"
+        }
+      ]
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "apiKey": {
+        "apiKeyId": "key",
+        "name": "from-server",
+        "apiKeyMask": "masked",
+        "ipWhitelist": [
+          {
+            "ipAddress": "192.0.2.7/32"
+          }
+        ],
+        "allowedVpcs": [
+          "vpc-examplea"
+        ]
+      }
+    }
+  },
+  {
+    "action": "ListApiKeys",
+    "service": "APIKey",
+    "method": "List",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/apiKeys",
+    "input": {
+      "teamId": "t",
+      "status": "active",
+      "maxResults": 10,
+      "name": "demo"
+    },
+    "query": {
+      "status": [
+        "active"
+      ],
+      "maxResults": [
+        "10"
+      ],
+      "name": [
+        "demo"
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "apiKeys": [
+        {
+          "apiKeyId": "key",
+          "name": "from-server",
+          "apiKeyMask": "masked",
+          "ipWhitelist": [
+            {
+              "ipAddress": "192.0.2.7/32"
+            }
+          ],
+          "allowedVpcs": [
+            "vpc-examplea"
+          ]
+        }
+      ],
+      "maxResults": 10
+    }
+  },
+  {
+    "action": "CreateTeam",
+    "service": "Team",
+    "method": "Create",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams",
+    "input": {
+      "name": "acceptance",
+      "qos": "economy",
+      "description": "test group"
+    },
+    "query": {},
+    "body": {
+      "name": "acceptance",
+      "qos": "economy",
+      "description": "test group"
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "team": {
+        "teamId": "t",
+        "name": "from-server",
+        "readOnly": false,
+        "qos": "performance"
+      }
+    }
+  },
+  {
+    "action": "ListTeams",
+    "service": "Team",
+    "method": "List",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams",
+    "input": {
+      "name": "acceptance",
+      "qos": "economy",
+      "maxResults": 10,
+      "nextToken": "continuation +/=",
+      "resourceGroupId": "rg-scope"
+    },
+    "query": {
+      "name": [
+        "acceptance"
+      ],
+      "qos": [
+        "economy"
+      ],
+      "maxResults": [
+        "10"
+      ],
+      "nextToken": [
+        "continuation +/="
+      ],
+      "resourceGroupId": [
+        "rg-scope"
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "teams": [
+        {
+          "teamId": "t",
+          "name": "from-server",
+          "readOnly": false,
+          "qos": "performance",
+          "resourceGroupId": "rg-scope"
+        }
+      ],
+      "maxResults": 10
+    }
+  },
+  {
+    "action": "DeleteApiKey",
+    "service": "APIKey",
+    "method": "Delete",
+    "verb": "DELETE",
+    "path": "/pop/2026-12-15/teams/t/apiKeys/key",
+    "input": {
+      "teamId": "t",
+      "apiKeyId": "key"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "DescribeApiKey",
+    "service": "APIKey",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/apiKeys/key",
+    "input": {
+      "teamId": "t",
+      "apiKeyId": "key"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "apiKey": {
+        "apiKeyId": "key",
+        "name": "from-server",
+        "apiKeyMask": "masked",
+        "ipWhitelist": [
+          {
+            "ipAddress": "192.0.2.7/32"
+          }
+        ],
+        "allowedVpcs": [
+          "vpc-examplea"
+        ]
+      }
+    }
+  },
+  {
+    "action": "UpdateApiKey",
+    "service": "APIKey",
+    "method": "Update",
+    "verb": "PATCH",
+    "path": "/pop/2026-12-15/teams/t/apiKeys/key",
+    "input": {
+      "teamId": "t",
+      "apiKeyId": "key",
+      "name": "rotated",
+      "allowedVpcs": [],
+      "ipBlacklist": []
+    },
+    "query": {},
+    "body": {
+      "name": "rotated",
+      "allowedVpcs": [],
+      "ipBlacklist": []
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "apiKey": {
+        "apiKeyId": "key",
+        "name": "from-server",
+        "apiKeyMask": "masked",
+        "ipWhitelist": [
+          {
+            "ipAddress": "192.0.2.7/32"
+          }
+        ],
+        "allowedVpcs": [
+          "vpc-examplea"
+        ]
+      }
+    }
+  },
+  {
+    "action": "DeleteTeam",
+    "service": "Team",
+    "method": "Delete",
+    "verb": "DELETE",
+    "path": "/pop/2026-12-15/teams/t",
+    "input": {
+      "teamId": "t"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "GetTeam",
+    "service": "Team",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t",
+    "input": {
+      "teamId": "t"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "team": {
+        "teamId": "t",
+        "name": "from-server",
+        "readOnly": false,
+        "qos": "performance"
+      }
+    }
+  },
+  {
+    "action": "UpdateTeam",
+    "service": "Team",
+    "method": "Update",
+    "verb": "PATCH",
+    "path": "/pop/2026-12-15/teams/t",
+    "input": {
+      "teamId": "t",
+      "name": "updated",
+      "description": "updated group",
+      "qos": "default"
+    },
+    "query": {},
+    "body": {
+      "name": "updated",
+      "description": "updated group",
+      "qos": "default"
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "team": {
+        "teamId": "t",
+        "name": "from-server",
+        "readOnly": false,
+        "qos": "performance"
+      }
+    }
+  },
+  {
+    "action": "ResetApiKey",
+    "service": "APIKey",
+    "method": "Reset",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/apiKeys/key/action/reset",
+    "input": {
+      "teamId": "t",
+      "apiKeyId": "key"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "apiKey": {
+        "apiKeyId": "key",
+        "name": "from-server",
+        "apiKeyMask": "masked",
+        "ipWhitelist": [
+          {
+            "ipAddress": "192.0.2.7/32"
+          }
+        ],
+        "allowedVpcs": [
+          "vpc-examplea"
+        ]
+      }
+    }
+  },
+  {
+    "action": "CreateSandbox",
+    "service": "Sandbox",
+    "method": "Create",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/sandboxes",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl",
+      "envVars": {
+        "CASE_Keep": "value"
+      },
+      "timeout": 120,
+      "network": {
+        "allowPublicTraffic": false
+      }
+    },
+    "query": {},
+    "body": {
+      "templateId": "tpl",
+      "envVars": {
+        "CASE_Keep": "value"
+      },
+      "timeout": 120,
+      "network": {
+        "allowPublicTraffic": false
+      }
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "sandbox": {
+        "teamId": "t",
+        "sandboxId": "s",
+        "state": "running",
+        "onTimeout": "kill",
+        "autoResume": false,
+        "cpu": 0.5,
+        "metadata": {
+          "CASE_Keep": "value"
+        },
+        "domain": "example.test",
+        "accessToken": "synthetic",
+        "trafficAccessToken": "synthetic-traffic"
+      }
+    }
+  },
+  {
+    "action": "ListSandboxes",
+    "service": "Sandbox",
+    "method": "List",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/sandboxes",
+    "input": {
+      "teamId": "t",
+      "maxResults": 10,
+      "state": [
+        "running",
+        "paused"
+      ],
+      "resourceTags": [
+        {
+          "tagKey": "env",
+          "tagValue": "blue & green"
+        }
+      ],
+      "templateId": "tpl-sample"
+    },
+    "query": {
+      "maxResults": [
+        "10"
+      ],
+      "state": [
+        "running",
+        "paused"
+      ],
+      "resourceTags": [
+        "[{\"tagKey\":\"env\",\"tagValue\":\"blue & green\"}]"
+      ],
+      "templateId": [
+        "tpl-sample"
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "sandboxes": [
+        {
+          "teamId": "t",
+          "sandboxId": "s",
+          "state": "running",
+          "onTimeout": "kill",
+          "autoResume": false,
+          "cpu": 0.5,
+          "metadata": {
+            "CASE_Keep": "value"
+          }
+        }
+      ],
+      "maxResults": 10
+    }
+  },
+  {
+    "action": "GetSandbox",
+    "service": "Sandbox",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/sandboxes/s",
+    "input": {
+      "teamId": "t",
+      "sandboxId": "s"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "sandbox": {
+        "teamId": "t",
+        "sandboxId": "s",
+        "state": "running",
+        "onTimeout": "kill",
+        "autoResume": false,
+        "cpu": 0.5,
+        "metadata": {
+          "CASE_Keep": "value"
+        }
+      }
+    }
+  },
+  {
+    "action": "DeleteSandbox",
+    "service": "Sandbox",
+    "method": "Kill",
+    "verb": "DELETE",
+    "path": "/pop/2026-12-15/teams/t/sandboxes/s",
+    "input": {
+      "teamId": "t",
+      "sandboxId": "s"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "UpdateSandbox",
+    "service": "Sandbox",
+    "method": "Update",
+    "verb": "PATCH",
+    "path": "/pop/2026-12-15/teams/t/sandboxes/s",
+    "input": {
+      "teamId": "t",
+      "sandboxId": "s",
+      "timeout": 180,
+      "idleTimeout": null
+    },
+    "query": {},
+    "body": {
+      "timeout": 180,
+      "idleTimeout": null
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "sandbox": {
+        "teamId": "t",
+        "sandboxId": "s",
+        "state": "running",
+        "onTimeout": "kill",
+        "autoResume": false,
+        "cpu": 0.5,
+        "metadata": {
+          "CASE_Keep": "value"
+        }
+      }
+    }
+  },
+  {
+    "action": "PauseSandbox",
+    "service": "Sandbox",
+    "method": "Pause",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/sandboxes/s/action/pause",
+    "input": {
+      "teamId": "t",
+      "sandboxId": "s",
+      "memory": false
+    },
+    "query": {},
+    "body": {
+      "memory": false
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "ConnectSandbox",
+    "service": "Sandbox",
+    "method": "Connect",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/sandboxes/s/action/connect",
+    "input": {
+      "teamId": "t",
+      "sandboxId": "s",
+      "timeout": 180,
+      "memory": false
+    },
+    "query": {},
+    "body": {
+      "timeout": 180,
+      "memory": false
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "sandbox": {
+        "teamId": "t",
+        "sandboxId": "s",
+        "state": "running",
+        "onTimeout": "kill",
+        "autoResume": false,
+        "cpu": 0.5,
+        "metadata": {
+          "CASE_Keep": "value"
+        },
+        "domain": "example.test",
+        "accessToken": "synthetic",
+        "trafficAccessToken": "synthetic-traffic"
+      }
+    }
+  },
+  {
+    "action": "AllocateSandboxL4Endpoint",
+    "service": "Sandbox",
+    "method": "AllocateL4Endpoint",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/sandboxes/s/action/allocateL4Endpoint",
+    "input": {
+      "teamId": "t",
+      "sandboxId": "s",
+      "internalPort": 8080,
+      "protocol": "tcp"
+    },
+    "query": {},
+    "body": {
+      "internalPort": 8080,
+      "protocol": "tcp"
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "endpoint": {
+        "host": "demo.example.test",
+        "port": 12345,
+        "internalPort": 8080,
+        "protocol": "tcp"
+      }
+    }
+  },
+  {
+    "action": "CreateTemplate",
+    "service": "Template",
+    "method": "Create",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/templates",
+    "input": {
+      "teamId": "t",
+      "name": "example",
+      "buildConfig": {
+        "image": "registry.example.test/app:v1",
+        "installStorageClients": false,
+        "steps": [
+          {
+            "type": "RUN",
+            "args": [
+              "pwd"
+            ]
+          }
+        ],
+        "registryConfig": {
+          "certConfig": {
+            "insecure": false
+          }
+        }
+      },
+      "resourceTags": [
+        {
+          "tagKey": "env",
+          "tagValue": "blue & green"
+        }
+      ]
+    },
+    "query": {},
+    "body": {
+      "name": "example",
+      "buildConfig": {
+        "image": "registry.example.test/app:v1",
+        "installStorageClients": false,
+        "steps": [
+          {
+            "type": "RUN",
+            "args": [
+              "pwd"
+            ]
+          }
+        ],
+        "registryConfig": {
+          "certConfig": {
+            "insecure": false
+          }
+        }
+      },
+      "resourceTags": [
+        {
+          "tagKey": "env",
+          "tagValue": "blue & green"
+        }
+      ]
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "template": {
+        "name": "example",
+        "teamId": "t",
+        "templateId": "tpl",
+        "status": {
+          "state": "ready"
+        },
+        "qos": "economy",
+        "resourceTags": [
+          {
+            "tagKey": "env",
+            "tagValue": "blue & green"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "action": "ListTemplates",
+    "service": "Template",
+    "method": "List",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/templates",
+    "input": {
+      "teamId": "t",
+      "maxResults": 10,
+      "resourceTags": [
+        {
+          "tagKey": "env",
+          "tagValue": "blue & green"
+        }
+      ]
+    },
+    "query": {
+      "maxResults": [
+        "10"
+      ],
+      "resourceTags": [
+        "[{\"tagKey\":\"env\",\"tagValue\":\"blue & green\"}]"
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "templates": [
+        {
+          "name": "example",
+          "teamId": "t",
+          "templateId": "tpl",
+          "status": {
+            "state": "ready"
+          },
+          "qos": "economy",
+          "resourceTags": [
+            {
+              "tagKey": "env",
+              "tagValue": "blue & green"
+            }
+          ]
+        }
+      ],
+      "maxResults": 10
+    }
+  },
+  {
+    "action": "DeleteTemplate",
+    "service": "Template",
+    "method": "Delete",
+    "verb": "DELETE",
+    "path": "/pop/2026-12-15/teams/t/templates/tpl",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "GetTemplate",
+    "service": "Template",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/templates/tpl",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "template": {
+        "name": "example",
+        "teamId": "t",
+        "templateId": "tpl",
+        "status": {
+          "state": "ready"
+        },
+        "qos": "economy",
+        "resourceTags": [
+          {
+            "tagKey": "env",
+            "tagValue": "blue & green"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "action": "UpdateTemplate",
+    "service": "Template",
+    "method": "Update",
+    "verb": "PATCH",
+    "path": "/pop/2026-12-15/teams/t/templates/tpl",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl",
+      "qos": null
+    },
+    "query": {},
+    "body": {
+      "qos": null
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "template": {
+        "name": "example",
+        "teamId": "t",
+        "templateId": "tpl",
+        "status": {
+          "state": "ready"
+        },
+        "qos": "economy",
+        "resourceTags": [
+          {
+            "tagKey": "env",
+            "tagValue": "blue & green"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "action": "CreateTemplateCache",
+    "service": "TemplateCache",
+    "method": "Create",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/templateCaches",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl"
+    },
+    "query": {},
+    "body": {
+      "templateId": "tpl"
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "templateCache": {
+        "templateId": "tpl",
+        "teamId": "t",
+        "status": "ready",
+        "progress": 100
+      }
+    }
+  },
+  {
+    "action": "ListTemplateCache",
+    "service": "TemplateCache",
+    "method": "List",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/templateCaches",
+    "input": {
+      "teamId": "t",
+      "status": "ready",
+      "templateId": "tpl",
+      "maxResults": 10
+    },
+    "query": {
+      "status": [
+        "ready"
+      ],
+      "templateId": [
+        "tpl"
+      ],
+      "maxResults": [
+        "10"
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "templateCaches": [
+        {
+          "templateId": "tpl",
+          "teamId": "t",
+          "status": "ready",
+          "progress": 100
+        }
+      ],
+      "maxResults": 10
+    }
+  },
+  {
+    "action": "CreateWarmPool",
+    "service": "WarmPool",
+    "method": "Create",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/warmPools",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl",
+      "capacityPolicy": {
+        "minReadySandboxes": 2
+      }
+    },
+    "query": {},
+    "body": {
+      "templateId": "tpl",
+      "capacityPolicy": {
+        "minReadySandboxes": 2
+      }
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "warmPool": {
+        "teamId": "t",
+        "templateId": "tpl",
+        "capacityPolicy": {
+          "minReadySandboxes": 2
+        },
+        "deleting": false
+      }
+    }
+  },
+  {
+    "action": "ListWarmPools",
+    "service": "WarmPool",
+    "method": "List",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/warmPools",
+    "input": {
+      "teamId": "t",
+      "maxResults": 10,
+      "nextToken": "continuation +/="
+    },
+    "query": {
+      "maxResults": [
+        "10"
+      ],
+      "nextToken": [
+        "continuation +/="
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "warmPools": [
+        {
+          "teamId": "t",
+          "templateId": "tpl",
+          "capacityPolicy": {
+            "minReadySandboxes": 2
+          },
+          "deleting": false
+        }
+      ],
+      "maxResults": 10,
+      "nextToken": null
+    }
+  },
+  {
+    "action": "DeleteTemplateCache",
+    "service": "TemplateCache",
+    "method": "Delete",
+    "verb": "DELETE",
+    "path": "/pop/2026-12-15/teams/t/templateCaches/tpl",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "DescribeTemplateCache",
+    "service": "TemplateCache",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/templateCaches/tpl",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "templateCache": {
+        "templateId": "tpl",
+        "teamId": "t",
+        "status": "ready",
+        "progress": 100
+      }
+    }
+  },
+  {
+    "action": "DeleteWarmPool",
+    "service": "WarmPool",
+    "method": "Delete",
+    "verb": "DELETE",
+    "path": "/pop/2026-12-15/teams/t/warmPools/tpl",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl"
+    },
+    "query": {},
+    "body": null,
+    "status": 202,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "DescribeWarmPool",
+    "service": "WarmPool",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/warmPools/tpl",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "warmPool": {
+        "teamId": "t",
+        "templateId": "tpl",
+        "capacityPolicy": {
+          "minReadySandboxes": 2
+        },
+        "deleting": false
+      }
+    }
+  },
+  {
+    "action": "UpdateWarmPool",
+    "service": "WarmPool",
+    "method": "Update",
+    "verb": "PUT",
+    "path": "/pop/2026-12-15/teams/t/warmPools/tpl",
+    "input": {
+      "teamId": "t",
+      "templateId": "tpl",
+      "capacityPolicy": {
+        "minReadySandboxes": 0,
+        "scheduledPolicies": []
+      }
+    },
+    "query": {},
+    "body": {
+      "capacityPolicy": {
+        "minReadySandboxes": 0,
+        "scheduledPolicies": []
+      }
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "warmPool": {
+        "teamId": "t",
+        "templateId": "tpl",
+        "capacityPolicy": {
+          "minReadySandboxes": 2
+        },
+        "deleting": false
+      }
+    }
+  },
+  {
+    "action": "CreateSnapshot",
+    "service": "Snapshot",
+    "method": "Create",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/snapshots",
+    "input": {
+      "teamId": "t",
+      "sandboxId": "s",
+      "name": "daily",
+      "snapshotRetention": 86400,
+      "resourceTags": [
+        {
+          "tagKey": "env",
+          "tagValue": "blue & green"
+        }
+      ]
+    },
+    "query": {},
+    "body": {
+      "sandboxId": "s",
+      "name": "daily",
+      "snapshotRetention": 86400,
+      "resourceTags": [
+        {
+          "tagKey": "env",
+          "tagValue": "blue & green"
+        }
+      ]
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "snapshot": {
+        "snapshotId": "snap",
+        "name": "daily",
+        "sourceSandboxId": "s",
+        "cpuCount": 0.5,
+        "resourceTags": [
+          {
+            "tagKey": "env",
+            "tagValue": "blue & green"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "action": "ListSnapshots",
+    "service": "Snapshot",
+    "method": "List",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/snapshots",
+    "input": {
+      "teamId": "t",
+      "maxResults": 10,
+      "resourceTags": [
+        {
+          "tagKey": "env",
+          "tagValue": "blue & green"
+        }
+      ]
+    },
+    "query": {
+      "maxResults": [
+        "10"
+      ],
+      "resourceTags": [
+        "[{\"tagKey\":\"env\",\"tagValue\":\"blue & green\"}]"
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "snapshots": [
+        {
+          "snapshotId": "snap",
+          "name": "daily",
+          "sourceSandboxId": "s",
+          "cpuCount": 0.5
+        }
+      ],
+      "maxResults": 10
+    }
+  },
+  {
+    "action": "DeleteSnapshot",
+    "service": "Snapshot",
+    "method": "Delete",
+    "verb": "DELETE",
+    "path": "/pop/2026-12-15/teams/t/snapshots/snap",
+    "input": {
+      "teamId": "t",
+      "snapshotId": "snap"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "GetSnapshot",
+    "service": "Snapshot",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/snapshots/snap",
+    "input": {
+      "teamId": "t",
+      "snapshotId": "snap"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "snapshot": {
+        "snapshotId": "snap",
+        "name": "daily",
+        "sourceSandboxId": "s",
+        "cpuCount": 0.5
+      }
+    }
+  },
+  {
+    "action": "CreateVolume",
+    "service": "Volume",
+    "method": "Create",
+    "verb": "POST",
+    "path": "/pop/2026-12-15/teams/t/volumes",
+    "input": {
+      "teamId": "t",
+      "name": "work",
+      "ossVolumeConfig": {
+        "endpoint": "https://storage.example.test",
+        "bucketName": "demo",
+        "bucketPath": "/input",
+        "readOnly": false
+      }
+    },
+    "query": {},
+    "body": {
+      "name": "work",
+      "ossVolumeConfig": {
+        "endpoint": "https://storage.example.test",
+        "bucketName": "demo",
+        "bucketPath": "/input",
+        "readOnly": false
+      }
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "volume": {
+        "volumeId": "vol",
+        "name": "from-server",
+        "storageClass": "OSS",
+        "ossVolumeConfig": {
+          "bucketName": "demo",
+          "readOnly": false,
+          "endpoint": "https://storage.example.test"
+        }
+      }
+    }
+  },
+  {
+    "action": "ListVolumes",
+    "service": "Volume",
+    "method": "List",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/volumes",
+    "input": {
+      "teamId": "t",
+      "maxResults": 10,
+      "name": "work",
+      "storageClass": "OSS"
+    },
+    "query": {
+      "maxResults": [
+        "10"
+      ],
+      "name": [
+        "work"
+      ],
+      "storageClass": [
+        "OSS"
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "volumes": [
+        {
+          "volumeId": "vol",
+          "name": "from-server",
+          "storageClass": "OSS",
+          "ossVolumeConfig": {
+            "bucketName": "demo",
+            "readOnly": false,
+            "endpoint": "https://storage.example.test"
+          }
+        }
+      ],
+      "maxResults": 10
+    }
+  },
+  {
+    "action": "DeleteVolume",
+    "service": "Volume",
+    "method": "Delete",
+    "verb": "DELETE",
+    "path": "/pop/2026-12-15/teams/t/volumes/vol",
+    "input": {
+      "teamId": "t",
+      "volumeId": "vol"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "GetVolume",
+    "service": "Volume",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-12-15/teams/t/volumes/vol",
+    "input": {
+      "teamId": "t",
+      "volumeId": "vol"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "volume": {
+        "volumeId": "vol",
+        "name": "from-server",
+        "storageClass": "OSS",
+        "ossVolumeConfig": {
+          "bucketName": "demo",
+          "readOnly": false,
+          "endpoint": "https://storage.example.test"
+        }
+      }
+    }
+  },
+  {
+    "action": "UpdateVolume",
+    "service": "Volume",
+    "method": "Update",
+    "verb": "PATCH",
+    "path": "/pop/2026-12-15/teams/t/volumes/vol",
+    "input": {
+      "teamId": "t",
+      "volumeId": "vol",
+      "ossVolumeConfig": {
+        "endpoint": "https://storage.example.test",
+        "bucketName": "demo",
+        "bucketPath": "/next",
+        "readOnly": true
+      }
+    },
+    "query": {},
+    "body": {
+      "ossVolumeConfig": {
+        "endpoint": "https://storage.example.test",
+        "bucketName": "demo",
+        "bucketPath": "/next",
+        "readOnly": true
+      }
+    },
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "volume": {
+        "volumeId": "vol",
+        "name": "from-server",
+        "storageClass": "OSS",
+        "ossVolumeConfig": {
+          "bucketName": "demo",
+          "readOnly": false,
+          "endpoint": "https://storage.example.test"
+        }
+      }
+    }
+  }
+]
