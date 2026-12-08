@@ -22,16 +22,13 @@ func run(ctx context.Context) (err error) {
 		endpoint = "sandbox.cn-hangzhou.aliyuncs.com"
 	}
 	config := sandbox.Config{Endpoint: endpoint}
-	if key := os.Getenv("SANDBOX_API_KEY"); key != "" {
-		config.APIKey, config.APIKeyTeamID = key, teamID
-	}
 	client, err := sandbox.NewClient(config)
 	if err != nil {
 		return err
 	}
 	template := os.Getenv("SANDBOX_TEMPLATE_ID")
 	if template == "" {
-		template = "base"
+		return errors.New("set SANDBOX_TEMPLATE_ID to the template ID")
 	}
 	sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{TeamID: teamID, TemplateID: &template, Timeout: sandbox.Ptr(int32(180))})
 	if err != nil {

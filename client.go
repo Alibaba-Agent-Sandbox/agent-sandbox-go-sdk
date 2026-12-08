@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aliyun/credentials-go/credentials"
@@ -24,27 +23,15 @@ type CredentialProvider interface {
 // Client is safe for concurrent use. Resource methods take a context per call.
 type Client struct {
 	Resources
-	endpoint, region, sandboxEndpoint string
-	httpClient                        *http.Client
-	controlHTTP                       *http.Client
-	readTimeout                       time.Duration
-	credential                        CredentialProvider
-	apiKey, keyTeam                   string
-	createKey                         bool
-	keyState                          *keyState
-	target                            bool
-	headers                           http.Header
+	endpoint, region string
+	httpClient       *http.Client
+	controlHTTP      *http.Client
+	readTimeout      time.Duration
+	credential       CredentialProvider
+	headers          http.Header
 }
-
-type keyState struct {
-	sync.Mutex
-	attempted map[string]bool
-	created   map[string]issuedKey
-}
-type issuedKey struct{ id, value string }
 
 var regionalPOP = regexp.MustCompile(`^sandbox\.([a-z0-9-]+)\.aliyuncs\.com$`)
-var regionalGateway = regexp.MustCompile(`^api\.([a-z0-9-]+)\.(?:e2b\.fc|sandbox)\.aliyuncs\.com$`)
 var instanceDomain = regexp.MustCompile(`^([a-z0-9-]+)\.(?:e2b\.fc|sandbox)\.aliyuncs\.com$`)
 var instanceID = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 
@@ -66,7 +53,8 @@ func origin(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func newClient(config Config, target bool) (*Client, error) {
+// NewClient creates a regional client and resolves RAM credentials for signed requests.
+func NewClient(config Config) (*Client, error) {
 	u, err := origin(config.Endpoint)
 	if err != nil {
 		return nil, err
@@ -77,7 +65,7 @@ func newClient(config Config, target bool) (*Client, error) {
 	}
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	hc.Jar = nil
-	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing, target: target, keyState: &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}}
+	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential}
 	c.controlHTTP, c.readTimeout, err = controlHTTPClient(&hc, config.RequestTimeout)
 	if err != nil {
 		return nil, err
@@ -90,31 +78,6 @@ func newClient(config Config, target bool) (*Client, error) {
 	}
 	if m := regionalPOP.FindStringSubmatch(u.Host); u.Scheme == "https" && len(m) > 0 {
 		c.region = m[1]
-		c.sandboxEndpoint = "https://api." + m[1] + ".e2b.fc.aliyuncs.com"
-	}
-	if config.SandboxEndpoint != "" {
-		gw, err := origin(config.SandboxEndpoint)
-		if err != nil {
-			return nil, err
-		}
-		c.sandboxEndpoint = gw.String()
-		if m := regionalGateway.FindStringSubmatch(gw.Host); gw.Scheme == "https" && len(m) > 0 {
-			if c.region != "" && c.region != m[1] {
-				return nil, errors.New("sandbox: control endpoints are in different regions")
-			}
-			c.region = m[1]
-		} else {
-			c.region = ""
-		}
-	}
-	if (c.apiKey == "") != (c.keyTeam == "") || c.apiKey != "" && (!printableToken(c.apiKey) || strings.TrimSpace(c.keyTeam) == "") {
-		return nil, errors.New("sandbox: configure APIKey and APIKeyTeamID together")
-	}
-	if c.apiKey != "" && c.createKey {
-		return nil, errors.New("sandbox: explicit key and automatic key creation are mutually exclusive")
-	}
-	if c.sandboxEndpoint == "" && (c.apiKey != "" || c.createKey) {
-		return nil, errors.New("sandbox: set SandboxEndpoint for a custom control origin")
 	}
 	c.Resources = newResources(c)
 	return c, nil
@@ -183,10 +146,8 @@ type ResponseMetadata struct {
 	EnvelopeFields map[string]any
 }
 type wireResponse struct {
-	Body        map[string]any
-	Metadata    ResponseMetadata
-	EnvdVersion string
-	nextToken   string
+	Body     map[string]any
+	Metadata ResponseMetadata
 }
 
 // APIError identifies an error returned by a cloud service.
@@ -201,11 +162,6 @@ type APIError struct {
 func (e *APIError) Error() string {
 	return fmt.Sprintf("sandbox: cloud request failed (HTTP %d)", e.StatusCode)
 }
-
-// UnsupportedError identifies a requested option the selected service cannot honor.
-type UnsupportedError struct{ Action, Reason string }
-
-func (e *UnsupportedError) Error() string { return "sandbox: " + e.Action + ": " + e.Reason }
 
 // ContractError reports an invalid service response. A confirmed SandboxID may
 // be used to look up a creation whose response could not be fully decoded.
@@ -222,24 +178,18 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 	if err := ctx.Err(); err != nil {
 		return wireResponse{}, err
 	}
-	if c.target {
-		method, pattern, ok := targetRoute(action)
-		if !ok {
-			return wireResponse{}, fmt.Errorf("sandbox: unknown control operation %s", action)
-		}
-		for name, id := range path {
-			if id == "" {
-				return wireResponse{}, fmt.Errorf("sandbox: empty path field %s", name)
-			}
-			pattern = strings.ReplaceAll(pattern, "{"+name+"}", escapeID(id))
-		}
-		return c.pop(ctx, action, "2026-12-15", method, pattern, query, body)
+	method, pattern, ok := targetRoute(action)
+	if !ok {
+		return wireResponse{}, fmt.Errorf("sandbox: unknown control operation %s", action)
 	}
-	switch action {
-	case "CreateSandbox", "ConnectSandbox", "ListSandboxes", "GetSandbox", "UpdateSandbox", "PauseSandbox", "DeleteSandbox", "AllocateSandboxL4Endpoint":
-		return c.previewSandbox(ctx, action, path, query, body)
+	for name, id := range path {
+		if id == "" {
+			return wireResponse{}, fmt.Errorf("sandbox: empty path field %s", name)
+		}
+		pattern = strings.ReplaceAll(pattern, "{"+name+"}", escapeID(id))
 	}
-	return c.previewPOP(ctx, action, path, query, body)
+	return c.pop(ctx, action, "2026-12-15", method, pattern, query, body)
+
 }
 
 func escapeID(id string) string {

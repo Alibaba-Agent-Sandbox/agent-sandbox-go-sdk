@@ -203,7 +203,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 	if c.readTimeout > 0 {
 		reader = controlBodyReader{reader, c.readTimeout, cancel}
 	}
-	r := wireResponse{Metadata: meta, nextToken: resp.Header.Get("X-Next-Token")}
+	r := wireResponse{Metadata: meta}
 	// net/http decompresses only when it added Accept-Encoding itself. An explicit
 	// application header is signed and leaves the compressed body to the reader.
 	if !resp.Uncompressed && strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {

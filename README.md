@@ -1,59 +1,33 @@
 # Agent Sandbox Go SDK
 
-使用 Go 在阿里云 Agent Sandbox 极速版创建实例、执行命令、读写文件，也可以管理模板、Team、配额和存储资源。[English](README.en.md)
+使用 Go 在阿里云 Agent Sandbox 中创建实例、运行命令、读写文件，也可以管理模板、Team、配额和存储资源。[English](README.en.md)
+
+在已有 Go 模块中按 `0.0.1` 分支安装，Go 会将所选提交记录在 `go.mod`。
+
+```sh
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@0.0.1
+```
 
 ## 在沙箱运行 Python
 
-准备 Go 1.25 或更高版本、地域端点、Team ID 和该 Team 可用的模板 ID。将已有 Team API Key 放入环境变量 `SANDBOX_API_KEY`。使用 RAM 凭据查找已有 Key 的配置见[认证指南](docs/configuration.md)。
+需要 Go 1.25 或更高版本、支持 Sandbox/2026-12-15 的地域、一份已就绪且安装 Python 的模板，以及具有实例创建和释放权限的 RAM 身份。
 
-```bash
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
+从仓库的 `0.0.1` 分支运行示例。将 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID` 和 `SANDBOX_TEMPLATE_ID` 设为地域端点、Team ID 和真实模板 ID，并配置阿里云 Go 默认凭据链。[客户端配置与权限](docs/configuration.md)
+
+```sh
+go run ./examples/quickstart
 ```
 
-下面是一个返回 `error` 的 Go 函数片段。包导入为 `sandbox "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"`，`ctx` 为调用方的 `context.Context`。
+示例用以下请求创建实例，在实例内写入并运行一个打印 `Hello from the sandbox!` 的 Python 文件，退出时释放实例。
 
 ```go
-teamID := os.Getenv("SANDBOX_TEAM_ID")
-client, err := sandbox.NewClient(sandbox.Config{
-    Endpoint:     "sandbox.cn-hangzhou.aliyuncs.com",
-    APIKey:       os.Getenv("SANDBOX_API_KEY"),
-    APIKeyTeamID: teamID,
-})
-if err != nil { return err }
-
 sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
-    TeamID: teamID, TemplateID: sandbox.Ptr(os.Getenv("SANDBOX_TEMPLATE_ID")),
+    TeamID:     teamID,
+    TemplateID: sandbox.Ptr(templateID),
 })
-if err != nil { return err }
-defer func() {
-    cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-    defer cancel()
-    if _, err := sb.Kill(cleanup); err != nil { log.Printf("release %s: %v", sb.SandboxID, err) }
-}()
-
-_, err = sb.Files.Write(ctx, "/tmp/hello.py", "print('Hello from the sandbox!')\n", nil)
-if err != nil { return err }
-result, err := sb.Commands.Run(ctx, "python3 /tmp/hello.py", nil)
-if err != nil { return err }
-fmt.Print(result.Stdout)
-return nil
 ```
 
-杭州实例的实际输出：
-
-```text
-Hello from the sandbox!
-```
-
-可直接在本仓库运行 `go run ./examples/quickstart`。这个示例会释放自己创建的实例，并将释放错误返回给调用方。[完整示例](examples/quickstart/main.go)
-
-| 任务 | 用法 |
-| --- | --- |
-| 配置地域、Team API Key、RAM 权限或超时 | [客户端配置](docs/configuration.md) |
-| 创建模板、管理沙箱、配额、Key、卷、快照、模板缓存与预热池 | [参数和返回值](docs/control.md) · [真实返回示例](docs/control-results.md) |
-| 执行命令、操作文件、使用终端和业务端口 | [实例内操作](docs/data.md) |
-
-## 交流与贡献
+`client.Sandbox.Create` 和 `client.Sandbox.Connect` 均返回 `*sandbox.Sandbox`。使用 `sb.Commands`、`sb.Files` 或 `sb.PTY` 操作实例。[完整示例](examples/quickstart/main.go) · [控制方法及参数](docs/control.md) · [实例内操作](docs/data.md) · [从 preview 升级](docs/versions.md)
 
 钉钉群「Agent Sandbox 开发者工具交流群」的群号为 `213605001586`。[加入开发者群](https://qr.dingtalk.com/action/joingroup?code=v1,k1,LSusypYdoGm4U0xoz1p1QSlgoBHeoi/kgpsl4uQ8qus=&_dt_no_comment=1&origin=1) · [入群二维码](docs/assets/dingtalk-group.jpg)
 

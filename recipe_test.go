@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -45,19 +44,10 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wire, err := previewTemplateBody("CreateTemplate", "team", req.body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	box := obj(obj(wire["runtimeConfig"])["sandboxConfig"])
-	auth := obj(obj(box["registryConfig"])["authConfig"])
-	if auth["userName"] != "local-user" || auth["password"] != password || box["startCommand"] != "go run ." || box["readyCommand"] != "test -e /tmp/ready" {
+	build := obj(req.body["buildConfig"])
+	auth := obj(obj(build["registryConfig"])["authConfig"])
+	if auth["userName"] != "local-user" || auth["password"] != password || build["startCommand"] != "go run ." || build["readyCommand"] != "test -e /tmp/ready" {
 		t.Fatal("private registry or startup input was lost")
-	}
-	row := previewTemplateRecord(map[string]any{"templateID": "t", "teamID": "team", "runtimeConfig": wire["runtimeConfig"]}, "default")
-	public, _ := json.Marshal(row)
-	if strings.Contains(string(public), password) || strings.Contains(string(public), "local-user") {
-		t.Fatal("private registry credential in output")
 	}
 }
 

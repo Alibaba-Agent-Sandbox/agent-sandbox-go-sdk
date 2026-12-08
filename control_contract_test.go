@@ -84,7 +84,7 @@ func TestTargetControlMethods(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,26 +179,15 @@ func TestControlInputPresence(t *testing.T) {
 }
 
 func TestReceiptPresenceAndExtras(t *testing.T) {
-	if err := validateControl("DeleteSandbox", "preview response", map[string]any{}); err != nil {
-		t.Fatal(err)
-	}
 	var contractErr *ContractError
 	if err := validateControl("DeleteSandbox", "response", map[string]any{}); !errors.As(err, &contractErr) {
 		t.Fatalf("accepted incomplete target receipt: %v", err)
 	}
-	r := wireResponse{Body: map[string]any{"sandbox": map[string]any{"sandboxId": "s", "alias": nil, "memoryMB": json.Number("9007199254740993"), "accessToken": "private"}}}
-	out, err := decodeControl[SandboxInfo](r, "sandbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out.ExtraFields["memoryMB"] != json.Number("9007199254740993") {
-		t.Fatal("numeric extension changed")
-	}
-	if val, ok := out.ExtraFields["alias"]; !ok || val != nil {
-		t.Fatal("lost explicit null")
-	}
-	if _, ok := out.ExtraFields["accessToken"]; ok {
-		t.Fatal("included secret as extra")
+	for _, key := range []string{"alias", "clientID", "envdVersion", "memoryMB", "diskSizeMB"} {
+		row := map[string]any{"sandboxId": "s", "teamId": "t", "state": "running", "onTimeout": "kill", "autoResume": false, key: nil}
+		if err := validateControl("GetSandbox", "response", map[string]any{"code": "OK", "message": "", "requestId": "rid", "sandbox": row}); !errors.As(err, &contractErr) {
+			t.Errorf("accepted undocumented instance property %s", key)
+		}
 	}
 	if _, err := decodeControl[SandboxInfo](wireResponse{Body: map[string]any{}}, "sandbox"); err == nil {
 		t.Fatal("accepted absent instance")
@@ -229,7 +218,7 @@ func TestControlPager(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(out)
 	}))
 	defer server.Close()
-	c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +269,7 @@ func TestScopedIDsAndResponseMetadata(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": "200", "requestId": "body-id", "message": "ok", "team": map[string]any{"teamId": team, "futureField": true}})
 	}))
 	defer server.Close()
-	c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,14 +280,6 @@ func TestScopedIDsAndResponseMetadata(t *testing.T) {
 	if pointerValue(out.RequestID) != "body-id" || out.ResponseMetadata.RequestID != "body-id" || out.Team.ResponseMetadata.RequestID != "body-id" || out.Team.ExtraFields["futureField"] != true {
 		t.Fatal("unexpected receipt, nested metadata, or additional field")
 	}
-	ack, err := decodeControl[OperationSuccessResult](wireResponse{Body: map[string]any{}, Metadata: ResponseMetadata{StatusCode: 204, RequestID: "header-only"}}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(ack)
-	if err != nil || string(data) != "{}" || pointerValue(ack.RequestID) != "header-only" || ack.Code != nil || ack.Message != nil {
-		t.Fatalf("bad empty acknowledgement %s, %v", data, err)
-	}
 }
 
 func TestMalformedCreateRetainsOnlyScopedID(t *testing.T) {
@@ -308,7 +289,7 @@ func TestMalformedCreateRetainsOnlyScopedID(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"sandbox": map[string]any{"teamId": tc.team, "sandboxId": tc.id}})
 			}))
 			defer s.Close()
-			c, err := newClient(Config{Endpoint: s.URL, Credential: exampleRAM{}}, true)
+			c, err := NewClient(Config{Endpoint: s.URL, Credential: exampleRAM{}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -332,7 +313,7 @@ func TestMissingListAndEnvelopeIdentities(t *testing.T) {
 					example.Payload[key] = map[string]any{}
 				}
 			}
-			if err := validateControl(action, "preview response", example.Payload); err == nil {
+			if err := validateControl(action, "response", example.Payload); err == nil {
 				t.Errorf("%s accepted an object with no identity", action)
 			}
 		}
@@ -341,7 +322,7 @@ func TestMissingListAndEnvelopeIdentities(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"requestId": "rid", "code": "200", "message": "ok"})
 	}))
 	defer server.Close()
-	c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +401,7 @@ func TestLostBodylessMutationWithIdempotencyHeader(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -440,7 +421,7 @@ func TestLostBodylessMutationWithIdempotencyHeader(t *testing.T) {
 }
 
 func TestControlApplicationHeaders(t *testing.T) {
-	c, err := newClient(Config{Endpoint: "https://example.invalid", Credential: exampleRAM{}}, true)
+	c, err := NewClient(Config{Endpoint: "https://example.invalid", Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +456,7 @@ func TestControlExplicitGzip(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}

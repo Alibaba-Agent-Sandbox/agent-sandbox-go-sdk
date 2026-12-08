@@ -319,8 +319,6 @@ class Writer:
             lines.append(f"type {name} struct {{")
             if name in self.outputs:
                 lines.append('controlResultFields `json:"-"`')
-            if name == "OperationSuccessResult":
-                lines.append("headerOnlyID bool")
             for go, t, wire, req in fields:
                 if go == "EmptyBody" and wire == "-":
                     lines.append("// EmptyBody sends {} when no update fields are set.")
@@ -344,16 +342,6 @@ def normalized(s, mode, parent=None):
     # Python accepts unknown future Sandbox state strings in results.
     if mode != "in" and parent == "SandboxState":
         return {"type": "string"}
-    if mode == "preview":
-        # Retain required identities while allowing the sparse current-service receipts.
-        if "required" in x:
-            skip = {"code", "message", "requestId"} | SPARSE.get(parent, set())
-            x["required"] = [k for k in x["required"] if k not in skip]
-        if parent == "PublicTemplate":
-            x.pop("oneOf", None)
-        if parent in ("Sandbox", "SandboxConnection"):
-            for k in ("alias", "clientID", "envdVersion", "memoryMB", "diskSizeMB"):
-                x["properties"][k] = {}
     if mode != "in" and parent == "PublicWarmPool":
         for k in (
             "ready",
@@ -406,7 +394,7 @@ def generate():
     methods = []
     defs = {
         mode + "_" + k: normalized(v, mode, k)
-        for mode in ("in", "out", "preview")
+        for mode in ("in", "out")
         for k, v in SCHEMAS.items()
     }
     table = []
@@ -451,7 +439,6 @@ def generate():
             "additionalProperties": False,
         }
         defs["res_" + a] = normalized(shape, "out")
-        defs["pre_" + a] = normalized(deref(shape), "preview", ret)
         path_keys = [k for k, v in fs.items() if v[0] == "path"]
         query_keys = {k: v[3] for k, v in fs.items() if v[0] == "query"}
         counts.update(v[0] for v in fs.values())
@@ -496,7 +483,7 @@ def generate():
                 references(v)
 
     for k in list(defs):
-        if k.startswith(("req_", "res_", "pre_")):
+        if k.startswith(("req_", "res_")):
             deps.add(k)
             references(defs[k])
     executable = {
@@ -592,7 +579,7 @@ def main():
         ROOT,
         w,
         index,
-        "target" if args.target_docs else "preview",
+        "target",
         json.loads(files["internal/contract/schemas.json"])["$defs"],
         go_name,
     )

@@ -43,15 +43,19 @@ func (c *Client) bindSandbox(ctx context.Context, r wireResponse, team, expected
 		verifiedDomain = domain
 		envdURL = "https://49983-" + id + "." + domain
 	}
-	version := r.EnvdVersion
-	if c.target && envdURL != "" && printableToken(token) {
+	version := ""
+	if envdURL != "" && printableToken(token) {
 		version = c.healthVersion(ctx, envdURL, token)
 	}
 	return &Sandbox{Runtime: newRuntime(c.httpClient, id, verifiedDomain, version, envdURL, token, traffic), SandboxID: id, TeamID: team, Result: result, client: c, reconnectMu: new(sync.Mutex)}, nil
 }
 
 func (c *Client) healthVersion(ctx context.Context, addr, token string) string {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	limit := 5 * time.Second
+	if c.readTimeout > 0 && c.readTimeout < limit {
+		limit = c.readTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", addr+"/health", nil)
 	if err != nil {
@@ -90,10 +94,9 @@ func (service SandboxService) FromConnection(connection *SandboxConnectionResult
 		return nil, errors.New("sandbox: an existing connection with a valid SandboxID is required")
 	}
 	info := connection.Sandbox
-	version, _ := info.ExtraFields["envdVersion"].(string)
 	handle := &Sandbox{
-		SandboxID: info.SandboxID, TeamID: val(info.TeamID), Result: connection, client: service.c, reconnectMu: new(sync.Mutex),
-		Runtime: &Runtime{instanceID: info.SandboxID, version: version},
+		SandboxID: info.SandboxID, TeamID: pointerValue(info.TeamID), Result: connection, client: service.c, reconnectMu: new(sync.Mutex),
+		Runtime: &Runtime{instanceID: info.SandboxID},
 	}
 	return handle.BindData(data)
 }
@@ -108,7 +111,7 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 		return nil, errors.New("sandbox: version differs from the instance receipt")
 	}
 	info := s.Result.Sandbox
-	domain := strings.TrimSuffix(strings.ToLower(val(info.Domain)), ".")
+	domain := strings.TrimSuffix(strings.ToLower(pointerValue(info.Domain)), ".")
 
 	matched := false
 	checked := func(raw string, direct bool) (string, error) {
@@ -143,11 +146,11 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 		knownDomain = domain
 	}
 	// A sparse receipt still identifies the control resource and may expose a port host.
-	if domain == "" || !printableToken(val(info.AccessToken)) {
+	if domain == "" || !printableToken(pointerValue(info.AccessToken)) {
 		addr = ""
 	}
 	clone := *s
-	clone.Runtime = newRuntime(s.client.httpClient, s.SandboxID, knownDomain, connection.Version, addr, val(info.AccessToken), val(info.TrafficAccessToken))
+	clone.Runtime = newRuntime(s.client.httpClient, s.SandboxID, knownDomain, connection.Version, addr, pointerValue(info.AccessToken), pointerValue(info.TrafficAccessToken))
 	if direct != "" {
 		clone.Runtime.directOrigin = direct
 	}

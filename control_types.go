@@ -97,7 +97,7 @@ type controlRequest struct {
 //go:embed internal/contract/schemas.json
 var schemaJSON []byte
 
-type schemas struct{ request, response, preview *jsonschema.Schema }
+type schemas struct{ request, response *jsonschema.Schema }
 
 var compiledSchemas = sync.OnceValues(func() (map[string]schemas, error) {
 	const uri = "urn:agent-sandbox:control"
@@ -122,11 +122,7 @@ var compiledSchemas = sync.OnceValues(func() (map[string]schemas, error) {
 		if err != nil {
 			return nil, err
 		}
-		preview, err := c.Compile(uri + "#/$defs/pre_" + action)
-		if err != nil {
-			return nil, err
-		}
-		all[action] = schemas{input, output, preview}
+		all[action] = schemas{input, output}
 	}
 	return all, nil
 })
@@ -147,9 +143,6 @@ func validateControl(action, direction string, value any) error {
 	sch := byAction[action].request
 	if direction == "response" {
 		sch = byAction[action].response
-	}
-	if direction == "preview response" {
-		sch = byAction[action].preview
 	}
 	err = sch.Validate(value)
 	if err == nil {
@@ -252,28 +245,13 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (wireResponse, e
 	if err != nil {
 		return r, err
 	}
-	direction := "preview response"
-	if c.target {
-		direction = "response"
-		expected := controlRoutes[p.action].success
-		if r.Metadata.StatusCode != expected && !(r.Metadata.StatusCode == 201 && expected == 200 && (strings.HasPrefix(p.action, "Create") || p.action == "ConnectSandbox")) {
-			return r, &ContractError{Action: p.action, Field: "$.status"}
-		}
+	expected := controlRoutes[p.action].success
+	if r.Metadata.StatusCode != expected && !(r.Metadata.StatusCode == 201 && expected == 200 && (strings.HasPrefix(p.action, "Create") || p.action == "ConnectSandbox")) {
+		return r, &ContractError{Action: p.action, Field: "$.status"}
 	}
-	// Adapters may construct slices or numeric values in native Go types. Normalize once
-	// before JSON Schema validation; json.Number preserves integral values beyond 2^53.
-	b, err := json.Marshal(r.Body)
-	if err != nil {
-		return r, &ContractError{Action: p.action, Field: "$"}
-	}
-	var canonical map[string]any
-	parser := json.NewDecoder(bytes.NewReader(b))
-	parser.UseNumber()
-	if err := parser.Decode(&canonical); err != nil {
-		return r, &ContractError{Action: p.action, Field: "$"}
-	}
-	if err := validateControl(p.action, direction, canonical); err != nil {
-		if c.target && (p.action == "CreateSandbox" || p.action == "ConnectSandbox") {
+	canonical := r.Body
+	if err := validateControl(p.action, "response", canonical); err != nil {
+		if p.action == "CreateSandbox" || p.action == "ConnectSandbox" {
 			// Recover a trustworthy ID when another part of a successful receipt is
 			// malformed. Never attribute a receipt from a different Team or requested ID.
 			row := obj(canonical["sandbox"])
@@ -290,7 +268,6 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (wireResponse, e
 		}
 		return r, err
 	}
-	r.Body = canonical
 	return r, nil
 }
 
@@ -315,10 +292,6 @@ func decodeControl[T any](r wireResponse, field string) (*T, error) {
 		return nil, fmt.Errorf("invalid control result for %T", result)
 	}
 	annotateControl(reflect.ValueOf(&result), payload, r.Metadata)
-	if ack, ok := any(&result).(*OperationSuccessResult); ok {
-		_, hasID := r.Body["requestId"]
-		ack.headerOnlyID = !hasID && r.Metadata.RequestID != ""
-	}
 	if field != "" {
 		extras := map[string]any{}
 		for k, v := range r.Body {
@@ -507,32 +480,6 @@ func annotateControl(v reflect.Value, raw any, meta ResponseMetadata) {
 				annotateControl(v.Field(field), value, meta)
 			}
 		}
-		switch v.Addr().Interface().(type) {
-		case *SandboxInfo, *SandboxConnectionInfo:
-			// The five legacy fields are restricted to scalar data. Connection tokens live
-			// in their typed fields and must not be duplicated in diagnostic properties.
-			for key, val := range extra {
-				switch key {
-				case "clientID", "alias", "envdVersion", "memoryMB", "diskSizeMB":
-					switch val.(type) {
-					case nil, string, json.Number:
-						continue
-					}
-				}
-				delete(extra, key)
-			}
-		}
 		info.ExtraFields = extra
 	}
-}
-
-// MarshalJSON returns the acknowledgement body. A request ID carried only in headers
-// is readable via RequestID and ResponseMetadata, while an empty body serializes to {}.
-func (r OperationSuccessResult) MarshalJSON() ([]byte, error) {
-	type encoded OperationSuccessResult
-	body := encoded(r)
-	if r.headerOnlyID {
-		body.RequestID = nil
-	}
-	return json.Marshal(body)
 }

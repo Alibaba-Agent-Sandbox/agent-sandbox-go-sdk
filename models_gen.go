@@ -558,7 +558,6 @@ type OSSVolumeConfigInfo struct {
 
 type OperationSuccessResult struct {
 	controlResultFields `json:"-"`
-	headerOnlyID        bool
 	Code                *string `json:"code,omitzero"`
 	Message             *string `json:"message,omitzero"`
 	RequestID           *string `json:"requestId,omitzero"`

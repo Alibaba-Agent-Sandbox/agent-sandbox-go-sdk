@@ -225,7 +225,7 @@ func (r *Runtime) IsRunning(ctx context.Context) (bool, error) {
 }
 
 // SandboxDomain returns the domain reported by the instance's control response.
-func (s *Sandbox) SandboxDomain() string { return val(s.Result.Sandbox.Domain) }
+func (s *Sandbox) SandboxDomain() string { return pointerValue(s.Result.Sandbox.Domain) }
 
 // EnvdAPIURL returns the endpoint used for instance file and process calls.
 func (r *Runtime) EnvdAPIURL() (string, error) {

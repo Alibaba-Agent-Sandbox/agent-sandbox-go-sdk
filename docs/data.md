@@ -1,6 +1,6 @@
 # 使用 Sandbox 的命令、终端和文件
 
-`client.Sandbox.Create` 和 `client.Sandbox.Connect` 返回的 `*sandbox.Sandbox` 都有 `Commands`、`Files` 和 `PTY`。使用标准地域端点时，SDK 从实例连接信息取得 envd 地址、版本和凭据。以下示例中的 `sb` 是创建或连接成功的实例，`ctx` 是 `context.Context`。
+`client.Sandbox.Create` 和 `client.Sandbox.Connect` 返回的 `*sandbox.Sandbox` 都有 `Commands`、`Files` 和 `PTY`。使用标准地域端点时，SDK 使用实例返回的凭据读取 envd 版本。暂时读不到版本时，仍可操作实例生命周期，实例内的方法会返回 `ErrDataUnavailable`。以下示例中的 `sb` 是创建或连接成功的实例，`ctx` 是 `context.Context`。
 
 ```go
 result, err := sb.Commands.Run(ctx, "printf ready", nil)
@@ -9,6 +9,8 @@ if err != nil {
 }
 fmt.Println(result.Stdout)
 ```
+
+文中的实例内操作输出采自 Go 客户端与现行服务的实际连接。
 
 ## 命令
 
@@ -173,6 +175,8 @@ return err
 ```
 
 ## 调用和返回示例
+
+以下结果来自 Go 数据客户端连接现行杭州服务中的真实实例。
 
 下面的值来自一次杭州实例调用。`dir` 是该次使用的临时目录，`file := dir + "/payload"`。示例用 `<test-dir>` 和 `<instance>` 代替临时目录名和实例 ID。表中写 `nil` 的方法只返回 `error`。
 
