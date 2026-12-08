@@ -235,6 +235,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		r.errorFields = controlErrorFields(m, resp.Header)
 		code := stringField(m, "code")
 		if code == "" {
 			code = stringField(m, "Code")
@@ -260,6 +261,35 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		return r, nil, &ContractError{Action: req.Method, Field: "JSON response"}
 	}
 	return r, data, nil
+}
+
+// Only store fields actually sent by the service, including explicit empty strings.
+func controlErrorFields(body map[string]any, headers http.Header) map[string]string {
+	field := func(primary, alternate string) (any, bool) {
+		if v, ok := body[primary]; ok {
+			return v, true
+		}
+		v, ok := body[alternate]
+		return v, ok
+	}
+	out := map[string]string{}
+	code, _ := field("code", "Code")
+	if s, ok := code.(string); ok {
+		out["code"] = s
+	}
+	id, present := field("requestId", "RequestId")
+	if !present {
+		for _, name := range []string{"X-Acs-Request-Id", "X-Request-Id"} {
+			if v := headers.Values(name); len(v) != 0 {
+				id = v[0]
+				break
+			}
+		}
+	}
+	if s, ok := id.(string); ok {
+		out["request_id"] = s
+	}
+	return out
 }
 
 // Pagination tokens are consumed by the relevant adapter before the public header filter.

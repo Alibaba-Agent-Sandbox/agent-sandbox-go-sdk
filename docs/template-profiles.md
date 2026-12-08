@@ -90,7 +90,7 @@ stdout=go-profile-ready exit_code=0
 
 | 情况 | 可以读取的结果 |
 | --- | --- |
-| 单档创建被拒 | 错误类型为 `*sandbox.TemplateOperationIncomplete`。其 `Members` 列出每档的 ID 和进度。解决拒绝原因后可续办。 |
+| 单档创建被拒 | 错误类型为 `*sandbox.TemplateOperationIncomplete`。`Members` 列出每档的 ID 和进度。当前失败档已有物理 ID 时，`TemplateID` 为该档的 ID。 |
 | 各档已取得 ID，部分构建失败 | `Template.GetInfo` 返回对应档的 `Status.State` 和服务提供的 `Status.Reason`。可用 `Template.Update` 修正共同配置，或删除模板。 |
 | 部分删除、更新失败 | `op.Resume(ctx)` 跳过已完成的档。重复用原 ID 调用删除可继续处理未完成项。 |
 | 物理写入已发出，回执不明 | 可见 `unknown` 或 `in_flight`。SDK 不自动重发。原始结果无法核实时，续办会报错。 |
@@ -104,7 +104,10 @@ if errors.As(err, &pending) {
     })
     if lookupErr != nil { return lookupErr }
     for _, member := range op.Members {
-        fmt.Println(member.TemplateID, member.OperationState, member.Error["code"])
+        fmt.Println(member.TemplateID, member.OperationState)
+        if member.Error != nil && member.Error.Code != nil {
+            fmt.Println(*member.Error.Code)
+        }
     }
 }
 ```

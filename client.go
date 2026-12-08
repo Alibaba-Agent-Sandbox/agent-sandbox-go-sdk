@@ -189,6 +189,7 @@ type wireResponse struct {
 	EnvdVersion string
 	profiles    map[string][]TemplateProfile
 	management  map[string]*TemplateManagement
+	errorFields map[string]string
 	nextToken   string
 }
 

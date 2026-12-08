@@ -1,6 +1,6 @@
 # Agent Sandbox Go SDK 移植设计
 
-同一产品版本的 Go 和 Python 提供相同的操作、字段语义、默认值、鉴权、结果和错误条件。Go 的公开标识符、并发调用、流和错误按本语言的惯例表达。已运行的检查另见工程记录。对照输入为 Python preview 的 e88cedb、十二月候选的 5bf55d4，以及 SHA-256 为 `975a5c6fc57a4cb2681defcb11b06ea3768c1d6189b1ac3184aa0f51dd9cd170` 的 OpenAPI 原件。原件的公开投影可以独立取得。[preview 基线](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/tree/e88cedb8aef49f66cf444c38732d7c4c494ef46b) · [目标合同](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/5bf55d4f37742e3748a2b1ffd42f615871d4d5a4/specs/control-2026-12-15.json)
+同一产品版本的 Go 和 Python 提供相同的操作、字段语义、默认值、鉴权、结果和错误条件。Go 的公开标识符、并发调用、流和错误按本语言的惯例表达。已运行的检查另见工程记录。初版移植的对照输入为 Python preview 的 e88cedb、十二月候选的 5bf55d4，以及 SHA-256 为 `975a5c6fc57a4cb2681defcb11b06ea3768c1d6189b1ac3184aa0f51dd9cd170` 的 OpenAPI 原件。原件的公开投影可以独立取得。[preview 基线](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/tree/e88cedb8aef49f66cf444c38732d7c4c494ef46b) · [目标合同](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/5bf55d4f37742e3748a2b1ffd42f615871d4d5a4/specs/control-2026-12-15.json)
 
 ## 实施顺序
 
@@ -77,7 +77,7 @@ E2B 上游仓库的基础 SDK 为 Python 与 TypeScript。阿里云函数计算�
 
 ## Preview 多规格模板
 
-`Template.Create` 创建普通模板时，`RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize` 同时提供即指定默认规格。SDK 加入 2/4096、4/8192、8/16384，以及规格文件中的组合，再按 CPU 和内存去重。`Sandbox.Create` 的可选 `CPU`、`MemorySize` 负责选一个已就绪的档位。两种语言使用同样的实体名称、默认 ID、成员原始 ID 和恢复规则。[Python 多规格设计](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/main/.agents/design/多规格模板与批量操作设计.md)
+`Template.Create` 创建普通模板时，`RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize` 同时提供即指定默认规格。SDK 加入 2/4096、4/8192、8/16384，以及规格文件中的组合，再按 CPU 和内存去重。`Sandbox.Create` 的可选 `CPU`、`MemorySize` 负责选一个已就绪的档位。本次对照 Python preview 提交 `4521069`，两种语言使用相同的云模板名称、默认 ID、成员 ID 和恢复规则。[Python 多规格设计](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/4521069def0327d7c5f118a2d282db9cfb4b3ae8/.agents/design/多规格模板与批量操作设计.md)
 
 | 操作 | 云访问与并发 |
 | --- | --- |

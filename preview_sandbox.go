@@ -384,6 +384,12 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		}
 		row, e := sandboxRecord(m, expected, team, conn)
 		if e != nil {
+			// A validated instance ID can still be returned with an invalid data
+			// connection. Keep the reported source to check whether it can be recorded.
+			var invalid *ContractError
+			if action == "CreateSandbox" && errors.As(e, &invalid) && invalid.SandboxID != "" {
+				r.Body = map[string]any{"sandbox": map[string]any{"templateId": m["templateID"]}}
+			}
 			return r, e
 		}
 		r.Body = map[string]any{"sandbox": row}

@@ -105,6 +105,10 @@ func TestHostedTemplateProfiles(t *testing.T) {
 	if e != nil || again.Template.TemplateID != defaultID {
 		t.Fatalf("different create receipt: %v", e)
 	}
+	op, err := reader.Template.GetOperation(ctx, sandbox.GetTemplateOperationRequest{TeamID: team, ClientToken: run})
+	if err != nil || len(op.Members) == 0 || op.Members[0].TemplateID != defaultID || op.Members[0].Error != nil {
+		t.Fatal("default size in the completed operation", err)
+	}
 	wait := time.Now().Add(5 * time.Minute)
 	for {
 		v, e := reader.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: team, TemplateID: defaultID})

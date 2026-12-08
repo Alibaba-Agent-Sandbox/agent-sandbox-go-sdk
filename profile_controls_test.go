@@ -24,6 +24,7 @@ type profileHTTPTestStore struct {
 	mu        sync.Mutex
 	revisions map[string]int64
 	rows      map[string][]byte
+	failWrite func([]byte) bool
 }
 
 func (s *profileHTTPTestStore) Read(_ context.Context, key string) (int64, []byte, error) {
@@ -34,6 +35,9 @@ func (s *profileHTTPTestStore) Read(_ context.Context, key string) (int64, []byt
 func (s *profileHTTPTestStore) CompareAndSwap(_ context.Context, key string, revision int64, row []byte) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failWrite != nil && s.failWrite(row) {
+		return false, errors.New("injected store write failure")
+	}
 	if s.revisions[key] != revision {
 		return false, nil
 	}
@@ -53,6 +57,7 @@ type templateHTTPFixture struct {
 	unknownCreateName    string
 	loseDelete           string
 	listCalls            int
+	sandboxReply         func(map[string]any)
 }
 
 func newTemplateHTTPFixture(t *testing.T) *templateHTTPFixture {
@@ -181,6 +186,10 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 		case r.Method == "POST" && r.URL.Path == "/sandboxes":
 			template := stringField(body, "templateID")
 			f.selected = append(f.selected, template)
+			if status := f.fail["create sandbox"]; status != 0 {
+				f.rejected(w, status)
+				return
+			}
 			if body["cpu"] != nil || body["memorySize"] != nil {
 				f.t.Error("SDK selector reached cloud")
 			}
@@ -190,6 +199,9 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			sid := fmt.Sprintf("instance-%d", len(f.selected))
 			row := map[string]any{"sandboxID": sid, "templateID": name, "teamID": "scope", "envdVersion": "0.6.1", "envdAccessToken": "fixture", "domain": "cn-test.e2b.fc.aliyuncs.com", "state": "running"}
+			if f.sandboxReply != nil {
+				f.sandboxReply(row)
+			}
 			f.sandboxes[sid] = row
 			f.write(w, 201, row)
 		case r.URL.Path == "/v2/sandboxes":
@@ -324,8 +336,12 @@ func TestProfileHTTPLifecycle(t *testing.T) {
 	f.fail["delete template-3"] = 400
 	_, err = c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: "template-4"})
 	var partial *TemplateOperationIncomplete
-	if !errors.As(err, &partial) || len(partial.Members) != 4 || partial.Members[0].OperationState != "pending" || partial.Members[1].OperationState != "done" || partial.Members[2].Error["code"] != "InvalidSize" || partial.Members[3].OperationState != "done" || len(f.templates) != 2 {
+	if !errors.As(err, &partial) || len(partial.Members) != 4 || partial.Members[0].OperationState != "pending" || partial.Members[1].OperationState != "done" || partial.Members[3].OperationState != "done" || len(f.templates) != 2 {
 		t.Fatal(err, partial, f.templates)
+	}
+	memberErr := partial.Members[2].Error
+	if memberErr == nil || pointerValue(memberErr.Code) != "InvalidSize" || pointerValue(memberErr.RequestID) != "rejection" || partial.TemplateID != "" {
+		t.Fatal("consolidated failure must keep individual diagnostics", partial, memberErr)
 	}
 	info, err = fresh.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: "template-2"})
 	if err != nil || info.Template.Management.State != "deleting" || info.Template.Profiles[1].OperationState != "done" {
@@ -371,7 +387,7 @@ func TestProfileHTTPRejectedCreateAndCancel(t *testing.T) {
 				t.Fatal("partial creation published", page, err)
 			}
 			op, err := fresh.Template.GetOperation(ctx, GetTemplateOperationRequest{TeamID: "scope", ClientToken: "one-call"})
-			if err != nil || op.OperationID != partial.OperationID || op.TemplateID != "template-1" {
+			if err != nil || op.OperationID != partial.OperationID || op.Members[0].TemplateID != "template-1" {
 				t.Fatal(op, err)
 			}
 			delete(f.fail, "create abx_reports_4_8192")
@@ -466,7 +482,7 @@ func TestProfileMissingDeleteReceiptNeverBecomesSuccess(t *testing.T) {
 	f.loseDelete = "template-2"
 	_, err := c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: "template-1"})
 	var pending *TemplateOperationIncomplete
-	if !errors.As(err, &pending) || pending.Members[1].OperationState != "unknown" || f.templates["template-2"] != nil {
+	if !errors.As(err, &pending) || pending.TemplateID != "template-2" || pending.Members[1].OperationState != "unknown" || f.templates["template-2"] != nil {
 		t.Fatal(err, pending)
 	}
 	info, err := c.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: "template-2"})
@@ -544,5 +560,100 @@ func TestProfileDefaultCPUUsesExactSharedInteger(t *testing.T) {
 	}
 	if got := fmt.Sprint(obj(family.CreateRequest["runtimeConfig"])["cpu"]); got != "134217728" || family.Members[0].CloudName != "abx_reports_134217728_2048_d" {
 		t.Fatalf("CPU=%s default=%s", got, family.Members[0].CloudName)
+	}
+}
+
+func TestProfileErrorFieldsPreserveMissingEmptyAndTypes(t *testing.T) {
+	for _, test := range []struct {
+		body   map[string]any
+		header http.Header
+		want   string
+	}{
+		{nil, nil, "null"},
+		{map[string]any{"code": 403, "requestId": nil}, http.Header{"X-Acs-Request-Id": {"ignored"}}, "null"},
+		{map[string]any{"code": ""}, nil, `{"code":""}`},
+		{map[string]any{"requestId": ""}, nil, `{"request_id":""}`},
+		{map[string]any{"Code": "Denied"}, http.Header{"X-Request-Id": {"trace"}}, `{"code":"Denied","request_id":"trace"}`},
+	} {
+		detail := controlErrorFields(test.body, test.header)
+		b, err := json.Marshal(memberView(profileMember{Error: detail}).Error)
+		if err != nil || string(b) != test.want {
+			t.Fatalf("error fields = %s, want %s: %v", b, test.want, err)
+		}
+	}
+}
+
+func TestProfileOperationRejectsBlankSelectorsBeforeRead(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client(f.store)
+	for _, request := range []GetTemplateOperationRequest{
+		{TeamID: "scope", OperationID: "  "},
+		{TeamID: "scope", ClientToken: "\t"},
+		{TeamID: "scope", OperationID: " ", ClientToken: "real"},
+		{TeamID: " ", OperationID: "op"},
+	} {
+		if _, err := c.Template.GetOperation(context.Background(), request); err == nil || f.listCalls != 0 {
+			t.Fatalf("request %+v reached the service: %v", request, err)
+		}
+	}
+}
+
+func TestProfileCreateLostStoreWriteReportsAcceptedPhysicalID(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client(f.store)
+	f.store.failWrite = func(row []byte) bool { return bytes.Contains(row, []byte(`"template_id":"template-2"`)) }
+	_, err := c.Template.Create(context.Background(), profileCreateRequest())
+	var pending *TemplateOperationIncomplete
+	if !errors.As(err, &pending) || pending.TemplateID != "template-2" || pending.Members[1].TemplateID != pending.TemplateID || pending.Members[1].OperationState != "unknown" || len(f.writes) != 2 {
+		t.Fatal("accepted ID was lost on a failed progress write", pending, err)
+	}
+}
+
+func TestProfileLaunchErrorsKeepSelectedPhysicalID(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		alter         func(map[string]any)
+		status        int
+		failStore     bool
+		wantSandboxID string
+		wantPartial   bool
+		wantOrigin    bool
+	}{
+		{"source write failure", nil, 0, true, "instance-1", true, false},
+		{"contradictory source", func(row map[string]any) { row["templateID"] = "other" }, 0, false, "instance-1", true, false},
+		{"missing create response", nil, 503, false, "", true, false},
+		{"known rejection", nil, 400, false, "", false, false},
+		{"data connection failed", func(row map[string]any) { delete(row, "envdVersion") }, 0, false, "instance-1", false, true},
+		{"data connection and source write failed", func(row map[string]any) { delete(row, "envdVersion") }, 0, true, "instance-1", true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newTemplateHTTPFixture(t)
+			c := f.client(f.store)
+			f.create(c)
+			f.sandboxReply, f.fail["create sandbox"] = test.alter, test.status
+			if test.failStore {
+				f.store.failWrite = func([]byte) bool { return true }
+			}
+			ctx := context.Background()
+			_, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("template-1"), CPU: Ptr(float32(4))})
+			var p *TemplateOperationIncomplete
+			if err == nil || errors.As(err, &p) != test.wantPartial || len(f.selected) != 1 {
+				t.Fatalf("got %v, partial=%+v, submissions=%d", err, p, len(f.selected))
+			}
+			if p != nil {
+				if p.SandboxID != test.wantSandboxID || p.TemplateID != "template-3" {
+					t.Fatalf("got instance %q physical template %q", p.SandboxID, p.TemplateID)
+				}
+			} else if test.wantSandboxID != "" {
+				var malformed *ContractError
+				if !errors.As(err, &malformed) || malformed.SandboxID != test.wantSandboxID {
+					t.Fatal("missing original connection error with instance ID", err)
+				}
+			}
+			source, err := c.registry("scope").Instance(ctx, "instance-1")
+			if err != nil || (source != nil) != test.wantOrigin || source != nil && source.PhysicalID != "template-3" {
+				t.Fatal(source, err)
+			}
+		})
 	}
 }

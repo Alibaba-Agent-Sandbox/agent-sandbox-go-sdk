@@ -26,6 +26,7 @@ type TemplateOperationIncomplete struct {
 	OperationID string
 	ClientToken string
 	SandboxID   string
+	TemplateID  string // Physical ID of the affected size, when known for this failure.
 	Members     []TemplateProfile
 	Cause       error
 }
@@ -65,7 +66,17 @@ func (c *Client) guardUncertainProfile(ctx context.Context, team, id, name strin
 	return nil
 }
 func memberView(m profileMember) TemplateProfile {
-	return TemplateProfile{TemplateSize: TemplateSize{float32(m.CPU), int32(m.MemorySize)}, TemplateID: m.TemplateID, OperationState: m.OperationState, Error: maps.Clone(m.Error)}
+	p := TemplateProfile{TemplateSize: TemplateSize{float32(m.CPU), int32(m.MemorySize)}, TemplateID: m.TemplateID, OperationState: m.OperationState}
+	if len(m.Error) != 0 {
+		p.Error = &TemplateProfileError{}
+		if v, ok := m.Error["code"]; ok {
+			p.Error.Code = &v
+		}
+		if v, ok := m.Error["request_id"]; ok {
+			p.Error.RequestID = &v
+		}
+	}
+	return p
 }
 func profileViews(f *profileFamily) []TemplateProfile {
 	out := make([]TemplateProfile, len(f.Members))
@@ -317,13 +328,6 @@ func definiteProfileRejection(err error) bool {
 	var unsupported *UnsupportedError
 	return errors.As(err, &input) && input.Direction == "request" || errors.As(err, &unsupported)
 }
-func errorDetail(err error) map[string]string {
-	var api *APIError
-	if errors.As(err, &api) {
-		return map[string]string{"code": api.Code, "request_id": api.RequestID}
-	}
-	return nil
-}
 func successDetail(r wireResponse) map[string]string {
 	out := map[string]string{"http_status": strconv.Itoa(r.Metadata.StatusCode)}
 	for wire, k := range map[string]string{"code": "code", "message": "message", "requestId": "request_id"} {
@@ -435,13 +439,14 @@ func (c *Client) runTemplateOperation(ctx context.Context, team string, reg prof
 		} else {
 			outcome = "unknown"
 		}
-		detail := errorDetail(problem)
+		detail := r.errorFields
 		if problem == nil {
 			detail = successDetail(r)
 		}
 		next, saveErr := reg.Finish(ctx, f.ID, f.OperationID, i, outcome, id, detail)
 		if saveErr != nil {
 			e := partial(f, errors.Join(problem, saveErr))
+			e.TemplateID = id
 			e.Members[i].TemplateID = id
 			e.Members[i].OperationState = "unknown"
 			return wireResponse{}, e
@@ -451,7 +456,9 @@ func (c *Client) runTemplateOperation(ctx context.Context, team string, reg prof
 			first = errors.Join(first, problem)
 			var api *APIError
 			if outcome == "unknown" || i == 0 || errors.As(problem, &api) && (api.StatusCode == 401 || api.StatusCode == 403 || api.StatusCode == 429) {
-				break
+				e := partial(f, first)
+				e.TemplateID = id
+				return wireResponse{}, e
 			}
 		}
 	}
@@ -564,18 +571,19 @@ type GetTemplateOperationRequest struct{ TeamID, OperationID, ClientToken string
 type TemplateOperation struct {
 	TemplateManagement
 	ClientToken    string
-	TemplateID     string
 	Members        []TemplateProfile
 	client         *Client
 	team, familyID string
 }
 
 func (s TemplateService) GetOperation(ctx context.Context, req GetTemplateOperationRequest) (*TemplateOperation, error) {
+	both := req.OperationID != "" && req.ClientToken != ""
+	neither := strings.TrimSpace(req.OperationID) == "" && strings.TrimSpace(req.ClientToken) == ""
+	if strings.TrimSpace(req.TeamID) == "" || both || neither {
+		return nil, errors.New("sandbox: provide TeamID and one of OperationID or ClientToken")
+	}
 	if s.c.profileStore == nil {
 		return nil, &UnsupportedError{"GetOperation", "a shared cloud TemplateProfileStore is required"}
-	}
-	if (req.OperationID == "") == (req.ClientToken == "") || strings.TrimSpace(req.TeamID) == "" {
-		return nil, errors.New("sandbox: provide TeamID and one of OperationID or ClientToken")
 	}
 	if err := s.c.authorizeProfileRead(ctx, req.TeamID); err != nil {
 		return nil, err
@@ -588,7 +596,7 @@ func (s TemplateService) GetOperation(ctx context.Context, req GetTemplateOperat
 	if f == nil {
 		return nil, errors.New("sandbox: no matching template operation")
 	}
-	return &TemplateOperation{TemplateManagement: TemplateManagement{f.State, f.OperationID}, ClientToken: f.Token, TemplateID: f.DefaultID, Members: profileViews(f), client: s.c, team: req.TeamID, familyID: f.ID}, nil
+	return &TemplateOperation{TemplateManagement: TemplateManagement{f.State, f.OperationID}, ClientToken: f.Token, Members: profileViews(f), client: s.c, team: req.TeamID, familyID: f.ID}, nil
 }
 
 // TemplateOperationResult is the reply from the original create, update or

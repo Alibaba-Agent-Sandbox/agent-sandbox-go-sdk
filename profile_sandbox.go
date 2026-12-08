@@ -98,36 +98,36 @@ func (c *Client) launchWithProfile(ctx context.Context, p controlRequest) (wireR
 		return nil
 	}
 	r, err := p.physical(ctx, c)
+	partialLaunch := func(sandboxID string, problem error) (wireResponse, error) {
+		e := partial(family, problem)
+		e.SandboxID, e.TemplateID = sandboxID, choice.TemplateID
+		return r, e
+	}
 	if err != nil {
 		if !submitted {
 			return r, err
 		}
 		var malformed *ContractError
 		if errors.As(err, &malformed) && malformed.SandboxID != "" {
-			var saveErr error
 			if row := obj(r.Body["sandbox"]); row != nil && sourceConsistent(row, expectedSource(family, choice.TemplateID)) {
-				saveErr = reg.RecordInstance(ctx, family.ID, choice.TemplateID, malformed.SandboxID)
+				if saveErr := reg.RecordInstance(ctx, family.ID, choice.TemplateID, malformed.SandboxID); saveErr != nil {
+					return partialLaunch(malformed.SandboxID, errors.Join(err, saveErr))
+				}
 			}
-			incomplete := partial(family, errors.Join(err, saveErr))
-			incomplete.SandboxID = malformed.SandboxID
-			return r, incomplete
+			return r, err
 		}
 		if definiteProfileRejection(err) {
 			return r, err
 		}
-		return r, partial(family, err)
+		return partialLaunch("", err)
 	}
 	row := obj(r.Body["sandbox"])
 	sandboxID := stringField(row, "sandboxId")
 	if !sourceConsistent(row, expectedSource(family, choice.TemplateID)) {
-		incomplete := partial(family, errors.New("sandbox: returned template differs from the selected template"))
-		incomplete.SandboxID = sandboxID
-		return r, incomplete
+		return partialLaunch(sandboxID, errors.New("sandbox: returned template differs from the selected template"))
 	}
 	if err := reg.RecordInstance(ctx, family.ID, choice.TemplateID, sandboxID); err != nil {
-		incomplete := partial(family, err)
-		incomplete.SandboxID = sandboxID
-		return r, incomplete
+		return partialLaunch(sandboxID, err)
 	}
 	row["templateId"], row["templateName"] = family.DefaultID, family.Name
 	return r, nil

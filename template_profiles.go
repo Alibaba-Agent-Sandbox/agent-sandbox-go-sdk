@@ -30,7 +30,13 @@ type TemplateProfile struct {
 	TemplateID     string                    `json:"template_id"`
 	Status         *PublicTemplateStatusInfo `json:"status,omitempty"`
 	OperationState string                    `json:"operation_state,omitempty"`
-	Error          map[string]string         `json:"error,omitempty"`
+	Error          *TemplateProfileError     `json:"error,omitempty"`
+}
+
+// TemplateProfileError contains the fields returned for a failed physical operation.
+type TemplateProfileError struct {
+	Code      *string `json:"code,omitempty"`
+	RequestID *string `json:"request_id,omitempty"`
 }
 
 func (s TemplateSize) String() string {

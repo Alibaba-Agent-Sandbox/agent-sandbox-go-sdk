@@ -586,7 +586,9 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 | `Template.Profiles[].Status.Reason.Step` | `*string` | 多规格模板 | 服务返回的构建步骤，Reason 可能为空 |
 | `Template.Profiles[].Status.Reason.Message` | `*string` | 多规格模板 | 服务返回的原因，可能缺省 |
 | `Template.Profiles[].OperationState` | `string` | 多规格模板 | pending、in_flight、done、failed 或 unknown |
-| `Template.Profiles[].Error` | `map[string]string` | 多规格模板 | 失败项可有 code、request_id |
+| `Template.Profiles[].Error` | `*TemplateProfileError` | 多规格模板 | 服务返回的该档错误，可为空 |
+| `Template.Profiles[].Error.Code` | `*string` | 多规格模板 | 服务返回的错误码，可能缺省 |
+| `Template.Profiles[].Error.RequestID` | `*string` | 多规格模板 | 失败请求的 ID，可能缺省 |
 
 ### Template.Update
 
@@ -702,8 +704,7 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
 | `OperationID` | `string` | 当前操作 ID |
 | `ClientToken` | `string` | 创建标识 |
 | `State` | `string` | creating、active、updating、deleting、deleted、cancelling 或 cancelled |
-| `TemplateID` | `string` | 默认档 ID，尚未取得时为空 |
-| `Members` | `[]TemplateProfile` | 各规格及操作进度；构建状态用 Template.GetInfo 查询 |
+| `Members` | `[]TemplateProfile` | 各档及操作进度。第一项是默认档，可从 Members[0].TemplateID 读取其 ID |
 
 `op.Resume(ctx)` 续办原操作，返回 `sandbox.TemplateOperationResult` 和 `error`。具体结果是 `*sandbox.TemplateCreateResult`、`*sandbox.TemplateUpdateResult` 或 `*sandbox.OperationSuccessResult`。`op.Cancel(ctx)` 取消尚未完成的创建，返回 `*sandbox.OperationSuccessResult` 和 `error`。取消时若没有需要删除的档，成功结果为 nil。
 
