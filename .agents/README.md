@@ -7,3 +7,4 @@ The Go SDK maintainers own these records. Keep one Chinese or English design per
 - [Go module and real hosted-service verification](evidence/verify/2026-12-08-go-sdk.md)
 
 - [Target control contract and regional service check](evidence/verify/2026-12-08-go-target.md)
+- [Installed target module and migration table](evidence/verify/2026-12-08-go-module-target.md)
