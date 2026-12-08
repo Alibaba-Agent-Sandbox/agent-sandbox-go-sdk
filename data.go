@@ -1,0 +1,323 @@
+package sandbox
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
+)
+
+// ErrDataUnavailable means the instance receipt has insufficient information for this operation.
+var ErrDataUnavailable = errors.New("sandbox data connection is unavailable")
+
+// EnvdVersionError reports an option that requires a newer instance runtime.
+type EnvdVersionError struct{ Option, Required, Actual string }
+
+func (e *EnvdVersionError) Error() string {
+	return fmt.Sprintf("%s requires envd %s or later (instance reports %s)", e.Option, e.Required, e.Actual)
+}
+
+// EnvdHTTPError reports an HTTP response from the instance's file or health endpoint.
+type EnvdHTTPError struct {
+	StatusCode int
+	Operation  string
+}
+
+func (e *EnvdHTTPError) Error() string {
+	return fmt.Sprintf("envd %s returned HTTP %d", e.Operation, e.StatusCode)
+}
+
+// Runtime provides the data operations on one sandbox. Contexts belong to individual calls.
+type Runtime struct {
+	Commands                                                               *Commands
+	Files                                                                  *Files
+	PTY                                                                    *PTY
+	http                                                                   *http.Client
+	instanceID, domain, version, origin, directOrigin, token, trafficToken string
+}
+
+// Isolate long-lived output from unary requests. Some public gateways stall a
+// second HTTP/2 request behind a live command. The HTTP/1.1 pool is shared by
+// default clients; explicitly configured transports retain their own policy.
+var defaultStreamTransport = sync.OnceValue(func() http.RoundTripper {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return http.DefaultTransport
+	}
+	return http1StreamPool(base)
+})
+
+func http1StreamPool(base *http.Transport) *http.Transport {
+	stream := base.Clone()
+	// Clone may copy an already initialized HTTP/2 ALPN list from the base.
+	if stream.TLSClientConfig == nil {
+		stream.TLSClientConfig = &tls.Config{}
+	}
+	stream.TLSClientConfig.NextProtos = []string{"http/1.1"}
+	stream.ForceAttemptHTTP2 = false
+	stream.Protocols = new(http.Protocols)
+	stream.Protocols.SetHTTP1(true)
+	return stream
+}
+
+func newRuntime(client *http.Client, id, domain, version, origin, token, trafficToken string) *Runtime {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	// Tokens and routing headers are valid only at this instance's original address.
+	hc := &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	r := &Runtime{http: hc, instanceID: id, domain: domain, version: version, origin: strings.TrimRight(origin, "/"), token: token, trafficToken: trafficToken}
+	if domain != "" {
+		r.directOrigin = "https://49983-" + id + "." + domain
+	}
+	streamHTTP := *hc
+	if streamHTTP.Transport == nil {
+		streamHTTP.Transport = defaultStreamTransport()
+	}
+	r.Commands = &Commands{r: r, rpc: envd.NewProcess(hc, &streamHTTP, r.origin)}
+	r.Files = &Files{r: r, rpc: envd.NewFilesystem(hc, &streamHTTP, r.origin)}
+	r.PTY = &PTY{commands: r.Commands}
+	return r
+}
+
+func (r *Runtime) String() string   { return "Runtime(" + r.instanceID + ")" }
+func (r *Runtime) GoString() string { return r.String() }
+
+func (r *Runtime) available() error {
+	if r == nil || r.origin == "" || r.token == "" || r.version == "" {
+		return ErrDataUnavailable
+	}
+	if _, _, ok := envdVersionParts(r.version); !ok {
+		return fmt.Errorf("%w: unrecognized envd version", ErrDataUnavailable)
+	}
+	return nil
+}
+
+var envdSuffix = regexp.MustCompile(`^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$`)
+
+// The provider checks build aliases before binding. A prerelease precedes its final version.
+func envdVersionParts(v string) ([3]int, bool, bool) {
+	var numbers [3]int
+	var build string
+	var hasBuild bool
+	v, build, hasBuild = strings.Cut(v, "+")
+	if hasBuild && !envdSuffix.MatchString(build) {
+		return numbers, false, false
+	}
+	base, suffix, pre := strings.Cut(v, "-")
+	if pre {
+		if !envdSuffix.MatchString(suffix) {
+			return numbers, false, false
+		}
+		for _, part := range strings.Split(suffix, ".") {
+			if len(part) > 1 && part[0] == '0' && strings.Trim(part, "0123456789") == "" {
+				return numbers, false, false
+			}
+		}
+	}
+	parts := strings.Split(base, ".")
+	if len(parts) != 3 || (pre && suffix == "") {
+		return numbers, false, false
+	}
+	for i, p := range parts {
+		if p == "" || (len(p) > 1 && p[0] == '0') {
+			return numbers, false, false
+		}
+		for _, c := range p {
+			if c < '0' || c > '9' {
+				return numbers, false, false
+			}
+		}
+		n, err := strconv.ParseUint(p, 10, 31)
+		if err != nil {
+			return numbers, false, false
+		}
+		numbers[i] = int(n)
+	}
+	return numbers, pre, true
+}
+
+func (r *Runtime) supports(required string) bool {
+	got, pre, ok := envdVersionParts(r.version)
+	if !ok {
+		return false
+	}
+	need, _, _ := envdVersionParts(required)
+	for i := range got {
+		if got[i] != need[i] {
+			return got[i] > need[i]
+		}
+	}
+	return !pre
+}
+func (r *Runtime) require(option, version string) error {
+	if err := r.available(); err != nil {
+		return err
+	}
+	if !r.supports(version) {
+		return &EnvdVersionError{option, version, r.version}
+	}
+	return nil
+}
+func (r *Runtime) userOrDefault(user string) string {
+	if user == "" && !r.supports("0.4.0") {
+		return "user"
+	}
+	return user
+}
+func (r *Runtime) headers(h http.Header) {
+	h.Set("X-Access-Token", r.token)
+	h.Set("E2b-Sandbox-Id", r.instanceID)
+	h.Set("E2b-Sandbox-Port", "49983")
+}
+func dataRequest[T any](r *Runtime, msg *T, user string, asUser, keepAlive bool) *connect.Request[T] {
+	req := connect.NewRequest(msg)
+	r.headers(req.Header())
+	req.Header().Set("Accept-Encoding", "identity")
+	if asUser {
+		if name := r.userOrDefault(user); name != "" {
+			req.Header().Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(name+":")))
+		}
+	}
+	if keepAlive {
+		req.Header().Set("Keepalive-Ping-Interval", "50")
+	}
+	return req
+}
+
+// IsRunning checks the envd health endpoint. A 502 indicates an unavailable instance.
+func (r *Runtime) IsRunning(ctx context.Context) (bool, error) {
+	if err := r.available(); err != nil {
+		return false, err
+	}
+	ctx, cancel := envd.RequestContext(ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.origin+"/health", nil)
+	if err != nil {
+		return false, err
+	}
+	r.headers(req.Header)
+	resp, err := r.http.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusBadGateway {
+		return false, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return false, &EnvdHTTPError{resp.StatusCode, "health"}
+	}
+	return true, nil
+}
+
+// SandboxDomain returns the domain reported by the instance's control response.
+func (s *Sandbox) SandboxDomain() string { return pointerValue(s.Result.Sandbox.Domain) }
+
+// EnvdAPIURL returns the endpoint used for instance file and process calls.
+func (r *Runtime) EnvdAPIURL() (string, error) {
+	if r == nil || r.origin == "" {
+		return "", ErrDataUnavailable
+	}
+	return r.origin, nil
+}
+
+// EnvdDirectURL returns the endpoint used to construct signed file links.
+func (r *Runtime) EnvdDirectURL() (string, error) {
+	if r == nil || r.directOrigin == "" {
+		return "", ErrDataUnavailable
+	}
+	return r.directOrigin, nil
+}
+
+// GetHost formats the public hostname for a port of this instance.
+func (r *Runtime) GetHost(port int) (string, error) {
+	if r == nil || r.domain == "" || r.instanceID == "" {
+		return "", ErrDataUnavailable
+	}
+	return fmt.Sprintf("%d-%s.%s", port, r.instanceID, r.domain), nil
+}
+
+// TrafficAccessToken returns the token for a protected application port's e2b-traffic-access-token header.
+func (r *Runtime) TrafficAccessToken() string { return r.trafficToken }
+
+// FileURLOptions selects a sandbox user and optional signature lifetime in seconds.
+type FileURLOptions struct {
+	User                       string
+	SignatureExpirationSeconds *int64
+}
+
+// UploadURL signs a file upload. The protected gateway may also require the instance's X-Access-Token.
+func (r *Runtime) UploadURL(path string, options *FileURLOptions) (string, error) {
+	return r.fileURL(path, "write", options)
+}
+
+// DownloadURL signs a file download.
+func (r *Runtime) DownloadURL(path string, options *FileURLOptions) (string, error) {
+	return r.fileURL(path, "read", options)
+}
+func (r *Runtime) fileURL(path, op string, options *FileURLOptions) (string, error) {
+	if err := r.available(); err != nil {
+		return "", err
+	}
+	if options == nil {
+		options = &FileURLOptions{}
+	}
+	user := r.userOrDefault(options.User)
+	q := url.Values{}
+	if path != "" {
+		q.Set("path", path)
+	}
+	if user != "" {
+		q.Set("username", user)
+	}
+	msg := strings.Join([]string{path, op, user, r.token}, ":")
+	if expiry := options.SignatureExpirationSeconds; expiry != nil {
+		value := strconv.FormatInt(time.Now().Unix()+*expiry, 10)
+		msg += ":" + value
+		q.Set("signature_expiration", value)
+	}
+	digest := sha256.Sum256([]byte(msg))
+	q.Set("signature", "v1_"+base64.RawStdEncoding.EncodeToString(digest[:]))
+	if r.directOrigin == "" {
+		return "", ErrDataUnavailable
+	}
+	return r.directOrigin + "/files?" + strings.ReplaceAll(q.Encode(), "+", "%20"), nil
+}
+
+// The first event and individual streaming reads have separate limits from the
+// overall context. Stopping this timer never cancels a successfully opened stream.
+func waitForIO[T any](limit *time.Duration, cancel context.CancelFunc, read func() (T, error)) (T, error) {
+	duration := time.Minute
+	if limit != nil {
+		duration = *limit
+	}
+	if duration < 0 {
+		var zero T
+		return zero, errors.New("a negative I/O timeout is invalid")
+	}
+	if duration == 0 {
+		return read()
+	}
+	done := make(chan struct{})
+	timer := time.AfterFunc(duration, func() { cancel(); close(done) })
+	value, err := read()
+	if !timer.Stop() {
+		<-done
+		return value, context.DeadlineExceeded
+	}
+	return value, err
+}

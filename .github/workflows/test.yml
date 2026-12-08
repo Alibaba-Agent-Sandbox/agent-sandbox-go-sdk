@@ -1,0 +1,24 @@
+name: Go SDK
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: ['1.25.x', 'stable']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go mod verify
+      - run: python3 scripts/generate_controls.py && git diff --exit-code
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Check Go runtime dependencies
+        run: |
+          go list -deps -test ./... > "$RUNNER_TEMP/sdk-dependencies"
+          if grep -Ei '^github.com/(e2b-dev/|aliyun-fc/e2b-)' "$RUNNER_TEMP/sdk-dependencies"; then exit 1; fi

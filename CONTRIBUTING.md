@@ -1,0 +1,18 @@
+# Contributing
+
+Start from the public method that a Go application calls. Changes to a method should include its Go signature, the request or response field it affects, an example when usage changes, and a test for the observable behavior. Read the repository's [contributor instructions](AGENTS.md).
+
+Run these commands with Go 1.25 or newer. The generation check also uses Python 3 and gofmt during development.
+
+```sh
+go mod verify
+python3 scripts/generate_controls.py
+git diff --exit-code
+go test ./...
+go test -race ./...
+go vet ./...
+```
+
+The default tests use local protocol fixtures. Set `SANDBOX_GO_LIVE=1` and `SANDBOX_ENDPOINT` to run the read-only regional probe with a RAM identity. Set `SANDBOX_TEAM_ID` for reads inside a Team. Run `go test -count=1 -run '^TestLiveTarget' -v` and preserve service rejections separately from positive results. To run the 25 data methods on a real instance, set `SANDBOX_TEMPLATE_ID` to a ready template and run `go test -count=1 -run '^TestLiveEnvd$' -v`. The test creates and releases one instance. For the same exercise from within the region, also set `SANDBOX_GO_LIVE_REGION=1` and point `SANDBOX_GO_LINUX_TEST_BINARY` to the Linux/amd64 test binary, then run `TestLiveEnvdRegional`. See the [verification record](.agents/evidence/verify/2026-12-08-go-target.md). Keep credentials and private identifiers out of logs, fixtures and issues.
+
+Use a topic branch and a Conventional Commit. Describe the user-visible change, applicable SDK version, checks run and significant limitations in the pull request. Preserve notices under the project's [Apache-2.0 license](LICENSE).

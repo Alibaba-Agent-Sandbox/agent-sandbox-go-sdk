@@ -1,0 +1,66 @@
+[
+  {
+    "name": "single",
+    "url": "https://example.invalid/pop/2026-12-15/teams/t%2Fx%20%2B%3F%E6%B1%89/sandboxes?nextToken=a%20%2B%2F%3D%25~%2A%E6%B1%89",
+    "headers": {
+      "host": "example.invalid",
+      "x-acs-action": "ListSandboxes",
+      "x-acs-version": "2026-12-15",
+      "x-acs-date": "2026-12-08T01:02:03Z",
+      "x-acs-signature-nonce": "fixed-nonce",
+      "x-acs-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "x-acs-accesskey-id": "test-id",
+      "x-acs-security-token": "test-sts",
+      "authorization": "ACS3-HMAC-SHA256 Credential=test-id,SignedHeaders=host;x-acs-accesskey-id;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-security-token;x-acs-signature-nonce;x-acs-version,Signature=6e3d9babadf3181d2419227cb51a90441189aa96fa921b0b720f005aa9aa9bc3"
+    }
+  },
+  {
+    "name": "repeated",
+    "url": "https://example.invalid/pop/2026-12-15/teams/t%2Fx%20%2B%3F%E6%B1%89/sandboxes?maxResults=7&state=running&state=paused",
+    "headers": {
+      "host": "example.invalid",
+      "x-acs-action": "ListSandboxes",
+      "x-acs-version": "2026-12-15",
+      "x-acs-date": "2026-12-08T01:02:03Z",
+      "x-acs-signature-nonce": "fixed-nonce",
+      "x-acs-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "x-acs-accesskey-id": "test-id",
+      "x-acs-security-token": "test-sts",
+      "authorization": "ACS3-HMAC-SHA256 Credential=test-id,SignedHeaders=host;x-acs-accesskey-id;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-security-token;x-acs-signature-nonce;x-acs-version,Signature=d934cfe1d2e470c04080f55a35938d3d4ba822120df39a78d8496543267c47b0"
+    }
+  },
+  {
+    "name": "single-header",
+    "url": "https://example.invalid/pop/2026-12-15/teams/t%2Fx%20%2B%3F%E6%B1%89/sandboxes?nextToken=a%20%2B%2F%3D%25~%2A%E6%B1%89",
+    "headers": {
+      "host": "example.invalid",
+      "x-acs-action": "ListSandboxes",
+      "x-acs-version": "2026-12-15",
+      "accept": "application/json",
+      "x-example-trace": "fixture",
+      "x-acs-date": "2026-12-08T01:02:03Z",
+      "x-acs-signature-nonce": "fixed-nonce",
+      "x-acs-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "x-acs-accesskey-id": "test-id",
+      "x-acs-security-token": "test-sts",
+      "authorization": "ACS3-HMAC-SHA256 Credential=test-id,SignedHeaders=accept;host;x-acs-accesskey-id;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-security-token;x-acs-signature-nonce;x-acs-version;x-example-trace,Signature=35f1dff9c694d24b4cbc4bc7a31d976ac0a1218aeb7833250787a361ba7334d3"
+    }
+  },
+  {
+    "name": "repeated-header",
+    "url": "https://example.invalid/pop/2026-12-15/teams/t%2Fx%20%2B%3F%E6%B1%89/sandboxes?maxResults=7&state=running&state=paused",
+    "headers": {
+      "host": "example.invalid",
+      "x-acs-action": "ListSandboxes",
+      "x-acs-version": "2026-12-15",
+      "accept": "application/json",
+      "x-example-trace": "fixture",
+      "x-acs-date": "2026-12-08T01:02:03Z",
+      "x-acs-signature-nonce": "fixed-nonce",
+      "x-acs-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "x-acs-accesskey-id": "test-id",
+      "x-acs-security-token": "test-sts",
+      "authorization": "ACS3-HMAC-SHA256 Credential=test-id,SignedHeaders=accept;host;x-acs-accesskey-id;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-security-token;x-acs-signature-nonce;x-acs-version;x-example-trace,Signature=53d6fb9d5c8b2a680e7c6075de5262e6479c30acad0f9fe9735ef9c86f78c5bd"
+    }
+  }
+]

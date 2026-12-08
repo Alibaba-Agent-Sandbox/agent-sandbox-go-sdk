@@ -1,0 +1,616 @@
+package sandbox
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
+	fs "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd/filesystem"
+	"golang.org/x/text/encoding/ianaindex"
+	"golang.org/x/text/encoding/unicode"
+)
+
+// Files accesses files in the remote sandbox. Paths are interpreted by envd.
+type Files struct {
+	r   *Runtime
+	rpc *envd.Filesystem
+}
+
+// ReadOptions controls the user and compression of a remote download.
+type ReadOptions struct {
+	User              string
+	Gzip              bool
+	StreamIdleTimeout *time.Duration
+}
+
+// WriteOptions controls upload encoding. OctetStream defaults to true for readers on envd 0.5.7+.
+type WriteOptions struct {
+	User        string
+	OctetStream *bool
+	Gzip        bool
+	Metadata    map[string]string
+}
+
+// FileOptions sets the sandbox user for a filesystem operation.
+type FileOptions struct{ User string }
+
+// ListOptions configures a directory listing. Depth defaults to one.
+type ListOptions struct {
+	User  string
+	Depth Optional[uint32]
+}
+
+// WatchOptions selects the directory events reported by envd.
+type WatchOptions struct {
+	User                                        string
+	Recursive, IncludeEntry, AllowNetworkMounts bool
+}
+
+// WriteEntry pairs a remote path with string, []byte or io.Reader content.
+type WriteEntry struct {
+	Path string
+	Data any
+}
+
+// FileType is an envd file, directory, or symbolic link.
+type FileType string
+
+const (
+	FileRegular   FileType = "file"
+	FileDirectory FileType = "dir"
+	FileSymlink   FileType = "symlink"
+)
+
+// WriteInfo is one upload receipt. The service can omit Type and Metadata.
+type WriteInfo struct {
+	Name     string            `json:"name"`
+	Path     string            `json:"path"`
+	Type     *FileType         `json:"type,omitempty"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+}
+
+// EntryInfo is the result of inspecting a file or directory.
+type EntryInfo struct {
+	WriteInfo
+	Size                      int64
+	Mode                      uint32
+	Permissions, Owner, Group string
+	ModifiedTime              time.Time
+	SymlinkTarget             *string
+}
+
+// FilesystemEvent describes one event since the previous watcher poll.
+type FilesystemEvent struct {
+	Name  string
+	Type  string
+	Entry *EntryInfo
+}
+
+func fileUser(opts *FileOptions) string {
+	if opts == nil {
+		return ""
+	}
+	return opts.User
+}
+func fileParams(r *Runtime, path, user string) url.Values {
+	q := url.Values{}
+	if path != "" {
+		q.Set("path", path)
+	}
+	if name := r.userOrDefault(user); name != "" {
+		q.Set("username", name)
+	}
+	return q
+}
+
+// Read returns file text decoded using the declared charset, or UTF-8 by default.
+func (f *Files) Read(ctx context.Context, path string, options *ReadOptions) (string, error) {
+	ctx, cancel := envd.RequestContext(ctx)
+	defer cancel()
+	reader, contentType, err := f.openRead(ctx, path, options)
+	if err != nil {
+		return "", err
+	}
+	defer reader.Close()
+	decoder := unicode.UTF8.NewDecoder()
+	if _, attrs, err := mime.ParseMediaType(contentType); err == nil && attrs["charset"] != "" {
+		if enc, err := ianaindex.MIME.Encoding(attrs["charset"]); err == nil && enc != nil {
+			decoder = enc.NewDecoder()
+		}
+	}
+	raw, err := io.ReadAll(decoder.Reader(reader))
+	return string(raw), err
+}
+
+// ReadBytes returns the file's exact bytes. Use ReadStream for bounded-memory consumption.
+func (f *Files) ReadBytes(ctx context.Context, path string, options *ReadOptions) ([]byte, error) {
+	ctx, cancel := envd.RequestContext(ctx)
+	defer cancel()
+	reader, _, err := f.openRead(ctx, path, options)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	return io.ReadAll(reader)
+}
+
+// ReadStream opens a download. Close it on all paths, including early termination.
+func (f *Files) ReadStream(ctx context.Context, path string, options *ReadOptions) (io.ReadCloser, error) {
+	if options == nil {
+		options = &ReadOptions{}
+	}
+	transfer, cancel := context.WithCancel(ctx)
+	limit := options.StreamIdleTimeout
+	if limit != nil {
+		copyOfLimit := *limit
+		limit = &copyOfLimit
+	}
+	reader, err := waitForIO(limit, cancel, func() (io.ReadCloser, error) { r, _, err := f.openRead(transfer, path, options); return r, err })
+	if err != nil {
+		cancel()
+		if reader != nil {
+			_ = reader.Close()
+		}
+		return nil, err
+	}
+	return &fileDownload{ReadCloser: reader, cancel: cancel, idle: limit}, nil
+}
+
+type fileDownload struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+	idle   *time.Duration
+}
+
+func (d *fileDownload) Read(b []byte) (int, error) {
+	n, err := waitForIO(d.idle, d.cancel, func() (int, error) { return d.ReadCloser.Read(b) })
+	if err != nil {
+		_ = d.Close()
+	}
+	return n, err
+}
+func (d *fileDownload) Close() error { d.cancel(); return d.ReadCloser.Close() }
+
+func (f *Files) openRead(ctx context.Context, path string, options *ReadOptions) (io.ReadCloser, string, error) {
+	if err := f.r.available(); err != nil {
+		return nil, "", err
+	}
+	if options == nil {
+		options = &ReadOptions{}
+	}
+	q := fileParams(f.r, path, options.User)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.r.origin+"/files?"+q.Encode(), nil)
+	if err != nil {
+		return nil, "", err
+	}
+	f.r.headers(req.Header)
+	if options.Gzip {
+		req.Header.Set("Accept-Encoding", "gzip")
+	} else {
+		req.Header.Set("Accept-Encoding", "identity")
+	}
+	resp, err := f.r.http.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		resp.Body.Close()
+		return nil, "", &EnvdHTTPError{resp.StatusCode, "download"}
+	}
+	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		reader, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			resp.Body.Close()
+			return nil, "", err
+		}
+		return &gzipDownload{reader, resp.Body}, resp.Header.Get("Content-Type"), nil
+	}
+	return resp.Body, resp.Header.Get("Content-Type"), nil
+}
+
+type gzipDownload struct {
+	*gzip.Reader
+	body io.Closer
+}
+
+func (g *gzipDownload) Close() error { return errors.Join(g.Reader.Close(), g.body.Close()) }
+
+var metadataKey = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+
+func uploadHeaders(meta map[string]string) (http.Header, error) {
+	h := make(http.Header)
+	for k, v := range meta {
+		if !metadataKey.MatchString(k) {
+			return nil, errors.New("file metadata keys must be HTTP header tokens")
+		}
+		for _, c := range v {
+			if c < 0x20 || c > 0x7e {
+				return nil, errors.New("file metadata values must be printable ASCII")
+			}
+		}
+		name := http.CanonicalHeaderKey("X-Metadata-" + k)
+		if _, exists := h[name]; exists {
+			return nil, errors.New("file metadata contains duplicate case-insensitive keys")
+		}
+		h.Set(name, v)
+	}
+	return h, nil
+}
+
+// Write uploads string, []byte or io.Reader content and returns the file receipt.
+// Strings are literal text. Use os.Open to upload a local file.
+func (f *Files) Write(ctx context.Context, path string, data any, options *WriteOptions) (WriteInfo, error) {
+	rows, err := f.WriteFiles(ctx, []WriteEntry{{path, data}}, options)
+	if err != nil {
+		return WriteInfo{}, err
+	}
+	return rows[0], nil
+}
+
+// WriteFiles uploads the inputs in order. Earlier octet-stream uploads can succeed before a later error.
+func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *WriteOptions) ([]WriteInfo, error) {
+	if err := f.r.available(); err != nil {
+		return nil, err
+	}
+	if options == nil {
+		options = &WriteOptions{}
+	}
+	if len(files) == 0 {
+		return []WriteInfo{}, nil
+	}
+	readers := make([]io.Reader, len(files))
+	hasStream := false
+	for i, file := range files {
+		if file.Path == "" {
+			return nil, errors.New("each upload requires a remote path")
+		}
+		switch content := file.Data.(type) {
+		case string:
+			readers[i] = strings.NewReader(content)
+		case []byte:
+			readers[i] = bytes.NewReader(content)
+		case io.Reader:
+			readers[i] = content
+			hasStream = true
+		default:
+			return nil, fmt.Errorf("file content must be string, []byte or io.Reader, got %T", file.Data)
+		}
+	}
+	if !hasStream {
+		var cancel context.CancelFunc
+		ctx, cancel = envd.RequestContext(ctx)
+		defer cancel()
+	}
+	h, err := uploadHeaders(options.Metadata)
+	if err != nil {
+		return nil, err
+	}
+	if len(h) > 0 {
+		if err := f.r.require("upload metadata", "0.6.2"); err != nil {
+			return nil, err
+		}
+	}
+	result := make([]WriteInfo, 0, len(files))
+	octet := hasStream
+	if options.OctetStream != nil {
+		octet = *options.OctetStream
+	}
+	octet = octet || options.Gzip
+	if octet && f.r.supports("0.5.7") {
+		h.Set("Content-Type", "application/octet-stream")
+		if options.Gzip {
+			h.Set("Content-Encoding", "gzip")
+		}
+		for i, file := range files {
+			reader := readers[i]
+			body := io.NopCloser(reader)
+			if options.Gzip {
+				body = pipeUpload(func(w io.Writer) error {
+					gz := gzip.NewWriter(w)
+					if _, err := io.Copy(gz, reader); err != nil {
+						return err
+					}
+					return gz.Close()
+				})
+			}
+			rows, err := f.upload(ctx, fileParams(f.r, file.Path, options.User), h, body, 1)
+			if err != nil {
+				return result, err
+			}
+			result = append(result, rows...)
+		}
+		return result, nil
+	}
+	// Keep the original path in the multipart filename. The single-file path query also
+	// preserves directories on servers that normalize multipart names to their basenames.
+	path := ""
+	if len(files) == 1 {
+		path = files[0].Path
+	}
+	input, output := io.Pipe()
+	writer := multipart.NewWriter(output)
+	h.Set("Content-Type", writer.FormDataContentType())
+	go func() {
+		err := func() error {
+			for i, f := range files {
+				part, err := writer.CreateFormFile("file", f.Path)
+				if err != nil {
+					return err
+				}
+				if _, err = io.Copy(part, readers[i]); err != nil {
+					return err
+				}
+			}
+			return writer.Close()
+		}()
+		output.CloseWithError(err)
+	}()
+	return f.upload(ctx, fileParams(f.r, path, options.User), h, input, len(files))
+}
+func pipeUpload(fn func(io.Writer) error) io.ReadCloser {
+	input, output := io.Pipe()
+	go func() { output.CloseWithError(fn(output)) }()
+	return input
+}
+func (f *Files) upload(ctx context.Context, query url.Values, headers http.Header, body io.ReadCloser, count int) ([]WriteInfo, error) {
+	defer body.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.r.origin+"/files?"+query.Encode(), body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header = headers.Clone()
+	f.r.headers(req.Header)
+	resp, err := f.r.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, &EnvdHTTPError{resp.StatusCode, "upload"}
+	}
+	var wire []struct {
+		Name     string            `json:"name"`
+		Path     string            `json:"path"`
+		Type     json.RawMessage   `json:"type"`
+		Metadata map[string]string `json:"metadata"`
+	}
+	if err = json.NewDecoder(resp.Body).Decode(&wire); err != nil {
+		return nil, err
+	}
+	if len(wire) != count {
+		return nil, fmt.Errorf("envd returned %d file receipts for %d uploads", len(wire), count)
+	}
+	rows := make([]WriteInfo, len(wire))
+	for i, raw := range wire {
+		if raw.Path == "" || raw.Name == "" {
+			return nil, errors.New("envd file receipt is missing its name or path")
+		}
+		row := WriteInfo{Path: raw.Path, Name: raw.Name}
+		if len(raw.Metadata) > 0 {
+			row.Metadata = raw.Metadata
+		}
+		var typ FileType
+		switch string(raw.Type) {
+		case `"file"`, `1`:
+			typ = FileRegular // Hosted envd also returns the protobuf file enum.
+		case `"dir"`, `2`:
+			typ = FileDirectory
+		}
+		if typ != "" {
+			row.Type = &typ
+		}
+		rows[i] = row
+	}
+	return rows, nil
+}
+
+func entry(v *fs.EntryInfo) EntryInfo {
+	if v == nil {
+		v = &fs.EntryInfo{}
+	}
+	out := EntryInfo{WriteInfo: WriteInfo{Name: v.Name, Path: v.Path, Metadata: v.Metadata}, Size: v.Size, Mode: v.Mode, Permissions: v.Permissions, Owner: v.Owner, Group: v.Group, ModifiedTime: v.GetModifiedTime().AsTime(), SymlinkTarget: v.SymlinkTarget}
+	var kind FileType
+	switch v.Type {
+	case fs.FileType_FILE_TYPE_FILE:
+		kind = FileRegular
+	case fs.FileType_FILE_TYPE_DIRECTORY:
+		kind = FileDirectory
+	case fs.FileType_FILE_TYPE_SYMLINK:
+		kind = FileSymlink
+	}
+	if kind != "" {
+		out.Type = &kind
+	}
+	return out
+}
+
+// List returns entries at the requested depth.
+func (f *Files) List(ctx context.Context, path string, options *ListOptions) ([]EntryInfo, error) {
+	if err := f.r.available(); err != nil {
+		return nil, err
+	}
+	if options == nil {
+		options = &ListOptions{}
+	}
+	depth := uint32(1)
+	if options.Depth.IsNull() {
+		depth = 0
+	} else if stated, ok := options.Depth.Get(); ok {
+		depth = stated
+		if depth == 0 {
+			return nil, errors.New("depth must be at least one")
+		}
+	}
+	resp, err := f.rpc.ListDir(ctx, dataRequest(f.r, &fs.ListDirRequest{Path: path, Depth: depth}, options.User, true, false))
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]EntryInfo, 0, len(resp.Msg.Entries))
+	for _, v := range resp.Msg.Entries {
+		e := entry(v)
+		if e.Type != nil {
+			rows = append(rows, e)
+		}
+	}
+	return rows, nil
+}
+
+// GetInfo reads a filesystem entry's metadata.
+func (f *Files) GetInfo(ctx context.Context, path string, options *FileOptions) (EntryInfo, error) {
+	if err := f.r.available(); err != nil {
+		return EntryInfo{}, err
+	}
+	resp, err := f.rpc.Stat(ctx, dataRequest(f.r, &fs.StatRequest{Path: path}, fileUser(options), true, false))
+	if err != nil {
+		return EntryInfo{}, err
+	}
+	return entry(resp.Msg.Entry), nil
+}
+
+// Exists returns false only when the path is absent.
+func (f *Files) Exists(ctx context.Context, path string, options *FileOptions) (bool, error) {
+	if err := f.r.available(); err != nil {
+		return false, err
+	}
+	_, err := f.rpc.Stat(ctx, dataRequest(f.r, &fs.StatRequest{Path: path}, fileUser(options), true, false))
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// MakeDir creates a directory and its parents. AlreadyExists returns false.
+func (f *Files) MakeDir(ctx context.Context, path string, options *FileOptions) (bool, error) {
+	if err := f.r.available(); err != nil {
+		return false, err
+	}
+	_, err := f.rpc.MakeDir(ctx, dataRequest(f.r, &fs.MakeDirRequest{Path: path}, fileUser(options), true, false))
+	if connect.CodeOf(err) == connect.CodeAlreadyExists {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Remove deletes a remote file or directory.
+func (f *Files) Remove(ctx context.Context, path string, options *FileOptions) error {
+	if err := f.r.available(); err != nil {
+		return err
+	}
+	_, err := f.rpc.Remove(ctx, dataRequest(f.r, &fs.RemoveRequest{Path: path}, fileUser(options), true, false))
+	return err
+}
+
+// Rename moves an entry and returns its new location.
+func (f *Files) Rename(ctx context.Context, oldPath, newPath string, options *FileOptions) (EntryInfo, error) {
+	if err := f.r.available(); err != nil {
+		return EntryInfo{}, err
+	}
+	resp, err := f.rpc.Move(ctx, dataRequest(f.r, &fs.MoveRequest{Source: oldPath, Destination: newPath}, fileUser(options), true, false))
+	if err != nil {
+		return EntryInfo{}, err
+	}
+	return entry(resp.Msg.Entry), nil
+}
+
+// WatchHandle owns one remote polling watcher. Stop it when finished.
+type WatchHandle struct {
+	files    *Files
+	id, user string
+	mu       sync.Mutex
+	stopped  bool
+}
+
+func (f *Files) watchOptions(options *WatchOptions) error {
+	if err := f.r.available(); err != nil {
+		return err
+	}
+	for _, g := range []struct {
+		set           bool
+		name, version string
+	}{{options.Recursive, "recursive", "0.1.4"}, {options.IncludeEntry, "include_entry", "0.6.3"}, {options.AllowNetworkMounts, "allow_network_mounts", "0.6.4"}} {
+		if g.set {
+			if err := f.r.require(g.name, g.version); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// WatchDir creates a remote watcher and returns after receiving its ID.
+func (f *Files) WatchDir(ctx context.Context, path string, options *WatchOptions) (*WatchHandle, error) {
+	if options == nil {
+		options = &WatchOptions{}
+	}
+	if err := f.watchOptions(options); err != nil {
+		return nil, err
+	}
+	resp, err := f.rpc.CreateWatcher(ctx, dataRequest(f.r, &fs.CreateWatcherRequest{Path: path, Recursive: options.Recursive, IncludeEntry: options.IncludeEntry, AllowNetworkMounts: options.AllowNetworkMounts}, options.User, true, true))
+	if err != nil {
+		return nil, err
+	}
+	if resp.Msg.WatcherId == "" {
+		return nil, errors.New("envd response omitted the directory watcher ID")
+	}
+	return &WatchHandle{files: f, id: resp.Msg.WatcherId, user: options.User}, nil
+}
+
+// GetNewEvents returns events since the previous poll.
+func (h *WatchHandle) GetNewEvents(ctx context.Context) ([]FilesystemEvent, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stopped {
+		return nil, errors.New("watcher is stopped")
+	}
+	resp, err := h.files.rpc.GetWatcherEvents(ctx, dataRequest(h.files.r, &fs.GetWatcherEventsRequest{WatcherId: h.id}, h.user, true, false))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]FilesystemEvent, 0, len(resp.Msg.Events))
+	for _, e := range resp.Msg.Events {
+		if event, ok := watchEvent(e); ok {
+			out = append(out, event)
+		}
+	}
+	return out, nil
+}
+
+func watchEvent(e *fs.FilesystemEvent) (FilesystemEvent, bool) {
+	if e == nil || e.Type < fs.EventType_EVENT_TYPE_CREATE || e.Type > fs.EventType_EVENT_TYPE_CHMOD {
+		return FilesystemEvent{}, false
+	}
+	result := FilesystemEvent{Name: e.Name, Type: strings.ToLower(strings.TrimPrefix(e.Type.String(), "EVENT_TYPE_"))}
+	if e.Entry != nil {
+		info := entry(e.Entry)
+		result.Entry = &info
+	}
+	return result, true
+}
+
+// Stop removes this watcher. If removal fails, the handle can be used to retry it.
+func (h *WatchHandle) Stop(ctx context.Context) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stopped {
+		return nil
+	}
+	_, err := h.files.rpc.RemoveWatcher(ctx, dataRequest(h.files.r, &fs.RemoveWatcherRequest{WatcherId: h.id}, h.user, true, false))
+	if err == nil {
+		h.stopped = true
+	}
+	return err
+}
