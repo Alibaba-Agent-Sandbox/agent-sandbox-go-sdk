@@ -162,24 +162,28 @@
 
 ## Template.Create
 
-入参
+Go 客户端使用共享表，在杭州创建了默认 2 核、4096 MB 的模板。`teamID`、`name`、`image`、`token` 和 `marker` 为本次调用的实际值，示例已脱敏。
 
-```json
-{"buildConfig": {"image": "<redacted>"},"name": "<redacted>","resourceTags": [{"tagKey": "<redacted>","tagValue": "<redacted>"}],"runtimeConfig": {"cpu": 1,"memorySize": 2048},"teamId": "<redacted>"}
+```go
+result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
+    TeamID: teamID, Name: name, ClientToken: sandbox.Ptr(token),
+    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{
+        CPU: sandbox.Ptr(float32(2)), MemorySize: sandbox.Ptr(int32(4096)),
+    }),
+    BuildConfig: sandbox.TemplateBuildConfig{Image: image, OSType: sandbox.Ptr("linux-amd64")},
+    ResourceTags: []sandbox.CreateTemplateResourceTagsItem{{
+        TagKey: sandbox.Ptr("sdk-multisize-test"), TagValue: sandbox.Ptr(marker),
+    }},
+})
 ```
 
-返回 `*sandbox.TemplateCreateResult`
+返回 `*sandbox.TemplateCreateResult`。本次调用读取的 `result.Template.TemplateID`（已脱敏）为：
 
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>",
-  "template": {
-    "templateId": "<redacted>"
-  }
-}
+```text
+<redacted>
 ```
+
+按这个 ID 查询全部规格和启动实例的示例见[多规格模板](template-profiles.md)。
 
 ## Template.List
 

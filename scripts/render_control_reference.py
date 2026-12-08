@@ -38,11 +38,17 @@ RESOURCE = {
 }
 NOTES = {
     "preview": {
-        "CreateSandbox": "TemplateID、TemplateName、SnapshotName 必须选一项。按模板启动时，填写或查到的模板 ID 不能是 UUID。实例的 CPU 和内存在模板上设置。",
+        "CreateSandbox": "TemplateID、TemplateName、SnapshotName 必须选一项。按模板启动时，填写或查到的模板 ID 不能是 UUID。普通模板可用 CPU 和 MemorySize 选档。两项均省略时使用模板默认档，从快照恢复时省略这两项。",
         "UpdateSandbox": "Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo 可以没有实例字段。",
         "AllocateSandboxL4Endpoint": "需要已开通入站 VPC 的团队和已设置入站网络的实例。",
-        "CreateTemplate": "普通模板在 RuntimeConfig 中设置 CPU 和内存。创建成功后从 result.Template.TemplateID 读取模板 ID。",
-        "UpdateTemplate": "适用于普通模板。",
+        "CreateTemplate": "在 RuntimeConfig 同时指定 CPU 和 MemorySize 会创建多规格模板，需要配置 TemplateProfileStore。result.Template.TemplateID 是默认档 ID。",
+        "ListTemplates": "多规格模板在列表里显示一次。MaxResults 按返回的模板数计，ResourceTags 筛选各档共有的标签。",
+        "GetTemplate": "传入任一原始成员 ID，返回默认档信息和各规格的构建状态。部分删除时也可以用已删成员的 ID 查剩余进度。",
+        "UpdateTemplate": "多规格模板会更新所有档的共同配置。保留各档的 CPU 和 MemorySize；单规格模板可照常修改规格。",
+        "DeleteTemplate": "多规格模板会删除所有已登记的物理档，默认档最后删除。部分失败返回 *sandbox.TemplateOperationIncomplete。",
+        "ListSandboxes": "TemplateID 可筛选从同一多规格模板直接启动的实例。来源无法核实时，读取该页会返回错误。",
+        "ConnectSandbox": "按 SandboxID 连接原实例。能核实模板来源时，结果含创建模板的默认档 ID。",
+        "GetSandbox": "能核实模板来源时，TemplateID 为默认档 ID；CPU、MemorySize 为实例返回的实际规格。",
         "DeleteTeam": "团队仍有资源时，删除可能返回冲突错误。",
         "DeleteApiKey": "删除前须将状态设为 inactive。",
     },
@@ -97,7 +103,7 @@ def example_call(models, resource, method, action, req, args, mode, allowed):
         values = {
             "teamId": "t",
             "templateId": "tpl",
-            "runtimeConfig": {"memorySize": 4096},
+            "runtimeConfig": {"diskSize": 4096},
         }
     elif action == "CreateSandbox":
         values = {"teamId": "t", "templateId": "tpl", "timeout": 120}
@@ -194,6 +200,10 @@ def render(root, models, ops, mode, schemas, go_name):
     }
     labels = reference["labels"]
     params = reference["inputs"][mode]
+    if mode == "preview":
+        params["CreateTemplate"]["clientToken"] = "同一次多规格创建的标识，省略时由 SDK 生成。仅适用于多规格模板"
+        params["ListSandboxes"]["templateId"] = "多规格模板中任一原始成员 ID。需配置 TemplateProfileStore"
+        params["ListSandboxes"]["state"] = params["ListSandboxes"]["state"].replace("SnapshotFailed","snapshot_failed")
     order = sorted(ops, key=lambda x: (ORDER.index(x[1]), METHODS.index(x[2])))
     lines = [
         "# 控制方法",
@@ -205,6 +215,8 @@ def render(root, models, ops, mode, schemas, go_name):
     ]
     for res in ORDER:
         names = [f"`{m}`" for _, r, m, *_ in order if r == res]
+        if mode == "preview" and res == "Template":
+            names += ["`ResolveID`", "`GetOperation`"]
         lines.append(f"| `client.{res}` | {RESOURCE[res]} | {', '.join(names)} |")
     lines += [
         "",
@@ -330,6 +342,8 @@ def render(root, models, ops, mode, schemas, go_name):
                 if not output and mode == "preview" and resource == "Template":
                     if pos == "RuntimeConfig.CPU":
                         desc = "vCPU 核数，至少 1 核，须为整核"
+                    if method == "Create" and pos == "BuildConfig.RegistryConfig.AuthConfig.Password":
+                        desc = "镜像仓库密码，仅单规格模板可用"
                     if pos == "RuntimeConfig.MemorySize":
                         desc = "内存容量，1 至 2,147,483,647 MB，实际可用规格取决于地域和模板"
                     if pos == "RuntimeConfig.AllowedVPCs" and method == "Update":
@@ -355,7 +369,7 @@ def render(root, models, ops, mode, schemas, go_name):
                     and mode == "preview"
                     and action == "CreateTemplate"
                     and pos.startswith("Template.")
-                    and go != "TemplateID"
+                    and go not in ("TemplateID", "Name")
                 ):
                     continue
                 if not output and pos == "QoS" and mode == "preview":
@@ -370,6 +384,11 @@ def render(root, models, ops, mode, schemas, go_name):
                     collect(inner, pos + array + ".", output=output)
 
         collect(req, root_input=True)
+        if mode == "preview" and action == "CreateSandbox":
+            lines += [
+                "| `CPU` | `*float32` | 非必填 | 正整核，选择模板中匹配的规格 |",
+                "| `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB。只传一项时须能唯一选档 |",
+            ]
         if bound:
             lines += [
                 "",
@@ -391,5 +410,53 @@ def render(root, models, ops, mode, schemas, go_name):
             "| --- | --- | --- | --- |",
         ]
         collect(result, output=True)
+        if mode == "preview" and action in ("GetTemplate", "ListTemplates"):
+            parent = "Template." if action == "GetTemplate" else "Templates[]."
+            for name, kind, meaning in [
+                ("Management", "*TemplateManagement", "多规格模板的管理进度"),
+                ("Management.State", "string", "模板管理状态，如 active、updating、deleting"),
+                ("Management.OperationID", "string", "当前操作 ID"),
+            ]:
+                lines.append(f"| `{parent}{name}` | `{kind}` | 多规格模板 | {meaning} |")
+            if action == "GetTemplate":
+                for name, kind, meaning in [
+                    ("Profiles", "[]TemplateProfile", "第一项为默认档"),
+                    ("Profiles[].CPU", "float32", "vCPU 核数"),
+                    ("Profiles[].MemorySize", "int32", "内存 MB"),
+                    ("Profiles[].TemplateID", "string", "该档真实 ID，尚未取得时为空"),
+                    ("Profiles[].Status", "*PublicTemplateStatusInfo", "云端本次可见的构建状态，可为空"),
+                    ("Profiles[].Status.State", "string", "如 building、ready、error"),
+                    ("Profiles[].Status.FinishedAt", "*string", "服务返回的完成时间，可能缺省"),
+                    ("Profiles[].Status.Reason.Step", "*string", "服务返回的构建步骤，Reason 可能为空"),
+                    ("Profiles[].Status.Reason.Message", "*string", "服务返回的原因，可能缺省"),
+                    ("Profiles[].OperationState", "string", "pending、in_flight、done、failed 或 unknown"),
+                    ("Profiles[].Error", "map[string]string", "失败项可有 code、request_id"),
+                ]:
+                    lines.append(f"| `{parent}{name}` | `{kind}` | 多规格模板 | {meaning} |")
         lines += [""]
+        if mode == "preview" and action == "DeleteTemplate":
+            lines += [
+                "### Template.ResolveID", "",
+                "`physicalID, err := client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDRequest{TeamID: teamID, TemplateID: templateID, CPU: sandbox.Ptr(float32(4))})`", "",
+                "| 入参 | Go 类型 | 填写条件 | 含义 |", "| --- | --- | --- | --- |",
+                "| `TeamID` | `string` | 必填 | 所属 Team ID |",
+                "| `TemplateID` | `string` | 必填 | 原始模板 ID |",
+                "| `CPU` | `*float32` | 非必填 | 正整核 |",
+                "| `MemorySize` | `*int32` | 非必填 | 内存 MB，正整数 |", "",
+                "返回 `string`，即所选规格的真实模板 ID。可用于单档预热池、模板缓存。", "",
+                "### Template.GetOperation", "",
+                "`op, err := client.Template.GetOperation(ctx, sandbox.GetTemplateOperationRequest{TeamID: teamID, ClientToken: token})`", "",
+                "| 入参 | Go 类型 | 填写条件 | 含义 |", "| --- | --- | --- | --- |",
+                "| `TeamID` | `string` | 必填 | 所属 Team ID |",
+                "| `OperationID` | `string` | 二选一 | 操作 ID |",
+                "| `ClientToken` | `string` | 二选一 | 初次创建使用的标识 |", "",
+                "返回 `*sandbox.TemplateOperation`。", "",
+                "| 出参字段 | Go 类型 | 含义 |", "| --- | --- | --- |",
+                "| `OperationID` | `string` | 当前操作 ID |",
+                "| `ClientToken` | `string` | 创建标识 |",
+                "| `State` | `string` | creating、active、updating、deleting、deleted、cancelling 或 cancelled |",
+                "| `TemplateID` | `string` | 默认档 ID，尚未取得时为空 |",
+                "| `Members` | `[]TemplateProfile` | 各规格及操作进度；构建状态用 Template.GetInfo 查询 |", "",
+                "`op.Resume(ctx)` 续办原操作，返回 `sandbox.TemplateOperationResult` 和 `error`。具体结果是 `*sandbox.TemplateCreateResult`、`*sandbox.TemplateUpdateResult` 或 `*sandbox.OperationSuccessResult`。`op.Cancel(ctx)` 取消尚未完成的创建，返回 `*sandbox.OperationSuccessResult` 和 `error`。取消时若没有需要删除的档，成功结果为 nil。", "",
+            ]
     return "\n".join(lines)

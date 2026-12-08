@@ -247,7 +247,7 @@ func (c *Client) legacyCreate(ctx context.Context, team string, b map[string]any
 	return out, nil
 }
 
-func (c *Client) previewSandbox(ctx context.Context, action string, p map[string]string, q url.Values, b map[string]any) (wireResponse, error) {
+func (c *Client) previewSandbox(ctx context.Context, action string, p map[string]string, q url.Values, b map[string]any, beforeSend func() error) (wireResponse, error) {
 	var r wireResponse
 	team, id := p["teamId"], p["sandboxId"]
 	if strings.TrimSpace(team) == "" || c.apiKey != "" && c.keyTeam != team {
@@ -361,6 +361,11 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		}
 	}
 	req.Header.Set("X-API-Key", key)
+	if beforeSend != nil {
+		if err := beforeSend(); err != nil {
+			return r, err
+		}
+	}
 	r, data, err := c.do(req)
 	if err != nil {
 		return r, err

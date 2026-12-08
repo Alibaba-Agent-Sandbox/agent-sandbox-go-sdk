@@ -114,6 +114,12 @@ def check(checkout):
         signature = {snake(k) for k in models[request]}
         if action == "UpdateApiKey":
             signature.add("empty_body")
+        if action == "CreateSandbox" and (checkout / "VERSION").read_text().strip().endswith("-preview"):
+            block = re.search(r"^type CreateSandboxRequest struct \{(.*?)^\}", modelSrc, re.M | re.S).group(1)
+            sdk_inputs = dict(re.findall(r'^\s*(CPU|MemorySize)\s+(\S+)\s+`json:"-"`', block, re.M))
+            if sdk_inputs != {"CPU": "*float32", "MemorySize": "*int32"}:
+                raise ValueError(f"{action}: expected the two typed, SDK-only size selectors")
+            signature.update(snake(name) for name in sdk_inputs)
         for prefix in ("", "Async"):
             c = pyclasses[prefix + ("ApiKey" if resource == "APIKey" else resource)]
             f = next(

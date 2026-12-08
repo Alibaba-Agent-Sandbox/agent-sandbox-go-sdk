@@ -434,7 +434,7 @@ func (s popLive) templates(t *testing.T) {
 	// A unique tag keeps listing independent of other Team members' templates.
 	tag := []any{liveObject{"tagKey": "sdk-acceptance", "tagValue": s.marker}}
 	filters["resourceTags"] = tag
-	create := liveObject{"teamId": s.team, "name": name, "resourceTags": tag, "buildConfig": liveObject{"image": image}, "runtimeConfig": liveObject{"cpu": 1, "memorySize": 2048}}
+	create := liveObject{"teamId": s.team, "name": name, "resourceTags": tag, "buildConfig": liveObject{"image": image}, "runtimeConfig": liveObject{"memorySize": 2048}}
 	id := s.createOwned(t, "Template", "template", "templateId", create, filters, match)
 	if id == "" {
 		return
