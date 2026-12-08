@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -367,27 +371,28 @@ func (c *Client) allProfileTags(ctx context.Context, team string, f *profileFami
 		row := obj(r.Body["template"])
 
 		tags, _ := row["resourceTags"].([]any)
-		for _, filter := range filters {
-			ok := false
-			for _, v := range tags {
-				tag := obj(v)
-				match := true
-				for k, val := range filter {
-					if tag[k] != val {
-						match = false
-					}
-				}
-				if match {
-					ok = true
-					break
-				}
-			}
-			if !ok {
-				return false, nil
-			}
+		if !matchesProfileTags(tags, filters) {
+			return false, nil
 		}
 	}
 	return true, nil
+}
+
+func matchesProfileTags(tags []any, filters []map[string]string) bool {
+	for _, filter := range filters {
+		if !slices.ContainsFunc(tags, func(v any) bool {
+			tag := obj(v)
+			for k, val := range filter {
+				if tag[k] != val {
+					return false
+				}
+			}
+			return true
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // Only read-only requests can be re-issued. Context cancellation bounds both
@@ -396,11 +401,15 @@ func (p controlRequest) profileRead(ctx context.Context, c *Client) (wireRespons
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
 	}
+	if c.readTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.readTimeout)
+		defer cancel()
+	}
 	for attempt := 1; ; attempt++ {
 		r, err := p.physical(ctx, c)
 		var api *APIError
-		var transport *url.Error
-		transient := errors.As(err, &transport)
+		transient := transientProfileRead(err)
 		if errors.As(err, &api) {
 			transient = api.StatusCode == 429 || api.StatusCode == 502 || api.StatusCode == 503 || api.StatusCode == 504
 		}
@@ -417,6 +426,9 @@ func (p controlRequest) profileRead(ctx context.Context, c *Client) (wireRespons
 		} else if date, e := http.ParseTime(after); e == nil {
 			delay = max(delay, time.Until(date))
 		}
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= delay {
+			return r, errors.Join(err, context.DeadlineExceeded)
+		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
@@ -425,4 +437,21 @@ func (p controlRequest) profileRead(ctx context.Context, c *Client) (wireRespons
 		case <-timer.C:
 		}
 	}
+}
+
+func transientProfileRead(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return dns.Timeout() || dns.Temporary()
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ETIMEDOUT)
 }

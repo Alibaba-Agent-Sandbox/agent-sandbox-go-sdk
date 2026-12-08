@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -57,6 +58,10 @@ type templateHTTPFixture struct {
 	unknownCreateName    string
 	loseDelete           string
 	listCalls            int
+	sandboxPages         int
+	omitTagID            string
+	omitListBuild        bool
+	omitConnectMetadata  bool
 	sandboxReply         func(map[string]any)
 }
 
@@ -86,7 +91,7 @@ func (f *templateHTTPFixture) rejected(w http.ResponseWriter, status int) {
 	if status == 429 {
 		w.Header().Set("Retry-After", "30")
 	}
-	f.write(w, status, map[string]string{"code": map[int]string{400: "InvalidSize", 403: "Forbidden", 404: "TemplateNotFound", 429: "Throttled", 503: "ServiceUnavailable"}[status], "message": "fixture", "requestId": "rejection"})
+	f.write(w, status, map[string]string{"code": map[int]string{400: "InvalidSize", 409: "TemplateInUse", 403: "Forbidden", 404: "TemplateNotFound", 429: "Throttled", 503: "ServiceUnavailable"}[status], "message": "fixture", "requestId": "rejection"})
 }
 func (f *templateHTTPFixture) page(r *http.Request, rows map[string]map[string]any, limitKey string) ([]any, string) {
 	var ids []string
@@ -140,6 +145,14 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		id = fmt.Sprintf("template-%d", len(f.writes))
 		body["templateID"] = id
+		if sent, ok := body["resourceTags"].([]any); ok {
+			var returned []map[string]any
+			for _, v := range sent {
+				tag := obj(v)
+				returned = append(returned, map[string]any{"tagKey": tag["key"], "tagValue": tag["value"]})
+			}
+			body["resourceTags"] = returned
+		}
 		body["status"] = map[string]string{"state": "ready"}
 		f.templates[id] = body
 		if name == f.unknownCreateName {
@@ -159,7 +172,17 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 		f.write(w, 200, f.templates[id])
 	case "ListTemplates":
 		f.listCalls++
-		items, next := f.page(r, f.templates, "maxResults")
+		listed := maps.Clone(f.templates)
+		if f.omitTagID != "" && r.URL.Query().Has("resourceTags") {
+			delete(listed, f.omitTagID)
+		}
+		if f.omitListBuild {
+			for id, row := range listed {
+				listed[id] = maps.Clone(row)
+				delete(listed[id], "buildConfig")
+			}
+		}
+		items, next := f.page(r, listed, "maxResults")
 		f.write(w, 200, map[string]any{"templates": items, "nextToken": next})
 	case "UpdateTemplate", "DeleteTemplate":
 		key := strings.TrimSuffix(strings.ToLower(action), "template") + " " + id
@@ -199,12 +222,16 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			sid := fmt.Sprintf("instance-%d", len(f.selected))
 			row := map[string]any{"sandboxID": sid, "templateID": name, "teamID": "scope", "envdVersion": "0.6.1", "envdAccessToken": "fixture", "domain": "cn-test.e2b.fc.aliyuncs.com", "state": "running"}
+			if metadata := body["metadata"]; metadata != nil {
+				row["metadata"] = metadata
+			}
 			if f.sandboxReply != nil {
 				f.sandboxReply(row)
 			}
 			f.sandboxes[sid] = row
 			f.write(w, 201, row)
 		case r.URL.Path == "/v2/sandboxes":
+			f.sandboxPages++
 			items, next := f.page(r, f.sandboxes, "limit")
 			if next != "" {
 				w.Header().Set("X-Next-Token", next)
@@ -213,6 +240,12 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 		case strings.HasPrefix(r.URL.Path, "/sandboxes/"):
 			if id == "connect" {
 				id = path.Base(path.Dir(r.URL.Path))
+				if f.omitConnectMetadata {
+					row := maps.Clone(f.sandboxes[id])
+					delete(row, "metadata")
+					f.write(w, 200, row)
+					return
+				}
 			}
 			f.write(w, 200, f.sandboxes[id])
 		default:
@@ -240,7 +273,7 @@ func TestProfileHTTPLifecycle(t *testing.T) {
 	f := newTemplateHTTPFixture(t)
 	c := f.client(f.store)
 	if _, err := f.client(nil).Template.Create(ctx, profileCreateRequest()); err == nil || len(f.writes) != 0 {
-		t.Fatal("missing store wrote a template", err)
+		t.Fatal("the native API cannot accept ClientToken", err)
 	}
 	created := f.create(c)
 	want := []string{"create abx_reports_1_2048_d", "create abx_reports_2_4096", "create abx_reports_4_8192", "create abx_reports_8_16384"}

@@ -18,7 +18,7 @@ import (
 // Uses an existing Team, accessible image and dedicated table. Only the new
 // template and the Sandbox started from its own receipt are deleted.
 func TestHostedTemplateProfiles(t *testing.T) {
-	if os.Getenv("SDK_LIVE_TEMPLATE_PROFILES") != "1" {
+	if os.Getenv("SDK_LIVE_PROFILE_TABLESTORE") != "1" {
 		t.Skip("requires hosted Sandbox and Tablestore")
 	}
 	required := func(name string) string {

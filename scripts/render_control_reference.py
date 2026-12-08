@@ -41,12 +41,12 @@ NOTES = {
         "CreateSandbox": "TemplateID、TemplateName、SnapshotName 必须选一项。按模板启动时，填写或查到的模板 ID 不能是 UUID。普通模板可用 CPU 和 MemorySize 选档。两项均省略时使用模板默认档，从快照恢复时省略这两项。",
         "UpdateSandbox": "Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo 可以没有实例字段。",
         "AllocateSandboxL4Endpoint": "需要已开通入站 VPC 的团队和已设置入站网络的实例。",
-        "CreateTemplate": "在 RuntimeConfig 同时指定 CPU 和 MemorySize 会创建多规格模板，需要配置 TemplateProfileStore。result.Template.TemplateID 是默认档 ID。",
+        "CreateTemplate": "在 RuntimeConfig 同时指定 CPU 和 MemorySize 会创建多规格模板。result.Template.TemplateID 是默认档 ID。最多可添加 18 个自定义标签。",
         "ListTemplates": "多规格模板在列表里显示一次。MaxResults 按返回的模板数计，ResourceTags 筛选各档共有的标签。",
-        "GetTemplate": "传入任一原始成员 ID，返回默认档信息和各规格的构建状态。部分删除时也可以用已删成员的 ID 查剩余进度。",
+        "GetTemplate": "传入任一仍可读的成员 ID，返回默认档详情和各档的构建状态。",
         "UpdateTemplate": "多规格模板会更新所有档的共同配置。保留各档的 CPU 和 MemorySize；单规格模板可照常修改规格。",
-        "DeleteTemplate": "多规格模板会删除所有已登记的物理档，默认档最后删除。部分失败返回 *sandbox.TemplateOperationIncomplete。",
-        "ListSandboxes": "TemplateID 可筛选从同一多规格模板直接启动的实例。来源无法核实时，读取该页会返回错误。",
+        "DeleteTemplate": "多规格模板会按真实 ID 删除可核实的档，默认档最后删除。部分失败返回 *sandbox.TemplateOperationIncomplete。",
+        "ListSandboxes": "TemplateID 可筛选从同一多规格模板直接启动的实例。每次筛选一页实例，空页也可有 NextToken。疑似匹配的实例来源无法核实时返回错误。",
         "ConnectSandbox": "按 SandboxID 连接原实例。能核实模板来源时，结果含创建模板的默认档 ID。",
         "GetSandbox": "能核实模板来源时，TemplateID 为默认档 ID；CPU、MemorySize 为实例返回的实际规格。",
         "DeleteTeam": "团队仍有资源时，删除可能返回冲突错误。",
@@ -201,8 +201,8 @@ def render(root, models, ops, mode, schemas, go_name):
     labels = reference["labels"]
     params = reference["inputs"][mode]
     if mode == "preview":
-        params["CreateTemplate"]["clientToken"] = "同一次多规格创建的标识，省略时由 SDK 生成。仅适用于多规格模板"
-        params["ListSandboxes"]["templateId"] = "多规格模板中任一原始成员 ID。需配置 TemplateProfileStore"
+        params["CreateTemplate"].pop("clientToken", None)
+        params["ListSandboxes"]["templateId"] = "同一多规格模板中仍可读取的任一成员 ID"
         params["ListSandboxes"]["state"] = params["ListSandboxes"]["state"].replace("SnapshotFailed","snapshot_failed")
     order = sorted(ops, key=lambda x: (ORDER.index(x[1]), METHODS.index(x[2])))
     lines = [
@@ -414,10 +414,11 @@ def render(root, models, ops, mode, schemas, go_name):
             parent = "Template." if action == "GetTemplate" else "Templates[]."
             for name, kind, meaning in [
                 ("Management", "*TemplateManagement", "多规格模板的管理进度"),
-                ("Management.State", "string", "模板管理状态，如 active、updating、deleting"),
-                ("Management.OperationID", "string", "当前操作 ID"),
+                ("Management.State", "string", "active 表示各档均可见，incomplete 表示缺少成员"),
+                ("Management.OperationID", "string", "默认配置为空，仅旧显式存储模式返回操作 ID"),
             ]:
-                lines.append(f"| `{parent}{name}` | `{kind}` | 多规格模板 | {meaning} |")
+                if action == "GetTemplate":
+                    lines.append(f"| `{parent}{name}` | `{kind}` | 多规格模板 | {meaning} |")
             if action == "GetTemplate":
                 for name, kind, meaning in [
                     ("Profiles", "[]TemplateProfile", "第一项为默认档"),
@@ -429,7 +430,7 @@ def render(root, models, ops, mode, schemas, go_name):
                     ("Profiles[].Status.FinishedAt", "*string", "服务返回的完成时间，可能缺省"),
                     ("Profiles[].Status.Reason.Step", "*string", "服务返回的构建步骤，Reason 可能为空"),
                     ("Profiles[].Status.Reason.Message", "*string", "服务返回的原因，可能缺省"),
-                    ("Profiles[].OperationState", "string", "pending、in_flight、done、failed 或 unknown"),
+                    ("Profiles[].OperationState", "string", "done 表示可见，missing 表示本次查询缺少该档"),
                     ("Profiles[].Error", "*TemplateProfileError", "服务返回的该档错误，可为空"),
                     ("Profiles[].Error.Code", "*string", "服务返回的错误码，可能缺省"),
                     ("Profiles[].Error.RequestID", "*string", "失败请求的 ID，可能缺省"),
@@ -447,6 +448,7 @@ def render(root, models, ops, mode, schemas, go_name):
                 "| `MemorySize` | `*int32` | 非必填 | 内存 MB，正整数 |", "",
                 "返回 `string`，即所选规格的真实模板 ID。可用于单档预热池、模板缓存。", "",
                 "### Template.GetOperation", "",
+                "仅用于已经显式配置 TemplateProfileStore 的模板。默认创建返回真实模板 ID，不生成操作 ID。", "",
                 "`op, err := client.Template.GetOperation(ctx, sandbox.GetTemplateOperationRequest{TeamID: teamID, ClientToken: token})`", "",
                 "| 入参 | Go 类型 | 填写条件 | 含义 |", "| --- | --- | --- | --- |",
                 "| `TeamID` | `string` | 必填 | 所属 Team ID |",

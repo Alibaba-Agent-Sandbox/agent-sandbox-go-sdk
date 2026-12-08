@@ -10,21 +10,15 @@ import (
 	"time"
 
 	sandbox "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
-	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/profilestoretables"
-	"github.com/aliyun/aliyun-tablestore-go-sdk/tablestore"
 )
 
 func main() {
-	for _, key := range []string{"SANDBOX_ENDPOINT", "SANDBOX_TEAM_ID", "SANDBOX_TEMPLATE_ID", "OTS_ENDPOINT", "OTS_INSTANCE", "OTS_TABLE", "ALIBABA_CLOUD_ACCESS_KEY_ID", "ALIBABA_CLOUD_ACCESS_KEY_SECRET", "ALIBABA_CLOUD_SECURITY_TOKEN"} {
+	for _, key := range []string{"SANDBOX_ENDPOINT", "SANDBOX_TEAM_ID", "SANDBOX_TEMPLATE_ID"} {
 		if os.Getenv(key) == "" {
 			log.Fatalf("set %s", key)
 		}
 	}
-	ots := tablestore.NewClientWithConfig(os.Getenv("OTS_ENDPOINT"), os.Getenv("OTS_INSTANCE"),
-		os.Getenv("ALIBABA_CLOUD_ACCESS_KEY_ID"), os.Getenv("ALIBABA_CLOUD_ACCESS_KEY_SECRET"),
-		os.Getenv("ALIBABA_CLOUD_SECURITY_TOKEN"), nil)
-	client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_ENDPOINT"),
-		TemplateProfileStore: profilestoretables.New(ots, os.Getenv("OTS_TABLE"))})
+	client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_ENDPOINT")})
 	if err != nil {
 		log.Fatal(err)
 	}

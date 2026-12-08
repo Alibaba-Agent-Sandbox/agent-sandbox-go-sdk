@@ -23,6 +23,8 @@ import (
 
 func stringField(m map[string]any, key string) string { s, _ := m[key].(string); return s }
 
+var errRAMCredential = errors.New("sandbox: a signed request requires RAM credentials")
+
 func (c *Client) pop(ctx context.Context, action, version, method, path string, query url.Values, body map[string]any) (wireResponse, error) {
 	req, raw, err := c.request(ctx, method, c.endpoint+path, query, body)
 	if err != nil {
@@ -30,10 +32,10 @@ func (c *Client) pop(ctx context.Context, action, version, method, path string, 
 	}
 	cm, err := c.credential.GetCredential()
 	if err != nil {
-		return wireResponse{}, fmt.Errorf("sandbox: obtain RAM credential: %w", err)
+		return wireResponse{}, fmt.Errorf("%w: %w", errRAMCredential, err)
 	}
 	if cm == nil || cm.AccessKeyId == nil || cm.AccessKeySecret == nil || *cm.AccessKeyId == "" || *cm.AccessKeySecret == "" {
-		return wireResponse{}, errors.New("sandbox: a signed request requires RAM credentials")
+		return wireResponse{}, errRAMCredential
 	}
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
