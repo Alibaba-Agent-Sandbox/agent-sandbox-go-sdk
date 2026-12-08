@@ -18,8 +18,8 @@ import (
 type liveObject = map[string]any
 
 // TestLivePreviewPOP only changes private resources created by this run.
-// The only calls on an existing key are List and GetInfo. A readable key
-// value is always removed before emitting a result.
+// Long-lived key writes use a separate opt-in and an independently verified new Team.
+// A readable key value is always removed before emitting a result.
 func TestLivePreviewPOP(t *testing.T) {
 	if os.Getenv("AGENT_SANDBOX_GO_LIVE_POP") != "1" {
 		t.Skip("set AGENT_SANDBOX_GO_LIVE_POP=1 for live POP acceptance")
@@ -40,9 +40,7 @@ func TestLivePreviewPOP(t *testing.T) {
 	t.Run("owned-volume", s.volume)
 	t.Run("owned-template", s.templates)
 	t.Run("owned-snapshot", s.snapshot)
-	for _, name := range []string{"Create", "Update", "Reset", "Delete"} {
-		t.Run("APIKey."+name, func(t *testing.T) { t.Skip("long-lived Team key writes require separate authorization") })
-	}
+	t.Run("owned-api-keys", s.keyLifecycle)
 }
 
 type popLive struct {

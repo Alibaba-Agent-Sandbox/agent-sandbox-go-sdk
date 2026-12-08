@@ -15,4 +15,12 @@ go vet ./...
 
 The default tests use local protocol fixtures. For opt-in regional tests, set `SANDBOX_GO_LIVE=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and `SANDBOX_TEMPLATE_ID`. Provide the exact RAM actions or Team key needed. The tests create disposable resources that may incur charges. See the [verification record](.agents/evidence/verify/2026-12-08-go-sdk.md) for commands and observed results. Never include credentials, signed URLs, private account identifiers or unfiltered logs in a contribution.
 
+The optional live cases have distinct prerequisites:
+
+| Test | Inputs |
+| --- | --- |
+| `TestLivePreviewPOP/owned-api-keys` | Requires explicit permission to issue a long-lived key. Set `SANDBOX_GO_LIVE=1`, `AGENT_SANDBOX_GO_LIVE_POP=1` and `SANDBOX_GO_LIVE_KEY_WRITES=1` for this invocation. Use a RAM identity that can create and remove the test Team and manage its key. The test operates on its own new Team. |
+| `TestLivePreviewPOP/owned-volume` | Supply `SANDBOX_GO_OSS_BUCKET` and `SANDBOX_GO_OSS_ENDPOINT`, or `SANDBOX_GO_FIXTURE_VOLUME_ID` for a designated source configuration. The test manages a new volume configuration. |
+| `TestLivePrivateL4` | Set `SANDBOX_GO_LIVE=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID`, `SANDBOX_TEMPLATE_ID`, `SANDBOX_GO_L4_VPC_ID`, `SANDBOX_GO_L4_VSWITCH_ID` and `SANDBOX_GO_L4_SECURITY_GROUP_ID`. Use an ingress-enabled Team, a template with Python 3, and a runner that can reach the returned private endpoint. |
+
 Use a topic branch and a Conventional Commit. Describe the user-visible change, applicable SDK version, checks run and significant limitations in the pull request. Preserve notices under the project's [Apache-2.0 license](LICENSE).

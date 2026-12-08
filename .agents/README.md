@@ -5,3 +5,4 @@ The Go SDK maintainers own these records. Keep one Chinese or English design per
 - [Go API and porting decisions](design/Go-SDK移植设计.md)
 - [Go implementation decisions](notes/implemented/2026-12-08-go-client.md)
 - [Go module and real hosted-service verification](evidence/verify/2026-12-08-go-sdk.md)
+- [Downloaded Go modules and preview cloud results](evidence/verify/2026-12-08-go-module.md)
