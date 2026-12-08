@@ -323,12 +323,17 @@ true
 
 ## 多规格模板的 ID 和操作结果
 
-以下为实际返回中的字段。ID 已脱敏。`id4` 是 4 核档的物理 ID，`createOp`、`deleteOp` 分别是尚未完成的创建和删除操作。
+`id4` 是 4 核档的物理 ID，表中 ID 已脱敏。
 
 | 调用 | 本次返回 |
 | --- | --- |
 | `client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDRequest{TeamID: teamID, TemplateID: id4})` | `"<default-id>"`，类型为 `string` |
 | `client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDRequest{TeamID: teamID, TemplateID: id4, CPU: sandbox.Ptr(float32(4)), MemorySize: sandbox.Ptr(int32(8192))})` | `"<physical-4c-id>"`，即传入的 `id4` |
+
+原来显式配置了 `TemplateProfileStore` 的应用，还可以读取并操作之前的创建或删除任务。
+
+| 调用 | 返回 |
+| --- | --- |
 | `createOp, err := client.Template.GetOperation(ctx, sandbox.GetTemplateOperationRequest{TeamID: teamID, OperationID: createOperationID})` | `createOp.State == "creating"`，`createOp.Members[0].OperationState == "done"`，`createOp.Members[0].TemplateID == "<default-id>"` |
 | `deleteOp.Resume(ctx)` | 实际结果类型为 `*sandbox.OperationSuccessResult`，`*result.Code == "200"`，`*result.Message == "success"` |
 | `createOp.Cancel(ctx)` | 已创建的默认档被删除。返回 `*sandbox.OperationSuccessResult`，`*result.Code == "200"`，`*result.Message == "success"` |

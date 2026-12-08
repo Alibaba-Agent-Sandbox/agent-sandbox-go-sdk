@@ -10,7 +10,7 @@
 | `CreateAPIKeyIfMissing` | `bool` | 默认 `false`。显式启用后，若目标 Team 缺少有效 Key，客户端可创建一把长期 Key。需要该 Team 的建 Key 权限。 |
 | `SandboxEndpoint` | `string` | 使用自定义控制地址时填写对应的 Sandbox 网关。标准地域地址可自动确定网关。 |
 | `RequestTimeout` | `*time.Duration` | 控制请求的网络超时。默认传输建连期限为 5 秒，等待响应头及每次读取为 10 秒。指向 0 时关闭 SDK 的这些期限。 |
-| `TemplateProfileStore` | `TemplateProfileStore` | 管理多规格模板和实例来源时，传入相同 Team 共享的云存储。 |
+| `TemplateProfileStore` | `TemplateProfileStore` | 仅供已经使用该配置的应用管理原有模板，新建多规格模板可省略。 |
 | `HTTPClient` | `*http.Client` | 可指定 HTTP 传输、代理及 CA 等。自定义 Transport 决定其建连和响应头期限。调用方传入的 Context 可限定整次调用。 |
 
 ## Team API Key
@@ -26,7 +26,9 @@ client, err := sandbox.NewClient(sandbox.Config{
 
 只配置 RAM 凭据时，SDK 会查找目标 Team 唯一已启用、未过期并能读取完整值的 Key。Team 内有多把有效 Key，或查询只返回掩码时，传入要使用的明文及 Team ID。自动签发需要显式启用；已有明文和自动签发选项互斥。停用、重置或删除 Key 会影响使用它的客户端。
 
-按模板名称创建实例还会查询 Team 的模板。按已有单规格模板的 ID 启动且省略规格时，可直接使用 Team Key。多规格模板需要表访问权限和模板读取权限。[多规格模板和权限](template-profiles.md)实例内的命令、文件和 PTY 使用创建或重连回执中的实例令牌。通过受保护的业务端口发送 HTTP 请求时使用 `sb.TrafficAccessToken()`，请求头为 `e2b-traffic-access-token`。请将返回的令牌保存在需要访问实例的一方。
+按模板名称创建实例还会查询 Team 的模板。按已有单规格模板的 ID 启动且省略规格时，可直接使用 Team Key。按规格启动时，需要 RAM 读取模板详情和模板列表。[多规格模板与权限](template-profiles.md)
+
+实例内的命令、文件和 PTY 使用创建或重连回执中的实例令牌。通过受保护的业务端口发送 HTTP 请求时使用 `sb.TrafficAccessToken()`，请求头为 `e2b-traffic-access-token`。请将返回的令牌保存在需要访问实例的一方。
 
 ## RAM 身份
 

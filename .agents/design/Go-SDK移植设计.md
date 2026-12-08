@@ -77,16 +77,17 @@ E2B 上游仓库的基础 SDK 为 Python 与 TypeScript。阿里云函数计算�
 
 ## Preview 多规格模板
 
-`Template.Create` 创建普通模板时，`RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize` 同时提供即指定默认规格。SDK 加入 2/4096、4/8192、8/16384，以及规格文件中的组合，再按 CPU 和内存去重。`Sandbox.Create` 的可选 `CPU`、`MemorySize` 负责选一个已就绪的档位。本次对照 Python preview 提交 `4521069`，两种语言使用相同的云模板名称、默认 ID、成员 ID 和恢复规则。[Python 多规格设计](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/4521069def0327d7c5f118a2d282db9cfb4b3ae8/.agents/design/多规格模板与批量操作设计.md)
+创建普通模板时，`RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize` 决定默认档；再并入 2/4096、4/8192、8/16384 与可选规格文件中的组合。每档在创建时附上同一批次的标签及规格清单。普通客户端直接读取 Team 的 Sandbox 模板，不用配置数据表。
 
-| 操作 | 云访问与并发 |
+| Go 调用 | 处理方式 |
 | --- | --- |
-| 创建、更新和删除模板 | 应用通过 `Config.TemplateProfileStore` 指定已有云记录。先按账号、地域和 Team 登记操作，每档用条件更新取得写入权。删除优先处理非默认档。取得原 ID 后继续查询构建，全部 `ready` 才可启动。物理写入回执丢失时保留不确定状态。 |
-| 实例启动与重连 | 提交前按原 ID 读取并检查已登记的各档，启动一台实例。实例创建成功后单独保存不可覆盖的来源，按实例 ID 查回默认模板 ID。创建回执不明时不会重复提交，也不会阻塞之后的模板管理。 |
-| 列表 | 模板以默认物理项为索引，自定义标签须为各档共有。实例列表从云端逐页读取来源。表格存储按页批量查询，其他存储可以实现 `ReadMany` 或使用逐条读。 |
-| 故障 | 单档明确被拒、构建错误和物理写入结果不明均可分别识别。中断后可从另一个进程查询和续办。存储与 Sandbox 服务之间没有共同的事务，无法判断结果的物理写入不会重放。 |
+| `Template.Create/List/GetInfo/Update/Delete` | 每档有自己的真实模板 ID。名称和批次都经云端核对。列表显示默认档一项；详情显示各档。更新逐档提交，删除最后处理默认档。明确被拒、写入结果未知、首次构建失败分别报告。 |
+| `Template.ResolveID`、`Sandbox.Create` | 省略 CPU 和内存选默认档，填写一项须唯一匹配，填写两项须同时匹配。启动只向所选物理 ID 提交一次，返回默认模板 ID 和一台实例的 ID。 |
+| `Sandbox.GetInfo/Connect/List` | 核实实例来源后显示默认模板 ID。重连使用原实例 ID。带模板筛选的每次列表调用只读取一个原生实例页，空页也可带下一页游标。 |
+| 预热池、缓存和快照 | 池和缓存只操作传入物理 ID 对应的一档。快照按源实例和快照自身 ID 操作。 |
+| 错误与重试 | 模板详情、模板和实例分页的暂时性读取错误最多尝试三次。对未确认结果的写入不重发。普通路径可查询仍可读的物理 ID；已删 ID 没有可供回查的操作历史。 |
 
-一个账号的客户端须连接同一个可信存储。Team 行保存模板配置和操作，实例来源分别保存。使用表格存储时，每个 Team 的模板记录受单字符串 2 MB 限制，实例数不占此行。服务端确认、适配器单元测试和实际云测试分别见本仓验证记录。
+Go 的 `TemplateProfileStore` 仅用于显式配置旧版操作记录的程序。两种语言的方法清单、输入输出、成功与失败分支在同一份设计中维护。[逐方法流程图](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/main/.agents/design/多规格模板与批量操作设计.md)
 
 ## 验收与风险
 

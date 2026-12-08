@@ -43,7 +43,7 @@ func (s TemplateSize) String() string {
 	return strconv.FormatInt(int64(s.CPU), 10) + "/" + strconv.FormatInt(int64(s.MemorySize), 10)
 }
 
-var physicalProfileName = regexp.MustCompile(`^abx_[A-Za-z0-9][A-Za-z0-9_-]*_[1-9][0-9]*_[1-9][0-9]*(_d)?$`)
+var physicalProfileName = regexp.MustCompile(`^abx_([A-Za-z0-9][A-Za-z0-9_-]*)_([1-9][0-9]*)_([1-9][0-9]*)(_d)?$`)
 var logicalName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,35}$`)
 
 func profileName(name string, size TemplateSize, defaultSize bool) (string, error) {

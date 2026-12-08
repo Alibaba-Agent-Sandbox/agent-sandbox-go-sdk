@@ -26,12 +26,15 @@ type TemplateOperationIncomplete struct {
 	OperationID string
 	ClientToken string
 	SandboxID   string
-	TemplateID  string // Physical ID of the affected size, when known for this failure.
+	TemplateID  string // Known default template ID for a native batch, or a physical ID for an individual failed operation.
 	Members     []TemplateProfile
 	Cause       error
 }
 
 func (e *TemplateOperationIncomplete) Error() string {
+	if e.OperationID == "" {
+		return fmt.Sprintf("sandbox: template operation is incomplete: %v", e.Cause)
+	}
 	return fmt.Sprintf("sandbox: template operation %s is incomplete: %v", e.OperationID, e.Cause)
 }
 func (e *TemplateOperationIncomplete) Unwrap() error { return e.Cause }
@@ -47,7 +50,7 @@ func (c *Client) guardUncertainProfile(ctx context.Context, team, id, name strin
 		return nil
 	}
 	if c.profileStore == nil {
-		return &UnsupportedError{Action: "Template", Reason: "configure the shared TemplateProfileStore to verify the owner of this template"}
+		return &UnsupportedError{Action: "Template", Reason: "membership of this unmarked template requires its original profile store"}
 	}
 	families, err := c.registry(team).Families(ctx)
 	if err != nil {
@@ -115,6 +118,9 @@ func addFamily(r *wireResponse, f *profileFamily, profiles []TemplateProfile) {
 	r.management[f.DefaultID] = &TemplateManagement{f.State, f.OperationID}
 }
 func (c *Client) withTemplateProfiles(ctx context.Context, p controlRequest) (wireResponse, bool, error) {
+	if c.profileStore == nil && p.action != "CreateTemplate" {
+		return c.nativeProfileControl(ctx, p)
+	}
 	switch p.action {
 	case "CreateTemplate":
 		conf := obj(p.body["runtimeConfig"])
@@ -124,24 +130,15 @@ func (c *Client) withTemplateProfiles(ctx context.Context, p controlRequest) (wi
 		r, err := c.createTemplateProfiles(ctx, p)
 		return r, true, err
 	case "CreateSandbox":
-		if c.profileStore != nil || p.profileCPU != nil || p.profileMemory != nil {
-			r, err := c.launchWithProfile(ctx, p)
-			return r, true, err
-		}
+		r, err := c.launchWithProfile(ctx, p)
+		return r, true, err
 	case "ListTemplates":
-		if c.profileStore != nil {
-			r, err := c.listTemplateProfiles(ctx, p)
-			return r, true, err
-		}
+		r, err := c.listTemplateProfiles(ctx, p)
+		return r, true, err
 	case "ListSandboxes", "GetSandbox", "ConnectSandbox":
-		if c.profileStore != nil {
-			r, err := c.readProfileSandboxes(ctx, p)
-			return r, true, err
-		}
+		r, err := c.readProfileSandboxes(ctx, p)
+		return r, true, err
 	case "GetTemplate", "UpdateTemplate", "DeleteTemplate":
-		if c.profileStore == nil {
-			break
-		}
 		reg := c.registry(p.path["teamId"])
 		f, err := reg.Lookup(ctx, p.path["templateId"], "", "", "")
 		if err != nil {
@@ -217,7 +214,17 @@ func (c *Client) checkProfileNames(ctx context.Context, team, name string, membe
 			return err
 		}
 		for _, item := range r.Body["templates"].([]any) {
-			if taken[stringField(obj(item), "name")] {
+			row := obj(item)
+			if match := physicalProfileName.FindStringSubmatch(stringField(row, "name")); c.profileStore == nil && len(match) > 0 && match[1] == name {
+				set, _, err := nativeMember(row)
+				if err != nil {
+					return err
+				}
+				if set != nil && set.name == name {
+					return errors.New("sandbox: a multi-size template already uses this name")
+				}
+			}
+			if taken[stringField(row, "name")] {
 				return errors.New("sandbox: a template already uses this name or one of the generated names")
 			}
 		}
@@ -244,6 +251,10 @@ func validateManagedInputs(p controlRequest) error {
 	if _, found := obj(obj(build["registryConfig"])["authConfig"])["password"]; found {
 		return errors.New("sandbox: explicit registry passwords cannot be stored in a managed template operation")
 	}
+	return validateProfileRequest(p)
+}
+
+func validateProfileRequest(p controlRequest) error {
 	body, err := previewTemplateBody(p.action, p.path["teamId"], p.body)
 	if err != nil {
 		return err
@@ -274,7 +285,7 @@ func (c *Client) createTemplateProfiles(ctx context.Context, p controlRequest) (
 		members = append(members, profileMember{CPU: int64(size.CPU), MemorySize: int(size.MemorySize), CloudName: n})
 	}
 	if c.profileStore == nil {
-		return wireResponse{}, &UnsupportedError{p.action, "a shared cloud TemplateProfileStore is required to create multiple sizes"}
+		return c.createNativeProfiles(ctx, p, sizes, members)
 	}
 	input := maps.Clone(p.body)
 	// encoding/json formats float32 using its shortest round-trippable decimal

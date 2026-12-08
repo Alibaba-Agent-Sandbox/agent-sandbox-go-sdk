@@ -31,7 +31,17 @@ func (c *Client) previewPOP(ctx context.Context, action string, path map[string]
 	if action == "UpdateTemplate" || action == "DeleteTemplate" {
 		op, _ := native.Lookup(action)
 		guard := func(row map[string]any) error {
-			return c.guardUncertainProfile(ctx, path["teamId"], stringField(row, "templateID"), stringField(row, "name"))
+			name := stringField(row, "name")
+			if c.profileStore != nil && physicalProfileName.MatchString(name) {
+				marker, _, _, err := profileTags(row)
+				if err != nil {
+					return err
+				}
+				if marker != "" {
+					return &UnsupportedError{action, "use a client without TemplateProfileStore to modify this multi-size template"}
+				}
+			}
+			return c.guardUncertainProfile(ctx, path["teamId"], stringField(row, "templateID"), name)
 		}
 		return invokePreviewTemplate(ctx, c.pop, op, path, query, body, guard, false)
 	}

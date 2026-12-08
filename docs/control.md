@@ -119,13 +119,13 @@ page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
 })
 ```
 
-TemplateID 可筛选从同一多规格模板直接启动的实例。来源无法核实时，读取该页会返回错误。
+TemplateID 可筛选从同一多规格模板直接启动的实例。每次筛选一页实例，空页也可有 NextToken。疑似匹配的实例来源无法核实时返回错误。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
-| `TemplateID` | `*string` | 非必填 | 多规格模板中任一原始成员 ID。需配置 TemplateProfileStore |
+| `TemplateID` | `*string` | 非必填 | 同一多规格模板中仍可读取的任一成员 ID |
 | `MaxResults` | `*int` | 非必填 | 服务默认 `20`，范围 1 至 100 |
 | `State` | `[]string` | 非必填 | 省略时返回可见状态。可选 `running`、`paused`、`snapshotting`、`snapshot_failed`、`terminated` |
 
@@ -373,12 +373,11 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 })
 ```
 
-在 RuntimeConfig 同时指定 CPU 和 MemorySize 会创建多规格模板，需要配置 TemplateProfileStore。result.Template.TemplateID 是默认档 ID。
+在 RuntimeConfig 同时指定 CPU 和 MemorySize 会创建多规格模板。result.Template.TemplateID 是默认档 ID。最多可添加 18 个自定义标签。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 创建模板的 Team ID。需要 `sandbox:CreateTemplate` 权限 |
-| `ClientToken` | `*string` | 非必填 | 同一次多规格创建的标识，省略时由 SDK 生成。仅适用于多规格模板 |
 | `Name` | `string` | 必填 | Team 内唯一的模板名 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存与网络。Layer 可省略或传 null |
 | `RuntimeConfig.CPU` | `*float32` | 非必填 | vCPU 核数，至少 1 核，须为整核 |
@@ -502,9 +501,6 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
 | `Templates[].TemplateType` | `*string` | 必返 | 模板类型 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
-| `Templates[].Management` | `*TemplateManagement` | 多规格模板 | 多规格模板的管理进度 |
-| `Templates[].Management.State` | `string` | 多规格模板 | 模板管理状态，如 active、updating、deleting |
-| `Templates[].Management.OperationID` | `string` | 多规格模板 | 当前操作 ID |
 
 ### Template.GetInfo
 
@@ -515,7 +511,7 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 })
 ```
 
-传入任一原始成员 ID，返回默认档信息和各规格的构建状态。部分删除时也可以用已删成员的 ID 查剩余进度。
+传入任一仍可读的成员 ID，返回默认档详情和各档的构建状态。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -574,8 +570,8 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
 | `Template.TemplateType` | `*string` | 必返 | 模板类型 |
 | `Template.Management` | `*TemplateManagement` | 多规格模板 | 多规格模板的管理进度 |
-| `Template.Management.State` | `string` | 多规格模板 | 模板管理状态，如 active、updating、deleting |
-| `Template.Management.OperationID` | `string` | 多规格模板 | 当前操作 ID |
+| `Template.Management.State` | `string` | 多规格模板 | active 表示各档均可见，incomplete 表示缺少成员 |
+| `Template.Management.OperationID` | `string` | 多规格模板 | 默认配置为空，仅旧显式存储模式返回操作 ID |
 | `Template.Profiles` | `[]TemplateProfile` | 多规格模板 | 第一项为默认档 |
 | `Template.Profiles[].CPU` | `float32` | 多规格模板 | vCPU 核数 |
 | `Template.Profiles[].MemorySize` | `int32` | 多规格模板 | 内存 MB |
@@ -585,7 +581,7 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 | `Template.Profiles[].Status.FinishedAt` | `*string` | 多规格模板 | 服务返回的完成时间，可能缺省 |
 | `Template.Profiles[].Status.Reason.Step` | `*string` | 多规格模板 | 服务返回的构建步骤，Reason 可能为空 |
 | `Template.Profiles[].Status.Reason.Message` | `*string` | 多规格模板 | 服务返回的原因，可能缺省 |
-| `Template.Profiles[].OperationState` | `string` | 多规格模板 | pending、in_flight、done、failed 或 unknown |
+| `Template.Profiles[].OperationState` | `string` | 多规格模板 | done 表示可见，missing 表示本次查询缺少该档 |
 | `Template.Profiles[].Error` | `*TemplateProfileError` | 多规格模板 | 服务返回的该档错误，可为空 |
 | `Template.Profiles[].Error.Code` | `*string` | 多规格模板 | 服务返回的错误码，可能缺省 |
 | `Template.Profiles[].Error.RequestID` | `*string` | 多规格模板 | 失败请求的 ID，可能缺省 |
@@ -659,7 +655,7 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
 })
 ```
 
-多规格模板会删除所有已登记的物理档，默认档最后删除。部分失败返回 *sandbox.TemplateOperationIncomplete。
+多规格模板会按真实 ID 删除可核实的档，默认档最后删除。部分失败返回 *sandbox.TemplateOperationIncomplete。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -688,6 +684,8 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
 返回 `string`，即所选规格的真实模板 ID。可用于单档预热池、模板缓存。
 
 ### Template.GetOperation
+
+仅用于已经显式配置 TemplateProfileStore 的模板。默认创建返回真实模板 ID，不生成操作 ID。
 
 `op, err := client.Template.GetOperation(ctx, sandbox.GetTemplateOperationRequest{TeamID: teamID, ClientToken: token})`
 
