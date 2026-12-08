@@ -44,7 +44,7 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 				t.Fatal(err)
 			}
 			if b, err := json.Marshal(output); err == nil {
-				t.Logf("result: %s", strings.ReplaceAll(strings.ReplaceAll(string(b), dir, "/tmp/<test-dir>"), sb.ID, "<instance>"))
+				t.Logf("result: %s", strings.ReplaceAll(strings.ReplaceAll(string(b), dir, "/tmp/<test-dir>"), sb.SandboxID, "<instance>"))
 			}
 		})
 	}
@@ -70,7 +70,7 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 			return err
 		}
 		output = host
-		if !strings.HasPrefix(host, "8080-"+sb.ID+".") {
+		if !strings.HasPrefix(host, "8080-"+sb.SandboxID+".") {
 			return errors.New("wrong port or instance")
 		}
 		return nil

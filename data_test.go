@@ -80,8 +80,8 @@ func TestDataRoutesAndSignatures(t *testing.T) {
 	if host, err := rt.GetHost(8080); host != "8080-instance.unit.test" || err != nil {
 		t.Fatal(host, err)
 	}
-	if _, err := rt.GetHost(0); err == nil {
-		t.Fatal("invalid port accepted")
+	if host, err := rt.GetHost(0); host != "0-instance.unit.test" || err != nil {
+		t.Fatal(host, err)
 	}
 	if rt.TrafficAccessToken() != "business-token" {
 		t.Fatal("missing application port token")
@@ -106,6 +106,24 @@ func TestDataRoutesAndSignatures(t *testing.T) {
 		}
 	}
 	unauth := newRuntime(nil, "instance", "unit.test", "", "", "", "")
+	if _, err := unauth.EnvdAPIURL(); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	if origin, err := unauth.EnvdDirectURL(); origin != "https://49983-instance.unit.test" || err != nil {
+		t.Fatal(origin, err)
+	}
+	originOnly := newRuntime(nil, "instance", "", "", "https://gateway.example.test/", "", "")
+	if origin, err := originOnly.EnvdAPIURL(); origin != "https://gateway.example.test" || err != nil {
+		t.Fatal(origin, err)
+	}
+	if _, err := originOnly.EnvdDirectURL(); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{Domain: Ptr("custom.example.test")}}
+	sb := &Sandbox{Runtime: originOnly, Result: receipt}
+	if got := sb.SandboxDomain(); got != "custom.example.test" {
+		t.Fatal(got)
+	}
 	if _, err := unauth.Files.Exists(t.Context(), "/x", nil); !errors.Is(err, ErrDataUnavailable) {
 		t.Fatal(err)
 	}
@@ -248,6 +266,8 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 	absent := connect.NewError(connect.CodeNotFound, errors.New("missing"))
 	addUnary(mux, base+"Stat", func(q *connect.Request[fs.StatRequest]) (*fs.StatResponse, error) {
 		switch q.Msg.Path {
+		case "/empty":
+			return &fs.StatResponse{}, nil
 		case "/missing":
 			return nil, absent
 		case "/denied":
@@ -268,6 +288,9 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 		return &fs.MakeDirResponse{}, nil
 	})
 	addUnary(mux, base+"Move", func(q *connect.Request[fs.MoveRequest]) (*fs.MoveResponse, error) {
+		if q.Msg.Destination == "/empty" {
+			return &fs.MoveResponse{}, nil
+		}
 		if q.Msg.Source != "/old" || q.Msg.Destination != "/f" {
 			t.Error("wrong move source/destination")
 		}
@@ -300,6 +323,9 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 	if got, err := f.GetInfo(ctx, "/f", nil); err != nil || got.Size != 22 {
 		t.Fatal(got, err)
 	}
+	if got, err := f.GetInfo(ctx, "/empty", nil); err != nil || got.Type != nil || got.ModifiedTime.Unix() != 0 {
+		t.Fatal(got, err)
+	}
 	if ok, err := f.Exists(ctx, "/missing", nil); err != nil || ok {
 		t.Fatal(ok, err)
 	}
@@ -317,6 +343,9 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	if moved, err := f.Rename(ctx, "/old", "/f", nil); err != nil || moved.Path != "/f" {
+		t.Fatal(moved, err)
+	}
+	if moved, err := f.Rename(ctx, "/old", "/empty", nil); err != nil || moved.Type != nil || moved.Path != "" {
 		t.Fatal(moved, err)
 	}
 	if err := f.Remove(ctx, "/f", nil); err != nil {

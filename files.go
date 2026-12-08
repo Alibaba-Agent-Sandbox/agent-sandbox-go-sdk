@@ -418,9 +418,9 @@ func (f *Files) upload(ctx context.Context, query url.Values, headers http.Heade
 	return rows, nil
 }
 
-func entry(v *fs.EntryInfo) (EntryInfo, error) {
+func entry(v *fs.EntryInfo) EntryInfo {
 	if v == nil {
-		return EntryInfo{}, errors.New("envd response omitted the file entry")
+		v = &fs.EntryInfo{}
 	}
 	out := EntryInfo{WriteInfo: WriteInfo{Name: v.Name, Path: v.Path, Metadata: v.Metadata}, Size: v.Size, Mode: v.Mode, Permissions: v.Permissions, Owner: v.Owner, Group: v.Group, ModifiedTime: v.GetModifiedTime().AsTime(), SymlinkTarget: v.SymlinkTarget}
 	var kind FileType
@@ -435,7 +435,7 @@ func entry(v *fs.EntryInfo) (EntryInfo, error) {
 	if kind != "" {
 		out.Type = &kind
 	}
-	return out, nil
+	return out
 }
 
 // List returns entries at the requested depth.
@@ -461,10 +461,7 @@ func (f *Files) List(ctx context.Context, path string, options *ListOptions) ([]
 	}
 	rows := make([]EntryInfo, 0, len(resp.Msg.Entries))
 	for _, v := range resp.Msg.Entries {
-		e, err := entry(v)
-		if err != nil {
-			return nil, err
-		}
+		e := entry(v)
 		if e.Type != nil {
 			rows = append(rows, e)
 		}
@@ -481,7 +478,7 @@ func (f *Files) GetInfo(ctx context.Context, path string, options *FileOptions) 
 	if err != nil {
 		return EntryInfo{}, err
 	}
-	return entry(resp.Msg.Entry)
+	return entry(resp.Msg.Entry), nil
 }
 
 // Exists returns false only when the path is absent.
@@ -526,7 +523,7 @@ func (f *Files) Rename(ctx context.Context, oldPath, newPath string, options *Fi
 	if err != nil {
 		return EntryInfo{}, err
 	}
-	return entry(resp.Msg.Entry)
+	return entry(resp.Msg.Entry), nil
 }
 
 // WatchHandle owns one remote polling watcher. Stop it when finished.
@@ -598,7 +595,7 @@ func watchEvent(e *fs.FilesystemEvent) (FilesystemEvent, bool) {
 	}
 	result := FilesystemEvent{Name: e.Name, Type: strings.ToLower(strings.TrimPrefix(e.Type.String(), "EVENT_TYPE_"))}
 	if e.Entry != nil {
-		info, _ := entry(e.Entry)
+		info := entry(e.Entry)
 		result.Entry = &info
 	}
 	return result, true

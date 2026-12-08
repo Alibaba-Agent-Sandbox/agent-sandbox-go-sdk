@@ -88,3 +88,15 @@ client, err := sandbox.NewClient(sandbox.Config{
 | `WarmPool.Update` | `sandbox:UpdateWarmPool` | `*` |
 
 将 ARN 中的地域和账号替换为实际值。需要多项操作时，逐项授权。[阿里云 Sandbox 操作授权定义](https://api.aliyun.com/product/Sandbox)
+
+## 从已有连接回执构造实例
+
+已有 `*sandbox.SandboxConnectionResult` 和服务方提供的实例地址时，可以在本地构造句柄。正常的 `Create` 或 `Connect` 已经返回实例，无需这一步。
+
+```go
+sb, err := client.Sandbox.FromConnection(receipt, sandbox.DataConnection{
+    URL: envdURL, Version: envdVersion, DirectURL: fileOrigin,
+})
+```
+
+`URL` 和 `Version` 必填。`DirectURL` 选填，表示专用于该实例的文件签名地址。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。

@@ -373,7 +373,7 @@ def render(root, models, ops, mode, schemas, go_name):
         if bound:
             lines += [
                 "",
-                "返回 `*sandbox.Sandbox`。用 `sb.ID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。",
+                "返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。",
             ]
         else:
             lines += ["", f"返回 `*sandbox.{result}`。"]

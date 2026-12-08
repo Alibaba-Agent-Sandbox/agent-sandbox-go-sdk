@@ -77,7 +77,7 @@ TemplateID、TemplateName、SnapshotName 必须选一项。按模板启动时，
 | `VolumeMounts[].Path` | `string` | 必填 | 挂载位置的绝对路径 |
 | `SandboxID` | `*string` | 非必填 | 使用获准的自定义实例 ID |
 
-返回 `*sandbox.Sandbox`。用 `sb.ID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
+返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -263,7 +263,7 @@ sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
 | `Timeout` | `*int` | 非必填 | 服务默认 `300`，1 至 604740 秒。1 至 59 秒按 60 秒计算 |
 | `Memory` | `*bool` | 非必填 | 默认 true。连接已暂停的实例会恢复其内存和文件系统，暂不接受 false |
 
-返回 `*sandbox.Sandbox`。用 `sb.ID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
+返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |

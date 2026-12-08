@@ -150,7 +150,10 @@ for {
 | 方法 | 入参 | 返回值 |
 | --- | --- | --- |
 | `sb.IsRunning` | `ctx` | `(bool, error)`。envd 的健康请求成功时返回 `true`，网关返回 502 时为 `false, nil`。 |
-| `sb.GetHost` | `port int`，1 到 65535 | `(string, error)`，返回端口主机名。受保护的业务端口使用请求头 `e2b-traffic-access-token`，值由 `sb.TrafficAccessToken()` 取得。 |
+| `sb.GetHost` | `port int`，实例内服务监听的端口 | `(string, error)`，返回端口主机名。受保护的业务端口使用请求头 `e2b-traffic-access-token`，值由 `sb.TrafficAccessToken()` 取得。 |
+| `sb.SandboxDomain()` | 无 | `string`，实例回执中的域名，未提供时为空字符串。 |
+| `sb.EnvdAPIURL()` | 无 | `(string, error)`，命令和文件操作使用的地址。 |
+| `sb.EnvdDirectURL()` | 无 | `(string, error)`，生成文件上传、下载链接时使用的地址。 |
 | `sb.DownloadURL` | `path string, opts *FileURLOptions` | `(string, error)`，文件下载 URL，使用 HTTP GET。 |
 | `sb.UploadURL` | `path string, opts *FileURLOptions` | `(string, error)`，文件上传 URL，使用 HTTP POST 和 `multipart/form-data` 的 `file` 字段。 |
 

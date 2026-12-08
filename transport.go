@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -202,8 +203,18 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 	if c.readTimeout > 0 {
 		reader = controlBodyReader{reader, c.readTimeout, cancel}
 	}
-	raw, err := io.ReadAll(reader)
 	r := wireResponse{Metadata: meta, nextToken: resp.Header.Get("X-Next-Token")}
+	// net/http decompresses only when it added Accept-Encoding itself. An explicit
+	// application header is signed and leaves the compressed body to the reader.
+	if !resp.Uncompressed && strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		decoded, err := gzip.NewReader(reader)
+		if err != nil {
+			return r, nil, err
+		}
+		defer decoded.Close()
+		reader = decoded
+	}
+	raw, err := io.ReadAll(reader)
 	if err != nil {
 		return r, nil, err
 	}

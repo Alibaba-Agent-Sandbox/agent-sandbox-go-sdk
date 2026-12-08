@@ -59,7 +59,7 @@ func ownedLiveSandbox(t *testing.T) (*Client, *Sandbox) {
 		}
 		t.Fatalf("Sandbox.Create: %v", err)
 	}
-	t.Cleanup(func() { releaseLiveSandbox(t, c, team, sb.ID) })
+	t.Cleanup(func() { releaseLiveSandbox(t, c, team, sb.SandboxID) })
 	return c, sb
 }
 
@@ -119,17 +119,17 @@ func TestLiveSandboxControl(t *testing.T) {
 	c, sb := ownedLiveSandbox(t)
 	t.Run("Create", func(t *testing.T) {
 		logSandboxIO(t, "Create", CreateSandboxRequest{TeamID: sb.TeamID, TemplateID: Ptr(os.Getenv("SANDBOX_TEMPLATE_ID")), Timeout: Ptr(int32(1200)), Metadata: map[string]string{"go-sdk-test": "<redacted>"}, Network: &SandboxNetworkCreate{AllowPublicTraffic: Ptr(false)}}, sb.Result, sb.Result.ResponseMetadata)
-		if sb.Result.Sandbox.SandboxID != sb.ID {
+		if sb.Result.Sandbox.SandboxID != sb.SandboxID {
 			t.Fatal("wrong instance identity")
 		}
 		t.Logf("Sandbox.Create -> *Sandbox, HTTP %d; sandboxId=<redacted>", sb.Result.ResponseMetadata.StatusCode)
 	})
 	t.Run("GetInfo", func(t *testing.T) {
 		i, e := sb.GetInfo(t.Context())
-		if e != nil || val(i.SandboxID) != sb.ID || val(i.State) != "running" {
+		if e != nil || val(i.SandboxID) != sb.SandboxID || val(i.State) != "running" {
 			t.Fatalf("running detail: %v", e)
 		}
-		logSandboxIO(t, "GetInfo", GetSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.ID}, i, i.ResponseMetadata)
+		logSandboxIO(t, "GetInfo", GetSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID}, i, i.ResponseMetadata)
 		t.Logf("Sandbox.GetInfo -> *SandboxInfo, state=%q", *i.State)
 	})
 	t.Run("List", func(t *testing.T) {
@@ -149,7 +149,7 @@ func TestLiveSandboxControl(t *testing.T) {
 					t.Fatal(e)
 				}
 				for _, v := range page.Sandboxes {
-					if val(v.SandboxID) == sb.ID {
+					if val(v.SandboxID) == sb.SandboxID {
 						logSandboxIO(t, "List", ListSandboxesRequest{TeamID: sb.TeamID, State: []string{"running"}, MaxResults: Ptr(100)}, page, page.ResponseMetadata)
 						t.Logf("Sandbox.List -> %T, state=%q", page, val(v.State))
 						return
@@ -168,7 +168,7 @@ func TestLiveSandboxControl(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		logSandboxIO(t, "Update", UpdateSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.ID, Timeout: Ptr(1200)}, r, r.ResponseMetadata)
+		logSandboxIO(t, "Update", UpdateSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID, Timeout: Ptr(1200)}, r, r.ResponseMetadata)
 		t.Logf("Sandbox.Update -> *SandboxInfo, HTTP %d", r.ResponseMetadata.StatusCode)
 	})
 	t.Run("Pause", func(t *testing.T) {
@@ -184,7 +184,7 @@ func TestLiveSandboxControl(t *testing.T) {
 				t.Fatal(e)
 			}
 			if val(d.State) == "paused" {
-				logSandboxIO(t, "Pause", PauseSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.ID}, r, r.ResponseMetadata)
+				logSandboxIO(t, "Pause", PauseSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID}, r, r.ResponseMetadata)
 				t.Logf("Sandbox.Pause -> *OperationSuccessResult, HTTP %d; state=paused", r.ResponseMetadata.StatusCode)
 				return
 			}
@@ -207,7 +207,7 @@ func TestLiveSandboxControl(t *testing.T) {
 		if e != nil || r.Stdout != "reconnected" {
 			t.Fatalf("cannot use connected command handle: %v", e)
 		}
-		logSandboxIO(t, "Connect", ConnectSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.ID}, reconnected.Result, reconnected.Result.ResponseMetadata)
+		logSandboxIO(t, "Connect", ConnectSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID}, reconnected.Result, reconnected.Result.ResponseMetadata)
 		t.Logf("Sandbox.Connect -> *Sandbox, stdout=%q", r.Stdout)
 	})
 	t.Run("AllocateL4Endpoint", func(t *testing.T) {
@@ -234,7 +234,7 @@ func TestLiveSandboxControl(t *testing.T) {
 		if !errors.As(e, &api) || api.StatusCode != 404 {
 			t.Fatal("deletion not yet visible")
 		}
-		logSandboxIO(t, "Kill", DeleteSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.ID}, result, result.ResponseMetadata)
+		logSandboxIO(t, "Kill", DeleteSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID}, result, result.ResponseMetadata)
 		t.Logf("Sandbox.Kill -> *OperationSuccessResult, HTTP %d; subsequent lookup=404", result.ResponseMetadata.StatusCode)
 	})
 }

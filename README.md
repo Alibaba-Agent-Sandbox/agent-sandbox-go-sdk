@@ -28,7 +28,7 @@ if err != nil { return err }
 defer func() {
     cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
     defer cancel()
-    if _, err := sb.Kill(cleanup); err != nil { log.Printf("release %s: %v", sb.ID, err) }
+    if _, err := sb.Kill(cleanup); err != nil { log.Printf("release %s: %v", sb.SandboxID, err) }
 }()
 
 _, err = sb.Files.Write(ctx, "/tmp/hello.py", "print('Hello from the sandbox!')\n", nil)

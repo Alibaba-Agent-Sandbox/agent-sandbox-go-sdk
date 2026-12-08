@@ -580,11 +580,11 @@ func (s popLive) fromTemplate(t *testing.T, template string) {
 		}
 		t.Fatalf("create owned snapshot source: %v", popLiveError(err))
 	}
-	if sb.ID == "" {
+	if sb.SandboxID == "" {
 		t.Fatal("missing new sandbox ID")
 	}
-	key := liveObject{"teamId": s.team, "sandboxId": sb.ID}
-	info, readErr := s.client.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: s.team, SandboxID: sb.ID})
+	key := liveObject{"teamId": s.team, "sandboxId": sb.SandboxID}
+	info, readErr := s.client.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: s.team, SandboxID: sb.SandboxID})
 	if readErr != nil || info.Metadata["acceptance"] != s.marker {
 		t.Fatal("unable to verify ownership of the newly created snapshot source")
 	}
@@ -595,9 +595,9 @@ func (s popLive) fromTemplate(t *testing.T, template string) {
 	}()
 	name := s.marker + "snapshot"
 	match := func(o liveObject) bool {
-		return o["sourceSandboxId"] == sb.ID && o["name"] == name && o["teamId"] == s.team
+		return o["sourceSandboxId"] == sb.SandboxID && o["name"] == name && o["teamId"] == s.team
 	}
-	filters := liveObject{"teamId": s.team, "sandboxId": sb.ID, "name": name}
+	filters := liveObject{"teamId": s.team, "sandboxId": sb.SandboxID, "name": name}
 	id := s.createOwned(t, "Snapshot", "snapshot", "snapshotId", filters, filters, match)
 	if id == "" {
 		return

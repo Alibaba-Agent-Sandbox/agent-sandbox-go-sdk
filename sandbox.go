@@ -10,18 +10,18 @@ import (
 	"time"
 )
 
-// Sandbox is one existing instance and its data connection. ID identifies the
+// Sandbox is one existing instance and its data connection. SandboxID identifies the
 // instance even when a data service is temporarily unavailable.
 type Sandbox struct {
 	*Runtime
-	ID          string
+	SandboxID   string
 	TeamID      string
 	Result      *SandboxConnectionResult
 	client      *Client
 	reconnectMu *sync.Mutex
 }
 
-func (s *Sandbox) String() string   { return "Sandbox(" + s.ID + ")" }
+func (s *Sandbox) String() string   { return "Sandbox(" + s.SandboxID + ")" }
 func (s *Sandbox) GoString() string { return s.String() }
 
 func (c *Client) bindSandbox(ctx context.Context, r wireResponse, team, expected string) (*Sandbox, error) {
@@ -47,7 +47,7 @@ func (c *Client) bindSandbox(ctx context.Context, r wireResponse, team, expected
 	if c.target && envdURL != "" && printableToken(token) {
 		version = c.healthVersion(ctx, envdURL, token)
 	}
-	return &Sandbox{Runtime: newRuntime(c.httpClient, id, verifiedDomain, version, envdURL, token, traffic), ID: id, TeamID: team, Result: result, client: c, reconnectMu: new(sync.Mutex)}, nil
+	return &Sandbox{Runtime: newRuntime(c.httpClient, id, verifiedDomain, version, envdURL, token, traffic), SandboxID: id, TeamID: team, Result: result, client: c, reconnectMu: new(sync.Mutex)}, nil
 }
 
 func (c *Client) healthVersion(ctx context.Context, addr, token string) string {
@@ -82,6 +82,22 @@ func (c *Client) healthVersion(ctx context.Context, addr, token string) string {
 // DirectURL is the optional instance-specific origin used in signed file URLs.
 type DataConnection struct{ URL, Version, DirectURL string }
 
+// FromConnection builds a handle from an existing service receipt and explicit
+// envd connection information without making a network request. TeamID for
+// bound control calls is taken only from the receipt.
+func (service SandboxService) FromConnection(connection *SandboxConnectionResult, data DataConnection) (*Sandbox, error) {
+	if connection == nil || !instanceID.MatchString(connection.Sandbox.SandboxID) {
+		return nil, errors.New("sandbox: an existing connection with a valid SandboxID is required")
+	}
+	info := connection.Sandbox
+	version, _ := info.ExtraFields["envdVersion"].(string)
+	handle := &Sandbox{
+		SandboxID: info.SandboxID, TeamID: val(info.TeamID), Result: connection, client: service.c, reconnectMu: new(sync.Mutex),
+		Runtime: &Runtime{instanceID: info.SandboxID, version: version},
+	}
+	return handle.BindData(data)
+}
+
 // BindData attaches an explicit data connection to the same cloud instance.
 // It performs no network request.
 func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
@@ -93,9 +109,7 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 	}
 	info := s.Result.Sandbox
 	domain := strings.TrimSuffix(strings.ToLower(val(info.Domain)), ".")
-	if domain == "" || !printableToken(val(info.AccessToken)) {
-		return nil, ErrDataUnavailable
-	}
+
 	matched := false
 	checked := func(raw string, direct bool) (string, error) {
 		u, err := origin(raw)
@@ -103,9 +117,9 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 			return "", err
 		}
 		host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-		if label, yes := strings.CutSuffix(host, "."+domain); yes {
+		if label, yes := strings.CutSuffix(host, "."+domain); domain != "" && yes {
 			switch {
-			case label == "49983-"+strings.ToLower(s.ID):
+			case label == "49983-"+strings.ToLower(s.SandboxID):
 				matched = true
 			case routedPort.MatchString(label), direct && label == "sandbox":
 				return "", errors.New("sandbox: data origin identifies a different instance or port")
@@ -128,8 +142,12 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 	if matched {
 		knownDomain = domain
 	}
+	// A sparse receipt still identifies the control resource and may expose a port host.
+	if domain == "" || !printableToken(val(info.AccessToken)) {
+		addr = ""
+	}
 	clone := *s
-	clone.Runtime = newRuntime(s.client.httpClient, s.ID, knownDomain, connection.Version, addr, val(info.AccessToken), val(info.TrafficAccessToken))
+	clone.Runtime = newRuntime(s.client.httpClient, s.SandboxID, knownDomain, connection.Version, addr, val(info.AccessToken), val(info.TrafficAccessToken))
 	if direct != "" {
 		clone.Runtime.directOrigin = direct
 	}
@@ -140,22 +158,22 @@ var routedPort = regexp.MustCompile(`^[0-9]+-[^.]+$`)
 
 // AllocateL4Endpoint obtains a TCP endpoint for this instance.
 func (s *Sandbox) AllocateL4Endpoint(ctx context.Context, internalPort int32, protocol *string) (*L4EndpointInfo, error) {
-	return s.client.Sandbox.AllocateL4Endpoint(ctx, AllocateSandboxL4EndpointRequest{TeamID: s.TeamID, SandboxID: s.ID, InternalPort: internalPort, Protocol: protocol})
+	return s.client.Sandbox.AllocateL4Endpoint(ctx, AllocateSandboxL4EndpointRequest{TeamID: s.TeamID, SandboxID: s.SandboxID, InternalPort: internalPort, Protocol: protocol})
 }
 
 // GetInfo looks up this instance using its original Team.
 func (s *Sandbox) GetInfo(ctx context.Context) (*SandboxInfo, error) {
-	return s.client.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: s.TeamID, SandboxID: s.ID})
+	return s.client.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: s.TeamID, SandboxID: s.SandboxID})
 }
 
 // Kill releases this instance.
 func (s *Sandbox) Kill(ctx context.Context) (*OperationSuccessResult, error) {
-	return s.client.Sandbox.Kill(ctx, DeleteSandboxRequest{TeamID: s.TeamID, SandboxID: s.ID})
+	return s.client.Sandbox.Kill(ctx, DeleteSandboxRequest{TeamID: s.TeamID, SandboxID: s.SandboxID})
 }
 
 // Pause suspends this instance. A nil memory option uses the service default.
 func (s *Sandbox) Pause(ctx context.Context, memory *bool) (*OperationSuccessResult, error) {
-	return s.client.Sandbox.Pause(ctx, PauseSandboxRequest{TeamID: s.TeamID, SandboxID: s.ID, Memory: memory})
+	return s.client.Sandbox.Pause(ctx, PauseSandboxRequest{TeamID: s.TeamID, SandboxID: s.SandboxID, Memory: memory})
 }
 
 // Update changes this instance's configuration. If specified, request IDs must match the handle.
@@ -163,7 +181,7 @@ func (s *Sandbox) Update(ctx context.Context, req UpdateSandboxRequest) (*Sandbo
 	if err := s.checkIDs(req.TeamID, req.SandboxID); err != nil {
 		return nil, err
 	}
-	req.TeamID, req.SandboxID = s.TeamID, s.ID
+	req.TeamID, req.SandboxID = s.TeamID, s.SandboxID
 	return s.client.Sandbox.Update(ctx, req)
 }
 
@@ -175,7 +193,7 @@ func (s *Sandbox) Connect(ctx context.Context, req ConnectSandboxRequest) (*Sand
 	if err := s.checkIDs(req.TeamID, req.SandboxID); err != nil {
 		return nil, err
 	}
-	req.TeamID, req.SandboxID = s.TeamID, s.ID
+	req.TeamID, req.SandboxID = s.TeamID, s.SandboxID
 	s.reconnectMu.Lock()
 	defer s.reconnectMu.Unlock()
 	next, err := s.client.Sandbox.Connect(ctx, req)
@@ -186,7 +204,7 @@ func (s *Sandbox) Connect(ctx context.Context, req ConnectSandboxRequest) (*Sand
 	return s, nil
 }
 func (s *Sandbox) checkIDs(team, id string) error {
-	if team != "" && team != s.TeamID || id != "" && id != s.ID {
+	if team != "" && team != s.TeamID || id != "" && id != s.SandboxID {
 		return errors.New("sandbox: resource IDs differ from the instance handle")
 	}
 	return nil

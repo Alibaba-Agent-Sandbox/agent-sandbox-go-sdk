@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -107,8 +108,8 @@ func TestTargetControlMethods(t *testing.T) {
 			var result any = out[0].Interface()
 			var expected any = ex.Payload
 			if sb, ok := result.(*Sandbox); ok {
-				if sb.ID != "s" || sb.TeamID != "t" {
-					t.Fatalf("wrong handle %s", sb.ID)
+				if sb.SandboxID != "s" || sb.TeamID != "t" {
+					t.Fatalf("wrong handle %s", sb.SandboxID)
 				}
 				result = sb.Result
 			}
@@ -454,5 +455,36 @@ func TestControlApplicationHeaders(t *testing.T) {
 	view, err := c.WithAPIHeaders(http.Header{"X-Acs-Trace-Id": {"request-header"}, "X-Tab": {"a\tb"}})
 	if err != nil || view.headers.Get("X-Acs-Trace-Id") != "request-header" || view.headers.Get("X-Tab") != "a\tb" || len(c.headers) != 0 {
 		t.Fatalf("unexpected header view %v", err)
+	}
+}
+
+func TestControlExplicitGzip(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept-Encoding") != "gzip" {
+			t.Error("missing explicit gzip header")
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("X-Acs-Request-Id", "compressed-page")
+		compressed := gzip.NewWriter(w)
+		_, err := io.WriteString(compressed, `{"teams":[]}`)
+		if err != nil {
+			t.Error(err)
+		}
+		if err := compressed.Close(); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err = c.WithAPIHeaders(http.Header{"Accept-Encoding": {"gzip"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := c.Team.List(context.Background(), ListTeamsRequest{})
+	if err != nil || page.ResponseMetadata.RequestID != "compressed-page" || len(page.Teams) != 0 {
+		t.Fatalf("explicit gzip page: %v", err)
 	}
 }

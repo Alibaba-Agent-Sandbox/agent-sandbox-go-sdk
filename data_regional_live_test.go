@@ -49,7 +49,7 @@ func TestLiveEnvdRegional(t *testing.T) {
 	}
 	// Only the worker process needs the envd token. Never print these variables,
 	// write them to a file, pass them on the command line, or export Team credentials.
-	env := map[string]string{"SBX_GO_WORKER_INSTANCE": sb.ID, "SBX_GO_WORKER_DOMAIN": sb.Runtime.domain, "SBX_GO_WORKER_VERSION": sb.Runtime.version, "SBX_GO_WORKER_TOKEN": sb.Runtime.token}
+	env := map[string]string{"SBX_GO_WORKER_INSTANCE": sb.SandboxID, "SBX_GO_WORKER_DOMAIN": sb.Runtime.domain, "SBX_GO_WORKER_VERSION": sb.Runtime.version, "SBX_GO_WORKER_TOKEN": sb.Runtime.token}
 	cmd := fmt.Sprintf("chmod 700 %[1]s/worker && ( ( %[1]s/worker -test.v -test.run '^TestRegionalEnvdWorker$' -test.timeout 6m; printf '%%d' $? > %[1]s/status ) </dev/null >%[1]s/log 2>&1 & )", dir)
 	if _, err = sb.Commands.Run(ctx, cmd, &CommandOptions{Envs: env}); err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestLiveEnvdRegional(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			report = strings.ReplaceAll(strings.ReplaceAll(report, sb.Runtime.token, "<redacted>"), sb.ID, "<instance>")
+			report = strings.ReplaceAll(strings.ReplaceAll(report, sb.Runtime.token, "<redacted>"), sb.SandboxID, "<instance>")
 			t.Log("regional worker results\n" + report)
 			if status != "0" {
 				t.Fatalf("worker exit code %s", status)
@@ -99,6 +99,6 @@ func TestRegionalEnvdWorker(t *testing.T) {
 	if err := os.Unsetenv("SBX_GO_WORKER_TOKEN"); err != nil {
 		t.Fatal(err)
 	}
-	sb := &Sandbox{ID: id, Runtime: newRuntime(nil, id, domain, v, "https://49983-"+id+"."+domain, token, "")}
+	sb := &Sandbox{SandboxID: id, Runtime: newRuntime(nil, id, domain, v, "https://49983-"+id+"."+domain, token, "")}
 	exerciseLiveEnvd(t, sb)
 }

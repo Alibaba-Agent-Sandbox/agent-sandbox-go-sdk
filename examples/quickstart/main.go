@@ -41,7 +41,7 @@ func run(ctx context.Context) (err error) {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		if _, e := sb.Kill(cleanup); e != nil {
-			err = errors.Join(err, fmt.Errorf("release sandbox %s: %w", sb.ID, e))
+			err = errors.Join(err, fmt.Errorf("release sandbox %s: %w", sb.SandboxID, e))
 		}
 	}()
 	_, err = sb.Files.Write(ctx, "/tmp/hello.py", strings.NewReader("print('Hello from the sandbox!')\n"), nil)

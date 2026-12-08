@@ -68,7 +68,7 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sb.ID != id || sb.Result.ResponseMetadata.StatusCode != 201 || sb.Result.ResponseMetadata.Headers.Get("Should-Retry") != "false" || sb.Result.ResponseMetadata.Headers.Get("Set-Cookie") != "" {
+	if sb.SandboxID != id || sb.Result.ResponseMetadata.StatusCode != 201 || sb.Result.ResponseMetadata.Headers.Get("Should-Retry") != "false" || sb.Result.ResponseMetadata.Headers.Get("Set-Cookie") != "" {
 		t.Fatal("create receipt or public headers differ")
 	}
 	page, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: team, State: []string{"running"}})
@@ -110,13 +110,16 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	if _, err = sb.BindData(DataConnection{URL: "https://49983-foreign.cn-test.e2b.fc.aliyuncs.com", Version: "0.6.1"}); err == nil {
 		t.Fatal("accepted a different instance")
 	}
-	bound, err := sb.BindData(DataConnection{URL: serve.URL, DirectURL: serve.URL, Version: "0.6.1"})
+	bound, err := c.Sandbox.FromConnection(sb.Result, DataConnection{URL: serve.URL, DirectURL: serve.URL, Version: "0.6.1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	download, err := bound.DownloadURL("/fixture", nil)
 	if err != nil || !strings.HasPrefix(download, serve.URL+"/files?") {
 		t.Fatal("direct file origin", err)
+	}
+	if bound.SandboxID != sb.SandboxID || calls.Load() != 8 {
+		t.Fatal("manual binding changed identity or made a request")
 	}
 }
 
@@ -144,5 +147,27 @@ func TestSandboxMetadataAndContractError(t *testing.T) {
 	row, err := sandboxRecord(map[string]any{"sandboxID": "test", "state": "running", "alias": map[string]any{"secret": "x"}}, "test", "team", false)
 	if err != nil || row["alias"] != nil {
 		t.Fatal("untyped extra field", err)
+	}
+}
+
+func TestManualSparseReceiptKeepsControlIdentity(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "sandbox.cn-test.aliyuncs.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "fixture", Domain: Ptr("cn-test.e2b.fc.aliyuncs.com")}}
+	sb, err := c.Sandbox.FromConnection(r, DataConnection{URL: "https://49983-fixture.cn-test.e2b.fc.aliyuncs.com", Version: "0.6.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := sb.GetHost(8080)
+	if err != nil || host != "8080-fixture.cn-test.e2b.fc.aliyuncs.com" {
+		t.Fatal(host, err)
+	}
+	if _, err = sb.IsRunning(context.Background()); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatalf("missing token: %v", err)
+	}
+	if sb.TeamID != "" {
+		t.Fatal("invented Team")
 	}
 }

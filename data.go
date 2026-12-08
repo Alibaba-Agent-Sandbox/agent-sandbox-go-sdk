@@ -224,13 +224,29 @@ func (r *Runtime) IsRunning(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// GetHost returns the verified public hostname for one instance port.
+// SandboxDomain returns the domain reported by the instance's control response.
+func (s *Sandbox) SandboxDomain() string { return val(s.Result.Sandbox.Domain) }
+
+// EnvdAPIURL returns the endpoint used for instance file and process calls.
+func (r *Runtime) EnvdAPIURL() (string, error) {
+	if r == nil || r.origin == "" {
+		return "", ErrDataUnavailable
+	}
+	return r.origin, nil
+}
+
+// EnvdDirectURL returns the endpoint used to construct signed file links.
+func (r *Runtime) EnvdDirectURL() (string, error) {
+	if r == nil || r.directOrigin == "" {
+		return "", ErrDataUnavailable
+	}
+	return r.directOrigin, nil
+}
+
+// GetHost formats the public hostname for a port of this instance.
 func (r *Runtime) GetHost(port int) (string, error) {
 	if r == nil || r.domain == "" || r.instanceID == "" {
 		return "", ErrDataUnavailable
-	}
-	if port < 1 || port > 65535 {
-		return "", fmt.Errorf("port must be between 1 and 65535")
 	}
 	return fmt.Sprintf("%d-%s.%s", port, r.instanceID, r.domain), nil
 }
