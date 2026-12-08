@@ -777,7 +777,7 @@
   "templateCache": {
     "createdTime": "<redacted>",
     "imageDigest": "<redacted>",
-    "imageSizeMB": 741,
+    "imageSizeMB": 587,
     "progress": 0,
     "readyTime": "",
     "status": "creating",
@@ -808,7 +808,7 @@
     {
       "createdTime": "<redacted>",
       "imageDigest": "<redacted>",
-      "imageSizeMB": 741,
+      "imageSizeMB": 587,
       "progress": 100,
       "readyTime": "<redacted>",
       "status": "ready",
@@ -838,7 +838,7 @@
   "templateCache": {
     "createdTime": "<redacted>",
     "imageDigest": "<redacted>",
-    "imageSizeMB": 741,
+    "imageSizeMB": 587,
     "progress": 0,
     "readyTime": "",
     "status": "creating",

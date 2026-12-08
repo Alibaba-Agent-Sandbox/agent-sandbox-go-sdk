@@ -1,12 +1,14 @@
 package sandbox
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"testing"
 	"time"
@@ -30,10 +32,15 @@ func liveConfig(t *testing.T) (Config, string) {
 
 func ownedLiveSandbox(t *testing.T) (*Client, *Sandbox) {
 	t.Helper()
+	return ownedLiveSandboxWithIngress(t, nil)
+}
+
+func ownedLiveSandboxWithIngress(t *testing.T, ingress *VPCConfig) (*Client, *Sandbox) {
+	t.Helper()
 	cfg, team := liveConfig(t)
 	c, err := NewClient(cfg)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("configure test client: %v", popLiveError(err))
 	}
 	template := os.Getenv("SANDBOX_TEMPLATE_ID")
 	if template == "" {
@@ -46,34 +53,103 @@ func ownedLiveSandbox(t *testing.T) (*Client, *Sandbox) {
 	marker := hex.EncodeToString(nonce[:])
 	sb, err := c.Sandbox.Create(t.Context(), CreateSandboxRequest{
 		TeamID: team, TemplateID: &template, Timeout: Ptr(int32(1200)),
-		Metadata: map[string]string{"go-sdk-test": marker},
-		Network:  &SandboxNetworkCreate{AllowPublicTraffic: Ptr(false)},
+		Metadata: map[string]string{"go-sdk-test": marker}, IngressVPCConfig: ingress,
+		Network: &SandboxNetworkCreate{AllowPublicTraffic: Ptr(false)},
 	})
 	if err != nil {
 		var ce *ContractError
 		if errors.As(err, &ce) && ce.SandboxID != "" {
-			info, e := c.Sandbox.GetInfo(t.Context(), GetSandboxRequest{TeamID: team, SandboxID: ce.SandboxID})
-			if e == nil && info.Metadata["go-sdk-test"] == marker {
-				releaseLiveSandbox(t, c, team, ce.SandboxID)
-			}
+			releaseLiveSandbox(t, c, team, ce.SandboxID, marker)
+		} else if ingress != nil && ambiguousLiveCreate(err) {
+			recoverLiveSandbox(t, c, team, marker)
 		}
-		t.Fatalf("Sandbox.Create: %v", err)
+		t.Fatalf("Sandbox.Create: %v", popLiveError(err))
 	}
-	t.Cleanup(func() { releaseLiveSandbox(t, c, team, sb.SandboxID) })
+	t.Cleanup(func() { releaseLiveSandbox(t, c, team, sb.SandboxID, marker) })
+	if ingress != nil {
+		info, getErr := sb.GetInfo(t.Context())
+		if getErr != nil || !matchesLiveSandbox(info, team, sb.SandboxID, marker) {
+			t.Fatal("the private test instance identity was not confirmed")
+		}
+	}
 	return c, sb
 }
 
-func releaseLiveSandbox(t *testing.T, c *Client, team, id string) {
+func matchesLiveSandbox(info *SandboxInfo, team, id, marker string) bool {
+	return info != nil && id != "" && team != "" && marker != "" && val(info.SandboxID) == id && (info.TeamID == nil || val(info.TeamID) == team) && info.Metadata["go-sdk-test"] == marker
+}
+
+func ambiguousLiveCreate(err error) bool {
+	var api *APIError
+	var network net.Error
+	var contract *ContractError
+	if errors.As(err, &api) {
+		return api.StatusCode == 408 || api.StatusCode >= 500
+	}
+	return errors.As(err, &network) || errors.As(err, &contract) || errors.Is(err, context.Canceled) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum)
+}
+
+// A lost create reply must not trigger another create. Only one unique marker
+// across the Team's pages and an independent detail can authorize cleanup.
+func recoverLiveSandbox(t *testing.T, c *Client, team, marker string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	defer cancel()
+	for ctx.Err() == nil {
+		pages, err := c.Sandbox.Pages(ListSandboxesRequest{TeamID: team, MaxResults: Ptr(100)})
+		if err != nil {
+			break
+		}
+		found := ""
+		for {
+			page, e := pages.NextPage(ctx)
+			if errors.Is(e, io.EOF) {
+				break
+			}
+			if e != nil {
+				t.Errorf("cannot reconcile private instance after lost create reply; requested TTL is 1200s: %v", popLiveError(e))
+				return
+			}
+			for i := range page.Sandboxes {
+				row := &page.Sandboxes[i]
+				if row.Metadata["go-sdk-test"] != marker {
+					continue
+				}
+				id := val(row.SandboxID)
+				if !matchesLiveSandbox(row, team, id, marker) || found != "" && found != id {
+					t.Error("private instance identity is ambiguous; cleanup unconfirmed, requested TTL is 1200s")
+					return
+				}
+				found = id
+			}
+		}
+		if found != "" {
+			releaseLiveSandbox(t, c, team, found, marker)
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
+	}
+	t.Error("no unique private instance identified after lost create reply; cleanup unconfirmed, requested TTL is 1200s")
+}
+
+func releaseLiveSandbox(t *testing.T, c *Client, team, id, marker string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	var apiErr *APIError
-	if _, err := c.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: team, SandboxID: id}); errors.As(err, &apiErr) && apiErr.StatusCode == 404 {
+	info, err := c.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: team, SandboxID: id})
+	if errors.As(err, &apiErr) && apiErr.StatusCode == 404 {
+		return
+	}
+	if err != nil || !matchesLiveSandbox(info, team, id, marker) {
+		t.Error("cannot confirm the test instance identity before cleanup")
 		return
 	}
 	if _, err := c.Sandbox.Kill(ctx, DeleteSandboxRequest{TeamID: team, SandboxID: id}); err != nil && !(errors.As(err, &apiErr) && apiErr.StatusCode == 404) {
-		t.Errorf("release owned instance: %v", err)
-		return
+		t.Errorf("release owned instance: %v", popLiveError(err))
 	}
 	for {
 		_, err := c.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: team, SandboxID: id})
@@ -81,7 +157,7 @@ func releaseLiveSandbox(t *testing.T, c *Client, team, id string) {
 			return
 		}
 		if err != nil {
-			t.Errorf("verify release: %v", err)
+			t.Errorf("verify release: %v", popLiveError(err))
 			return
 		}
 		select {
