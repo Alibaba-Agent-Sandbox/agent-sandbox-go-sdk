@@ -1,0 +1,164 @@
+"""Compare Go control methods to an independently checked-out Python SDK. No packages are imported."""
+
+import argparse
+import ast
+from collections import Counter
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+GO_FIELD = re.compile(r'^\s*\w+\s+(\S+)\s+`json:"([^",]+)(?:,[^"]+)?"`', re.M)
+GO_METHOD = re.compile(
+    r"^func \(s (\w+)Service\) (\w+)\(ctx context.Context, req (\w+)\) \(\*(\w+), error\) \{\n"
+    r'\s*p, err := prepareControl\("([^"]+)"',
+    re.M,
+)
+
+
+def snake(name):
+    s = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s).lower()
+
+
+def assignments(source):
+    return {
+        n.targets[0].id: ast.literal_eval(n.value)
+        for n in source.body
+        if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+    }
+
+
+def check(checkout):
+    src = checkout / "src/agent_sandbox_sdk"
+    meta = assignments(ast.parse((src / "_schema_data.py").read_text()))
+    operations = meta["OPERATIONS"]
+    pyclasses = {
+        c.name: c
+        for c in ast.parse((src / "_resources.py").read_text()).body
+        if isinstance(c, ast.ClassDef)
+    }
+    modelSrc = (ROOT / "models_gen.go").read_text()
+    models = {
+        n: {k: t for t, k in GO_FIELD.findall(body) if k != "-"}
+        for n, body in re.findall(
+            r"^type (\w+) struct \{(.*?)^\}", modelSrc, re.M | re.S
+        )
+    }
+    go = GO_METHOD.findall((ROOT / "control_gen.go").read_text())
+    ids = {row[-1] for row in go}
+    if ids != set(operations):
+        raise ValueError(
+            f"Missing or extra operations: {sorted(ids ^ set(operations))}"
+        )
+    schemas = meta["SCHEMAS"]["Target"]
+    counters = Counter()
+    visited = set()
+
+    def check_type(shape, typ, direction, path):
+        if not shape:
+            return
+        base = typ.removeprefix("*")
+        if base.startswith("Optional["):
+            base = base[9:-1]
+        if "$ref" in shape:
+            key = shape["$ref"].split("/")[-1]
+            check_type(schemas[key], base, direction, path)
+            return
+        if "oneOf" in shape and "properties" not in shape:
+            # The ordinary/Layer alternatives are represented by a typed superset.
+            for branch in shape["oneOf"]:
+                check_type(branch, base, direction, path)
+            return
+        for branch in shape.get("allOf", []):
+            if "$ref" in branch or "properties" in branch:
+                check_type(branch, base, direction, path)
+        t = shape.get("type")
+        if t == "array":
+            if not base.startswith("[]"):
+                raise ValueError(f"{path}: {typ} must be a slice")
+            check_type(shape["items"], base[2:], direction, path + "[]")
+        elif t == "object" and "properties" in shape:
+            fields = models[base]
+            expected = {
+                k
+                for k, v in shape["properties"].items()
+                if not v.get("writeOnly" if direction == "response" else "readOnly")
+            }
+            if fields.keys() != expected:
+                raise ValueError(
+                    f"{path}/{base}: missing or extra {fields.keys() ^ expected}"
+                )
+            if (base, direction) in visited:
+                return
+            visited.add((base, direction))
+            for k in expected:
+                check_type(shape["properties"][k], fields[k], direction, path + "." + k)
+        elif t == "object" and "additionalProperties" in shape:
+            if not base.startswith("map[string]"):
+                raise ValueError(path + ":" + typ)
+            elem = shape["additionalProperties"]
+            if isinstance(elem, dict):
+                check_type(elem, base[len("map[string]") :], direction, path + "[key]")
+        elif t in ("integer", "number", "boolean", "string"):
+            expected = {
+                "integer": {"int", "int32", "int64"},
+                "number": {"float32", "float64"},
+                "boolean": {"bool"},
+                "string": {"string"},
+            }[t]
+            if base not in expected:
+                raise ValueError(f"{path}: {typ} does not represent {t}")
+
+    for resource, method, request, returned, action in go:
+        record = operations[action]
+        signature = {snake(k) for k in models[request]}
+        if action == "UpdateApiKey":
+            signature.add("empty_body")
+        for prefix in ("", "Async"):
+            c = pyclasses[prefix + ("ApiKey" if resource == "APIKey" else resource)]
+            f = next(
+                n
+                for n in c.body
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and n.name == snake(method)
+            )
+            names = {
+                v.arg for v in [*f.args.posonlyargs, *f.args.args, *f.args.kwonlyargs]
+            } - {"cls", "self", "request_timeout", "api_headers"}
+            if names != signature:
+                raise ValueError(
+                    f"{action}/{c.name}: different parameters: {names ^ signature}"
+                )
+        business = record["parameters"]
+        for py, (loc, k, shape, required) in business.items():
+            counters[loc] += 1
+            check_type(shape, models[request][k], "request", action + "." + k)
+        result, shape = next(iter(record["responses"].values()))
+        result = {"Self": "SandboxConnectionResult"}.get(result, result)
+        if action in ("CreateSandbox", "ConnectSandbox"):
+            if returned != "Sandbox":
+                raise ValueError(f"{action}: expected an instance")
+            go_result = "SandboxConnectionResult"
+        elif "project" in record:
+            full = schemas[shape["$ref"].split("/")[-1]]
+            shape = full["properties"][record["project"]]
+            go_result = returned
+        else:
+            go_result = returned
+        check_type(shape, go_result, "response", action + ".result")
+    if counters != {"path": 66, "query": 40, "body": 88}:
+        raise ValueError(counters)
+    print(
+        f"{checkout.name}: {len(go)} methods, 92 Python signatures, {sum(counters.values())} fields, {len(visited)} nested/request/response types"
+    )
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("checkouts", nargs="+", type=Path)
+    for checkout in p.parse_args().checkouts:
+        check(checkout)
+
+
+if __name__ == "__main__":
+    main()
