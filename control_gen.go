@@ -208,6 +208,7 @@ func (s SandboxService) Create(ctx context.Context, req CreateSandboxRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	p.profileCPU, p.profileMemory = req.CPU, req.MemorySize
 	r, err := p.execute(ctx, s.c)
 	if err != nil {
 		return nil, err

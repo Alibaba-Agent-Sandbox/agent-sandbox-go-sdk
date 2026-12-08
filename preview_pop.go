@@ -28,6 +28,13 @@ type previewPOPRequest struct {
 }
 
 func (c *Client) previewPOP(ctx context.Context, action string, path map[string]string, query url.Values, body map[string]any) (wireResponse, error) {
+	if action == "UpdateTemplate" || action == "DeleteTemplate" {
+		op, _ := native.Lookup(action)
+		guard := func(row map[string]any) error {
+			return c.guardUncertainProfile(ctx, path["teamId"], stringField(row, "templateID"), stringField(row, "name"))
+		}
+		return invokePreviewTemplate(ctx, c.pop, op, path, query, body, guard, false)
+	}
 	return invokePreviewPOP(ctx, c.pop, c.endpoint, action, path, query, body)
 }
 
@@ -41,7 +48,7 @@ func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action 
 	}
 	switch action {
 	case "CreateTemplate", "GetTemplate", "ListTemplates", "UpdateTemplate", "DeleteTemplate":
-		return invokePreviewTemplate(ctx, send, op, path, query, body)
+		return invokePreviewTemplate(ctx, send, op, path, query, body, nil, false)
 	}
 	req, err := makePreviewPOPRequest(op, endpoint, action, path, query, body)
 	if err != nil {
@@ -112,6 +119,7 @@ func (req previewPOPRequest) send(ctx context.Context, send nativePOPCall) (wire
 	code, _ := codeVal.(string)
 	embedded, _ := native.Int(r.Body["httpStatusCode"])
 	if (req.op.ReceiptCode != "" && hasCode && code != req.op.ReceiptCode) || (req.op.Success && r.Body["success"] == false) || (req.op.HTTPStatusCode && embedded >= 400 && embedded <= 599) {
+		r.errorFields = controlErrorFields(r.Body, r.Metadata.Headers)
 		msg, _ := r.Body["message"].(string)
 		if msg == "" {
 			msg, _ = r.Body["Message"].(string)

@@ -769,19 +769,16 @@
       "Sandbox.PausedRetention",
       "Sandbox.ResourceTags",
       "Sandbox.SnapshotID",
-      "Sandbox.TemplateName",
       "Sandbox.Timeout",
       "Sandbox.UpdatedAt"
     ],
     "ListSandboxes": [
-      "MaxResults",
       "Sandboxes[].CreatedAt",
       "Sandboxes[].IdleTimeout",
       "Sandboxes[].PauseMode",
       "Sandboxes[].PausedRetention",
       "Sandboxes[].ResourceTags",
       "Sandboxes[].SnapshotID",
-      "Sandboxes[].TemplateName",
       "Sandboxes[].Timeout",
       "Sandboxes[].UpdatedAt"
     ],
@@ -792,7 +789,6 @@
       "PausedRetention",
       "ResourceTags",
       "SnapshotID",
-      "TemplateName",
       "Timeout",
       "UpdatedAt"
     ],
@@ -827,14 +823,12 @@
       "Sandbox.PausedRetention",
       "Sandbox.ResourceTags",
       "Sandbox.SnapshotID",
-      "Sandbox.TemplateName",
       "Sandbox.Timeout",
       "Sandbox.UpdatedAt"
     ],
     "CreateTemplate": [
       "Template.BuildConfig",
       "Template.CreatedTime",
-      "Template.Name",
       "Template.QoS",
       "Template.ResourceGroupID",
       "Template.ResourceTags",
@@ -853,7 +847,6 @@
     "UpdateTemplate": [
       "Template.BuildConfig",
       "Template.CreatedTime",
-      "Template.Name",
       "Template.QoS",
       "Template.ResourceGroupID",
       "Template.ResourceTags",

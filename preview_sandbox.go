@@ -247,7 +247,7 @@ func (c *Client) legacyCreate(ctx context.Context, team string, b map[string]any
 	return out, nil
 }
 
-func (c *Client) previewSandbox(ctx context.Context, action string, p map[string]string, q url.Values, b map[string]any) (wireResponse, error) {
+func (c *Client) previewSandbox(ctx context.Context, action string, p map[string]string, q url.Values, b map[string]any, beforeSend func() error) (wireResponse, error) {
 	var r wireResponse
 	team, id := p["teamId"], p["sandboxId"]
 	if strings.TrimSpace(team) == "" || c.apiKey != "" && c.keyTeam != team {
@@ -361,6 +361,11 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		}
 	}
 	req.Header.Set("X-API-Key", key)
+	if beforeSend != nil {
+		if err := beforeSend(); err != nil {
+			return r, err
+		}
+	}
 	r, data, err := c.do(req)
 	if err != nil {
 		return r, err
@@ -379,6 +384,12 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		}
 		row, e := sandboxRecord(m, expected, team, conn)
 		if e != nil {
+			// A validated instance ID can still be returned with an invalid data
+			// connection. Keep the reported source to check whether it can be recorded.
+			var invalid *ContractError
+			if action == "CreateSandbox" && errors.As(e, &invalid) && invalid.SandboxID != "" {
+				r.Body = map[string]any{"sandbox": map[string]any{"templateId": m["templateID"]}}
+			}
 			return r, e
 		}
 		r.Body = map[string]any{"sandbox": row}

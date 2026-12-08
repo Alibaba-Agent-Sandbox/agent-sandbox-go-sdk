@@ -24,6 +24,8 @@ Hello from the sandbox!
 
 Both `client.Sandbox.Create` and `client.Sandbox.Connect` return a `*sandbox.Sandbox`. Use `sb.Files`, `sb.Commands` and `sb.PTY` directly. Each network operation takes a Go context. [Runnable example](examples/quickstart/main.go) · [Control methods](docs/control.md) · [Actual Go responses](docs/control-results.md) · [Working inside an instance](docs/data.md)
 
+Create several sizes of one template and select vCPUs and memory when launching an instance. [Multi-size templates](docs/template-profiles.md) · [Go example](examples/template-profiles/main.go)
+
 The developer DingTalk group number is `213605001586`. [Join the group](https://qr.dingtalk.com/action/joingroup?code=v1,k1,LSusypYdoGm4U0xoz1p1QSlgoBHeoi/kgpsl4uQ8qus=&_dt_no_comment=1&origin=1) · [QR code](docs/assets/dingtalk-group.jpg)
 
 Licensed under Apache-2.0. [Contribution guide](CONTRIBUTING.md) · [License](LICENSE)

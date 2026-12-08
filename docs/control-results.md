@@ -162,24 +162,29 @@
 
 ## Template.Create
 
-入参
+Go 客户端在杭州创建了默认 2 核、4096 MB 的模板。`teamID`、`name`、`image`、`token` 和 `marker` 为本次调用的实际值，示例已脱敏。
 
-```json
-{"buildConfig": {"image": "<redacted>"},"name": "<redacted>","resourceTags": [{"tagKey": "<redacted>","tagValue": "<redacted>"}],"runtimeConfig": {"cpu": 1,"memorySize": 2048},"teamId": "<redacted>"}
+```go
+result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
+    TeamID: teamID, Name: name, ClientToken: sandbox.Ptr(token),
+    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{
+        CPU: sandbox.Ptr(float32(2)), MemorySize: sandbox.Ptr(int32(4096)),
+    }),
+    BuildConfig: sandbox.TemplateBuildConfig{Image: image, OSType: sandbox.Ptr("linux-amd64")},
+    ResourceTags: []sandbox.CreateTemplateResourceTagsItem{{
+        TagKey: sandbox.Ptr("sdk-multisize-test"), TagValue: sandbox.Ptr(marker),
+    }},
+})
 ```
 
-返回 `*sandbox.TemplateCreateResult`
+返回 `*sandbox.TemplateCreateResult`。下列两行分别显示本次创建的 `result.Template.TemplateID`（已脱敏），以及复用同一请求后，两次返回的 `Template.TemplateID` 是否相同。
 
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>",
-  "template": {
-    "templateId": "<redacted>"
-  }
-}
+```text
+<default-id>
+true
 ```
+
+按这个 ID 查询全部规格和启动实例的示例见[多规格模板](template-profiles.md)。
 
 ## Template.List
 
@@ -315,6 +320,18 @@
   "requestId": "<redacted>"
 }
 ```
+
+## 多规格模板的 ID 和操作结果
+
+以下为实际返回中的字段。ID 已脱敏。`id4` 是 4 核档的物理 ID，`createOp`、`deleteOp` 分别是尚未完成的创建和删除操作。
+
+| 调用 | 本次返回 |
+| --- | --- |
+| `client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDRequest{TeamID: teamID, TemplateID: id4})` | `"<default-id>"`，类型为 `string` |
+| `client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDRequest{TeamID: teamID, TemplateID: id4, CPU: sandbox.Ptr(float32(4)), MemorySize: sandbox.Ptr(int32(8192))})` | `"<physical-4c-id>"`，即传入的 `id4` |
+| `createOp, err := client.Template.GetOperation(ctx, sandbox.GetTemplateOperationRequest{TeamID: teamID, OperationID: createOperationID})` | `createOp.State == "creating"`，`createOp.Members[0].OperationState == "done"`，`createOp.Members[0].TemplateID == "<default-id>"` |
+| `deleteOp.Resume(ctx)` | 实际结果类型为 `*sandbox.OperationSuccessResult`，`*result.Code == "200"`，`*result.Message == "success"` |
+| `createOp.Cancel(ctx)` | 已创建的默认档被删除。返回 `*sandbox.OperationSuccessResult`，`*result.Code == "200"`，`*result.Message == "success"` |
 
 ## Team.Create
 

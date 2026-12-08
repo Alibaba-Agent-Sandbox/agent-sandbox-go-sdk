@@ -1,6 +1,6 @@
 # Agent Sandbox Go SDK 移植设计
 
-同一产品版本的 Go 和 Python 提供相同的操作、字段语义、默认值、鉴权、结果和错误条件。Go 的公开标识符、并发调用、流和错误按本语言的惯例表达。已运行的检查另见工程记录。对照输入为 Python preview 的 e88cedb、十二月候选的 5bf55d4，以及 SHA-256 为 `975a5c6fc57a4cb2681defcb11b06ea3768c1d6189b1ac3184aa0f51dd9cd170` 的 OpenAPI 原件。原件的公开投影可以独立取得。[preview 基线](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/tree/e88cedb8aef49f66cf444c38732d7c4c494ef46b) · [目标合同](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/5bf55d4f37742e3748a2b1ffd42f615871d4d5a4/specs/control-2026-12-15.json)
+同一产品版本的 Go 和 Python 提供相同的操作、字段语义、默认值、鉴权、结果和错误条件。Go 的公开标识符、并发调用、流和错误按本语言的惯例表达。已运行的检查另见工程记录。初版移植的对照输入为 Python preview 的 e88cedb、十二月候选的 5bf55d4，以及 SHA-256 为 `975a5c6fc57a4cb2681defcb11b06ea3768c1d6189b1ac3184aa0f51dd9cd170` 的 OpenAPI 原件。原件的公开投影可以独立取得。[preview 基线](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/tree/e88cedb8aef49f66cf444c38732d7c4c494ef46b) · [目标合同](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/5bf55d4f37742e3748a2b1ffd42f615871d4d5a4/specs/control-2026-12-15.json)
 
 ## 实施顺序
 
@@ -75,17 +75,18 @@ E2B 上游仓库的基础 SDK 为 Python 与 TypeScript。阿里云函数计算�
 | 通用 4 项 | 获取业务端口域名、健康查询、上传和下载 URL。受保护 URL 单独使用可能被拒，要单独验证签名、实例访问令牌及上传数据。 |
 | 辅助能力 21 项 | Python 的 9 个句柄/流操作、分页器和 11 个本地方法是覆盖基线。Go 用类型、方法或标准库 io/os/encoding/base64 实现等价业务效果；close/aclose 等语言差异不重复计数。 |
 
-## 多规格模板的移植条件
+## Preview 多规格模板
 
-当前 Go 与 Python 的普通模板均在创建模板时通过 `runtimeConfig.cpu` 和 `runtimeConfig.memorySize` 设置规格。当前启动请求没有顶层 `CPU` 或 `MemorySize`。多规格草案落地时，两端应同时实现下表中的可观察行为。[Python 多规格模板草案](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/e88cedb8aef49f66cf444c38732d7c4c494ef46b/.agents/design/多规格模板与批量操作设计.md)
+`Template.Create` 创建普通模板时，`RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize` 同时提供即指定默认规格。SDK 加入 2/4096、4/8192、8/16384，以及规格文件中的组合，再按 CPU 和内存去重。`Sandbox.Create` 的可选 `CPU`、`MemorySize` 负责选一个已就绪的档位。本次对照 Python preview 提交 `4521069`，两种语言使用相同的云模板名称、默认 ID、成员 ID 和恢复规则。[Python 多规格设计](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/4521069def0327d7c5f118a2d282db9cfb4b3ae8/.agents/design/多规格模板与批量操作设计.md)
 
-| 调用 | 草案对 Go 实现的要求 |
+| 操作 | 云访问与并发 |
 | --- | --- |
-| 创建模板 | 将用户填写的 CPU、内存加入默认三档（2 核 4096 MB、4 核 8192 MB、8 核 16384 MB），按规格组合去重。用户填的组合是默认档。用户仍管理一个普通模板。拟议云端命名 `abx_<名称>_<核数>_<内存MB>`，仅默认档加 `_d`。上线前须验证服务名称约束。 |
-| 按模板创建沙箱 | 省略两项规格时沿用模板默认档。显式传 CPU 和内存时须命中同一档；只给一项时须能唯一确定。没有匹配或匹配多个时返回参数错误。一次调用只启动一个实例。草案以默认档的真实模板 ID 作为返回值，实例 ID 仍标识本次实例。 |
-| 按 ID 查询、列举或修改 | 用团队内可验证的云端模板记录识别关联档位，统一处理模板 ID 和名称。普通单规格模板沿用原语义。区分模板管理、实例启动选档、快照来源和单个物理预热池；不能对每个含 `templateId` 的请求一律批量发送。 |
-| 重试和删除 | 单档创建被拒、已收到模板 ID 后构建失败、等待超时，是三种结果。已收到 ID 时按 ID 查询本次构建状态。服务没有多档事务时，部分成功要报告已完成、失败和待确认的档位。删除后按仍存在的 ID 或可验证名称查询；单靠已删 ID 无法重建归属。 |
-| 状态与开销 | 不持久化 SDK 本地模板状态。所选档位、权限和重试依据来自同 Team 的云端记录。名称解析可能产生额外详情与分页请求，批量写的耗时和请求次数取决于档数。需要在真实多规格服务上核对身份、延迟与失败恢复，再将这些输入写进用户方法表。 |
+| 创建、更新和删除模板 | 应用通过 `Config.TemplateProfileStore` 指定已有云记录。先按账号、地域和 Team 登记操作，每档用条件更新取得写入权。删除优先处理非默认档。取得原 ID 后继续查询构建，全部 `ready` 才可启动。物理写入回执丢失时保留不确定状态。 |
+| 实例启动与重连 | 提交前按原 ID 读取并检查已登记的各档，启动一台实例。实例创建成功后单独保存不可覆盖的来源，按实例 ID 查回默认模板 ID。创建回执不明时不会重复提交，也不会阻塞之后的模板管理。 |
+| 列表 | 模板以默认物理项为索引，自定义标签须为各档共有。实例列表从云端逐页读取来源。表格存储按页批量查询，其他存储可以实现 `ReadMany` 或使用逐条读。 |
+| 故障 | 单档明确被拒、构建错误和物理写入结果不明均可分别识别。中断后可从另一个进程查询和续办。存储与 Sandbox 服务之间没有共同的事务，无法判断结果的物理写入不会重放。 |
+
+一个账号的客户端须连接同一个可信存储。Team 行保存模板配置和操作，实例来源分别保存。使用表格存储时，每个 Team 的模板记录受单字符串 2 MB 限制，实例数不占此行。服务端确认、适配器单元测试和实际云测试分别见本仓验证记录。
 
 ## 验收与风险
 

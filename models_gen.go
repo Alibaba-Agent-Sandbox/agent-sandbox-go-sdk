@@ -142,6 +142,8 @@ type CreateSandboxRequest struct {
 	VolumeMounts        []SandboxVolumeMount  `json:"volumeMounts,omitzero"`
 	SandboxID           *string               `json:"sandboxId,omitzero"`
 	LayerTemplateMounts []LayerTemplateMount  `json:"layerTemplateMounts,omitzero"`
+	CPU                 *float32              `json:"-"`
+	MemorySize          *int32                `json:"-"`
 }
 
 // CreateSnapshotRequest supplies the parameters to CreateSnapshot.
@@ -1029,6 +1031,8 @@ type TemplateGetResult struct {
 
 type TemplateInfo struct {
 	controlResultFields `json:"-"`
+	Profiles            []TemplateProfile                `json:"-"`
+	Management          *TemplateManagement              `json:"-"`
 	QoS                 *string                          `json:"qos,omitzero"`
 	TemplateID          string                           `json:"templateId"`
 	Name                *string                          `json:"name,omitzero"`

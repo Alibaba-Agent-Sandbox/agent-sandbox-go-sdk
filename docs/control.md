@@ -5,7 +5,7 @@
 | 入口 | 用途 | 方法 |
 | --- | --- | --- |
 | `client.Sandbox` | 运行实例 | `Create`, `List`, `GetInfo`, `Update`, `Pause`, `Connect`, `Kill`, `AllocateL4Endpoint` |
-| `client.Template` | 模板 | `Create`, `List`, `GetInfo`, `Update`, `Delete` |
+| `client.Template` | 模板 | `Create`, `List`, `GetInfo`, `Update`, `Delete`, `ResolveID`, `GetOperation` |
 | `client.Team` | 团队 | `Create`, `List`, `GetInfo`, `Update`, `Delete` |
 | `client.APIKey` | 团队凭据 | `Create`, `List`, `GetInfo`, `Update`, `Reset`, `Delete` |
 | `client.Quota` | 团队配额 | `List`, `GetInfo`, `Update`, `Delete` |
@@ -32,7 +32,7 @@ sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
 })
 ```
 
-TemplateID、TemplateName、SnapshotName 必须选一项。按模板启动时，填写或查到的模板 ID 不能是 UUID。实例的 CPU 和内存在模板上设置。
+TemplateID、TemplateName、SnapshotName 必须选一项。按模板启动时，填写或查到的模板 ID 不能是 UUID。普通模板可用 CPU 和 MemorySize 选档。两项均省略时使用模板默认档，从快照恢复时省略这两项。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -76,6 +76,8 @@ TemplateID、TemplateName、SnapshotName 必须选一项。按模板启动时，
 | `VolumeMounts[].Name` | `string` | 必填 | 名称 |
 | `VolumeMounts[].Path` | `string` | 必填 | 挂载位置的绝对路径 |
 | `SandboxID` | `*string` | 非必填 | 使用获准的自定义实例 ID |
+| `CPU` | `*float32` | 非必填 | 正整核，选择模板中匹配的规格 |
+| `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB。只传一项时须能唯一选档 |
 
 返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
 
@@ -100,6 +102,7 @@ TemplateID、TemplateName、SnapshotName 必须选一项。按模板启动时，
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandbox.TemplateID` | `*string` | 可缺 | 模板 ID |
+| `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
 | `Sandbox.EndAt` | `*string` | 可缺 | 预计到期时间 |
 | `Sandbox.OnTimeout` | `*string` | 可缺 | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
 | `Sandbox.AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
@@ -116,12 +119,15 @@ page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
 })
 ```
 
+TemplateID 可筛选从同一多规格模板直接启动的实例。来源无法核实时，读取该页会返回错误。
+
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
+| `TemplateID` | `*string` | 非必填 | 多规格模板中任一原始成员 ID。需配置 TemplateProfileStore |
 | `MaxResults` | `*int` | 非必填 | 服务默认 `20`，范围 1 至 100 |
-| `State` | `[]string` | 非必填 | 省略时返回可见状态。可选 `running`、`paused`、`snapshotting`、`SnapshotFailed`、`terminated` |
+| `State` | `[]string` | 非必填 | 省略时返回可见状态。可选 `running`、`paused`、`snapshotting`、`snapshot_failed`、`terminated` |
 
 返回 `*sandbox.SandboxPage`。
 
@@ -146,9 +152,11 @@ page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
 | `Sandboxes[].Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandboxes[].Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandboxes[].TemplateID` | `*string` | 可缺 | 模板 ID |
+| `Sandboxes[].TemplateName` | `*string` | 可缺 | 模板名称 |
 | `Sandboxes[].EndAt` | `*string` | 可缺 | 预计到期时间 |
 | `Sandboxes[].OnTimeout` | `*string` | 可缺 | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
 | `Sandboxes[].AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
+| `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 
 ### Sandbox.GetInfo
@@ -159,6 +167,8 @@ result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{
     SandboxID: sandboxID,
 })
 ```
+
+能核实模板来源时，TemplateID 为默认档 ID；CPU、MemorySize 为实例返回的实际规格。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -184,6 +194,7 @@ result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{
 | `Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `TemplateID` | `*string` | 可缺 | 模板 ID |
+| `TemplateName` | `*string` | 可缺 | 模板名称 |
 | `EndAt` | `*string` | 可缺 | 预计到期时间 |
 | `OnTimeout` | `*string` | 可缺 | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
 | `AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
@@ -256,6 +267,8 @@ sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
 })
 ```
 
+按 SandboxID 连接原实例。能核实模板来源时，结果含创建模板的默认档 ID。
+
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
@@ -286,6 +299,7 @@ sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandbox.TemplateID` | `*string` | 可缺 | 模板 ID |
+| `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
 | `Sandbox.EndAt` | `*string` | 可缺 | 预计到期时间 |
 | `Sandbox.OnTimeout` | `*string` | 可缺 | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
 | `Sandbox.AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
@@ -359,11 +373,12 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 })
 ```
 
-普通模板在 RuntimeConfig 中设置 CPU 和内存。创建成功后从 result.Template.TemplateID 读取模板 ID。
+在 RuntimeConfig 同时指定 CPU 和 MemorySize 会创建多规格模板，需要配置 TemplateProfileStore。result.Template.TemplateID 是默认档 ID。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 创建模板的 Team ID。需要 `sandbox:CreateTemplate` 权限 |
+| `ClientToken` | `*string` | 非必填 | 同一次多规格创建的标识，省略时由 SDK 生成。仅适用于多规格模板 |
 | `Name` | `string` | 必填 | Team 内唯一的模板名 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存与网络。Layer 可省略或传 null |
 | `RuntimeConfig.CPU` | `*float32` | 非必填 | vCPU 核数，至少 1 核，须为整核 |
@@ -388,7 +403,7 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 | `BuildConfig.RegistryConfig` | `*CreateTemplateRegistryConfig` | 非必填 | 镜像仓库的认证和证书设置 |
 | `BuildConfig.RegistryConfig.AuthConfig` | `*CreateTemplateRegistryAuthConfig` | 非必填 | 镜像仓库凭据 |
 | `BuildConfig.RegistryConfig.AuthConfig.UserName` | `*string` | 非必填 | 镜像仓库用户名 |
-| `BuildConfig.RegistryConfig.AuthConfig.Password` | `*string` | 非必填 | 镜像仓库密码 |
+| `BuildConfig.RegistryConfig.AuthConfig.Password` | `*string` | 非必填 | 镜像仓库密码，仅单规格模板可用 |
 | `BuildConfig.RegistryConfig.CertConfig` | `*CreateTemplateRegistryCertConfig` | 非必填 | 镜像仓库证书设置 |
 | `BuildConfig.RegistryConfig.CertConfig.Insecure` | `*bool` | 非必填 | 是否允许不安全的镜像仓库连接 |
 | `BuildConfig.OSType` | `*string` | 非必填 | 操作系统和架构 |
@@ -412,6 +427,7 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 | `Template` | `TemplateInfo` | 必返 | 模板信息 |
 | `Template.TemplateID` | `string` | 必返 | 模板 ID |
+| `Template.Name` | `*string` | 可缺 | 名称 |
 
 ### Template.List
 
@@ -421,6 +437,8 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
     MaxResults: sandbox.Ptr(int32(10)),
 })
 ```
+
+多规格模板在列表里显示一次。MaxResults 按返回的模板数计，ResourceTags 筛选各档共有的标签。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -484,6 +502,9 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
 | `Templates[].TemplateType` | `*string` | 必返 | 模板类型 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
+| `Templates[].Management` | `*TemplateManagement` | 多规格模板 | 多规格模板的管理进度 |
+| `Templates[].Management.State` | `string` | 多规格模板 | 模板管理状态，如 active、updating、deleting |
+| `Templates[].Management.OperationID` | `string` | 多规格模板 | 当前操作 ID |
 
 ### Template.GetInfo
 
@@ -493,6 +514,8 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
     TemplateID: templateID,
 })
 ```
+
+传入任一原始成员 ID，返回默认档信息和各规格的构建状态。部分删除时也可以用已删成员的 ID 查剩余进度。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -550,6 +573,22 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
 | `Template.TemplateType` | `*string` | 必返 | 模板类型 |
+| `Template.Management` | `*TemplateManagement` | 多规格模板 | 多规格模板的管理进度 |
+| `Template.Management.State` | `string` | 多规格模板 | 模板管理状态，如 active、updating、deleting |
+| `Template.Management.OperationID` | `string` | 多规格模板 | 当前操作 ID |
+| `Template.Profiles` | `[]TemplateProfile` | 多规格模板 | 第一项为默认档 |
+| `Template.Profiles[].CPU` | `float32` | 多规格模板 | vCPU 核数 |
+| `Template.Profiles[].MemorySize` | `int32` | 多规格模板 | 内存 MB |
+| `Template.Profiles[].TemplateID` | `string` | 多规格模板 | 该档真实 ID，尚未取得时为空 |
+| `Template.Profiles[].Status` | `*PublicTemplateStatusInfo` | 多规格模板 | 云端本次可见的构建状态，可为空 |
+| `Template.Profiles[].Status.State` | `string` | 多规格模板 | 如 building、ready、error |
+| `Template.Profiles[].Status.FinishedAt` | `*string` | 多规格模板 | 服务返回的完成时间，可能缺省 |
+| `Template.Profiles[].Status.Reason.Step` | `*string` | 多规格模板 | 服务返回的构建步骤，Reason 可能为空 |
+| `Template.Profiles[].Status.Reason.Message` | `*string` | 多规格模板 | 服务返回的原因，可能缺省 |
+| `Template.Profiles[].OperationState` | `string` | 多规格模板 | pending、in_flight、done、failed 或 unknown |
+| `Template.Profiles[].Error` | `*TemplateProfileError` | 多规格模板 | 服务返回的该档错误，可为空 |
+| `Template.Profiles[].Error.Code` | `*string` | 多规格模板 | 服务返回的错误码，可能缺省 |
+| `Template.Profiles[].Error.RequestID` | `*string` | 多规格模板 | 失败请求的 ID，可能缺省 |
 
 ### Template.Update
 
@@ -557,11 +596,11 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
     TeamID: teamID,
     TemplateID: templateID,
-    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeUpdateConfig{MemorySize: sandbox.Some(int32(4096))}),
+    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeUpdateConfig{DiskSize: sandbox.Some(int32(4096))}),
 })
 ```
 
-适用于普通模板。
+多规格模板会更新所有档的共同配置。保留各档的 CPU 和 MemorySize；单规格模板可照常修改规格。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -609,6 +648,7 @@ result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 | `Template` | `TemplateInfo` | 必返 | 模板信息 |
 | `Template.TemplateID` | `string` | 必返 | 模板 ID |
+| `Template.Name` | `*string` | 可缺 | 名称 |
 
 ### Template.Delete
 
@@ -618,6 +658,8 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
     TemplateID: templateID,
 })
 ```
+
+多规格模板会删除所有已登记的物理档，默认档最后删除。部分失败返回 *sandbox.TemplateOperationIncomplete。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -631,6 +673,40 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
+
+### Template.ResolveID
+
+`physicalID, err := client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDRequest{TeamID: teamID, TemplateID: templateID, CPU: sandbox.Ptr(float32(4))})`
+
+| 入参 | Go 类型 | 填写条件 | 含义 |
+| --- | --- | --- | --- |
+| `TeamID` | `string` | 必填 | 所属 Team ID |
+| `TemplateID` | `string` | 必填 | 原始模板 ID |
+| `CPU` | `*float32` | 非必填 | 正整核 |
+| `MemorySize` | `*int32` | 非必填 | 内存 MB，正整数 |
+
+返回 `string`，即所选规格的真实模板 ID。可用于单档预热池、模板缓存。
+
+### Template.GetOperation
+
+`op, err := client.Template.GetOperation(ctx, sandbox.GetTemplateOperationRequest{TeamID: teamID, ClientToken: token})`
+
+| 入参 | Go 类型 | 填写条件 | 含义 |
+| --- | --- | --- | --- |
+| `TeamID` | `string` | 必填 | 所属 Team ID |
+| `OperationID` | `string` | 二选一 | 操作 ID |
+| `ClientToken` | `string` | 二选一 | 初次创建使用的标识 |
+
+返回 `*sandbox.TemplateOperation`。
+
+| 出参字段 | Go 类型 | 含义 |
+| --- | --- | --- |
+| `OperationID` | `string` | 当前操作 ID |
+| `ClientToken` | `string` | 创建标识 |
+| `State` | `string` | creating、active、updating、deleting、deleted、cancelling 或 cancelled |
+| `Members` | `[]TemplateProfile` | 各档及操作进度。第一项是默认档，可从 Members[0].TemplateID 读取其 ID |
+
+`op.Resume(ctx)` 续办原操作，返回 `sandbox.TemplateOperationResult` 和 `error`。具体结果是 `*sandbox.TemplateCreateResult`、`*sandbox.TemplateUpdateResult` 或 `*sandbox.OperationSuccessResult`。`op.Cancel(ctx)` 取消尚未完成的创建，返回 `*sandbox.OperationSuccessResult` 和 `error`。取消时若没有需要删除的档，成功结果为 nil。
 
 ## Team
 

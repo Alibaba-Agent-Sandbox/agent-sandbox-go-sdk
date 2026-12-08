@@ -1,0 +1,659 @@
+{
+  "date_utc": "2026-12-08",
+  "language": "go",
+  "version": "0.0.1-preview",
+  "region": "cn-hangzhou",
+  "artifacts": {
+    "final": {
+      "runtime_files": 34,
+      "runtime_tree_sha256": "911fa1919a53e1cd754c8b7033d2f77ed8bc9519f28dd52eb895b4363a67dd5a",
+      "test_driver_sha256": "babfb226168087b330ed95d0beb82cddf0a66ba9069b4ec706062a7084c1979f",
+      "go": "1.25.5"
+    },
+    "earlier_verifier_sha256": {
+      "three_sizes_go_created": "1ac0844aaa7cf64f5240852a9cbde3f06f58d7bc70e61c0c28819b5e9657fe4e",
+      "four_sizes": "28d6445761e5eda2bd6038bba7c5af2300a72fa6c2a2cb3867a7148f8c77d43f",
+      "cancel": "231525f2b7903cb6e2cf3311fa6ab84890a172c7f5a115b348f14d8d363b40a6",
+      "resume": "e5407442b6ec1b1f7ac57f87664c9765656f4a27efed96ed96205564d061e7b5"
+    }
+  },
+  "source_digest": "SHA-256 of the sorted UTF-8 file records: relative path, NUL, lowercase file SHA-256, LF. Python paths are wheel members under agent_sandbox_sdk/ and were compared to the checkout. Go files came from go list -deps for the SDK packages used by the verifier plus go.mod and go.sum. The Go executable digest identifies the verifier.",
+  "live_services": [
+    "Alibaba Cloud Sandbox POP template operations",
+    "Team-scoped Sandbox lifecycle",
+    "Protected envd command execution",
+    "A temporary SQLite CAS service in an owned, protected cloud Sandbox. Independent Python and Go processes communicated with it via HTTPS."
+  ],
+  "store_probe": {
+    "anonymous_http": 403,
+    "incorrect_app_auth_http": 403,
+    "python_initial_write_revision": 1,
+    "go_rejected_stale_revision": true,
+    "python_observed_final_revision": 2,
+    "final_value_utf8": "go",
+    "tablestore_list_instances_http": 200,
+    "visible_hangzhou_tablestore_instances": 0
+  },
+  "runs": {
+    "three_sizes_go_created": "Go created the family with 2 vCPU and 4096 MB as the default.",
+    "four_sizes": "Python created four sizes; Go independently replayed, read, selected and updated them.",
+    "final_pair": "Final Go SDK and the Python wheel each launched one protected instance; list filters ran while both were active.",
+    "interrupted_delete": "The verification client stopped the second registry claim after one real child delete. Resume from an independent Go process performed the remaining native deletions.",
+    "interrupted_create": "Python stopped the next registry claim after one real child create; independent Go cancelled and removed that child.",
+    "final_mode_sync": "The final Go executable independently read a 4-size family created by the final Python sync SDK, while the full Python call modes were being tested.",
+    "final_mode_async": "The final Go executable independently read a 3-size family created by the final Python async SDK, while the full Python call modes were being tested.",
+    "final_go_operation_contract": "The changed Go public types were compiled and exercised in a new run. The first physical CreateTemplate was real. The store committed its ID and the test caller intentionally discarded that one CAS acknowledgement. A fresh client read the committed record. On a subsequent resume, a test HTTP transport removed the signing header from the two remaining physical creates. Their real provider error fields were compared before redaction. A fully authenticated independent client then cancelled the operation."
+  },
+  "method_results": [
+    {
+      "run": "three_sizes_go_created",
+      "method": "Client.Template.Create",
+      "input": {
+        "TeamID": "<team-id>",
+        "ClientToken": "<client-token>",
+        "Name": "<logical-name>",
+        "RuntimeConfig": {
+          "CPU": 2,
+          "MemorySize": 4096
+        },
+        "BuildConfig": {
+          "Image": "<existing-image>",
+          "OSType": "linux-amd64"
+        },
+        "ResourceTags": [
+          {
+            "TagKey": "sdk-multisize-test",
+            "TagValue": "<unique-tag>"
+          }
+        ]
+      },
+      "observed_output": {
+        "Template.TemplateID": "<default-id>",
+        "error": null
+      },
+      "independent_check": {
+        "native_sizes_vcpu_mb": [
+          [
+            2,
+            4096
+          ],
+          [
+            4,
+            8192
+          ],
+          [
+            8,
+            16384
+          ]
+        ],
+        "all_states": "ready",
+        "python_replay_same_id": true
+      }
+    },
+    {
+      "run": "four_sizes",
+      "method": "Client.Template.Create",
+      "input": {
+        "TeamID": "<team-id>",
+        "ClientToken": "<client-token>",
+        "Name": "<logical-name>",
+        "RuntimeConfig": {
+          "CPU": 1,
+          "MemorySize": 2048
+        },
+        "BuildConfig": {
+          "Image": "<existing-image>",
+          "OSType": "linux-amd64"
+        },
+        "ResourceTags": [
+          {
+            "TagKey": "sdk-multisize-test",
+            "TagValue": "<unique-tag>"
+          }
+        ]
+      },
+      "observed_output": {
+        "Template.TemplateID": "<default-id>",
+        "error": null
+      },
+      "independent_check": {
+        "same_token_replay_of_python_request": true,
+        "physical_count": 4
+      }
+    },
+    {
+      "run": "four_sizes",
+      "method": "Client.Template.GetInfo",
+      "input": {
+        "TeamID": "<team-id>",
+        "TemplateID": "<physical-4c-id>"
+      },
+      "observed_output": {
+        "Template.TemplateID": "<default-id>",
+        "Template.Name": "<logical-name>",
+        "len(Template.Profiles)": 4
+      }
+    },
+    {
+      "run": "four_sizes",
+      "method": "Client.Template.List",
+      "input": {
+        "TeamID": "<team-id>",
+        "ResourceTags": [
+          {
+            "TagKey": "sdk-multisize-test",
+            "TagValue": "<unique-tag>"
+          }
+        ]
+      },
+      "observed_output": {
+        "Templates": [
+          {
+            "TemplateID": "<default-id>"
+          }
+        ]
+      },
+      "independent_check": {
+        "native_rows_matching_tags": 4
+      }
+    },
+    {
+      "run": "four_sizes",
+      "method": "Client.Template.ResolveID",
+      "input": {
+        "TeamID": "<team-id>",
+        "TemplateID": "<physical-4c-id>"
+      },
+      "observed_output": "<default-id>"
+    },
+    {
+      "run": "four_sizes",
+      "method": "Client.Template.ResolveID",
+      "input": {
+        "TeamID": "<team-id>",
+        "TemplateID": "<physical-4c-id>",
+        "CPU": 4,
+        "MemorySize": 8192
+      },
+      "observed_output": "<physical-4c-id>"
+    },
+    {
+      "run": "four_sizes",
+      "method": "Client.Template.ResolveID",
+      "input": {
+        "TeamID": "<team-id>",
+        "TemplateID": "<physical-4c-id>",
+        "CPU": 7
+      },
+      "observed_output": {
+        "error_is_non_nil": true
+      }
+    },
+    {
+      "run": "four_sizes",
+      "method": "Client.Template.GetOperation",
+      "input": {
+        "TeamID": "<team-id>",
+        "ClientToken": "<client-token>"
+      },
+      "observed_output": {
+        "TemplateID": "<default-id>",
+        "member_count": 4
+      }
+    },
+    {
+      "run": "four_sizes",
+      "method": "Client.Template.Update",
+      "input": {
+        "TeamID": "<team-id>",
+        "TemplateID": "<physical-4c-id>",
+        "RuntimeConfig": {
+          "AllowInternetAccess": false
+        }
+      },
+      "observed_output": {
+        "error": null
+      },
+      "independent_check": {
+        "physical_allow_internet_access": [
+          false,
+          false,
+          false,
+          false
+        ]
+      }
+    },
+    {
+      "run": "final_pair",
+      "method": "Client.Sandbox.Create",
+      "input": {
+        "TeamID": "<team-id>",
+        "TemplateID": "<physical-4c-id>",
+        "CPU": 4,
+        "MemorySize": 8192,
+        "Timeout": 180,
+        "Network": {
+          "AllowPublicTraffic": false
+        },
+        "Metadata": {
+          "multi-profile-test": "<owned-sandbox-marker>"
+        }
+      },
+      "observed_output": {
+        "SandboxID": "<go-instance>",
+        "Result.Sandbox.TemplateID": "<default-id>"
+      },
+      "independent_check": {
+        "native.cpu": 4,
+        "native.extra_fields.memoryMB": 8192
+      }
+    },
+    {
+      "run": "final_pair",
+      "method": "sb.Commands.Run",
+      "input": {
+        "cmd": "printf go-profile-ready",
+        "options": null
+      },
+      "observed_output": {
+        "Stdout": "go-profile-ready",
+        "ExitCode": 0
+      }
+    },
+    {
+      "run": "final_pair",
+      "method": "sb.GetInfo",
+      "input": {
+        "bound_instance": "<go-instance>"
+      },
+      "observed_output": {
+        "TemplateID": "<default-id>"
+      }
+    },
+    {
+      "run": "final_pair",
+      "method": "Client.Sandbox.Pages(...).NextPage",
+      "input": {
+        "TeamID": "<team-id>",
+        "TemplateID": "<physical-4c-id>",
+        "MaxResults": 1,
+        "State": [
+          "running"
+        ]
+      },
+      "observed_output": {
+        "page_lengths": [
+          1,
+          1,
+          0
+        ],
+        "SandboxIDs_as_set": [
+          "<go-instance>",
+          "<python-instance>"
+        ],
+        "item.TemplateID_by_nonempty_page": [
+          "<default-id>",
+          "<default-id>"
+        ],
+        "exhausted": "io.EOF"
+      }
+    },
+    {
+      "run": "final_pair",
+      "method": "Client.Sandbox.Connect",
+      "input": {
+        "TeamID": "<team-id>",
+        "SandboxID": "<python-instance>"
+      },
+      "observed_output": {
+        "SandboxID": "<python-instance>",
+        "Result.Sandbox.TemplateID": "<default-id>"
+      }
+    },
+    {
+      "run": "final_pair",
+      "method": "Client.Template.Delete",
+      "input": {
+        "TeamID": "<team-id>",
+        "TemplateID": "<physical-4c-id>"
+      },
+      "observed_output": {
+        "error": null
+      },
+      "independent_check": {
+        "native_detail_status": [
+          404,
+          404,
+          404
+        ],
+        "native_tagged_rows": []
+      }
+    },
+    {
+      "run": "interrupted_delete",
+      "method": "Client.Template.Delete",
+      "input": {
+        "TeamID": "<team-id>",
+        "TemplateID": "<physical-4c-id>"
+      },
+      "observed_output": {
+        "error_type": "*TemplateOperationIncomplete"
+      },
+      "independent_check": {
+        "native_members_present": [
+          true,
+          false,
+          true,
+          true
+        ],
+        "missing_member_http_status": 404,
+        "python_get_by_deleted_member_succeeded": true
+      }
+    },
+    {
+      "run": "interrupted_delete",
+      "method": "Client.Template.GetOperation",
+      "input": {
+        "TeamID": "<team-id>",
+        "OperationID": "<current-operation-id>"
+      },
+      "observed_output": {
+        "State": "deleting"
+      }
+    },
+    {
+      "run": "interrupted_delete",
+      "method": "TemplateOperation.Resume",
+      "input": {
+        "bound_operation": "<current-operation-id>"
+      },
+      "observed_output": {
+        "concrete_type": "*OperationSuccessResult",
+        "Code": "200",
+        "Message": "success"
+      },
+      "independent_check": {
+        "native_detail_status": [
+          404,
+          404,
+          404,
+          404
+        ],
+        "native_tagged_rows": []
+      }
+    },
+    {
+      "run": "interrupted_create",
+      "method": "TemplateOperation.Cancel",
+      "input": {
+        "bound_operation": "<current-operation-id>"
+      },
+      "observed_output": {
+        "concrete_type": "*OperationSuccessResult",
+        "Code": "200",
+        "Message": "success"
+      },
+      "independent_check": {
+        "before": [
+          "done",
+          "pending",
+          "pending"
+        ],
+        "after": "cancelled",
+        "native_detail_status": 404
+      }
+    },
+    {
+      "run": "final_mode_sync",
+      "method": "Client.Template.GetInfo / ResolveID / List / GetOperation",
+      "input": {
+        "TeamID": "<team-id>",
+        "non_default_parent_lookup": "<physical-4c-id>",
+        "selected_size": {
+          "CPU": 4,
+          "MemorySize": 8192
+        },
+        "second_selector": {},
+        "tag_filter": {
+          "TagKey": "sdk-multisize-test",
+          "TagValue": "<unique-tag>"
+        },
+        "operation_lookup": "<create-token>"
+      },
+      "observed_output": {
+        "get_info.Template.TemplateID": "<default-id>",
+        "get_info.Template.Name": "<logical-name>",
+        "get_info.profile_count": 4,
+        "resolve_explicit": "<physical-4c-id>",
+        "resolve_without_selector": "<default-id>",
+        "filtered_list_templates": 1,
+        "get_operation.member_count": 4
+      },
+      "independent_check": {
+        "native_templates": 4,
+        "native_first_build_states": [
+          "ready",
+          "ready",
+          "ready",
+          "ready"
+        ]
+      }
+    },
+    {
+      "run": "final_mode_async",
+      "method": "Client.Template.GetInfo / ResolveID / List / GetOperation",
+      "input": {
+        "TeamID": "<team-id>",
+        "non_default_parent_lookup": "<physical-4c-id>",
+        "selected_size": {
+          "CPU": 4,
+          "MemorySize": 8192
+        },
+        "second_selector": {},
+        "tag_filter": {
+          "TagKey": "sdk-multisize-test",
+          "TagValue": "<unique-tag>"
+        },
+        "operation_lookup": "<create-token>"
+      },
+      "observed_output": {
+        "get_info.Template.TemplateID": "<default-id>",
+        "get_info.Template.Name": "<logical-name>",
+        "get_info.profile_count": 3,
+        "resolve_explicit": "<physical-4c-id>",
+        "resolve_without_selector": "<default-id>",
+        "filtered_list_templates": 1,
+        "get_operation.member_count": 3
+      },
+      "independent_check": {
+        "native_templates": 3,
+        "native_first_build_states": [
+          "ready",
+          "ready",
+          "ready"
+        ]
+      }
+    },
+    {
+      "run": "final_go_operation_contract",
+      "method": "Client.Template.Create",
+      "input": {
+        "TeamID": "<team-id>",
+        "Name": "<logical-name>",
+        "ClientToken": "<create-token>",
+        "RuntimeConfig": {
+          "CPU": 2,
+          "MemorySize": 4096
+        },
+        "BuildConfig": {
+          "Image": "<existing-image>",
+          "OSType": "linux-amd64"
+        },
+        "ResourceTags": [
+          {
+            "TagKey": "sdk-multisize-test",
+            "TagValue": "<unique-tag>"
+          }
+        ]
+      },
+      "observed_output": {
+        "Members[0].Error": null,
+        "Members[0].OperationState": "unknown",
+        "Members[0].TemplateID": "<default-id>",
+        "TemplateID": "<default-id>",
+        "type": "*TemplateOperationIncomplete"
+      },
+      "independent_check": {
+        "actual_native_state": "ready",
+        "actual_native_cpu": 2,
+        "actual_native_memory_size": 4096,
+        "native_template_id_matches_error_fields": true,
+        "test_fault": "successful cloud CAS acknowledged to test transport; response deliberately dropped before returning to the SDK"
+      }
+    },
+    {
+      "run": "final_go_operation_contract",
+      "method": "Client.Template.GetOperation",
+      "input": {
+        "TeamID": "<team-id>",
+        "OperationID": "<create-operation-id>"
+      },
+      "observed_output": {
+        "Members[0].OperationState": "done",
+        "Members[0].TemplateID": "<default-id>",
+        "State": "creating",
+        "other_members_have_id": false,
+        "standalone_TemplateID_field": false
+      },
+      "independent_check": {
+        "new_client": true,
+        "default_id_matches_native_and_incomplete_error": true
+      }
+    },
+    {
+      "run": "final_go_operation_contract",
+      "method": "TemplateOperation.Resume",
+      "input": {
+        "bound_operation": "<create-operation-id>",
+        "arguments": []
+      },
+      "observed_output": {
+        "type": "*TemplateOperationIncomplete",
+        "TemplateID": "",
+        "Members_with_errors": [
+          {
+            "Error.Code": "MissingAccessKeyId",
+            "Error.RequestID": "<request-id-for-member-1>",
+            "OperationState": "failed",
+            "matches_service_code": true,
+            "matches_service_request_id": true,
+            "member_index": 1,
+            "wire_status": 400
+          },
+          {
+            "Error.Code": "MissingAccessKeyId",
+            "Error.RequestID": "<request-id-for-member-2>",
+            "OperationState": "failed",
+            "matches_service_code": true,
+            "matches_service_request_id": true,
+            "member_index": 2,
+            "wire_status": 400
+          }
+        ]
+      },
+      "independent_check": {
+        "test_fault": "signature intentionally removed from each of the two remaining CreateTemplate requests",
+        "writes_rejected_by_cloud": 2,
+        "provider_error_values_compared_with_corresponding_wire_reply_before_redaction": true
+      }
+    },
+    {
+      "run": "final_go_operation_contract",
+      "method": "TemplateOperation.Cancel",
+      "input": {
+        "bound_operation": "<create-operation-id>",
+        "arguments": []
+      },
+      "observed_output": {
+        "Code": "200",
+        "Message": "success"
+      },
+      "independent_check": {
+        "native_detail_status": 404,
+        "native_tagged_rows": []
+      }
+    }
+  ],
+  "cleanup": {
+    "active_business_sandboxes": 0,
+    "cas_before_cleanup": "healthy",
+    "families_checked": 7,
+    "known_physical_ids_404": 20,
+    "tagged_templates_remaining": 0,
+    "cas_sandbox_after_delete": 404,
+    "local_test_bearers_cleared": true,
+    "temporary_management_keys_created": 0,
+    "scope": "Original cross-language run; the final-wheel call-mode run and combined totals appear below."
+  },
+  "boundaries": [
+    "Input and output examples select the listed, observed fields. Account, resource and request identifiers, the image and test tags are redacted. Instance ID order is recorded as a set where only membership was asserted.",
+    "No Tablestore data-row operation ran against a customer table.",
+    "A pre-existing template reported ready. The first attempt to start the CAS Sandbox received HTTP 400 due to OCI pull authorization. Another pre-existing ready template started successfully.",
+    "The service did not spontaneously lose an acknowledgement in these runs. Intentional interruptions above occur at the registry boundary. No actual Packet/POP transport timeout, physical creation denial under a managed template operation, or first-build error for a managed member is claimed.",
+    "One early fixture expected create to include profiles. Another looked up a non-creation operation using the original create token. Both fixture assumptions were corrected. Returned physical IDs and unique-tag inventories were checked independently."
+  ],
+  "final_python_call_modes": {
+    "wheel_sha256": "3f5b03aa0255cc374ead7771165d902fc4fe8ce02560041c2a47975bec4a949c",
+    "private_test_store": "One additional protected cloud Sandbox served SQLite CAS. Both Python processes used the same cloud data store. The earlier Cloud CAS had already been released.",
+    "table_service": "Native Tablestore row I/O was not available. The SQLite service recorded the real POP operations.",
+    "observation": "Two template families were physically created. Two further logical creations were intentionally interrupted before their first native write to verify cancellation with zero owned physical IDs.",
+    "independent_inventory": {
+      "active_business_sandboxes": 0,
+      "business_instance_ids_404": 2,
+      "cas_before_cleanup": "healthy",
+      "families_checked": 4,
+      "known_physical_ids_404": 7,
+      "tagged_templates_remaining": 0
+    },
+    "cas_sandbox_after_delete": 404
+  },
+  "combined_cleanup": {
+    "logical_operation_registrations": 11,
+    "unique_physical_template_ids_independently_404": 27,
+    "unique_tags_with_remaining_templates": 0,
+    "active_owned_business_sandboxes": 0,
+    "temporary_cloud_CAS_sandboxes_released_and_independently_404": 2,
+    "management_keys_created": 0,
+    "tablestore_tables_created": 0
+  },
+  "final_go_operation_contract": {
+    "scope": "This is a targeted run of the final Go operation contract. In this revision use op.Members[0].TemplateID for the default template ID. Earlier observations of op.TemplateID in this file describe their own earlier Go build.",
+    "artifacts": {
+      "sdk_runtime_files": 34,
+      "sdk_runtime_tree_sha256": "aeab835f40d553edaa4b3eddbdd305981d6fb15f92c0eafbd08d9b91bd2e0cfb",
+      "driver_sha256": "f98cdbaf50cdaab8f54cc808ff926209251217ec8e0a6bf10f43dd8de861c73a",
+      "base_commit": "afc9c14674b3f48ff837bd59821227c3b8851b6f"
+    },
+    "go_version": "1.25.5",
+    "member_error_type": "*TemplateProfileError with Code *string and RequestID *string",
+    "registry": "SQLite in an isolated, protected Alibaba Cloud Sandbox",
+    "cleanup": {
+      "physical_templates_created": 1,
+      "physical_template_detail_after_cancel": 404,
+      "tagged_templates_remaining": 0,
+      "protected_cas_sandbox_released_and_independently_404": 1,
+      "additional_business_sandboxes_created": 0,
+      "management_keys_created": 0,
+      "tablestore_tables_created": 0
+    }
+  },
+  "combined_cleanup_including_final_go_contract": {
+    "logical_operation_registrations": 12,
+    "unique_physical_template_ids_independently_404": 28,
+    "unique_tags_with_remaining_templates": 0,
+    "active_owned_business_sandboxes": 0,
+    "temporary_cloud_CAS_sandboxes_released_and_independently_404": 3,
+    "management_keys_created": 0,
+    "tablestore_tables_created": 0
+  }
+}

@@ -319,6 +319,9 @@ class Writer:
             lines.append(f"type {name} struct {{")
             if name in self.outputs:
                 lines.append('controlResultFields `json:"-"`')
+            if name == "TemplateInfo":
+                lines.append('Profiles []TemplateProfile `json:"-"`')
+                lines.append('Management *TemplateManagement `json:"-"`')
             if name == "OperationSuccessResult":
                 lines.append("headerOnlyID bool")
             for go, t, wire, req in fields:
@@ -419,6 +422,9 @@ def generate():
             w.field(g, k, shape, required, False)
             for k, (_, shape, required, _) in fs.items()
         ]
+        if a == "CreateSandbox":
+            # Client-side selection is resolved to one physical template before sending.
+            w.structs[req].extend([("CPU", "*float32", "-", False), ("MemorySize", "*int32", "-", False)])
         if a == "UpdateApiKey":
             w.structs[req].append(("EmptyBody", "bool", "-", False))
         code, shape = next(iter(success.items()))
@@ -524,6 +530,8 @@ def generate():
                 "if err!=nil { return nil,err }",
             ]
         )
+        if a == "CreateSandbox":
+            lines.append("p.profileCPU,p.profileMemory = req.CPU,req.MemorySize")
         if bind:
             expected = (
                 "req.SandboxID"

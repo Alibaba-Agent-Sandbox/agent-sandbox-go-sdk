@@ -51,6 +51,7 @@ Hello from the sandbox!
 | --- | --- |
 | 配置地域、Team API Key、RAM 权限或超时 | [客户端配置](docs/configuration.md) |
 | 创建模板、管理沙箱、配额、Key、卷、快照、模板缓存与预热池 | [参数和返回值](docs/control.md) · [真实返回示例](docs/control-results.md) |
+| 创建多规格模板并按 CPU、内存启动实例 | [多规格模板](docs/template-profiles.md) |
 | 执行命令、操作文件、使用终端和业务端口 | [实例内操作](docs/data.md) |
 
 ## 交流与贡献

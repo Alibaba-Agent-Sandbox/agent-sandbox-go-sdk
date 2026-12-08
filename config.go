@@ -16,6 +16,8 @@ type Config struct {
 	APIKeyTeamID          string
 	CreateAPIKeyIfMissing bool
 	SandboxEndpoint       string
+	// TemplateProfileStore is the shared cloud store for managed multi-size templates.
+	TemplateProfileStore TemplateProfileStore
 }
 
 // NewClient creates a preview client. No cloud resources are created during construction.

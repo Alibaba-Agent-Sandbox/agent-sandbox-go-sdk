@@ -23,4 +23,6 @@ The optional live cases have distinct prerequisites:
 | `TestLivePreviewPOP/owned-volume` | Supply `SANDBOX_GO_OSS_BUCKET` and `SANDBOX_GO_OSS_ENDPOINT`, or `SANDBOX_GO_FIXTURE_VOLUME_ID` for a designated source configuration. The test manages a new volume configuration. |
 | `TestLivePrivateL4` | Set `SANDBOX_GO_LIVE=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID`, `SANDBOX_TEMPLATE_ID`, `SANDBOX_GO_L4_VPC_ID`, `SANDBOX_GO_L4_VSWITCH_ID` and `SANDBOX_GO_L4_SECURITY_GROUP_ID`. Use an ingress-enabled Team, a template with Python 3, and a runner that can reach the returned private endpoint. |
 
+`SDK_LIVE_TEMPLATE_PROFILES=1 go test -count=1 -v ./profilestoretables -run TestHostedTemplateProfiles` uses an existing test Team, image and dedicated Tablestore table. Set `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID`, `SDK_ACCEPTANCE_TEMPLATE_IMAGE`, `OTS_ENDPOINT`, `OTS_INSTANCE`, `OTS_TABLE` and RAM credentials. `SANDBOX_API_KEY` may supply a key for that Team. The test removes its own instance and templates and verifies their deletion. The cloud table retains the operation history. [Setup and permissions](docs/template-profiles.md)
+
 Use a topic branch and a Conventional Commit. Describe the user-visible change, applicable SDK version, checks run and significant limitations in the pull request. Preserve notices under the project's [Apache-2.0 license](LICENSE).
