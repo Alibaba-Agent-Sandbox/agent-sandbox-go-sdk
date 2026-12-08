@@ -1,6 +1,8 @@
 # Preview multi-size template verification
 
-The change was tested against the hosted Hangzhou preview service using independent Python and Go processes. The applications shared a transactional cloud record through a small SQLite service in one disposable, protected Sandbox. The physical templates, instance creation and commands used the real Alibaba Cloud service. The TableStore adapter has separate coverage.
+The change was tested against the hosted Hangzhou preview service using independent Python and Go processes. In each run the applications shared a transactional cloud record through a small SQLite service in a disposable, protected Sandbox. The physical templates, instance creation and commands used the real Alibaba Cloud service. The TableStore adapter has separate coverage.
+
+[Method-level inputs and observed outputs](2026-12-08-template-profiles-go-live.json) include the exact artifacts, tested method variants and resource cleanup.
 
 ## User-visible observations
 
@@ -11,7 +13,15 @@ The change was tested against the hosted Hangzhou preview service using independ
 
 ## Build and regression checks
 
+The two cross-language runs recorded 21 Go observations. In the second run a separate Go process read templates written by both modes of the final Python wheel. For each it checked detail, resolution to a physical ID, the logical list and the registered operation.
+
+Across those two runs, the service returned 404 for all 27 owned physical template IDs and both temporary coordination sandboxes after deletion. No owned business sandbox remained. The runs created no management key or TableStore table.
+
+The final Go runtime in `d5b47bb` added a targeted hosted check for partially completed writes. The real service created the default 2-core, 4096 MB member. The test deliberately dropped the storage acknowledgement after the registration had committed. The error returned that physical ID in both `TemplateID` and `Members[0].TemplateID`; a new client recovered the same ID from the operation. Two deliberately unsigned member requests received HTTP 400 `MissingAccessKeyId`. Each member's typed `Error.Code` and `Error.RequestID` matched the corresponding service response. Cancellation returned code `"200"` and message `"success"`. Independent lookups returned 404 for the additional owned template and coordination sandbox. The final run adds four method observations, bringing the Go file to 25. The three runs together removed 28 physical templates and three coordination sandboxes.
+
 Go 1.25.5 ran `go mod verify`, `go test ./...`, `go test -race ./...`, and `go vet ./...`. `scripts/check_python_parity.py` compared 46 control methods, 92 Python resource signatures, 194 OpenAPI fields and 93 reachable Go types, together with both SDK size selectors. The source and manual generators were rerun and compared byte for byte. Go implements the instance protocol natively.
+
+A separate Go module outside the checkout downloaded the original candidate `v0.0.0-20261208103742-afc9c14674b3` and then the final runtime `v0.0.0-20261208105526-d5b47bb47e16`. It compiled the public SDK and its optional Tablestore adapter, checked the final typed operation and error fields and printed `4 vCPU 8192 MB`. The affected sizing and registry tests also passed for `GOARCH=386`.
 
 ## Repeating the check
 
