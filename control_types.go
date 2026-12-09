@@ -73,18 +73,10 @@ func (o *Optional[T]) UnmarshalJSON(b []byte) error {
 }
 
 type controlOperation struct {
-	method       string
-	pattern      string
-	success      int
 	path         []string
 	query        map[string]string
 	bodyRequired bool
 	items        string
-}
-
-func targetRoute(action string) (string, string, bool) {
-	op, ok := controlRoutes[action]
-	return op.method, op.pattern, ok
 }
 
 type controlRequest struct {
@@ -99,7 +91,7 @@ type controlRequest struct {
 //go:embed internal/contract/schemas.json
 var schemaJSON []byte
 
-type schemas struct{ request, response, preview *jsonschema.Schema }
+type schemas struct{ request, preview *jsonschema.Schema }
 
 var compiledSchemas = sync.OnceValues(func() (map[string]schemas, error) {
 	const uri = "urn:agent-sandbox:control"
@@ -120,15 +112,11 @@ var compiledSchemas = sync.OnceValues(func() (map[string]schemas, error) {
 		if err != nil {
 			return nil, err
 		}
-		output, err := c.Compile(uri + "#/$defs/res_" + action)
-		if err != nil {
-			return nil, err
-		}
 		preview, err := c.Compile(uri + "#/$defs/pre_" + action)
 		if err != nil {
 			return nil, err
 		}
-		all[action] = schemas{input, output, preview}
+		all[action] = schemas{input, preview}
 	}
 	return all, nil
 })
@@ -147,9 +135,6 @@ func validateControl(action, direction string, value any) error {
 		return fmt.Errorf("load SDK contracts: %w", err)
 	}
 	sch := byAction[action].request
-	if direction == "response" {
-		sch = byAction[action].response
-	}
 	if direction == "preview response" {
 		sch = byAction[action].preview
 	}
@@ -256,25 +241,21 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (wireResponse, e
 	if err := ctx.Err(); err != nil {
 		return wireResponse{}, err
 	}
-	if !c.target {
-		if r, handled, err := c.nativeProfileControl(ctx, p); handled {
-			if err == nil {
-				switch p.action {
-				case "CreateSandbox":
-					stripProfileMetadata(obj(r.Body["sandbox"]))
-				case "ListSandboxes":
-					for _, item := range r.Body["sandboxes"].([]any) {
-						stripProfileMetadata(obj(item))
-					}
+	if r, handled, err := c.nativeProfileControl(ctx, p); handled {
+		if err == nil {
+			switch p.action {
+			case "CreateSandbox":
+				stripProfileMetadata(obj(r.Body["sandbox"]))
+			case "ListSandboxes":
+				for _, item := range r.Body["sandboxes"].([]any) {
+					stripProfileMetadata(obj(item))
 				}
 			}
-			return r, err
 		}
-	} else if p.profileCPU != nil || p.profileMemory != nil {
-		return wireResponse{}, &UnsupportedError{p.action, "template size selection is only available in preview"}
+		return r, err
 	}
 	r, err := p.physical(ctx, c)
-	if err == nil && !c.target && (p.action == "GetSandbox" || p.action == "ConnectSandbox") {
+	if err == nil && (p.action == "GetSandbox" || p.action == "ConnectSandbox") {
 		stripProfileMetadata(obj(r.Body["sandbox"]))
 	}
 	return r, err
@@ -284,14 +265,6 @@ func (p controlRequest) physical(ctx context.Context, c *Client) (wireResponse, 
 	r, err := c.call(ctx, p.action, p.path, p.query, p.body)
 	if err != nil {
 		return r, err
-	}
-	direction := "preview response"
-	if c.target {
-		direction = "response"
-		expected := controlRoutes[p.action].success
-		if r.Metadata.StatusCode != expected && !(r.Metadata.StatusCode == 201 && expected == 200 && (strings.HasPrefix(p.action, "Create") || p.action == "ConnectSandbox")) {
-			return r, &ContractError{Action: p.action, Field: "$.status"}
-		}
 	}
 	// Adapters may construct slices or numeric values in native Go types. Normalize once
 	// before JSON Schema validation; json.Number preserves integral values beyond 2^53.
@@ -305,22 +278,7 @@ func (p controlRequest) physical(ctx context.Context, c *Client) (wireResponse, 
 	if err := parser.Decode(&canonical); err != nil {
 		return r, &ContractError{Action: p.action, Field: "$"}
 	}
-	if err := validateControl(p.action, direction, canonical); err != nil {
-		if c.target && (p.action == "CreateSandbox" || p.action == "ConnectSandbox") {
-			// Recover a trustworthy ID when another part of a successful receipt is
-			// malformed. Never attribute a receipt from a different Team or requested ID.
-			row := obj(canonical["sandbox"])
-			id := stringField(row, "sandboxId")
-			expected := p.path["sandboxId"]
-			if p.action == "CreateSandbox" {
-				expected = stringField(p.body, "sandboxId")
-			}
-			var failure *ContractError
-			if errors.As(err, &failure) && stringField(row, "teamId") == p.path["teamId"] &&
-				instanceID.MatchString(id) && (expected == "" || expected == id) {
-				failure.SandboxID = id
-			}
-		}
+	if err := validateControl(p.action, "preview response", canonical); err != nil {
 		return r, err
 	}
 	r.Body = canonical

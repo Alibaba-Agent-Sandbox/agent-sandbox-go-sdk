@@ -44,7 +44,9 @@ def check(checkout):
             r"^type (\w+) struct \{(.*?)^\}", modelSrc, re.M | re.S
         )
     }
-    go = GO_METHOD.findall((ROOT / "control_gen.go").read_text())
+    generated = (ROOT / "control_gen.go").read_text()
+    go = GO_METHOD.findall(generated)
+    routes = dict(re.findall(r'^\s*"([^"]+)":\s*\{([^\n]*)\},$', generated, re.M))
     ids = {row[-1] for row in go}
     if ids != set(operations):
         raise ValueError(
@@ -136,6 +138,16 @@ def check(checkout):
                     f"{action}/{c.name}: different parameters: {names ^ signature}"
                 )
         business = record["parameters"]
+        route = routes[action]
+        path = re.search(r'path: \[\]string\{([^}]*)\}', route)
+        query = re.search(r'query: map\[string\]string\{([^}]*)\}', route)
+        path_names = set(re.findall(r'"([^"]+)"', path[1])) if path else set()
+        query_names = set(re.findall(r'"([^"]+)":', query[1])) if query else set()
+        locations = {(key, "path") for key in path_names} | {(key, "query") for key in query_names}
+        locations.update((key, "body") for key in models[request].keys() - path_names - query_names)
+        expected = {(key, loc) for loc, key, _, _ in business.values()}
+        if locations != expected:
+            raise ValueError(f"{action}: field names or positions differ: {sorted(locations ^ expected)}")
         for py, (loc, k, shape, required) in business.items():
             counters[loc] += 1
             check_type(shape, models[request][k], "request", action + "." + k)
@@ -152,8 +164,6 @@ def check(checkout):
         else:
             go_result = returned
         check_type(shape, go_result, "response", action + ".result")
-    if counters != {"path": 52, "query": 34, "body": 84}:
-        raise ValueError(counters)
     print(
         f"{checkout.name}: {len(go)} methods, {2 * len(go)} Python signatures, {sum(counters.values())} fields, {len(visited)} nested/request/response types"
     )

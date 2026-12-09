@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	fs "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd/filesystem"
@@ -133,6 +134,171 @@ func TestDataRoutesAndSignatures(t *testing.T) {
 	for _, bad := range []string{"0.6.-1", "0.6.01", "0.6.1-01", "0.6.1-#", "0.6.1+", "0.6.1+a+oops"} {
 		if _, _, ok := envdVersionParts(bad); ok {
 			t.Fatal("accepted invalid version:", bad)
+		}
+	}
+}
+
+func TestExplicitEnvdWithoutDomain(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("/files", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("data")) })
+	addUnary(mux, "/process.Process/List", func(*connect.Request[proc.ListRequest]) (*proc.ListResponse, error) {
+		return &proc.ListResponse{}, nil
+	})
+	addUnary(mux, "/process.Process/Update", func(*connect.Request[proc.UpdateRequest]) (*proc.UpdateResponse, error) {
+		return &proc.UpdateResponse{}, nil
+	})
+	rt := localRuntime(t, mux, "0.6.1")
+	client, err := NewClient(Config{Endpoint: rt.origin, HTTPClient: rt.http})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := SandboxConnectionInfo{SandboxID: "instance", AccessToken: Ptr("instance-token")}
+	receipt := &SandboxConnectionResult{Sandbox: info}
+	conn := DataConnection{URL: rt.origin, Version: "0.6.1"}
+	sb, err := client.Sandbox.FromConnection(receipt, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if ok, err := sb.IsRunning(ctx); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if data, err := sb.Files.ReadBytes(ctx, "/demo", nil); string(data) != "data" || err != nil {
+		t.Fatal(string(data), err)
+	}
+	if _, err := sb.Commands.List(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.PTY.Resize(ctx, 17, PTYSize{Rows: 24, Cols: 80}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.GetHost(8080); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := sb.DownloadURL("/demo", nil); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := sb.UploadURL("/demo", nil); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	conn.DirectURL = rt.origin
+	withDirect, err := sb.BindData(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link, err := withDirect.DownloadURL("/demo", nil); err != nil || !strings.HasPrefix(link, rt.origin+"/files?") {
+		t.Fatal("direct download address", err)
+	}
+	for _, url := range []string{"https://49983-sibling.cn-test.e2b.fc.aliyuncs.com", "https://8080-instance.cn-test.sandbox.aliyuncs.com"} {
+		if _, err := sb.BindData(DataConnection{URL: url, Version: "0.6.1"}); err == nil {
+			t.Fatal("accepted wrong instance or service port")
+		}
+	}
+	conn.DirectURL = "https://sandbox.cn-test.e2b.fc.aliyuncs.com"
+	if _, err := sb.BindData(conn); err == nil {
+		t.Fatal("accepted shared address for file links")
+	}
+	info.AccessToken = nil
+	conn.DirectURL = ""
+	noToken, err := client.Sandbox.FromConnection(&SandboxConnectionResult{Sandbox: info}, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := noToken.IsRunning(ctx); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+}
+
+type deadlineTransport struct {
+	http.RoundTripper
+	deadlines []time.Time
+}
+
+func TestExplicitRegionalOriginsMatchReceipt(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "sandbox.cn-hangzhou.aliyuncs.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: Ptr("cn-hangzhou.e2b.fc.aliyuncs.com"), AccessToken: Ptr("instance-token")}}
+	current := "https://49983-instance.cn-hangzhou.sandbox.aliyuncs.com"
+	foreign := "https://49983-instance.cn-shanghai.e2b.fc.aliyuncs.com"
+	for _, conn := range []DataConnection{{URL: current, DirectURL: foreign, Version: "0.6.1"}, {URL: foreign, DirectURL: current, Version: "0.6.1"}} {
+		if _, err := c.Sandbox.FromConnection(receipt, conn); err == nil {
+			t.Fatal("accepted a different instance region")
+		}
+	}
+	local, err := c.Sandbox.FromConnection(receipt, DataConnection{URL: "https://custom.example.test", DirectURL: current, Version: "0.6.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if addr, err := local.DownloadURL("/file", nil); err != nil || !strings.HasPrefix(addr, current+"/files?") {
+		t.Fatal("same-region file origin", err)
+	}
+	receipt.Sandbox.Domain = nil
+	if _, err := c.Sandbox.FromConnection(receipt, DataConnection{URL: current, DirectURL: foreign, Version: "0.6.1"}); err == nil {
+		t.Fatal("accepted conflicting regional origins for one instance")
+	}
+}
+
+func (tr *deadlineTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	deadline, _ := req.Context().Deadline()
+	tr.deadlines = append(tr.deadlines, deadline)
+	return tr.RoundTripper.RoundTrip(req)
+}
+
+func TestUploadDeadlinePerRequest(t *testing.T) {
+	const version = "0.6.1"
+	rt := localRuntime(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+			_, _ = io.WriteString(w, `[{"name":"a","path":"/a"},{"name":"b","path":"/b"}]`)
+		} else {
+			_ = json.NewEncoder(w).Encode([]map[string]string{{"name": "f", "path": r.URL.Query().Get("path")}})
+		}
+	}), version)
+	observer := &deadlineTransport{RoundTripper: rt.http.Transport}
+	rt.http.Transport = observer
+	mixed := []WriteEntry{{"/a", strings.NewReader("a")}, {"/b", "b"}}
+	buffered := []WriteEntry{{"/a", "a"}, {"/b", []byte("b")}}
+	upload := func(ctx context.Context, entries []WriteEntry, octet bool) []time.Time {
+		t.Helper()
+		observer.deadlines = nil
+		out, err := rt.Files.WriteFiles(ctx, entries, &WriteOptions{OctetStream: &octet})
+		if err != nil || len(out) != len(entries) {
+			t.Fatal(out, err)
+		}
+		return observer.deadlines
+	}
+	ctx := context.Background()
+	got := upload(ctx, mixed, true)
+	if len(got) != 2 || !got[0].IsZero() || got[1].IsZero() {
+		t.Fatalf("mixed octet deadlines: %v", got)
+	}
+	got = upload(ctx, buffered, true)
+	if len(got) != 2 || got[0].IsZero() || !got[1].After(got[0]) {
+		t.Fatalf("buffered octet deadlines: %v", got)
+	}
+	got = upload(ctx, mixed, false)
+	if len(got) != 1 || !got[0].IsZero() {
+		t.Fatalf("mixed multipart deadlines: %v", got)
+	}
+	got = upload(ctx, buffered, false)
+	if len(got) != 1 || got[0].IsZero() {
+		t.Fatalf("buffered multipart deadlines: %v", got)
+	}
+	userDeadline := time.Now().Add(5 * time.Minute)
+	caller, cancel := context.WithDeadline(ctx, userDeadline)
+	defer cancel()
+	got = upload(caller, mixed, true)
+	if len(got) != 2 || !got[0].Equal(userDeadline) || !got[1].Equal(userDeadline) {
+		t.Fatalf("caller-supplied deadlines: %v", got)
+	}
+	rt.http.Timeout = time.Second
+	got = upload(ctx, mixed, true)
+	for _, d := range got {
+		if d.IsZero() || time.Until(d) > time.Second {
+			t.Fatalf("HTTP client timeout not honored: %v", got)
 		}
 	}
 }

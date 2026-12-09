@@ -249,7 +249,19 @@ func (s popLive) listMatch(t *testing.T, method, rows string, input liveObject, 
 func (s popLive) read(t *testing.T) {
 	s.step(t, "Team.GetInfo", "Team.GetInfo", liveObject{"teamId": s.team}, func(o liveObject) bool { return popStr(popChild(o, "team"), "teamId") == s.team })
 	s.step(t, "Quota.List", "Quota.List", liveObject{"maxResults": 1}, nil)
-	s.step(t, "Quota.GetInfo", "Quota.GetInfo", liveObject{"teamId": s.team}, nil)
+	t.Run("Quota.GetInfo", func(t *testing.T) {
+		out, err := s.call(t, "Quota.GetInfo", liveObject{"teamId": s.team})
+		var api *APIError
+		if errors.As(err, &api) && api.StatusCode == 404 && api.Code == "ResourceQuotaNotFound" {
+			t.Skip("no configured quota for the selected Team")
+		}
+		if err != nil {
+			t.Fatalf("service call: %v", popLiveError(err))
+		}
+		if popStr(popChild(out, "quota"), "tagValue") != s.team {
+			t.Fatal("returned quota belongs to a different Team")
+		}
+	})
 	for _, p := range []struct{ resource, array, id string }{
 		{"Team", "teams", "teamId"}, {"APIKey", "apiKeys", "apiKeyId"}, {"Template", "templates", "templateId"},
 		{"Volume", "volumes", "volumeId"}, {"Snapshot", "snapshots", "snapshotId"},
@@ -312,7 +324,10 @@ func (s popLive) teamLifecycle(t *testing.T) {
 		return
 	}
 
-	s.step(t, "Quota.GetInfo", "Quota.GetInfo", req, func(o liveObject) bool { return popChild(o, "quota")["instanceCount"] == float64(1) })
+	s.step(t, "Quota.GetInfo", "Quota.GetInfo", req, func(o liveObject) bool {
+		quota := popChild(o, "quota")
+		return quota["tagValue"] == id && quota["instanceCount"] == float64(1)
+	})
 }
 
 func (s popLive) createOwned(t *testing.T, group, entity, idField string, body, filters liveObject, match func(liveObject) bool) string {

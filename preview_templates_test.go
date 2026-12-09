@@ -36,12 +36,6 @@ func TestPreviewTemplateMixedPagesAndPrivateBuildSettings(t *testing.T) {
 			}
 			v["templates"] = []any{row("excluded", 1), row("first", 2)}
 			v["nextToken"] = "after-2"
-		case 2:
-			if q.Get("maxResults") != "1" || q.Get("nextToken") != "after-2" {
-				t.Fatal(q)
-			}
-			v["templates"] = []any{row("last", 2)}
-			v["nextToken"] = "next-call"
 		default:
 			t.Fatal("unexpected HTTP request")
 		}
@@ -52,7 +46,7 @@ func TestPreviewTemplateMixedPagesAndPrivateBuildSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := r.Body["templates"].([]any)
-	if len(items) != 2 || obj(items[0])["templateId"] != "first" || obj(items[1])["templateId"] != "last" || r.Body["nextToken"] != "next-call" {
+	if len(items) != 1 || obj(items[0])["templateId"] != "first" || r.Body["nextToken"] != "after-2" || call != 1 {
 		t.Fatalf("incorrect public page: %v", r.Body)
 	}
 	first := obj(items[0])

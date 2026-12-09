@@ -22,7 +22,6 @@ const (
 	profileSizesTag     = "abx-profile-sizes"
 	profileDefaultMeta  = "abx:profile-default"
 	profilePhysicalMeta = "abx:profile-physical"
-	profileNameMeta     = "abx:profile-name"
 )
 
 var nativeSetID = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -131,15 +130,17 @@ func nativeMember(row map[string]any) (*nativeTemplateSet, int, error) {
 // name alone cannot authorize a write to a different template.
 func (c *Client) nativeTemplateSet(ctx context.Context, team string, seed map[string]any) (*nativeTemplateSet, error) {
 	set, _, err := nativeMember(seed)
-	if err != nil || set == nil {
+	if err != nil || set == nil || len(set.members) == 1 {
 		return set, err
 	}
-	query := url.Values{"resourceTags": {fmt.Sprintf(`[{"tagKey":"%s","tagValue":"%s"}]`, profileSetTag, set.id)}}
-	return set, set.discover(ctx, c, team, query, false)
+	return set, set.discover(ctx, c, team, false)
 }
 
-func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string, query url.Values, checkConflicts bool) error {
-	query.Set("maxResults", "100")
+func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string, checkConflicts bool) error {
+	query := url.Values{"maxResults": {"100"}}
+	if !checkConflicts {
+		query.Set("resourceTags", fmt.Sprintf(`[{"tagKey":"%s","tagValue":"%s"}]`, profileSetTag, s.id))
+	}
 	p := controlRequest{action: "ListTemplates", path: map[string]string{"teamId": team}, query: query}
 	names := map[string]bool{}
 	conflicts := map[string]bool{}
@@ -231,7 +232,7 @@ func (s *nativeTemplateSet) project(r wireResponse) (wireResponse, error) {
 }
 
 func isProfileMetadata(key string) bool {
-	return key == profileDefaultMeta || key == profilePhysicalMeta || key == profileNameMeta
+	return key == profileDefaultMeta || key == profilePhysicalMeta
 }
 
 func writePhysicalTemplate(ctx context.Context, c *Client, p controlRequest) (wireResponse, error) {
@@ -393,32 +394,32 @@ func pendingMembers(members []TemplateProfile) []TemplateProfile {
 
 func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequest) (wireResponse, error) {
 	var r wireResponse
-	if s.members[0].TemplateID == "" {
-		return r, &TemplateOperationIncomplete{Members: s.members, Cause: errors.New("the default physical template is unavailable")}
-	}
 	team := p.path["teamId"]
 	deleting := p.action == "DeleteTemplate"
-	if !deleting {
-		if rt, ok := p.body["runtimeConfig"]; ok && (rt == nil || keyPresent(obj(rt), "cpu") || keyPresent(obj(rt), "memorySize")) {
-			return r, errors.New("sandbox: cannot change the CPU or memory of managed template sizes")
-		}
-	}
 	// A successful unfiltered Team scan can recover members not yet indexed by
 	// their tag. A same-name replacement never proves that a missing member
 	// belongs to this operation.
 	if deleting && slices.ContainsFunc(s.members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
-		if err := s.discover(ctx, c, team, url.Values{}, true); err != nil {
+		if err := s.discover(ctx, c, team, true); err != nil {
 			return r, err
 		}
 	}
 	members := pendingMembers(s.members)
-	if !deleting && slices.ContainsFunc(members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
-		return r, &TemplateOperationIncomplete{Members: members, TemplateID: members[0].TemplateID, Cause: errors.New("not all template sizes are visible for this update")}
-	}
-	var firstResult wireResponse
 	incomplete := func(err error) error {
 		return &TemplateOperationIncomplete{Members: members, TemplateID: members[0].TemplateID, TeamID: team, Endpoint: c.endpoint, Name: s.name, CreationTag: s.id, Cause: err}
 	}
+	if members[0].TemplateID == "" {
+		return r, incomplete(errors.New("the default physical template is unavailable"))
+	}
+	if !deleting {
+		if rt, ok := p.body["runtimeConfig"]; ok && (rt == nil || keyPresent(obj(rt), "cpu") || keyPresent(obj(rt), "memorySize")) {
+			return r, errors.New("sandbox: cannot change the CPU or memory of managed template sizes")
+		}
+		if slices.ContainsFunc(members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
+			return r, incomplete(errors.New("not all template sizes are visible for this update"))
+		}
+	}
+	var firstResult wireResponse
 	for n := range members {
 		i := n
 		if deleting {

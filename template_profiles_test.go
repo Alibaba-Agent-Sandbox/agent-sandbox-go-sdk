@@ -60,9 +60,9 @@ func TestSelectTemplateProfile(t *testing.T) {
 		{TemplateSize{1, 2048}, "t1", ""}, {TemplateSize{4, 8192}, "t4", ""}, {TemplateSize{4, 12288}, "t4-more", ""},
 		{TemplateSize{8, 8192}, "", "CPU=8, MemorySize=8192"},
 	} {
-		p, err := selectTemplateProfile(ps, tc.size)
-		if tc.errText == "" && (err != nil || p.TemplateID != tc.id) || tc.errText != "" && (err == nil || !strings.Contains(err.Error(), tc.errText)) {
-			t.Fatal(p, err)
+		index, err := templateProfileIndex(ps, tc.size)
+		if tc.errText == "" && (err != nil || ps[index].TemplateID != tc.id) || tc.errText != "" && (err == nil || !strings.Contains(err.Error(), tc.errText)) {
+			t.Fatal(index, err)
 		}
 	}
 }
@@ -85,7 +85,7 @@ func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if !reflect.DeepEqual(body, map[string]any{"templateID": "single", "secure": true, "metadata": map[string]any{profileDefaultMeta: "single", profilePhysicalMeta: "single", profileNameMeta: "one"}}) {
+			if !reflect.DeepEqual(body, map[string]any{"templateID": "single", "secure": true, "metadata": map[string]any{profileDefaultMeta: "single", profilePhysicalMeta: "single"}}) {
 				t.Errorf("unexpected template launch request: %v", body)
 			}
 			w.WriteHeader(201)

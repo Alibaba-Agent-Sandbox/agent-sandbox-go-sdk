@@ -25,6 +25,15 @@ func stringField(m map[string]any, key string) string { s, _ := m[key].(string);
 
 var errRAMCredential = errors.New("sandbox: a signed request requires RAM credentials")
 
+// Only a top-level signing error identifies a request that was never sent.
+type signingCredentialError struct{ error }
+
+func (e *signingCredentialError) Unwrap() error { return e.error }
+func unsignedCredentialFailure(err error) bool {
+	_, ok := err.(*signingCredentialError)
+	return ok
+}
+
 func (c *Client) pop(ctx context.Context, action, version, method, path string, query url.Values, body map[string]any) (wireResponse, error) {
 	req, raw, err := c.request(ctx, method, c.endpoint+path, query, body)
 	if err != nil {
@@ -35,10 +44,10 @@ func (c *Client) pop(ctx context.Context, action, version, method, path string, 
 	cm, err := c.credential.GetCredential()
 	c.credentialMu.Unlock()
 	if err != nil {
-		return wireResponse{}, fmt.Errorf("%w: %w", errRAMCredential, err)
+		return wireResponse{}, &signingCredentialError{fmt.Errorf("%w: %w", errRAMCredential, err)}
 	}
 	if cm == nil || cm.AccessKeyId == nil || cm.AccessKeySecret == nil || *cm.AccessKeyId == "" || *cm.AccessKeySecret == "" {
-		return wireResponse{}, errRAMCredential
+		return wireResponse{}, &signingCredentialError{errRAMCredential}
 	}
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
@@ -214,14 +223,14 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 	if !resp.Uncompressed && strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
 		decoded, err := gzip.NewReader(reader)
 		if err != nil {
-			return r, nil, err
+			return r, nil, fmt.Errorf("read gzip control response: %w", err)
 		}
 		defer decoded.Close()
 		reader = decoded
 	}
 	raw, err := io.ReadAll(reader)
 	if err != nil {
-		return r, nil, err
+		return r, nil, fmt.Errorf("read control response: %w", err)
 	}
 	var data any
 	if len(bytes.TrimSpace(raw)) > 0 {

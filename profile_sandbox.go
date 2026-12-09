@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -107,9 +106,8 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 		read := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": id}}
 		detail, err := read.profileRead(ctx, c)
 		if err != nil {
-			var api *APIError
-			known := errors.As(err, &api)
-			denied := errors.Is(err, errRAMCredential) || known && (api.StatusCode == 401 || api.StatusCode == 403)
+			api, known := err.(*APIError)
+			denied := unsignedCredentialFailure(err) || known && (api.StatusCode == 401 || api.StatusCode == 403)
 			if !explicit && name == "" && ((c.apiKey != "" && denied) || known && api.StatusCode == 404 && api.Code == "TemplateNotFound") {
 				return p.physical(ctx, c)
 			}
@@ -120,22 +118,29 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	if seed["templateType"] != "default" {
 		return wireResponse{}, &UnsupportedError{p.action, "launch requires an ordinary template"}
 	}
-	set, err := c.nativeTemplateSet(ctx, team, seed)
+	set, seedIndex, err := nativeMember(seed)
 	if err != nil {
 		return wireResponse{}, err
 	}
 	defaultID, physicalID, publicName := id, id, stringField(seed, "name")
 	cloudName := publicName
 	if set != nil {
-		if slices.ContainsFunc(set.members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
-			return wireResponse{}, &TemplateOperationIncomplete{TemplateID: set.members[0].TemplateID, Members: set.members, Cause: errors.New("one or more template sizes are missing")}
-		}
-		chosen := set.members[0]
+		index := 0
 		if explicit {
-			chosen, err = selectTemplateProfile(set.members, requested)
+			index, err = templateProfileIndex(set.members, requested)
 			if err != nil {
 				return wireResponse{}, err
 			}
+		}
+		if seedIndex != 0 || index != 0 {
+			if err := set.discover(ctx, c, team, false); err != nil {
+				return wireResponse{}, err
+			}
+		}
+		chosen := set.members[index]
+		if set.members[0].TemplateID == "" || chosen.TemplateID == "" {
+			return wireResponse{}, &TemplateOperationIncomplete{TemplateID: set.members[0].TemplateID, Members: set.members,
+				TeamID: team, Endpoint: c.endpoint, Name: set.name, CreationTag: set.id, Cause: errors.New("the default or selected template size is missing")}
 		}
 		defaultID, physicalID, publicName, cloudName = set.members[0].TemplateID, chosen.TemplateID, set.name, chosen.CloudName
 	} else if explicit {
@@ -145,7 +150,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 		if !cok || !mok {
 			return wireResponse{}, errors.New("sandbox: template details did not return the requested CPU or MemorySize")
 		}
-		if _, err := selectTemplateProfile([]TemplateProfile{{TemplateID: id, TemplateSize: TemplateSize{CPU: float32(cpu), MemorySize: int32(memory)}}}, requested); err != nil {
+		if _, err := templateProfileIndex([]TemplateProfile{{TemplateID: id, TemplateSize: TemplateSize{CPU: float32(cpu), MemorySize: int32(memory)}}}, requested); err != nil {
 			return wireResponse{}, err
 		}
 	}
@@ -157,7 +162,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 		meta = map[string]any{}
 	}
 	if publicName != "" {
-		meta[profileDefaultMeta], meta[profilePhysicalMeta], meta[profileNameMeta] = defaultID, physicalID, publicName
+		meta[profileDefaultMeta], meta[profilePhysicalMeta] = defaultID, physicalID
 		p.body["metadata"] = meta
 	}
 	r, err := p.physical(ctx, c)
@@ -177,20 +182,19 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 
 // A source recorded by this SDK can be used only when it agrees with the
 // template ID or cloud name returned independently by the instance service.
-func sourceMetadata(row map[string]any) (physical, def, name string) {
+func sourceMetadata(row map[string]any) (physical, def string) {
 	meta := obj(row["metadata"])
-	return stringField(meta, profilePhysicalMeta), stringField(meta, profileDefaultMeta), stringField(meta, profileNameMeta)
+	return stringField(meta, profilePhysicalMeta), stringField(meta, profileDefaultMeta)
 }
 
 func stripProfileMetadata(row map[string]any) {
-	physical, def, name := sourceMetadata(row)
-	if physical == "" || def == "" || name == "" {
+	physical, def := sourceMetadata(row)
+	if physical == "" || def == "" {
 		return
 	}
 	meta := obj(row["metadata"])
-	for _, k := range []string{profilePhysicalMeta, profileDefaultMeta, profileNameMeta} {
-		delete(meta, k)
-	}
+	delete(meta, profilePhysicalMeta)
+	delete(meta, profileDefaultMeta)
 }
 
 func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (wireResponse, error) {
@@ -238,10 +242,10 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 		if stringField(row, "snapshotId") != "" || snapshotName.MatchString(raw) {
 			continue
 		}
-		pid, d, n := sourceMetadata(row)
+		pid, d := sourceMetadata(row)
 		_, direct := ids[raw]
 		cloud, known := ids[pid]
-		if direct || known && raw == cloud && d == def && n == name {
+		if direct || known && raw == cloud && d == def {
 			row["templateId"] = def
 			if name != "" {
 				row["templateName"] = name

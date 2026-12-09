@@ -16,6 +16,8 @@
 
 查询一页用 `List(ctx, req)`。连续翻页用 `Pages(req)` 和 `NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每次调用可通过 context 设置期限，自定义控制请求头使用 `client.WithAPIHeaders(headers)`。
 
+Team 和 API Key 最多可查询 10000 页。如果最后一页仍有未读记录，返回该页和 `*sandbox.PaginationError`。
+
 调用失败时检查返回的 error。每个结果对象的 `ResponseMetadata` 包含 `StatusCode int`、`RequestID string`、`Headers http.Header` 和 `EnvelopeFields map[string]any`。服务返回的其他允许字段保存在 `ExtraFields map[string]any`。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。
 
 ## Sandbox
@@ -35,7 +37,7 @@ TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 U
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `*string` | 非必填 | 模板 ID。选择规格需 sandbox:GetTemplate，多规格还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名 |
+| `TemplateID` | `*string` | 非必填 | 模板 ID。选规格需 sandbox:GetTemplate。用默认档 ID 启动默认档只查该 ID。需要查其他档时还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名 |
 | `TemplateName` | `*string` | 非必填 | 当前 Team 内唯一的普通模板名，需 sandbox:ListTemplates。列表缺少所选规格的字段时还需 sandbox:GetTemplate |
 | `SnapshotName` | `*string` | 非必填 | 使用 `TeamName/name[:tag]`。无法覆盖源实例的环境变量、挂载卷、VPC 或身份配置 |
 | `Timeout` | `*int32` | 非必填 | 实例运行时限，0 至 604800 秒。传 0 使用服务默认值，1 至 59 秒按 60 秒计算 |
@@ -520,7 +522,7 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 固定模板或 Layer 的真实 ID，需 sandbox:GetTemplate。多规格可传其中任一档的 ID，还需 sandbox:ListTemplates |
+| `TemplateID` | `string` | 必填 | 模板的真实 ID，需 sandbox:GetTemplate。两档及以上可传其中任一档的 ID，还需 sandbox:ListTemplates |
 
 返回 `*sandbox.TemplateGetResult`。
 
@@ -596,15 +598,15 @@ result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
 })
 ```
 
-多规格模板会更新所有档的共同配置。保留各档的 CPU 和 MemorySize；单规格模板可照常修改规格。
+多规格模板会更新各档的共同配置。`[]` 创建的模板也会保留创建时的 CPU 和内存。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。多规格可传其中任一档的 ID，还需 sandbox:ListTemplates |
+| `TemplateID` | `string` | 必填 | 普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。两档及以上可传其中任一档的 ID，还需 sandbox:ListTemplates |
 | `RuntimeConfig` | `Optional[TemplateRuntimeUpdateConfig]` | 非必填 | 只设置本次修改的字段。传空 AllowedVPCs 列表可清除入站 VPC 列表，不能传 null |
-| `RuntimeConfig.CPU` | `Optional[float32]` | 非必填 | vCPU 核数，至少 1 核，须为整核 |
-| `RuntimeConfig.MemorySize` | `Optional[int32]` | 非必填 | 内存容量，1 至 2,147,483,647 MB，实际可用规格取决于地域和模板 |
+| `RuntimeConfig.CPU` | `Optional[float32]` | 非必填 | vCPU 核数，至少 1 核，须为整核。仅未使用规格清单创建的普通模板可修改 |
+| `RuntimeConfig.MemorySize` | `Optional[int32]` | 非必填 | 内存容量，1 至 2,147,483,647 MB，实际可用规格取决于地域和模板。仅未使用规格清单创建的普通模板可修改 |
 | `RuntimeConfig.DiskSize` | `Optional[int32]` | 非必填 | 磁盘容量，单位 MB |
 | `RuntimeConfig.AllowInternetAccess` | `Optional[bool]` | 非必填 | 默认是否允许实例访问互联网 |
 | `RuntimeConfig.EgressVPCConfig` | `Optional[PublicUpdateTemplateVPCConfig]` | 非必填 | 实例的出站 VPC 配置 |
@@ -660,7 +662,7 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 要删除的模板 ID。多规格可传其中任一档的 ID。需要 sandbox:GetTemplate 和 sandbox:DeleteTemplate，多规格还需 sandbox:ListTemplates |
+| `TemplateID` | `string` | 必填 | 要删除的模板 ID。多规格可传其中任一档的 ID。需要 sandbox:GetTemplate 和 sandbox:DeleteTemplate，两档及以上还需 sandbox:ListTemplates |
 
 返回 `*sandbox.OperationSuccessResult`。
 

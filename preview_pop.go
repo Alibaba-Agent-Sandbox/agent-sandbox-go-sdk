@@ -16,6 +16,7 @@ import (
 )
 
 const previewPOPVersion = "2026-08-20"
+const maxPreviewPageNumber = 10_000
 
 type nativePOPCall func(context.Context, string, string, string, string, url.Values, map[string]any) (wireResponse, error)
 
@@ -343,7 +344,7 @@ func previewNumberedPage(endpoint, action string, path map[string]string, query 
 	if query.Has("nextToken") {
 		suffix, ok := strings.CutPrefix(query.Get("nextToken"), prefix)
 		number, err = strconv.Atoi(suffix)
-		if !ok || err != nil || strconv.Itoa(number) != suffix || number < 2 || number > 10000 {
+		if !ok || err != nil || strconv.Itoa(number) != suffix || number < 2 || number > maxPreviewPageNumber {
 			return 0, 0, "", &UnsupportedError{Action: action, Reason: "NextToken must come from the same preview query"}
 		}
 	}
@@ -360,7 +361,7 @@ func (req previewPOPRequest) completeNumberedPage(r *wireResponse, data map[stri
 	}
 	r.Metadata.EnvelopeFields = map[string]any{"pageNumber": number, "pageSize": size, "total": total}
 	data["maxResults"] = size
-	if number*size < total {
+	if number*size < total && number < maxPreviewPageNumber {
 		data["nextToken"] = req.cursorPrefix + strconv.FormatInt(number+1, 10)
 	} else {
 		delete(data, "nextToken")

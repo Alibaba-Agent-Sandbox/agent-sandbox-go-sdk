@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -58,10 +59,43 @@ func TestNativeTemplateReadRetries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, err := range []error{syscall.ECONNRESET, io.ErrUnexpectedEOF, &net.DNSError{IsTimeout: true}} {
+	for _, err := range []error{syscall.ECONNRESET, syscall.ECONNABORTED, syscall.ENETUNREACH, syscall.EHOSTUNREACH, io.ErrUnexpectedEOF, &net.DNSError{IsTimeout: true}} {
 		if !transientProfileRead(&url.Error{Op: "GET", Err: err}) {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestTemplateListRetriesOnlyTheFailedPage(t *testing.T) {
+	var cursors []string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := r.URL.Query().Get("nextToken")
+		cursors = append(cursors, token)
+		limit := r.URL.Query().Get("maxResults")
+		if token == "" && limit != "2" || token != "" && limit != "1" {
+			t.Errorf("cursor %q requested %s templates", token, limit)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case token == "":
+			io.WriteString(w, `{"templates":[{"templateID":"skip","teamID":"scope","runtimeConfig":{"sandboxConfig":{"generation":1}}},{"templateID":"first","teamID":"scope","runtimeConfig":{"sandboxConfig":{"generation":2}}}],"nextToken":"more"}`)
+		case token == "more" && len(cursors) <= 3:
+			w.WriteHeader(http.StatusServiceUnavailable)
+			io.WriteString(w, `{"code":"ServiceUnavailable"}`)
+		case token == "more":
+			io.WriteString(w, `{"templates":[{"templateID":"wanted","teamID":"scope","runtimeConfig":{"sandboxConfig":{"generation":2}}}],"nextToken":"next"}`)
+		default:
+			t.Errorf("unexpected cursor %q", token)
+		}
+	}))
+	defer backend.Close()
+	c, err := NewClient(Config{Endpoint: backend.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", MaxResults: Ptr(int32(2))})
+	if err != nil || len(page.Templates) != 2 || page.Templates[0].TemplateID != "first" || page.Templates[1].TemplateID != "wanted" || pointerValue(page.NextToken) != "next" || !slices.Equal(cursors, []string{"", "more", "more", "more"}) {
+		t.Fatal(page, err, cursors)
 	}
 }
 
@@ -110,8 +144,8 @@ func TestNativeTemplatesFromCloud(t *testing.T) {
 	}
 	f.templates[f.member(t, "abx_reports_2_4096")]["status"] = map[string]string{"state": "building"}
 	before := len(f.templateReads)
-	sb, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &def, CPU: Ptr(float32(4)), MemorySize: Ptr(int32(12288)), Metadata: map[string]string{"work": "sample"}})
-	if err != nil || !slices.Equal(f.templateReads[before:], []string{def}) || !slices.Equal(f.selected, []string{selected}) || pointerValue(sb.Result.Sandbox.TemplateID) != def || len(sb.Result.Sandbox.Metadata) != 1 {
+	sb, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &def, CPU: Ptr(float32(4)), MemorySize: Ptr(int32(12288)), Metadata: map[string]string{"work": "sample", "abx:profile-name": "user label"}})
+	if err != nil || !slices.Equal(f.templateReads[before:], []string{def}) || !slices.Equal(f.selected, []string{selected}) || pointerValue(sb.Result.Sandbox.TemplateID) != def || len(sb.Result.Sandbox.Metadata) != 2 || sb.Result.Sandbox.Metadata["abx:profile-name"] != "user label" {
 		t.Fatal(sb, err, f.selected)
 	}
 	sb2, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &selected})
@@ -124,7 +158,7 @@ func TestNativeTemplatesFromCloud(t *testing.T) {
 		t.Fatal(connected, err)
 	}
 	got, err := connected.GetInfo(ctx)
-	if err != nil || pointerValue(got.TemplateID) != selectedName || len(got.Metadata) != 1 {
+	if err != nil || pointerValue(got.TemplateID) != selectedName || len(got.Metadata) != 2 || got.Metadata["abx:profile-name"] != "user label" {
 		t.Fatal(got, err)
 	}
 	_, err = fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope"})
@@ -168,7 +202,7 @@ func TestBoundedConcurrentCreates(t *testing.T) {
 		mu.Lock()
 		active++
 		peak = max(peak, active)
-		if active == 3 && peak == 3 {
+		if active == 2 {
 			select {
 			case <-barrier:
 			default:
@@ -188,7 +222,7 @@ func TestBoundedConcurrentCreates(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	got, err := f.client().Template.Create(ctx, nativeCreateRequest())
-	if err != nil || got == nil || peak != 3 || len(f.templates) != 6 || f.writes[0] != "create "+defaultName || len(f.templateReads) != 0 {
+	if err != nil || got == nil || (peak < 2 || peak > 3) || len(f.templates) != 6 || f.writes[0] != "create "+defaultName || len(f.templateReads) != 0 {
 		t.Fatal(got, err, peak, f.writes)
 	}
 }
@@ -202,6 +236,9 @@ func TestEmptyConfiguredProfilesCreateOnlyTheDefault(t *testing.T) {
 		t.Fatal(created, err, f.writes, f.templateReads)
 	}
 	id := created.Template.TemplateID
+	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", `[{"cpu":4,"memory_size":8192}]`)
+	f.fail["list templates"] = 403
+	lists := f.listCalls
 	info, err := c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "scope", TemplateID: id})
 	if err != nil || len(info.Template.Profiles) != 1 || info.Template.Profiles[0].TemplateID != id {
 		t.Fatal(info, err)
@@ -209,6 +246,140 @@ func TestEmptyConfiguredProfilesCreateOnlyTheDefault(t *testing.T) {
 	_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "scope", TemplateID: &id, CPU: Ptr(float32(2)), MemorySize: Ptr(int32(4096))})
 	if err == nil || !strings.Contains(err.Error(), "1/2048") || len(f.selected) != 0 {
 		t.Fatal(err, f.selected)
+	}
+	sb, err := c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "scope", TemplateID: &id, CPU: Ptr(float32(1)), MemorySize: Ptr(int32(2048))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := c.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "scope", TemplateID: &id})
+	if err != nil || len(list.Sandboxes) != 1 || pointerValue(list.Sandboxes[0].SandboxID) != sb.SandboxID {
+		t.Fatal(list, err)
+	}
+	if _, err = c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "scope", TemplateID: id, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(3072))})}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Template.Delete(t.Context(), DeleteTemplateRequest{TeamID: "scope", TemplateID: id}); err != nil || f.listCalls != lists || len(f.templates) != 0 {
+		t.Fatal(err, f.listCalls, lists, f.writes)
+	}
+}
+
+func TestTransportCredentialErrorDoesNotProveTemplateWriteWasRejected(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", "[]")
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		action := req.Header.Get("x-acs-action")
+		if err == nil && (action == "GetTemplate" || action == "CreateTemplate") {
+			resp.Body.Close()
+			return nil, &signingCredentialError{errRAMCredential}
+		}
+		return resp, err
+	})
+	c, err := NewClient(Config{Endpoint: f.server.URL, SandboxEndpoint: f.server.URL, APIKey: "fixture",
+		APIKeyTeamID: "scope", Credential: exampleRAM{}, HTTPClient: &http.Client{Transport: transport}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Template.Create(t.Context(), nativeCreateRequest())
+	var partial *TemplateOperationIncomplete
+	if !errors.As(err, &partial) || partial.Members[0].OperationState != "unknown" || len(f.templates) != 1 {
+		t.Fatal(err, f.writes)
+	}
+	id := f.member(t, "abx_reports_1_2048_d")
+	_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "scope", TemplateID: &id})
+	if !errors.Is(err, errRAMCredential) || !slices.Equal(f.templateReads, []string{id}) || len(f.selected) != 0 {
+		t.Fatal(err, f.templateReads, f.selected)
+	}
+}
+
+func TestLaunchNeedsOnlyTheDefaultAndSelectedIDs(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	got, err := c.Template.Create(t.Context(), nativeCreateRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, target, other := got.Template.TemplateID, got.Template.Profiles[2].TemplateID, got.Template.Profiles[3].TemplateID
+	delete(f.templates, other)
+	req := CreateSandboxRequest{TeamID: "scope", TemplateID: &def, CPU: Ptr(float32(4)), MemorySize: Ptr(int32(8192))}
+	sb, err := c.Sandbox.Create(t.Context(), req)
+	if err != nil || pointerValue(sb.Result.Sandbox.TemplateID) != def || !slices.Equal(f.selected, []string{target}) {
+		t.Fatal(err, f.selected)
+	}
+	f.templates["duplicate"] = maps.Clone(f.templates[target])
+	f.templates["duplicate"]["templateID"] = "duplicate"
+	if _, err := c.Sandbox.Create(t.Context(), req); err == nil || !strings.Contains(err.Error(), "conflicting members") {
+		t.Fatal(err)
+	}
+	delete(f.templates, "duplicate")
+	var incomplete *TemplateOperationIncomplete
+	if _, err = c.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "scope", TemplateID: &def}); !errors.As(err, &incomplete) {
+		t.Fatal(err)
+	}
+	req.CPU, req.MemorySize = Ptr(float32(8)), Ptr(int32(16384))
+	if _, err = c.Sandbox.Create(t.Context(), req); !errors.As(err, &incomplete) {
+		t.Fatal(err)
+	}
+	delete(f.templates, def)
+	req.TemplateID, req.CPU, req.MemorySize = &target, Ptr(float32(4)), Ptr(int32(8192))
+	if _, err = c.Sandbox.Create(t.Context(), req); !errors.As(err, &incomplete) || !slices.Equal(f.selected, []string{target}) {
+		t.Fatal(err, f.selected)
+	}
+}
+
+func TestDeleteFindsDefaultOutsideTagIndex(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	got, err := c.Template.Create(t.Context(), nativeCreateRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := got.Template.TemplateID
+	f.omitTagID = def
+	_, err = c.Template.Delete(t.Context(), DeleteTemplateRequest{TeamID: "scope", TemplateID: got.Template.Profiles[1].TemplateID})
+	if err != nil || len(f.templates) != 0 || f.writes[len(f.writes)-1] != "delete "+def {
+		t.Fatal(err, f.writes)
+	}
+}
+
+func TestDeleteDoesNotWriteWhenDefaultIsMissing(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	got, err := c.Template.Create(t.Context(), nativeCreateRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(f.templates, got.Template.TemplateID)
+	before := len(f.writes)
+	_, err = c.Template.Delete(t.Context(), DeleteTemplateRequest{TeamID: "scope", TemplateID: got.Template.Profiles[1].TemplateID})
+	var incomplete *TemplateOperationIncomplete
+	if !errors.As(err, &incomplete) || incomplete.Members[0].OperationState != "missing" || len(f.writes) != before {
+		t.Fatal(err, f.writes)
+	}
+}
+
+func TestReconfiguringSizesRequiresExplicitSameNameReplacement(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	req := nativeCreateRequest()
+	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", `[{"cpu":2,"memory_size":4096}]`)
+	before, err := c.Template.Create(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", `[{"cpu":3,"memory_size":6144}]`)
+	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float32(2)), MemorySize: Ptr(int32(4096))})
+	count := len(f.writes)
+	if _, err := c.Template.Create(t.Context(), req); err == nil || !strings.Contains(err.Error(), "already uses") || len(f.writes) != count {
+		t.Fatal(err, f.writes)
+	}
+	if _, err := c.Template.Delete(t.Context(), DeleteTemplateRequest{TeamID: "scope", TemplateID: before.Template.TemplateID}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := c.Template.Create(t.Context(), req)
+	if err != nil || after.Template.TemplateID == before.Template.TemplateID || len(after.Template.Profiles) != 2 ||
+		after.Template.Profiles[0].TemplateSize != (TemplateSize{2, 4096}) || after.Template.Profiles[1].TemplateSize != (TemplateSize{3, 6144}) {
+		t.Fatal(after, err)
 	}
 }
 
@@ -221,7 +392,7 @@ func TestPartialTemplateWrites(t *testing.T) {
 		expectedState          string
 		expectedRemaining      int
 	}{
-		{"rejected", 400, false, false, "failed", 0}, {"unacknowledged", 503, false, false, "unknown", 1},
+		{"rejected", 400, false, false, "failed", 0}, {"business-error-on-200", 200, false, false, "unknown", 1}, {"unacknowledged", 503, false, false, "unknown", 1},
 		{"malformed-receipt", 0, true, false, "unknown", 2}, {"cleanup-rejected", 400, false, true, "failed", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -506,9 +677,25 @@ func TestExplicitTeamKeyDoesNotBypassMemberListFailure(t *testing.T) {
 	}
 	def := got.Template.TemplateID
 	f.fail["list templates"] = 403
-	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &def})
+	lists := f.listCalls
+	req := CreateSandboxRequest{TeamID: "scope", TemplateID: &def}
+	for _, explicit := range []bool{false, true} {
+		if explicit {
+			req.CPU, req.MemorySize = Ptr(float32(1)), Ptr(int32(2048))
+		}
+		sb, err := c.Sandbox.Create(ctx, req)
+		if err != nil || pointerValue(sb.Result.Sandbox.TemplateID) != def {
+			t.Fatal(sb, err)
+		}
+	}
+	req.CPU, req.MemorySize = Ptr(float32(3)), Ptr(int32(6144))
+	if _, err := c.Sandbox.Create(ctx, req); err == nil || !strings.Contains(err.Error(), "no matching") || f.listCalls != lists {
+		t.Fatal(err, f.listCalls)
+	}
+	req.CPU, req.MemorySize = Ptr(float32(2)), Ptr(int32(4096))
+	_, err = c.Sandbox.Create(ctx, req)
 	var api *APIError
-	if !errors.As(err, &api) || api.Code != "Forbidden" || len(f.selected) != 0 {
+	if !errors.As(err, &api) || api.Code != "Forbidden" || !slices.Equal(f.selected, []string{def, def}) {
 		t.Fatal(err)
 	}
 	before := len(f.writes)

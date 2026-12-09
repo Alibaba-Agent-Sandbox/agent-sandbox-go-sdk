@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/native"
 	"github.com/aliyun/credentials-go/credentials"
 )
 
@@ -45,8 +46,20 @@ func readPOPExamples(t *testing.T) []nativeExample {
 	if err := json.Unmarshal(previewRouteCases, &examples); err != nil {
 		t.Fatal(err)
 	}
-	if len(examples) != 29 {
-		t.Fatalf("have %d native operation cases", len(examples))
+	remaining := make(map[string]bool)
+	for action := range controlRoutes {
+		if op, ok := native.Lookup(action); ok {
+			remaining[op.Action] = true
+		}
+	}
+	for _, ex := range examples {
+		if !remaining[ex.Action] {
+			t.Fatalf("unknown or duplicate native example %s", ex.Action)
+		}
+		delete(remaining, ex.Action)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("no native examples for %v", remaining)
 	}
 	return examples
 }

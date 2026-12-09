@@ -106,16 +106,18 @@ func (c *Client) createTemplateProfiles(ctx context.Context, p controlRequest) (
 	return c.createNativeProfiles(ctx, p, sizes)
 }
 func definiteProfileRejection(err error) bool {
-	var v *APIError
-	if errors.As(err, &v) {
-		switch v.StatusCode {
+	switch cause := err.(type) {
+	case *APIError:
+		switch cause.StatusCode {
 		case 400, 401, 403, 404, 409, 413, 422, 429:
 			return true
 		}
+	case *ControlValidationError:
+		return cause.Direction == "request"
+	case *signingCredentialError, *UnsupportedError:
+		return true
 	}
-	var input *ControlValidationError
-	var unsupported *UnsupportedError
-	return errors.Is(err, errRAMCredential) || errors.As(err, &input) && input.Direction == "request" || errors.As(err, &unsupported)
+	return false
 }
 func decodeTemplateStatus(row map[string]any) (*PublicTemplateStatusInfo, error) {
 	raw, err := json.Marshal(row)

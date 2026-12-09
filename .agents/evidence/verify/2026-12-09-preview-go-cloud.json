@@ -1,0 +1,1093 @@
+{
+  "date": "2026-12-09",
+  "region": "cn-hangzhou",
+  "credentials": "RAM and an existing Team key; no key writes",
+  "artifact_sha256": {
+    "workstation_go_1_25_14": "2e675bb6e268d8fb2b10e7a703abb34638de7f4b658c415ee52afac4d3dfd727",
+    "linux_amd64_static_go_1_25_14": "c1eb7e19d66466f7667486ff37a682d82bef7a2bdac1ba05c5e413babdd9076c"
+  },
+  "data_cases": {
+    "workstation": {
+      "IsRunning": {
+        "output": true,
+        "status": "PASS"
+      },
+      "GetHost": {
+        "output": "8080-<instance>.<region-domain>",
+        "status": "PASS"
+      },
+      "Files/MakeDir": {
+        "output": true,
+        "status": "PASS"
+      },
+      "Files/WatchDir": {
+        "output": "*sandbox.WatchHandle",
+        "status": "PASS"
+      },
+      "Files/Write": {
+        "output": {
+          "name": "payload",
+          "path": "/tmp/<test-dir>/payload",
+          "type": "file"
+        },
+        "status": "PASS"
+      },
+      "Files/WriteFiles": {
+        "output": [
+          {
+            "name": "a",
+            "path": "/tmp/<test-dir>/a",
+            "type": "file"
+          },
+          {
+            "name": "b",
+            "path": "/tmp/<test-dir>/b",
+            "type": "file"
+          }
+        ],
+        "status": "PASS"
+      },
+      "Files/Read": {
+        "output": "a",
+        "status": "PASS"
+      },
+      "Files/ReadBytes": {
+        "output": "476f00ff0d0a",
+        "status": "PASS"
+      },
+      "Files/ReadStream": {
+        "output": "476f00ff0d0a",
+        "status": "PASS"
+      },
+      "Files/GetInfo": {
+        "output": {
+          "name": "payload",
+          "path": "/tmp/<test-dir>/payload",
+          "type": "file",
+          "Size": 6,
+          "Mode": 420,
+          "Permissions": "-rw-r--r--",
+          "Owner": "user",
+          "Group": "user",
+          "ModifiedTime": "2026-12-09T11:56:47.770478482Z",
+          "SymlinkTarget": null
+        },
+        "status": "PASS"
+      },
+      "Files/Exists": {
+        "output": true,
+        "status": "PASS"
+      },
+      "Files/List": {
+        "output": [
+          {
+            "name": "a",
+            "path": "/tmp/<test-dir>/a",
+            "type": "file",
+            "Size": 1,
+            "Mode": 420,
+            "Permissions": "-rw-r--r--",
+            "Owner": "user",
+            "Group": "user",
+            "ModifiedTime": "2026-12-09T11:56:47.919478482Z",
+            "SymlinkTarget": null
+          },
+          {
+            "name": "b",
+            "path": "/tmp/<test-dir>/b",
+            "type": "file",
+            "Size": 1,
+            "Mode": 420,
+            "Permissions": "-rw-r--r--",
+            "Owner": "user",
+            "Group": "user",
+            "ModifiedTime": "2026-12-09T11:56:48.111478482Z",
+            "SymlinkTarget": null
+          },
+          {
+            "name": "payload",
+            "path": "/tmp/<test-dir>/payload",
+            "type": "file",
+            "Size": 6,
+            "Mode": 420,
+            "Permissions": "-rw-r--r--",
+            "Owner": "user",
+            "Group": "user",
+            "ModifiedTime": "2026-12-09T11:56:47.770478482Z",
+            "SymlinkTarget": null
+          }
+        ],
+        "status": "PASS"
+      },
+      "WatchHandle/GetNewEvents": {
+        "output": [
+          {
+            "Name": "payload",
+            "Type": "create",
+            "Entry": null
+          },
+          {
+            "Name": "payload",
+            "Type": "chmod",
+            "Entry": null
+          },
+          {
+            "Name": "payload",
+            "Type": "write",
+            "Entry": null
+          },
+          {
+            "Name": "a",
+            "Type": "create",
+            "Entry": null
+          },
+          {
+            "Name": "a",
+            "Type": "chmod",
+            "Entry": null
+          },
+          {
+            "Name": "a",
+            "Type": "write",
+            "Entry": null
+          },
+          {
+            "Name": "b",
+            "Type": "create",
+            "Entry": null
+          },
+          {
+            "Name": "b",
+            "Type": "chmod",
+            "Entry": null
+          },
+          {
+            "Name": "b",
+            "Type": "write",
+            "Entry": null
+          }
+        ],
+        "status": "PASS"
+      },
+      "WatchHandle/Stop": {
+        "output": null,
+        "status": "PASS"
+      },
+      "DownloadURL": {
+        "output": {
+          "method": "GET",
+          "status": 200
+        },
+        "status": "PASS"
+      },
+      "UploadURL": {
+        "output": {
+          "method": "POST",
+          "status": 200
+        },
+        "status": "PASS"
+      },
+      "Files/Rename": {
+        "output": {
+          "name": "moved",
+          "path": "/tmp/<test-dir>/moved",
+          "type": "file",
+          "Size": 6,
+          "Mode": 420,
+          "Permissions": "-rw-r--r--",
+          "Owner": "user",
+          "Group": "user",
+          "ModifiedTime": "2026-12-09T11:56:47.770478482Z",
+          "SymlinkTarget": null
+        },
+        "status": "PASS"
+      },
+      "Files/Remove": {
+        "output": null,
+        "status": "PASS"
+      },
+      "Files/WatchDirStream": {
+        "output": "*sandbox.WatchStream",
+        "status": "PASS"
+      },
+      "WatchStream/Next": {
+        "output": {
+          "Name": "push",
+          "Type": "create",
+          "Entry": null
+        },
+        "status": "PASS"
+      },
+      "WatchStream/Close": {
+        "output": null,
+        "status": "PASS"
+      },
+      "Commands/Run": {
+        "output": {
+          "Stdout": "go-stdout",
+          "Stderr": "go-stderr",
+          "ExitCode": 7,
+          "Error": "exit status 7"
+        },
+        "status": "PASS"
+      },
+      "Commands/Start": {
+        "output": {
+          "PID": 505
+        },
+        "status": "PASS"
+      },
+      "Commands/List": {
+        "output": {
+          "Args": [
+            "-l",
+            "-c",
+            "cat"
+          ],
+          "Cmd": "/bin/bash",
+          "PID": 505
+        },
+        "status": "PASS"
+      },
+      "Commands/Connect": {
+        "output": {
+          "PID": 505
+        },
+        "status": "PASS"
+      },
+      "Commands/SendStdin": {
+        "output": null,
+        "status": "PASS"
+      },
+      "Commands/CloseStdin": {
+        "output": null,
+        "status": "PASS"
+      },
+      "CommandHandle/Wait": {
+        "output": {
+          "Stdout": "go-stdin",
+          "Stderr": "",
+          "ExitCode": 0,
+          "Error": null
+        },
+        "status": "PASS"
+      },
+      "Commands/Kill": {
+        "output": true,
+        "status": "PASS"
+      },
+      "CommandHandle/Open": {
+        "output": {
+          "PID": 511
+        },
+        "status": "PASS"
+      },
+      "CommandHandle/SendStdin": {
+        "output": null,
+        "status": "PASS"
+      },
+      "CommandHandle/CloseStdin": {
+        "output": {
+          "Stdout": "handle-input",
+          "Stderr": "",
+          "ExitCode": 0,
+          "Error": null
+        },
+        "status": "PASS"
+      },
+      "CommandHandle/Disconnect": {
+        "output": null,
+        "status": "PASS"
+      },
+      "CommandHandle/Kill": {
+        "output": true,
+        "status": "PASS"
+      },
+      "PTY/Create": {
+        "output": {
+          "PID": 517
+        },
+        "status": "PASS"
+      },
+      "PTY/Resize": {
+        "output": null,
+        "status": "PASS"
+      },
+      "PTY/Connect": {
+        "output": {
+          "PID": 517
+        },
+        "status": "PASS"
+      },
+      "PTY/SendStdin": {
+        "output": {
+          "file": "terminal-result",
+          "terminalBytes": 220
+        },
+        "status": "PASS"
+      },
+      "PTY/Kill": {
+        "output": true,
+        "status": "PASS"
+      }
+    },
+    "hangzhou": {
+      "IsRunning": {
+        "output": true,
+        "status": "PASS"
+      },
+      "GetHost": {
+        "output": "8080-<instance>.<region-domain>",
+        "status": "PASS"
+      },
+      "Files/MakeDir": {
+        "output": true,
+        "status": "PASS"
+      },
+      "Files/WatchDir": {
+        "output": "*sandbox.WatchHandle",
+        "status": "PASS"
+      },
+      "Files/Write": {
+        "output": {
+          "name": "payload",
+          "path": "/tmp/<test-dir>/payload",
+          "type": "file"
+        },
+        "status": "PASS"
+      },
+      "Files/WriteFiles": {
+        "output": [
+          {
+            "name": "a",
+            "path": "/tmp/<test-dir>/a",
+            "type": "file"
+          },
+          {
+            "name": "b",
+            "path": "/tmp/<test-dir>/b",
+            "type": "file"
+          }
+        ],
+        "status": "PASS"
+      },
+      "Files/Read": {
+        "output": "a",
+        "status": "PASS"
+      },
+      "Files/ReadBytes": {
+        "output": "476f00ff0d0a",
+        "status": "PASS"
+      },
+      "Files/ReadStream": {
+        "output": "476f00ff0d0a",
+        "status": "PASS"
+      },
+      "Files/GetInfo": {
+        "output": {
+          "name": "payload",
+          "path": "/tmp/<test-dir>/payload",
+          "type": "file",
+          "Size": 6,
+          "Mode": 420,
+          "Permissions": "-rw-r--r--",
+          "Owner": "user",
+          "Group": "user",
+          "ModifiedTime": "2026-12-09T11:56:57.065478482Z",
+          "SymlinkTarget": null
+        },
+        "status": "PASS"
+      },
+      "Files/Exists": {
+        "output": true,
+        "status": "PASS"
+      },
+      "Files/List": {
+        "output": [
+          {
+            "name": "a",
+            "path": "/tmp/<test-dir>/a",
+            "type": "file",
+            "Size": 1,
+            "Mode": 420,
+            "Permissions": "-rw-r--r--",
+            "Owner": "user",
+            "Group": "user",
+            "ModifiedTime": "2026-12-09T11:56:57.081478482Z",
+            "SymlinkTarget": null
+          },
+          {
+            "name": "b",
+            "path": "/tmp/<test-dir>/b",
+            "type": "file",
+            "Size": 1,
+            "Mode": 420,
+            "Permissions": "-rw-r--r--",
+            "Owner": "user",
+            "Group": "user",
+            "ModifiedTime": "2026-12-09T11:56:57.095478482Z",
+            "SymlinkTarget": null
+          },
+          {
+            "name": "payload",
+            "path": "/tmp/<test-dir>/payload",
+            "type": "file",
+            "Size": 6,
+            "Mode": 420,
+            "Permissions": "-rw-r--r--",
+            "Owner": "user",
+            "Group": "user",
+            "ModifiedTime": "2026-12-09T11:56:57.065478482Z",
+            "SymlinkTarget": null
+          }
+        ],
+        "status": "PASS"
+      },
+      "WatchHandle/GetNewEvents": {
+        "output": [
+          {
+            "Name": "payload",
+            "Type": "create",
+            "Entry": null
+          },
+          {
+            "Name": "payload",
+            "Type": "chmod",
+            "Entry": null
+          },
+          {
+            "Name": "payload",
+            "Type": "write",
+            "Entry": null
+          },
+          {
+            "Name": "a",
+            "Type": "create",
+            "Entry": null
+          },
+          {
+            "Name": "a",
+            "Type": "chmod",
+            "Entry": null
+          },
+          {
+            "Name": "a",
+            "Type": "write",
+            "Entry": null
+          },
+          {
+            "Name": "b",
+            "Type": "create",
+            "Entry": null
+          },
+          {
+            "Name": "b",
+            "Type": "chmod",
+            "Entry": null
+          },
+          {
+            "Name": "b",
+            "Type": "write",
+            "Entry": null
+          }
+        ],
+        "status": "PASS"
+      },
+      "WatchHandle/Stop": {
+        "output": null,
+        "status": "PASS"
+      },
+      "DownloadURL": {
+        "output": {
+          "method": "GET",
+          "status": 200
+        },
+        "status": "PASS"
+      },
+      "UploadURL": {
+        "output": {
+          "method": "POST",
+          "status": 200
+        },
+        "status": "PASS"
+      },
+      "Files/Rename": {
+        "output": {
+          "name": "moved",
+          "path": "/tmp/<test-dir>/moved",
+          "type": "file",
+          "Size": 6,
+          "Mode": 420,
+          "Permissions": "-rw-r--r--",
+          "Owner": "user",
+          "Group": "user",
+          "ModifiedTime": "2026-12-09T11:56:57.065478482Z",
+          "SymlinkTarget": null
+        },
+        "status": "PASS"
+      },
+      "Files/Remove": {
+        "output": null,
+        "status": "PASS"
+      },
+      "Files/WatchDirStream": {
+        "output": "*sandbox.WatchStream",
+        "status": "PASS"
+      },
+      "WatchStream/Next": {
+        "output": {
+          "Name": "push",
+          "Type": "create",
+          "Entry": null
+        },
+        "status": "PASS"
+      },
+      "WatchStream/Close": {
+        "output": null,
+        "status": "PASS"
+      },
+      "Commands/Run": {
+        "output": {
+          "Stdout": "go-stdout",
+          "Stderr": "go-stderr",
+          "ExitCode": 7,
+          "Error": "exit status 7"
+        },
+        "status": "PASS"
+      },
+      "Commands/Start": {
+        "output": {
+          "PID": 545
+        },
+        "status": "PASS"
+      },
+      "Commands/List": {
+        "output": {
+          "Args": [
+            "-l",
+            "-c",
+            "cat"
+          ],
+          "Cmd": "/bin/bash",
+          "PID": 545
+        },
+        "status": "PASS"
+      },
+      "Commands/Connect": {
+        "output": {
+          "PID": 545
+        },
+        "status": "PASS"
+      },
+      "Commands/SendStdin": {
+        "output": null,
+        "status": "PASS"
+      },
+      "Commands/CloseStdin": {
+        "output": null,
+        "status": "PASS"
+      },
+      "CommandHandle/Wait": {
+        "output": {
+          "Stdout": "go-stdin",
+          "Stderr": "",
+          "ExitCode": 0,
+          "Error": null
+        },
+        "status": "PASS"
+      },
+      "Commands/Kill": {
+        "output": true,
+        "status": "PASS"
+      },
+      "CommandHandle/Open": {
+        "output": {
+          "PID": 551
+        },
+        "status": "PASS"
+      },
+      "CommandHandle/SendStdin": {
+        "output": null,
+        "status": "PASS"
+      },
+      "CommandHandle/CloseStdin": {
+        "output": {
+          "Stdout": "handle-input",
+          "Stderr": "",
+          "ExitCode": 0,
+          "Error": null
+        },
+        "status": "PASS"
+      },
+      "CommandHandle/Disconnect": {
+        "output": null,
+        "status": "PASS"
+      },
+      "CommandHandle/Kill": {
+        "output": true,
+        "status": "PASS"
+      },
+      "PTY/Create": {
+        "output": {
+          "PID": 557
+        },
+        "status": "PASS"
+      },
+      "PTY/Resize": {
+        "output": null,
+        "status": "PASS"
+      },
+      "PTY/Connect": {
+        "output": {
+          "PID": 557
+        },
+        "status": "PASS"
+      },
+      "PTY/SendStdin": {
+        "output": {
+          "file": "terminal-result",
+          "terminalBytes": 220
+        },
+        "status": "PASS"
+      },
+      "PTY/Kill": {
+        "output": true,
+        "status": "PASS"
+      }
+    }
+  },
+  "sandbox_controls": [
+    {
+      "http": 201,
+      "input": {
+        "metadata": {
+          "go-sdk-test": "<redacted>"
+        },
+        "network": {
+          "allowPublicTraffic": false
+        },
+        "teamId": "<redacted>",
+        "templateId": "<redacted>",
+        "timeout": 1200
+      },
+      "method": "Sandbox.Create",
+      "output": {
+        "requestId": "<redacted>",
+        "sandbox": {
+          "accessToken": "<redacted>",
+          "domain": "<redacted>",
+          "sandboxId": "<redacted>",
+          "templateId": "<redacted>",
+          "trafficAccessToken": "<redacted>"
+        }
+      }
+    },
+    {
+      "http": 200,
+      "input": {
+        "sandboxId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Sandbox.GetInfo",
+      "output": {
+        "autoResume": false,
+        "cpu": 2,
+        "endAt": "<redacted>",
+        "metadata": {
+          "functionName": "<redacted>",
+          "go-sdk-test": "<redacted>",
+          "instanceID": "<redacted>"
+        },
+        "network": {
+          "allowInternetAccess": true,
+          "allowPublicTraffic": false
+        },
+        "onTimeout": "kill",
+        "sandboxId": "<redacted>",
+        "startedAt": "<redacted>",
+        "state": "running",
+        "templateId": "<redacted>"
+      }
+    },
+    {
+      "http": 200,
+      "input": {
+        "maxResults": 100,
+        "state": [
+          "running"
+        ],
+        "teamId": "<redacted>"
+      },
+      "method": "Sandbox.List",
+      "output": {
+        "requestId": "<redacted>",
+        "sandboxes": [
+          {
+            "cpu": 2,
+            "endAt": "<redacted>",
+            "metadata": {
+              "functionName": "<redacted>",
+              "go-sdk-test": "<redacted>",
+              "instanceID": "<redacted>"
+            },
+            "sandboxId": "<redacted>",
+            "startedAt": "<redacted>",
+            "state": "running",
+            "templateId": "<redacted>"
+          },
+          {
+            "cpu": 2,
+            "endAt": "<redacted>",
+            "metadata": {
+              "functionName": "<redacted>",
+              "go-sdk-test": "<redacted>",
+              "instanceID": "<redacted>"
+            },
+            "sandboxId": "<redacted>",
+            "startedAt": "<redacted>",
+            "state": "running",
+            "templateId": "<redacted>"
+          }
+        ]
+      }
+    },
+    {
+      "http": 204,
+      "input": {
+        "sandboxId": "<redacted>",
+        "teamId": "<redacted>",
+        "timeout": 1200
+      },
+      "method": "Sandbox.Update",
+      "output": {}
+    },
+    {
+      "http": 204,
+      "input": {
+        "sandboxId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Sandbox.Pause",
+      "output": {}
+    },
+    {
+      "http": 200,
+      "input": {
+        "sandboxId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Sandbox.Connect",
+      "output": {
+        "requestId": "<redacted>",
+        "sandbox": {
+          "accessToken": "<redacted>",
+          "domain": "<redacted>",
+          "sandboxId": "<redacted>",
+          "templateId": "<redacted>",
+          "trafficAccessToken": "<redacted>"
+        }
+      }
+    },
+    {
+      "method": "Sandbox.AllocateL4Endpoint",
+      "call": "sb.AllocateL4Endpoint(ctx, 8080, nil)",
+      "input": {
+        "internalPort": 8080
+      },
+      "error": {
+        "http": 503
+      }
+    },
+    {
+      "http": 204,
+      "input": {
+        "sandboxId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Sandbox.Kill",
+      "output": {}
+    }
+  ],
+  "state_and_cleanup": {
+    "pause": "paused",
+    "connect_stdout": "reconnected",
+    "kill_then_get_status": 404,
+    "data_suite_instance_after_cleanup": 404
+  },
+  "snapshot_calls": [
+    {
+      "http": 201,
+      "input": {
+        "name": "<redacted>",
+        "sandboxId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Snapshot.Create",
+      "output": {
+        "code": "200",
+        "message": "success",
+        "requestId": "<redacted>",
+        "snapshot": {
+          "cpuCount": 2,
+          "createdTime": "<redacted>",
+          "expiredTime": "<redacted>",
+          "memoryMB": 3072,
+          "name": "<redacted>",
+          "resourceGroupId": "<redacted>",
+          "resourceTags": [
+            {
+              "tagKey": "<redacted>",
+              "tagValue": "<redacted>"
+            }
+          ],
+          "snapshotId": "<redacted>",
+          "sourceSandboxId": "<redacted>",
+          "status": "Available",
+          "tag": "<redacted>",
+          "teamId": "<redacted>",
+          "teamName": "<redacted>",
+          "userId": "<redacted>"
+        }
+      },
+      "returnType": "SnapshotCreateResult"
+    },
+    {
+      "http": 200,
+      "input": {
+        "snapshotId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Snapshot.GetInfo",
+      "output": {
+        "code": "200",
+        "message": "success",
+        "requestId": "<redacted>",
+        "snapshot": {
+          "cpuCount": 2,
+          "createdTime": "<redacted>",
+          "expiredTime": "<redacted>",
+          "memoryMB": 3072,
+          "name": "<redacted>",
+          "resourceGroupId": "<redacted>",
+          "resourceTags": [
+            {
+              "tagKey": "<redacted>",
+              "tagValue": "<redacted>"
+            }
+          ],
+          "snapshotId": "<redacted>",
+          "sourceSandboxId": "<redacted>",
+          "status": "Available",
+          "tag": "<redacted>",
+          "teamId": "<redacted>",
+          "teamName": "<redacted>",
+          "userId": "<redacted>"
+        }
+      },
+      "returnType": "SnapshotGetResult"
+    },
+    {
+      "http": 200,
+      "input": {
+        "snapshotId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Snapshot.GetInfo",
+      "output": {
+        "code": "200",
+        "message": "success",
+        "requestId": "<redacted>",
+        "snapshot": {
+          "cpuCount": 2,
+          "createdTime": "<redacted>",
+          "expiredTime": "<redacted>",
+          "memoryMB": 3072,
+          "name": "<redacted>",
+          "resourceGroupId": "<redacted>",
+          "resourceTags": [
+            {
+              "tagKey": "<redacted>",
+              "tagValue": "<redacted>"
+            }
+          ],
+          "snapshotId": "<redacted>",
+          "sourceSandboxId": "<redacted>",
+          "status": "Available",
+          "tag": "<redacted>",
+          "teamId": "<redacted>",
+          "teamName": "<redacted>",
+          "userId": "<redacted>"
+        }
+      },
+      "returnType": "SnapshotGetResult"
+    },
+    {
+      "http": 200,
+      "input": {
+        "name": "<redacted>",
+        "sandboxId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Snapshot.List",
+      "output": {
+        "maxResults": 20,
+        "nextToken": "",
+        "snapshots": []
+      },
+      "returnType": "SnapshotPage"
+    },
+    {
+      "http": 200,
+      "input": {
+        "name": "<redacted>",
+        "sandboxId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Snapshot.List",
+      "output": {
+        "maxResults": 20,
+        "nextToken": "",
+        "snapshots": [
+          {
+            "cpuCount": 2,
+            "createdTime": "<redacted>",
+            "expiredTime": "<redacted>",
+            "memoryMB": 3072,
+            "name": "<redacted>",
+            "resourceGroupId": "<redacted>",
+            "resourceTags": [
+              {
+                "tagKey": "<redacted>",
+                "tagValue": "<redacted>"
+              }
+            ],
+            "snapshotId": "<redacted>",
+            "sourceSandboxId": "<redacted>",
+            "status": "Available",
+            "tag": "<redacted>",
+            "teamId": "<redacted>",
+            "teamName": "<redacted>",
+            "userId": "<redacted>"
+          }
+        ]
+      },
+      "returnType": "SnapshotPage"
+    },
+    {
+      "http": 200,
+      "input": {
+        "snapshotId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Snapshot.Delete",
+      "output": {
+        "code": "200",
+        "message": "success",
+        "requestId": "<redacted>"
+      },
+      "returnType": "OperationSuccessResult"
+    },
+    {
+      "error": {
+        "code": "SnapshotNotFound",
+        "errorType": "*sandbox.APIError",
+        "http": 404
+      },
+      "input": {
+        "snapshotId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Snapshot.GetInfo"
+    }
+  ],
+  "snapshot_cleanup": [
+    {
+      "http": 204,
+      "input": {
+        "sandboxId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Sandbox.Kill",
+      "output": {},
+      "returnType": "OperationSuccessResult"
+    },
+    {
+      "error": {
+        "errorType": "*sandbox.APIError",
+        "http": 404
+      },
+      "input": {
+        "sandboxId": "<redacted>",
+        "teamId": "<redacted>"
+      },
+      "method": "Sandbox.GetInfo"
+    },
+    {
+      "http": 200,
+      "input": {
+        "teamId": "<redacted>",
+        "templateId": "<redacted>"
+      },
+      "method": "Template.Delete",
+      "output": {
+        "code": "200",
+        "message": "success",
+        "requestId": "<redacted>"
+      },
+      "returnType": "OperationSuccessResult"
+    },
+    {
+      "error": {
+        "code": "TemplateNotFound",
+        "errorType": "*sandbox.APIError",
+        "http": 404
+      },
+      "input": {
+        "teamId": "<redacted>",
+        "templateId": "<redacted>"
+      },
+      "method": "Template.GetInfo"
+    }
+  ],
+  "volumes": {
+    "paired_team": {
+      "list": {
+        "http": 200,
+        "input": {
+          "maxResults": 1,
+          "teamId": "<redacted>"
+        },
+        "method": "Volume.List",
+        "output": {
+          "code": "200",
+          "maxResults": 1,
+          "message": "success",
+          "requestId": "<redacted>",
+          "volumes": []
+        },
+        "returnType": "VolumePage"
+      },
+      "get_info": "SKIP: the list returned no IDs"
+    },
+    "second_authorized_team": {
+      "list": {
+        "http": 200,
+        "input": {
+          "maxResults": 1,
+          "teamId": "<redacted>"
+        },
+        "method": "Volume.List",
+        "output": {
+          "code": "200",
+          "maxResults": 1,
+          "message": "success",
+          "requestId": "<redacted>",
+          "volumes": []
+        },
+        "returnType": "VolumePage"
+      },
+      "get_info": "SKIP: the list returned no IDs"
+    },
+    "write_fixture": "No preconfigured or identifiable project test bucket in the region. No bucket, objects, or volumes were created or modified for this test."
+  }
+}

@@ -12,7 +12,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
-	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -23,12 +22,11 @@ import (
 var controlExamples []byte
 
 type controlExample struct {
-	Action, Service, Method, Verb, Path string
-	Input                               json.RawMessage
-	Query                               url.Values
-	Body                                any
-	Status                              int
-	Payload                             map[string]any
+	Action, Service, Method string
+	Input                   json.RawMessage
+	Query                   url.Values
+	Body                    any
+	Payload                 map[string]any
 }
 
 func examplesByOperation(t *testing.T) []controlExample {
@@ -37,7 +35,7 @@ func examplesByOperation(t *testing.T) []controlExample {
 	if err := json.Unmarshal(controlExamples, &examples); err != nil {
 		t.Fatal(err)
 	}
-	if len(examples) != len(controlRoutes) || len(examples) != 37 {
+	if len(examples) != len(controlRoutes) {
 		t.Fatalf("unexpected coverage: %d", len(examples))
 	}
 	visited := make(map[string]bool)
@@ -58,89 +56,88 @@ func TestPreviewResourceScope(t *testing.T) {
 	}
 }
 
-func TestTargetControlMethods(t *testing.T) {
+// Public arguments and models follow the supplied OpenAPI. Separate HTTP tests
+// exercise the actual preview routes with their native service fixtures.
+func TestPublicControlExamples(t *testing.T) {
+	client, err := NewClient(Config{Endpoint: "https://example.test", Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, ex := range examplesByOperation(t) {
 		t.Run(ex.Service+"."+ex.Method, func(t *testing.T) {
-			var calls int
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls++
-				if r.Method != ex.Verb || r.URL.EscapedPath() != ex.Path || r.Header.Get("x-acs-action") != ex.Action || r.Header.Get("x-acs-version") != "2026-12-15" || !strings.HasPrefix(r.Header.Get("Authorization"), "ACS3-HMAC-SHA256 ") {
-					t.Errorf("incorrect route or signing: %s %s", r.Method, r.URL.EscapedPath())
-				}
-				actual := r.URL.Query()
-				if !reflect.DeepEqual(actual, ex.Query) {
-					t.Errorf("query = %v; want %v", actual, ex.Query)
-				}
-				data, err := io.ReadAll(r.Body)
-				if err != nil {
-					t.Error(err)
-				}
-				var body any
-				if len(data) > 0 {
-					if err := json.Unmarshal(data, &body); err != nil {
-						t.Error(err)
-					}
-				}
-				if !reflect.DeepEqual(body, ex.Body) {
-					t.Errorf("body = %#v; want %#v", body, ex.Body)
-				}
-				w.Header().Set("Content-Type", "application/json")
-				w.Header().Set("x-acs-request-id", "header-request")
-				w.WriteHeader(ex.Status)
-				if err := json.NewEncoder(w).Encode(ex.Payload); err != nil {
-					t.Error(err)
-				}
-			}))
-			defer server.Close()
-			c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+			method := reflect.ValueOf(client.Resources).FieldByName(ex.Service).MethodByName(ex.Method)
+			if !method.IsValid() {
+				t.Fatalf("missing method %s.%s", ex.Service, ex.Method)
+			}
+			input := reflect.New(method.Type().In(1))
+			d := json.NewDecoder(bytes.NewReader(ex.Input))
+			d.DisallowUnknownFields()
+			if err := d.Decode(input.Interface()); err != nil {
+				t.Fatal(err)
+			}
+			req, err := prepareControl(ex.Action, input.Elem().Interface(), false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			m := reflect.ValueOf(c.Resources).FieldByName(ex.Service).MethodByName(ex.Method)
-			if !m.IsValid() {
-				t.Fatalf("missing exported method %s.%s", ex.Service, ex.Method)
+			if !reflect.DeepEqual(req.query, ex.Query) {
+				t.Fatalf("query %v, want %v", req.query, ex.Query)
 			}
-			input := reflect.New(m.Type().In(1))
-			decoder := json.NewDecoder(bytes.NewReader(ex.Input))
-			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(input.Interface()); err != nil {
+			var supplied map[string]any
+			if err := json.Unmarshal(ex.Input, &supplied); err != nil {
 				t.Fatal(err)
 			}
-			out := m.Call([]reflect.Value{reflect.ValueOf(context.Background()), input.Elem()})
-			if !out[1].IsNil() {
-				t.Fatal(out[1].Interface())
-			}
-			if calls != 1 {
-				t.Fatalf("sent %d calls", calls)
-			}
-			var result any = out[0].Interface()
-			var expected any = ex.Payload
-			if sb, ok := result.(*Sandbox); ok {
-				if sb.SandboxID != "s" || sb.TeamID != "t" {
-					t.Fatalf("wrong handle %s", sb.SandboxID)
+			wantPath := map[string]string{}
+			body, _ := ex.Body.(map[string]any)
+			for key, value := range supplied {
+				_, inBody := body[key]
+				if _, inQuery := ex.Query[key]; inQuery || inBody {
+					continue
 				}
-				result = sb.Result
+				id, ok := value.(string)
+				if !ok {
+					t.Fatalf("unexpected path field %s", key)
+				}
+				wantPath[key] = id
 			}
+			if !reflect.DeepEqual(req.path, wantPath) {
+				t.Fatalf("path fields %v, want %v", req.path, wantPath)
+			}
+			got, err := json.Marshal(req.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := json.Marshal(ex.Body)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("body %s, want %s", got, want)
+			}
+			if err := validateControl(ex.Action, "preview response", ex.Payload); err != nil {
+				t.Fatal(err)
+			}
+			shape := method.Type().Out(0).Elem()
+			var payload any = ex.Payload
 			switch ex.Action {
+			case "CreateSandbox", "ConnectSandbox":
+				shape = reflect.TypeFor[SandboxConnectionResult]()
 			case "GetSandbox", "UpdateSandbox":
-				expected = ex.Payload["sandbox"]
+				payload = ex.Payload["sandbox"]
 			case "AllocateSandboxL4Endpoint":
-				expected = ex.Payload["endpoint"]
+				payload = ex.Payload["endpoint"]
 			}
-			meta := reflect.ValueOf(result).Elem().FieldByName("ResponseMetadata").Interface().(ResponseMetadata)
-			if meta.StatusCode != ex.Status || meta.RequestID == "" {
-				t.Fatalf("status %d requestID %q", meta.StatusCode, meta.RequestID)
-			}
-			raw, err := json.Marshal(result)
+			data, err := json.Marshal(payload)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var got any
-			if err := json.Unmarshal(raw, &got); err != nil {
+			out := reflect.New(shape)
+			if err := json.Unmarshal(data, out.Interface()); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(got, expected) {
-				t.Errorf("result = %v; want %v", got, expected)
+			actual, err := json.Marshal(out.Interface())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded any
+			if err := json.Unmarshal(actual, &decoded); err != nil || !reflect.DeepEqual(decoded, payload) {
+				t.Fatalf("result %s, want %s", actual, data)
 			}
 		})
 	}
@@ -190,10 +187,6 @@ func TestReceiptPresenceAndExtras(t *testing.T) {
 	if err := validateControl("DeleteSandbox", "preview response", map[string]any{}); err != nil {
 		t.Fatal(err)
 	}
-	var contractErr *ContractError
-	if err := validateControl("DeleteSandbox", "response", map[string]any{}); !errors.As(err, &contractErr) {
-		t.Fatalf("accepted incomplete target receipt: %v", err)
-	}
 	r := wireResponse{Body: map[string]any{"sandbox": map[string]any{"sandboxId": "s", "alias": nil, "memoryMB": json.Number("9007199254740993"), "accessToken": "private"}}}
 	out, err := decodeControl[SandboxInfo](r, "sandbox")
 	if err != nil {
@@ -219,15 +212,15 @@ func TestControlPager(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		tokens = append(tokens, q.Get("nextToken"))
-		if q.Get("name") != "before" {
-			t.Errorf("changed original filter: %s", q.Get("name"))
+		if q.Get("volumeName") != "before" {
+			t.Errorf("changed original filter: %s", q.Get("volumeName"))
 		}
 		if q.Get("nextToken") == "page2" && failOnce {
 			failOnce = false
 			w.WriteHeader(503)
 			return
 		}
-		out := map[string]any{"code": "200", "message": "ok", "requestId": "rid", "teams": []any{}, "maxResults": 10}
+		out := map[string]any{"code": "200", "message": "ok", "requestId": "rid", "volumes": []any{}, "maxResults": 10}
 		switch q.Get("nextToken") {
 		case "":
 			out["nextToken"] = "page2"
@@ -237,18 +230,18 @@ func TestControlPager(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(out)
 	}))
 	defer server.Close()
-	c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	name := "before"
-	p, err := c.Team.Pages(ListTeamsRequest{Name: &name})
+	p, err := c.Volume.Pages(ListVolumesRequest{TeamID: "t", Name: &name})
 	if err != nil {
 		t.Fatal(err)
 	}
 	name = "after"
 	page, err := p.NextPage(context.Background())
-	if err != nil || len(page.Teams) != 0 {
+	if err != nil || len(page.Volumes) != 0 {
 		t.Fatalf("empty intermediary page: %v", err)
 	}
 	if _, err = p.NextPage(context.Background()); err == nil {
@@ -263,7 +256,7 @@ func TestControlPager(t *testing.T) {
 	if !reflect.DeepEqual(tokens, []string{"", "page2", "page2"}) {
 		t.Fatalf("requests %v", tokens)
 	}
-	p, err = c.Team.Pages(ListTeamsRequest{Name: Ptr("before"), NextToken: Some("loop")})
+	p, err = c.Volume.Pages(ListVolumesRequest{TeamID: "t", Name: Ptr("before"), NextToken: Some("loop")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,16 +272,16 @@ func TestControlPager(t *testing.T) {
 
 func TestScopedIDsAndResponseMetadata(t *testing.T) {
 	const team = "t/x +?汉"
-	const path = "/pop/2026-12-15/teams/t%2Fx%20%2B%3F%E6%B1%89"
+	const path = "/pop/2026-08-20/teams/t%2Fx%20%2B%3F%E6%B1%89"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.EscapedPath() != path {
 			t.Errorf("escaped path %q; want %q", r.URL.EscapedPath(), path)
 		}
 		w.Header().Set("X-Acs-Request-Id", "header-id")
-		_ = json.NewEncoder(w).Encode(map[string]any{"code": "200", "requestId": "body-id", "message": "ok", "team": map[string]any{"teamId": team, "futureField": true}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": "200", "requestId": "body-id", "message": "ok", "team": map[string]any{"teamID": team, "teamName": "from-wire"}})
 	}))
 	defer server.Close()
-	c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +289,7 @@ func TestScopedIDsAndResponseMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pointerValue(out.RequestID) != "body-id" || out.ResponseMetadata.RequestID != "body-id" || out.Team.ResponseMetadata.RequestID != "body-id" || out.Team.ExtraFields["futureField"] != true {
+	if pointerValue(out.RequestID) != "body-id" || out.ResponseMetadata.RequestID != "body-id" || out.Team.ResponseMetadata.RequestID != "body-id" || pointerValue(out.Team.Name) != "from-wire" {
 		t.Fatal("unexpected receipt, nested metadata, or additional field")
 	}
 	ack, err := decodeControl[OperationSuccessResult](wireResponse{Body: map[string]any{}, Metadata: ResponseMetadata{StatusCode: 204, RequestID: "header-only"}}, "")
@@ -309,21 +302,21 @@ func TestScopedIDsAndResponseMetadata(t *testing.T) {
 	}
 }
 
-func TestMalformedCreateRetainsOnlyScopedID(t *testing.T) {
+func TestMalformedPreviewConnectionRetainsOnlyScopedID(t *testing.T) {
 	for _, tc := range []struct{ team, id, want string }{{"t", "requested", "requested"}, {"other", "requested", ""}, {"t", "other", ""}, {"t", "invalid/id", ""}} {
 		t.Run(tc.team+"-"+tc.id, func(t *testing.T) {
-			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_ = json.NewEncoder(w).Encode(map[string]any{"sandbox": map[string]any{"teamId": tc.team, "sandboxId": tc.id}})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"teamID": tc.team, "sandboxID": tc.id})
 			}))
-			defer s.Close()
-			c, err := newClient(Config{Endpoint: s.URL, Credential: exampleRAM{}}, true)
+			defer server.Close()
+			client, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "example", APIKeyTeamID: "t"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = c.Sandbox.Create(context.Background(), CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tpl"), SandboxID: Ptr("requested")})
+			_, err = client.Sandbox.Connect(context.Background(), ConnectSandboxRequest{TeamID: "t", SandboxID: "requested"})
 			var failure *ContractError
 			if !errors.As(err, &failure) || failure.SandboxID != tc.want {
-				t.Fatalf("invalid contract error = %#v, %v", failure, err)
+				t.Fatalf("invalid receipt error %#v, %v", failure, err)
 			}
 		})
 	}
@@ -349,13 +342,13 @@ func TestMissingListAndEnvelopeIdentities(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"requestId": "rid", "code": "200", "message": "ok"})
 	}))
 	defer server.Close()
-	c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	page, err := c.Team.List(context.Background(), ListTeamsRequest{})
-	var invalid *PaginationError
-	if !errors.As(err, &invalid) || page == nil || invalid.LastResult != page || pointerValue(page.RequestID) != "rid" {
+	var invalid *ContractError
+	if !errors.As(err, &invalid) || page != nil {
 		t.Fatalf("missing list: %v", err)
 	}
 	nullSlice := Some([]string(nil))
@@ -406,8 +399,8 @@ func TestLostBodylessMutationWithIdempotencyHeader(t *testing.T) {
 			var count atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.Header.Get("x-acs-action") {
-				case "ListTeams":
-					_, _ = io.WriteString(w, `{"teams":[]}`)
+				case "DescribeApiKey":
+					_, _ = io.WriteString(w, `{"code":"200","requestId":"rid","message":"ok","apiKey":{"teamID":"t","apiKeyID":"key"}}`)
 				case "ResetApiKey":
 					count.Add(1)
 					if r.Header.Get(header) != "operation-1" {
@@ -428,15 +421,12 @@ func TestLostBodylessMutationWithIdempotencyHeader(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			c, err = c.WithAPIHeaders(http.Header{header: []string{"operation-1"}})
 			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = c.Team.List(context.Background(), ListTeamsRequest{}); err != nil {
 				t.Fatal(err)
 			}
 			_, err = c.APIKey.Reset(context.Background(), ResetAPIKeyRequest{TeamID: "t", APIKeyID: "key"})
@@ -448,7 +438,7 @@ func TestLostBodylessMutationWithIdempotencyHeader(t *testing.T) {
 }
 
 func TestControlApplicationHeaders(t *testing.T) {
-	c, err := newClient(Config{Endpoint: "https://example.invalid", Credential: exampleRAM{}}, true)
+	c, err := NewClient(Config{Endpoint: "https://example.invalid", Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +464,7 @@ func TestControlExplicitGzip(t *testing.T) {
 		w.Header().Set("Content-Encoding", "gzip")
 		w.Header().Set("X-Acs-Request-Id", "compressed-page")
 		compressed := gzip.NewWriter(w)
-		_, err := io.WriteString(compressed, `{"teams":[]}`)
+		_, err := io.WriteString(compressed, `{"code":"200","message":"ok","requestId":"compressed-page","teams":[],"pageNumber":1,"pageSize":20,"total":0}`)
 		if err != nil {
 			t.Error(err)
 		}
@@ -483,7 +473,7 @@ func TestControlExplicitGzip(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	c, err := newClient(Config{Endpoint: server.URL, Credential: exampleRAM{}}, true)
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}

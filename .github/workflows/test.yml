@@ -14,7 +14,8 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
       - run: go mod verify
-      - run: python3 scripts/generate_controls.py && git diff --exit-code
+      - run: python3 scripts/generate_controls.py --check
+      - run: python3 internal/native/generate.py --check
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
@@ -22,3 +23,15 @@ jobs:
         run: |
           go list -deps -test ./... > "$RUNNER_TEMP/sdk-dependencies"
           if grep -Ei '^github.com/(e2b-dev/|aliyun-fc/e2b-)' "$RUNNER_TEMP/sdk-dependencies"; then exit 1; fi
+      - name: Check out the independent Python preview contract
+        uses: actions/checkout@v4
+        with:
+          repository: Alibaba-Agent-Sandbox/agent-sandbox-python-sdk
+          ref: 5cdea96b29ea184c76ca2f935ae0010900bd2581
+          path: .ci-python-contract
+          persist-credentials: false
+          sparse-checkout: |
+            src/agent_sandbox_sdk
+            VERSION
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/check_python_parity.py .ci-python-contract

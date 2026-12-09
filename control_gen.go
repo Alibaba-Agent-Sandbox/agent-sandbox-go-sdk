@@ -207,7 +207,7 @@ func (s SandboxService) Create(ctx context.Context, req CreateSandboxRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	return s.c.bindSandbox(ctx, r, req.TeamID, pointerValue(req.SandboxID))
+	return s.c.bindSandbox(r, req.TeamID, pointerValue(req.SandboxID))
 }
 
 // List calls ListSandboxes for the selected resource.
@@ -274,7 +274,7 @@ func (s SandboxService) Connect(ctx context.Context, req ConnectSandboxRequest) 
 	if err != nil {
 		return nil, err
 	}
-	return s.c.bindSandbox(ctx, r, req.TeamID, req.SandboxID)
+	return s.c.bindSandbox(r, req.TeamID, req.SandboxID)
 }
 
 // AllocateL4Endpoint calls AllocateSandboxL4Endpoint for the selected resource.
@@ -440,43 +440,43 @@ func (s VolumeService) Update(ctx context.Context, req UpdateVolumeRequest) (*Vo
 }
 
 var controlRoutes = map[string]controlOperation{
-	"ListQuota":                 {method: "GET", pattern: "/pop/2026-12-15/quotas", success: 200, query: map[string]string{"maxResults": "", "nextToken": ""}, items: "quotas"},
-	"DeleteTeamQuota":           {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/quota", success: 200, path: []string{"teamId"}},
-	"GetTeamQuota":              {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/quota", success: 200, path: []string{"teamId"}},
-	"UpdateTeamQuota":           {method: "PUT", pattern: "/pop/2026-12-15/teams/{teamId}/quota", success: 200, path: []string{"teamId"}, bodyRequired: true},
-	"CreateApiKey":              {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/apiKeys", success: 200, path: []string{"teamId"}},
-	"ListApiKeys":               {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/apiKeys", success: 200, path: []string{"teamId"}, query: map[string]string{"name": "", "status": "", "maxResults": "", "nextToken": "", "resourceGroupId": "", "userId": ""}, items: "apiKeys"},
-	"CreateTeam":                {method: "POST", pattern: "/pop/2026-12-15/teams", success: 200},
-	"ListTeams":                 {method: "GET", pattern: "/pop/2026-12-15/teams", success: 200, query: map[string]string{"name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "qos": ""}, items: "teams"},
-	"DeleteApiKey":              {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/apiKeys/{apiKeyId}", success: 200, path: []string{"teamId", "apiKeyId"}},
-	"DescribeApiKey":            {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/apiKeys/{apiKeyId}", success: 200, path: []string{"teamId", "apiKeyId"}},
-	"UpdateApiKey":              {method: "PATCH", pattern: "/pop/2026-12-15/teams/{teamId}/apiKeys/{apiKeyId}", success: 200, path: []string{"teamId", "apiKeyId"}},
-	"DeleteTeam":                {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}", success: 200, path: []string{"teamId"}},
-	"GetTeam":                   {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}", success: 200, path: []string{"teamId"}},
-	"UpdateTeam":                {method: "PATCH", pattern: "/pop/2026-12-15/teams/{teamId}", success: 200, path: []string{"teamId"}},
-	"ResetApiKey":               {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/apiKeys/{apiKeyId}/action/reset", success: 200, path: []string{"teamId", "apiKeyId"}},
-	"CreateSandbox":             {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/sandboxes", success: 200, path: []string{"teamId"}, bodyRequired: true},
-	"ListSandboxes":             {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/sandboxes", success: 200, path: []string{"teamId"}, query: map[string]string{"nextToken": "", "templateId": "", "maxResults": "", "state": "repeat", "resourceTags": "json"}, items: "sandboxes"},
-	"GetSandbox":                {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/sandboxes/{sandboxId}", success: 200, path: []string{"teamId", "sandboxId"}},
-	"DeleteSandbox":             {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/sandboxes/{sandboxId}", success: 200, path: []string{"teamId", "sandboxId"}},
-	"UpdateSandbox":             {method: "PATCH", pattern: "/pop/2026-12-15/teams/{teamId}/sandboxes/{sandboxId}", success: 200, path: []string{"teamId", "sandboxId"}, bodyRequired: true},
-	"PauseSandbox":              {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/sandboxes/{sandboxId}/action/pause", success: 200, path: []string{"teamId", "sandboxId"}},
-	"ConnectSandbox":            {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/sandboxes/{sandboxId}/action/connect", success: 200, path: []string{"teamId", "sandboxId"}},
-	"AllocateSandboxL4Endpoint": {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/sandboxes/{sandboxId}/action/allocateL4Endpoint", success: 200, path: []string{"teamId", "sandboxId"}, bodyRequired: true},
-	"CreateTemplate":            {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/templates", success: 200, path: []string{"teamId"}, bodyRequired: true},
-	"ListTemplates":             {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/templates", success: 200, path: []string{"teamId"}, query: map[string]string{"maxResults": "", "nextToken": "", "resourceTags": "json"}, items: "templates"},
-	"DeleteTemplate":            {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/templates/{templateId}", success: 200, path: []string{"teamId", "templateId"}},
-	"GetTemplate":               {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/templates/{templateId}", success: 200, path: []string{"teamId", "templateId"}},
-	"UpdateTemplate":            {method: "PATCH", pattern: "/pop/2026-12-15/teams/{teamId}/templates/{templateId}", success: 200, path: []string{"teamId", "templateId"}, bodyRequired: true},
-	"CreateSnapshot":            {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/snapshots", success: 200, path: []string{"teamId"}, bodyRequired: true},
-	"ListSnapshots":             {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/snapshots", success: 200, path: []string{"teamId"}, query: map[string]string{"sandboxId": "", "name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "resourceTags": "json"}, items: "snapshots"},
-	"DeleteSnapshot":            {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/snapshots/{snapshotId}", success: 200, path: []string{"teamId", "snapshotId"}},
-	"GetSnapshot":               {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/snapshots/{snapshotId}", success: 200, path: []string{"teamId", "snapshotId"}},
-	"CreateVolume":              {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/volumes", success: 200, path: []string{"teamId"}, bodyRequired: true},
-	"ListVolumes":               {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/volumes", success: 200, path: []string{"teamId"}, query: map[string]string{"name": "", "status": "", "resourceGroupId": "", "userId": "", "maxResults": "", "nextToken": "", "storageClass": ""}, items: "volumes"},
-	"DeleteVolume":              {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/volumes/{volumeId}", success: 200, path: []string{"teamId", "volumeId"}},
-	"GetVolume":                 {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/volumes/{volumeId}", success: 200, path: []string{"teamId", "volumeId"}},
-	"UpdateVolume":              {method: "PATCH", pattern: "/pop/2026-12-15/teams/{teamId}/volumes/{volumeId}", success: 200, path: []string{"teamId", "volumeId"}, bodyRequired: true},
+	"ListQuota":                 {query: map[string]string{"maxResults": "", "nextToken": ""}, items: "quotas"},
+	"DeleteTeamQuota":           {path: []string{"teamId"}},
+	"GetTeamQuota":              {path: []string{"teamId"}},
+	"UpdateTeamQuota":           {path: []string{"teamId"}, bodyRequired: true},
+	"CreateApiKey":              {path: []string{"teamId"}},
+	"ListApiKeys":               {path: []string{"teamId"}, query: map[string]string{"name": "", "status": "", "maxResults": "", "nextToken": "", "resourceGroupId": "", "userId": ""}, items: "apiKeys"},
+	"CreateTeam":                {},
+	"ListTeams":                 {query: map[string]string{"name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "qos": ""}, items: "teams"},
+	"DeleteApiKey":              {path: []string{"teamId", "apiKeyId"}},
+	"DescribeApiKey":            {path: []string{"teamId", "apiKeyId"}},
+	"UpdateApiKey":              {path: []string{"teamId", "apiKeyId"}},
+	"DeleteTeam":                {path: []string{"teamId"}},
+	"GetTeam":                   {path: []string{"teamId"}},
+	"UpdateTeam":                {path: []string{"teamId"}},
+	"ResetApiKey":               {path: []string{"teamId", "apiKeyId"}},
+	"CreateSandbox":             {path: []string{"teamId"}, bodyRequired: true},
+	"ListSandboxes":             {path: []string{"teamId"}, query: map[string]string{"nextToken": "", "templateId": "", "maxResults": "", "state": "repeat", "resourceTags": "json"}, items: "sandboxes"},
+	"GetSandbox":                {path: []string{"teamId", "sandboxId"}},
+	"DeleteSandbox":             {path: []string{"teamId", "sandboxId"}},
+	"UpdateSandbox":             {path: []string{"teamId", "sandboxId"}, bodyRequired: true},
+	"PauseSandbox":              {path: []string{"teamId", "sandboxId"}},
+	"ConnectSandbox":            {path: []string{"teamId", "sandboxId"}},
+	"AllocateSandboxL4Endpoint": {path: []string{"teamId", "sandboxId"}, bodyRequired: true},
+	"CreateTemplate":            {path: []string{"teamId"}, bodyRequired: true},
+	"ListTemplates":             {path: []string{"teamId"}, query: map[string]string{"maxResults": "", "nextToken": "", "resourceTags": "json"}, items: "templates"},
+	"DeleteTemplate":            {path: []string{"teamId", "templateId"}},
+	"GetTemplate":               {path: []string{"teamId", "templateId"}},
+	"UpdateTemplate":            {path: []string{"teamId", "templateId"}, bodyRequired: true},
+	"CreateSnapshot":            {path: []string{"teamId"}, bodyRequired: true},
+	"ListSnapshots":             {path: []string{"teamId"}, query: map[string]string{"sandboxId": "", "name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "resourceTags": "json"}, items: "snapshots"},
+	"DeleteSnapshot":            {path: []string{"teamId", "snapshotId"}},
+	"GetSnapshot":               {path: []string{"teamId", "snapshotId"}},
+	"CreateVolume":              {path: []string{"teamId"}, bodyRequired: true},
+	"ListVolumes":               {path: []string{"teamId"}, query: map[string]string{"name": "", "status": "", "resourceGroupId": "", "userId": "", "maxResults": "", "nextToken": "", "storageClass": ""}, items: "volumes"},
+	"DeleteVolume":              {path: []string{"teamId", "volumeId"}},
+	"GetVolume":                 {path: []string{"teamId", "volumeId"}},
+	"UpdateVolume":              {path: []string{"teamId", "volumeId"}, bodyRequired: true},
 }
 
 func (v *APIKeyCreateResult) attachControlMetadata(meta ResponseMetadata) {
