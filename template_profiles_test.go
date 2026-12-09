@@ -7,20 +7,14 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestTemplateProfilePlan(t *testing.T) {
-	f := filepath.Join(t.TempDir(), "profiles.json")
-	if err := os.WriteFile(f, []byte(`[{"cpu":4.0,"memory_size":12288},{"cpu":2,"memory_size":4096}]`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	sizes, err := creationSizes("foo_bar", TemplateSize{4, 8192}, f)
-	want := []TemplateSize{{4, 8192}, {2, 4096}, {4, 12288}, {8, 16384}}
+	sizes, err := creationSizes("foo_bar", TemplateSize{4, 8192}, `[{"cpu":4.0,"memory_size":12288},{"cpu":2,"memory_size":4096},{"cpu":4,"memory_size":8192},{"cpu":2,"memory_size":4096}]`)
+	want := []TemplateSize{{4, 8192}, {2, 4096}, {4, 12288}}
 	if err != nil || !reflect.DeepEqual(sizes, want) {
 		t.Fatal(sizes, err)
 	}
@@ -36,12 +30,18 @@ func TestTemplateProfilePlan(t *testing.T) {
 			t.Fatal(name, err)
 		}
 	}
-	for _, bad := range []string{`[{"cpu":2,"cpu":4,"memory_size":8192}]`, `null`, "{}", `[{"cpu":false,"memory_size":2048}]`, `[{"cpu":4.00000001,"memory_size":2048}]`, `[{"cpu":16777217,"memory_size":2048}]`, `[{"cpu":4,"memory_size":2048.0}]`,
-		`[{"cpu":2,"memory_size":0}]`, `[{"cpu":4,"memory_size":4096,"extra":1}]`, `[{"CPU":4,"memory_size":4096}]`} {
-		if err := os.WriteFile(f, []byte(bad), 0600); err != nil {
-			t.Fatal(err)
+	for config, want := range map[string][]TemplateSize{
+		"":   {{2, 4096}, {4, 8192}, {8, 16384}},
+		"[]": {{2, 4096}},
+	} {
+		got, err := creationSizes("reports", TemplateSize{2, 4096}, config)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatal(got, err)
 		}
-		if _, err := creationSizes("reports", TemplateSize{2, 4096}, f); err == nil {
+	}
+	for _, bad := range []string{" ", "profiles.json", `[{"cpu":2,"cpu":4,"memory_size":8192}]`, `null`, "{}", `[{"cpu":false,"memory_size":2048}]`, `[{"cpu":4.00000001,"memory_size":2048}]`, `[{"cpu":16777217,"memory_size":2048}]`, `[{"cpu":4,"memory_size":2048.0}]`,
+		`[{"cpu":2,"memory_size":0}]`, `[{"cpu":4,"memory_size":4096,"extra":1}]`, `[{"CPU":4,"memory_size":4096}]`} {
+		if _, err := creationSizes("reports", TemplateSize{2, 4096}, bad); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
 	}
@@ -53,17 +53,14 @@ func TestTemplateProfilePlan(t *testing.T) {
 func TestSelectTemplateProfile(t *testing.T) {
 	ps := []TemplateProfile{{TemplateSize: TemplateSize{1, 2048}, TemplateID: "t1"}, {TemplateSize: TemplateSize{4, 8192}, TemplateID: "t4"}, {TemplateSize: TemplateSize{4, 12288}, TemplateID: "t4-more"}}
 	for _, tc := range []struct {
-		cpu     *float32
-		memory  *int32
+		size    TemplateSize
 		id      string
 		errText string
 	}{
-		{nil, nil, "t1", ""}, {nil, Ptr(int32(12288)), "t4-more", ""}, {Ptr(float32(4)), Ptr(int32(8192)), "t4", ""},
-		{Ptr(float32(4)), nil, "", "4/8192, 4/12288"}, {Ptr(float32(8)), nil, "", "CPU=8"},
-		{Ptr(float32(math.Inf(1))), nil, "", "whole number"}, {Ptr(float32(2.5)), nil, "", "whole number"},
-		{nil, Ptr(int32(-1)), "", "positive integer"},
+		{TemplateSize{1, 2048}, "t1", ""}, {TemplateSize{4, 8192}, "t4", ""}, {TemplateSize{4, 12288}, "t4-more", ""},
+		{TemplateSize{8, 8192}, "", "CPU=8, MemorySize=8192"},
 	} {
-		p, err := selectTemplateProfile(ps, tc.cpu, tc.memory)
+		p, err := selectTemplateProfile(ps, tc.size)
 		if tc.errText == "" && (err != nil || p.TemplateID != tc.id) || tc.errText != "" && (err == nil || !strings.Contains(err.Error(), tc.errText)) {
 			t.Fatal(p, err)
 		}
@@ -114,5 +111,34 @@ func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 	req.SnapshotName = Ptr("Team/saved")
 	if _, err := c.Sandbox.Create(ctx, req); err == nil || !strings.Contains(err.Error(), "snapshot") || len(calls) != 3 {
 		t.Fatalf("snapshot selection: %v; calls %v", err, calls)
+	}
+}
+
+func TestSandboxCreateRejectsInvalidSizeBeforeAnyRequest(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		http.Error(w, "unexpected request", http.StatusBadRequest)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		req     CreateSandboxRequest
+		message string
+	}{
+		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(4))}, "together"},
+		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), MemorySize: Ptr(int32(8192))}, "together"},
+		{CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("reports"), CPU: Ptr(float32(4))}, "together"},
+		{CreateSandboxRequest{TeamID: "scope", SnapshotName: Ptr("Team/saved"), MemorySize: Ptr(int32(8192))}, "together"},
+		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(math.Inf(1))), MemorySize: Ptr(int32(8192))}, "whole number"},
+		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(2.5)), MemorySize: Ptr(int32(8192))}, "whole number"},
+		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(4)), MemorySize: Ptr(int32(-1))}, "positive integer"},
+	} {
+		if _, err := c.Sandbox.Create(t.Context(), tc.req); err == nil || !strings.Contains(err.Error(), tc.message) || calls != 0 {
+			t.Fatalf("expected %q; got %v; calls %d", tc.message, err, calls)
+		}
 	}
 }

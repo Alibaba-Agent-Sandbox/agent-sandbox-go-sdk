@@ -38,7 +38,7 @@ type templateHTTPFixture struct {
 
 func newTemplateHTTPFixture(t *testing.T) *templateHTTPFixture {
 	t.Helper()
-	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES_FILE", "")
+	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", "")
 	f := &templateHTTPFixture{t: t, templates: map[string]map[string]any{}, sandboxes: map[string]map[string]any{}, fail: map[string]int{}}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.server.Close)

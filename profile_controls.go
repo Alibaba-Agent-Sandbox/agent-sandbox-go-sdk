@@ -99,7 +99,7 @@ func (c *Client) createTemplateProfiles(ctx context.Context, p controlRequest) (
 	if !ok || cpu <= 0 || !mok || memory <= 0 || memory > math.MaxInt32 {
 		return wireResponse{}, errors.New("sandbox: invalid default CPU or MemorySize")
 	}
-	sizes, err := creationSizes(name, TemplateSize{float32(cpu), int32(memory)}, os.Getenv("AGENT_SANDBOX_TEMPLATE_PROFILES_FILE"))
+	sizes, err := creationSizes(name, TemplateSize{float32(cpu), int32(memory)}, os.Getenv(templateProfilesEnv))
 	if err != nil {
 		return wireResponse{}, err
 	}

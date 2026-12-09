@@ -34,10 +34,10 @@ RESOURCE = {
 }
 NOTES = {
     "preview": {
-        "CreateSandbox": "TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 UUID。按模板启动时可用 CPU 和 MemorySize 选档。两项均省略且能读取多规格模板时，使用默认档。仅有 Team Key 时，按传入的真实模板 ID 启动该档。快照恢复时省略这两项。",
+        "CreateSandbox": "TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 UUID。CPU 和 MemorySize 须同时指定或同时省略。指定规格时，SDK 按模板 ID 或名称查询云上可用规格，启动匹配的一档。省略规格且能读取多规格模板时使用默认档。仅有 Team Key 时，可省略规格按真实模板 ID 启动该档。快照恢复时省略这两项。",
         "UpdateSandbox": "Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo 可以没有实例字段。",
         "AllocateSandboxL4Endpoint": "需要已开通入站 VPC 的团队和已设置入站网络的实例。",
-        "CreateTemplate": "在 RuntimeConfig 同时指定 CPU 和 MemorySize 会创建多规格模板。result.Template.TemplateID 是默认档 ID。最多可添加 18 个自定义标签。",
+        "CreateTemplate": "普通模板在 RuntimeConfig 中同时指定 CPU 和 MemorySize 时，该组合作为默认档。result.Template.TemplateID 是其 ID。最多可添加 18 个自定义标签。可用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的三个可选规格，传 `[]` 只创建默认档。[自定义规格清单](template-profiles.md#自定义规格清单)",
         "ListTemplates": "列表读到默认档时显示该多规格模板一次。MaxResults 按返回的模板数计，ResourceTags 筛选各档共有的标签。",
         "GetTemplate": "单规格模板返回自己的详情。多规格可传其中任一档的 ID，查询默认档详情和各档状态。",
         "UpdateTemplate": "多规格模板会更新所有档的共同配置。保留各档的 CPU 和 MemorySize；单规格模板可照常修改规格。",
@@ -387,8 +387,8 @@ def render(root, models, ops, mode, schemas, go_name):
         collect(req, root_input=True)
         if mode == "preview" and action == "CreateSandbox":
             lines += [
-                "| `CPU` | `*float32` | 非必填 | 正整核，选择模板中匹配的规格 |",
-                "| `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB。只传一项时须能唯一选档 |",
+                "| `CPU` | `*float32` | 非必填 | 正整核，与 MemorySize 同时指定 |",
+                "| `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB，与 CPU 同时指定 |",
             ]
         if bound:
             lines += [

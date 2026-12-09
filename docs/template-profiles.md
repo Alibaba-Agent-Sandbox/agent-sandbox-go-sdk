@@ -25,23 +25,21 @@ id := created.Template.TemplateID
 
 `id` 是默认档的模板 ID。`created.Template.Profiles` 包含各档的 ID、名称和规格。
 
-SDK 显示你填写的名称。上例在控制台的默认档名为 `abx_reports_1_2048_d`，4 核档名为 `abx_reports_4_8192`。名称以字母或数字开头，只含 ASCII 字母、数字、连字符和下划线，生成的每个名称最长 36 个字符。多规格模板最多可自定义 18 个标签，`abx-profile-set`、`abx-profile-sizes` 由 SDK 使用。创建后请保留这两个标签。
+SDK 显示你填写的名称。使用内置清单时，上例在控制台的默认档名为 `abx_reports_1_2048_d`，4 核档名为 `abx_reports_4_8192`。名称以字母或数字开头，只含 ASCII 字母、数字、连字符和下划线，生成的每个名称最长 36 个字符。
 
-### 增加自定义规格
+多规格模板最多可自定义 18 个标签。SDK 会添加 `abx-profile-set` 标识同一次创建的模板，添加 `abx-profile-sizes` 记录默认档和各可选档。请保留这两个标签，以便查询、启动和删除时识别各档。
 
-例如要增加 4 核、12288 MB，将以下内容保存为 UTF-8 文件 `profiles.json`。数组中每项填写 `cpu`（正整数，单位核）和 `memory_size`（正整数，单位 MB）。
+### 自定义规格清单
 
-```json
-[{"cpu": 4, "memory_size": 12288}]
-```
-
-在运行创建模板的程序前，设置文件路径。
+创建模板前可设置环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES`，用自己的清单替换内置三档。创建时填写的 CPU 和内存始终保留为默认档。
 
 ```sh
-export AGENT_SANDBOX_TEMPLATE_PROFILES_FILE="$PWD/profiles.json"
+export AGENT_SANDBOX_TEMPLATE_PROFILES='[{"cpu":4,"memory_size":12288}]'
 ```
 
-上例会创建五档，默认仍是 1 核、2048 MB。文件中的规格与默认档或内置档重复时只建一次。修改文件只影响之后创建的模板。查询模板、启动实例或删除模板时都不需要这个文件。
+每项填写 `cpu`（正整数，单位核）和 `memory_size`（正整数，单位 MB）。按上面的示例创建模板，可得到 1 核、2048 MB 的默认档和 4 核、12288 MB 的可选档。重复规格只创建一次。
+
+未设置变量或设为空字符串时使用内置三档。设为 `[]` 时只创建默认档。规格清单按 `CPUx内存MB` 用点号相连后最长 128 个字符，例如 `1x2048.4x12288`。查询、启动和删除直接使用云上的模板，均可省略这个变量。
 
 ## 查询和启动
 
@@ -61,10 +59,12 @@ for _, p := range info.Template.Profiles {
 
 `Template.List` 读到默认档时显示该多规格模板一次。按 `ResourceTags` 筛选时，各档均须包含所填标签。
 
+下面用默认档 ID 启动前例配置的 4 核、12288 MB 档。使用内置清单时，可改为 4 核、8192 MB。
+
 ```go
 sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
     TeamID: teamID, TemplateID: &id,
-    CPU: sandbox.Ptr(float32(4)), MemorySize: sandbox.Ptr(int32(8192)),
+    CPU: sandbox.Ptr(float32(4)), MemorySize: sandbox.Ptr(int32(12288)),
 })
 if err != nil { return err }
 defer func() {
@@ -80,8 +80,8 @@ fmt.Println(out.Stdout)
 | 启动参数 | 结果 |
 | --- | --- |
 | 省略 `CPU` 和 `MemorySize` | 能读取多规格模板时使用默认档；仅有 Team Key 并直传真实 ID 时使用该 ID 对应的规格。 |
-| 同时传两项 | 启动一台规格完全匹配的实例。 |
-| 只传一项 | 仅匹配一档时可以启动。无匹配或匹配多档时返回错误，列出可选组合。 |
+| 同时传两项 | 按 ID 或名称查询云模板，选择 CPU 和内存都匹配的一档，启动一台实例。单规格模板也须匹配。没有匹配档时返回错误，列出可选规格。 |
+| 只传一项 | 返回参数错误，不发送云请求。 |
 | 用 `SnapshotName` 恢复 | 使用快照规格，不能指定 CPU 或内存。 |
 
 `sb.SandboxID` 是新实例 ID。已核实多规格模板时，`*sb.Result.Sandbox.TemplateID` 是默认档 ID，选择其他档仅影响本次启动。仅有 Team Key 且按真实 ID 直接启动时，`sb.Result.Sandbox.TemplateID` 取自服务回执，可能是云模板名，也可能为 `nil`。可用 Team 内唯一的 `TemplateName` 代替 `TemplateID`。按实例 ID 查询或重连只需要 Team Key，返回实例服务提供的模板标识。
@@ -129,7 +129,7 @@ if errors.As(err, &partial) {
 | 创建部分失败后清理已确认创建的档 | `sandbox:DeleteTemplate` |
 | 列出模板及按标签筛选 | `sandbox:ListTemplates` |
 | 按固定模板 ID 查询详情、选择启动规格或筛选实例 | `sandbox:GetTemplate` |
-| 按多规格模板 ID 查询详情、选择启动规格或筛选实例 | `sandbox:GetTemplate`、`sandbox:ListTemplates` |
+| 按多规格模板 ID 查询详情、选择启动规格或筛选实例（含用 `[]` 创建的默认档） | `sandbox:GetTemplate`、`sandbox:ListTemplates` |
 | 按公开模板名启动 | `sandbox:ListTemplates`。列表缺少所选规格的字段时还需 `sandbox:GetTemplate` |
 | 修改所有档的配置 | `sandbox:GetTemplate`、`sandbox:ListTemplates`、`sandbox:UpdateTemplate` |
 | 删除多规格模板 | `sandbox:GetTemplate`、`sandbox:ListTemplates`、`sandbox:DeleteTemplate` |
