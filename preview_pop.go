@@ -27,27 +27,6 @@ type previewPOPRequest struct {
 	cursorPrefix string
 }
 
-func (c *Client) previewPOP(ctx context.Context, action string, path map[string]string, query url.Values, body map[string]any) (wireResponse, error) {
-	if action == "UpdateTemplate" || action == "DeleteTemplate" {
-		op, _ := native.Lookup(action)
-		guard := func(row map[string]any) error {
-			name := stringField(row, "name")
-			if c.profileStore != nil && physicalProfileName.MatchString(name) {
-				marker, _, _, err := profileTags(row)
-				if err != nil {
-					return err
-				}
-				if marker != "" {
-					return &UnsupportedError{action, "use a client without TemplateProfileStore to modify this multi-size template"}
-				}
-			}
-			return c.guardUncertainProfile(ctx, path["teamId"], stringField(row, "templateID"), name)
-		}
-		return invokePreviewTemplate(ctx, c.pop, op, path, query, body, guard, false)
-	}
-	return invokePreviewPOP(ctx, c.pop, c.endpoint, action, path, query, body)
-}
-
 func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action string, path map[string]string, query url.Values, body map[string]any) (wireResponse, error) {
 	op, ok := native.Lookup(action)
 	if !ok {
@@ -58,7 +37,7 @@ func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action 
 	}
 	switch action {
 	case "CreateTemplate", "GetTemplate", "ListTemplates", "UpdateTemplate", "DeleteTemplate":
-		return invokePreviewTemplate(ctx, send, op, path, query, body, nil, false)
+		return invokePreviewTemplate(ctx, send, op, path, query, body, false)
 	}
 	req, err := makePreviewPOPRequest(op, endpoint, action, path, query, body)
 	if err != nil {

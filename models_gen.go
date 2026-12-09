@@ -940,7 +940,6 @@ type TemplateGetResult struct {
 type TemplateInfo struct {
 	controlResultFields `json:"-"`
 	Profiles            []TemplateProfile                `json:"-"`
-	Management          *TemplateManagement              `json:"-"`
 	QoS                 *string                          `json:"qos,omitzero"`
 	TemplateID          string                           `json:"templateId"`
 	Name                *string                          `json:"name,omitzero"`

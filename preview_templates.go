@@ -15,7 +15,7 @@ import (
 var previewRuntimeNames = map[string]string{"cpu": "cpu", "memorySize": "memorySize", "diskSize": "diskSize", "allowInternetAccess": "internetAccess", "egressVpcConfig": "vpcConfig", "allowedVpcs": "vpcBindings", "logConfig": "logConfig"}
 var previewBuildFields = []string{"image", "osType", "steps", "startCommand", "readyCommand"}
 
-func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Operation, path map[string]string, query url.Values, body map[string]any, guard func(map[string]any) error, memberVerified bool) (wireResponse, error) {
+func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Operation, path map[string]string, query url.Values, body map[string]any, memberVerified bool) (wireResponse, error) {
 	team := path["teamId"]
 	if strings.TrimSpace(team) == "" {
 		return wireResponse{}, fmt.Errorf("TeamID must be nonempty")
@@ -69,11 +69,6 @@ func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Op
 		}
 		if kind == "" {
 			return r, &UnsupportedError{Action: op.Action, Reason: "template is outside the supported template generation"}
-		}
-		if guard != nil && kind == "default" {
-			if e := guard(r.Body); e != nil {
-				return r, e
-			}
 		}
 		if op.Action == "UpdateTemplate" && kind == "layer" {
 			return r, &UnsupportedError{Action: op.Action, Reason: "Layer templates cannot be updated"}

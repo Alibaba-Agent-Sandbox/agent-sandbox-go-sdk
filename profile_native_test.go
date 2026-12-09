@@ -10,271 +10,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 )
-
-func nativeCreateRequest() CreateTemplateRequest {
-	r := profileCreateRequest()
-	r.ClientToken = nil
-	r.ResourceTags = []CreateTemplateResourceTagsItem{{TagKey: Ptr("business"), TagValue: Ptr("reports")}}
-	return r
-}
-
-func TestNativeTemplateProfilesWithoutStore(t *testing.T) {
-	f := newTemplateHTTPFixture(t)
-	c := f.client(nil)
-	ctx := context.Background()
-	created, err := c.Template.Create(ctx, nativeCreateRequest())
-	if err != nil || created.Template.TemplateID != "template-1" || pointerValue(created.Template.Name) != "reports" || len(f.templates) != 4 {
-		t.Fatal(created, err)
-	}
-	expectedTags := map[string]string{"business": "reports", profileSizesTag: "1x2048.2x4096.4x8192.8x16384"}
-	for i := 1; i <= 4; i++ {
-		tags := f.templates[fmt.Sprintf("template-%d", i)]["resourceTags"].([]map[string]any)
-		if len(tags) != 3 {
-			t.Fatal(tags)
-		}
-		for _, tag := range tags {
-			key, val := stringField(tag, "tagKey"), stringField(tag, "tagValue")
-			if key == profileSetTag && i == 1 {
-				if !nativeSetID.MatchString(val) {
-					t.Fatal(val)
-				}
-				expectedTags[key] = val
-			}
-			if expectedTags[key] != val {
-				t.Fatal(tags)
-			}
-		}
-	}
-	// The caller supplies a Team Key and leaves Credential unset. A separate
-	// application can nevertheless read templates through the official RAM chain.
-	t.Setenv("ALIBABA_CLOUD_ACCESS_KEY_ID", "fixture-ram")
-	t.Setenv("ALIBABA_CLOUD_ACCESS_KEY_SECRET", "fixture-secret")
-	fresh, err := NewClient(Config{Endpoint: f.server.URL, SandboxEndpoint: f.server.URL, APIKey: "fixture", APIKeyTeamID: "scope"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.omitListBuild = true
-	f.omitConnectMetadata = true
-	info, err := fresh.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: "template-3"})
-	if err != nil || info.Template.TemplateID != "template-1" || info.Template.BuildConfig == nil || len(info.Template.Profiles) != 4 || info.Template.Management.State != "active" || len(info.Template.ResourceTags) != 1 {
-		t.Fatal(info, err)
-	}
-	list, err := fresh.Template.List(ctx, ListTemplatesRequest{TeamID: "scope", ResourceTags: []ListTemplatesResourceTagsItem{{TagKey: Ptr("business"), TagValue: Ptr("reports")}}})
-	if err != nil || len(list.Templates) != 1 || len(list.Templates[0].ResourceTags) != 1 || pointerValue(list.Templates[0].Name) != "reports" {
-		t.Fatal(list, err)
-	}
-	noMatch, err := fresh.Template.List(ctx, ListTemplatesRequest{TeamID: "scope", ResourceTags: []ListTemplatesResourceTagsItem{{TagKey: Ptr("business"), TagValue: Ptr("absent")}}})
-	if err != nil || len(noMatch.Templates) != 0 {
-		t.Fatal(noMatch, err)
-	}
-	selected, err := fresh.Template.ResolveID(ctx, ResolveTemplateIDRequest{TeamID: "scope", TemplateID: "template-2", CPU: Ptr(float32(4))})
-	if err != nil || selected != "template-3" {
-		t.Fatal(selected, err)
-	}
-	if _, err = fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &selected, CPU: Ptr(float32(16))}); err == nil || !strings.Contains(err.Error(), "no matching") || len(f.selected) != 0 {
-		t.Fatal(err)
-	}
-	sb, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("reports"), CPU: Ptr(float32(4)), MemorySize: Ptr(int32(8192)), Metadata: map[string]string{"report": "q1"}})
-	if err != nil || pointerValue(sb.Result.Sandbox.TemplateID) != "template-1" || !slices.Equal(f.selected, []string{"template-3"}) || len(sb.Result.Sandbox.Metadata) != 1 {
-		t.Fatal(sb, err)
-	}
-	connected, err := fresh.Sandbox.Connect(ctx, ConnectSandboxRequest{TeamID: "scope", SandboxID: sb.SandboxID})
-	if err != nil || pointerValue(connected.Result.Sandbox.TemplateID) != "template-1" {
-		t.Fatal(connected, err)
-	}
-	got, err := connected.GetInfo(ctx)
-	if err != nil || pointerValue(got.TemplateID) != "template-1" || got.Metadata["report"] != "q1" || len(got.Metadata) != 1 {
-		t.Fatal(got, err)
-	}
-	page, err := fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &selected})
-	if err != nil || len(page.Sandboxes) != 1 || pointerValue(page.Sandboxes[0].TemplateID) != "template-1" {
-		t.Fatal(page, err)
-	}
-	f.sandboxes["instance-0"] = map[string]any{"sandboxID": "instance-0", "teamID": "scope", "templateID": "plain", "state": "running"}
-	pager, err := fresh.Sandbox.Pages(ListSandboxesRequest{TeamID: "scope", TemplateID: &selected, MaxResults: Ptr(1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	previous := f.sandboxPages
-	empty, err := pager.NextPage(ctx)
-	if err != nil || len(empty.Sandboxes) != 0 || empty.NextToken == nil || f.sandboxPages != previous+1 {
-		t.Fatal(empty, err, f.sandboxPages)
-	}
-	next, err := pager.NextPage(ctx)
-	if err != nil || len(next.Sandboxes) != 1 || pointerValue(next.Sandboxes[0].SandboxID) != sb.SandboxID || f.sandboxPages != previous+2 {
-		t.Fatal(next, err)
-	}
-	sb2, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &selected})
-	if err != nil || sb2.SandboxID == sb.SandboxID || !slices.Equal(f.selected, []string{"template-3", "template-1"}) {
-		t.Fatal(sb2, err)
-	}
-	if _, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &selected, Metadata: map[string]string{profileNameMeta: "mine"}}); err == nil || len(f.selected) != 2 {
-		t.Fatal("reserved key collided on grouped create", err)
-	}
-	ordinary, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("base"), Metadata: map[string]string{profileNameMeta: "mine"}})
-	if err != nil || ordinary.Result.Sandbox.Metadata[profileNameMeta] != "mine" {
-		t.Fatal(ordinary, err)
-	}
-	// Writable sandbox metadata is not an authoritative template identity.
-	obj(f.sandboxes[sb.SandboxID]["metadata"])[profileDefaultMeta] = "unrelated-id"
-	got, err = sb.GetInfo(ctx)
-	if err != nil || pointerValue(got.TemplateID) != "abx_reports_4_8192" || got.Metadata[profileDefaultMeta] != "unrelated-id" {
-		t.Fatal(got, err)
-	}
-	if _, err := fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &selected}); err == nil {
-		t.Fatal("unverified matching instance entered the filter")
-	}
-	updated, err := fresh.Template.Update(ctx, UpdateTemplateRequest{TeamID: "scope", TemplateID: selected, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(3072))})})
-	if err != nil || updated.Template.TemplateID != "template-1" || pointerValue(updated.RequestID) != "update template-1" {
-		t.Fatal(updated, err)
-	}
-	for _, row := range f.templates {
-		if obj(row["runtimeConfig"])["diskSize"] != float64(3072) {
-			t.Fatal(row)
-		}
-	}
-	f.templates["template-4"]["status"] = map[string]string{"state": "error"}
-	bad, err := fresh.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: selected})
-	if err != nil || bad.Template.Profiles[3].Status.State != "error" || bad.Template.Profiles[3].OperationState != "done" {
-		t.Fatal(bad, err)
-	}
-	if _, err = fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &selected}); err == nil || len(f.selected) != 3 {
-		t.Fatal("build error did not block new instance", err)
-	}
-}
-
-func TestNativeTemplatePartialDeleteAndIndexDelay(t *testing.T) {
-	f := newTemplateHTTPFixture(t)
-	ctx := context.Background()
-	c := f.client(nil)
-	receipt, err := c.Template.Create(ctx, nativeCreateRequest())
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := receipt.Template.TemplateID
-	f.fail["delete template-3"] = 409
-	f.fail["delete template-4"] = 409
-	f.omitTagID = "template-2" // unfiltered list still contains the real member
-	_, err = c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: id})
-	var partial *TemplateOperationIncomplete
-	if !errors.As(err, &partial) || partial.OperationID != "" || partial.TemplateID != id || len(partial.Members) != 4 {
-		t.Fatal(err)
-	}
-	for i, want := range []string{"pending", "done", "failed", "failed"} {
-		m := partial.Members[i]
-		if m.OperationState != want || m.TemplateID != fmt.Sprintf("template-%d", i+1) {
-			t.Fatal(partial.Members)
-		}
-		if want == "failed" && (m.Error == nil || pointerValue(m.Error.Code) != "TemplateInUse" || pointerValue(m.Error.RequestID) != "rejection") {
-			t.Fatal(m)
-		}
-	}
-	if !slices.Equal(f.writes[4:], []string{"delete template-2", "delete template-3", "delete template-4"}) {
-		t.Fatal(f.writes)
-	}
-	fresh := f.client(nil)
-	got, err := fresh.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: id})
-	if err != nil || got.Template.Management.State != "incomplete" || got.Template.Profiles[1].OperationState != "missing" || got.Template.Profiles[1].TemplateID != "" {
-		t.Fatal(got, err)
-	}
-	// An old ID and a new template bearing the same name cannot authorize a write.
-	if _, err = fresh.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: "template-2"}); err == nil {
-		t.Fatal("deleted member ID resolved from history")
-	}
-	replacement := map[string]any{"teamID": "scope", "templateID": "replacement", "name": "abx_reports_2_4096", "runtimeConfig": f.templates[id]["runtimeConfig"]}
-	f.templates["replacement"] = replacement
-	n := len(f.writes)
-	if _, err = fresh.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: id}); !errors.As(err, &partial) || len(f.writes) != n {
-		t.Fatal(err, f.writes)
-	}
-	delete(f.templates, "replacement")
-	clear(f.fail)
-	_, err = fresh.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: id})
-	if err != nil || !slices.Equal(f.writes[n:], []string{"delete template-3", "delete template-4", "delete template-1"}) || len(f.templates) != 0 {
-		t.Fatal(err, f.writes)
-	}
-}
-
-func TestNativeTemplateCreateFailures(t *testing.T) {
-	for _, status := range []int{400, 503} {
-		f := newTemplateHTTPFixture(t)
-		req := nativeCreateRequest()
-		f.fail["create abx_reports_2_4096"] = status
-		_, err := f.client(nil).Template.Create(context.Background(), req)
-		var partial *TemplateOperationIncomplete
-		want := "failed"
-		if status == 503 {
-			want = "unknown"
-		}
-		if !errors.As(err, &partial) || partial.TemplateID != "template-1" || partial.Members[0].OperationState != "done" || partial.Members[1].OperationState != want || partial.Members[2].OperationState != "pending" || len(f.writes) != 2 {
-			t.Fatal(partial, err)
-		}
-	}
-	f := newTemplateHTTPFixture(t)
-	c := f.client(nil)
-	req := nativeCreateRequest()
-	req.ResourceTags = []CreateTemplateResourceTagsItem{{TagKey: Ptr(profileSetTag)}}
-	if _, err := c.Template.Create(context.Background(), req); err == nil {
-		t.Fatal("reserved tag accepted")
-	}
-	req.ResourceTags = nil
-	for i := 0; i < 19; i++ {
-		req.ResourceTags = append(req.ResourceTags, CreateTemplateResourceTagsItem{TagKey: Ptr(fmt.Sprint("k", i)), TagValue: Ptr("v")})
-	}
-	if _, err := c.Template.Create(context.Background(), req); err == nil || len(f.writes) != 0 {
-		t.Fatal("accepted more than 18 user tags", err)
-	}
-	if _, err := c.Template.GetOperation(context.Background(), GetTemplateOperationRequest{TeamID: "scope", OperationID: "no-op"}); err == nil {
-		t.Fatal("nonexistent operation was returned")
-	}
-}
-
-func TestNativeNameInUseAfterPartialCreate(t *testing.T) {
-	f := newTemplateHTTPFixture(t)
-	c := f.client(nil)
-	req := nativeCreateRequest()
-	f.fail["create abx_reports_2_4096"] = 409
-	if _, e := c.Template.Create(context.Background(), req); e == nil {
-		t.Fatal("expected first create to stop after default")
-	}
-	before := len(f.writes)
-	clear(f.fail)
-	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float32(3)), MemorySize: Ptr(int32(6144))})
-	if _, e := c.Template.Create(context.Background(), req); e == nil || len(f.writes) != before {
-		t.Fatal("reused a public name from a partial existing batch", e, f.writes)
-	}
-}
-
-func TestNativeLegacyIdentityAndLayer(t *testing.T) {
-	f := newTemplateHTTPFixture(t)
-	c := f.client(nil)
-	ctx := context.Background()
-	f.templates["old-id"] = map[string]any{"templateID": "old-id", "teamID": "scope", "name": "abx_old_2_4096_d", "runtimeConfig": map[string]any{"cpu": 2, "memorySize": 4096, "sandboxConfig": map[string]any{"generation": 2}}}
-	if _, e := c.Template.ResolveID(ctx, ResolveTemplateIDRequest{TeamID: "scope", TemplateID: "old-id"}); e == nil {
-		t.Fatal("unmarked legacy name authorized resolving the source")
-	}
-	f.templates["old-id"]["name"] = "plain"
-	f.fail["read old-id"] = 403
-	if _, e := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("plain")}); e != nil {
-		t.Fatal("ordinary name needs only ListTemplates", e)
-	}
-	if _, e := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("old-id")}); e != nil {
-		t.Fatal("explicit Team key direct-ID launch failed", e)
-	}
-	if _, e := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("old-id"), CPU: Ptr(float32(2))}); e == nil {
-		t.Fatal("no template permission on a size request")
-	}
-	f.templates["layer"] = map[string]any{"templateID": "layer", "teamID": "scope", "name": "layer", "templateType": "layer"}
-	if _, e := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("layer")}); e == nil || len(f.selected) != 2 {
-		t.Fatal("Layer cannot be launched", e, f.selected)
-	}
-}
 
 func TestNativeTemplateReadRetries(t *testing.T) {
 	for _, tc := range []struct {
@@ -323,26 +67,456 @@ func TestNativeTemplateReadRetries(t *testing.T) {
 	}
 }
 
-func TestExplicitStoreCannotMutateNativePhysicalMember(t *testing.T) {
-	for _, action := range []string{"update", "delete"} {
-		t.Run(action, func(t *testing.T) {
+func TestNativeTemplatesFromCloud(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	ctx := context.Background()
+	created, err := c.Template.Create(ctx, nativeCreateRequest())
+	if err != nil || len(f.templates) != 4 || len(f.templateReads) != 0 || len(created.Template.Profiles) != 4 || pointerValue(created.Template.Name) != "reports" {
+		t.Fatal(created, err, f.templateReads)
+	}
+	def := created.Template.TemplateID
+	selected := f.member(t, "abx_reports_4_8192")
+	if created.Template.Profiles[2].TemplateID != selected || created.Template.Profiles[2].Status != nil {
+		t.Fatal(created.Template.Profiles)
+	}
+	tag := func(row map[string]any, key string) string {
+		for _, m := range row["resourceTags"].([]map[string]any) {
+			if m["tagKey"] == key {
+				return stringField(m, "tagValue")
+			}
+		}
+		return ""
+	}
+	for _, row := range f.templates {
+		if !nativeSetID.MatchString(tag(row, profileSetTag)) || tag(row, profileSetTag) != tag(f.templates[def], profileSetTag) || tag(row, profileSizesTag) != "1x2048.2x4096.4x8192.8x16384" {
+			t.Fatal(row)
+		}
+	}
+	fresh := f.client()
+	f.omitListBuild = true
+	info, err := fresh.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: selected})
+	if err != nil || info.Template.TemplateID != def || info.Template.BuildConfig == nil || len(info.Template.Profiles) != 4 || len(info.Template.ResourceTags) != 1 {
+		t.Fatal(info, err)
+	}
+	list, err := fresh.Template.List(ctx, ListTemplatesRequest{TeamID: "scope", ResourceTags: []ListTemplatesResourceTagsItem{{TagKey: Ptr("business"), TagValue: Ptr("reports")}}})
+	if err != nil || len(list.Templates) != 1 || list.Templates[0].TemplateID != def || pointerValue(list.Templates[0].Name) != "reports" {
+		t.Fatal(list, err)
+	}
+	noMatch, err := fresh.Template.List(ctx, ListTemplatesRequest{TeamID: "scope", ResourceTags: []ListTemplatesResourceTagsItem{{TagKey: Ptr("business"), TagValue: Ptr("else")}}})
+	if err != nil || len(noMatch.Templates) != 0 {
+		t.Fatal(noMatch, err)
+	}
+	f.templates[f.member(t, "abx_reports_8_16384")]["status"] = map[string]string{"state": "building"}
+	sb, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("reports"), CPU: Ptr(float32(4)), MemorySize: Ptr(int32(8192)), Metadata: map[string]string{"work": "sample"}})
+	if err != nil || !slices.Equal(f.selected, []string{selected}) || pointerValue(sb.Result.Sandbox.TemplateID) != def || len(sb.Result.Sandbox.Metadata) != 1 {
+		t.Fatal(sb, err, f.selected)
+	}
+	sb2, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &selected})
+	if err != nil || pointerValue(sb2.Result.Sandbox.TemplateID) != def || !slices.Equal(f.selected, []string{selected, def}) {
+		t.Fatal(sb2, err, f.selected)
+	}
+	hits := len(f.templateReads) + f.listCalls
+	connected, err := fresh.Sandbox.Connect(ctx, ConnectSandboxRequest{TeamID: "scope", SandboxID: sb.SandboxID})
+	if err != nil || pointerValue(connected.Result.Sandbox.TemplateID) != "abx_reports_4_8192" {
+		t.Fatal(connected, err)
+	}
+	got, err := connected.GetInfo(ctx)
+	if err != nil || pointerValue(got.TemplateID) != "abx_reports_4_8192" || len(got.Metadata) != 1 {
+		t.Fatal(got, err)
+	}
+	_, err = fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope"})
+	if err != nil || hits != len(f.templateReads)+f.listCalls {
+		t.Fatalf("sandbox-ID operations made template queries, %v", err)
+	}
+	page, err := fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &selected})
+	if err != nil || len(page.Sandboxes) != 2 || pointerValue(page.Sandboxes[0].TemplateID) != def {
+		t.Fatal(page, err)
+	}
+	obj(f.sandboxes[sb.SandboxID]["metadata"])[profileDefaultMeta] = "unrelated"
+	_, err = fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &selected})
+	if err == nil || !strings.Contains(err.Error(), sb.SandboxID) || !strings.Contains(err.Error(), selected) || !strings.Contains(err.Error(), "abx_reports_4_8192") {
+		t.Fatal(err)
+	}
+	updated, err := c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "scope", TemplateID: selected, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(3072))})})
+	if err != nil || updated.Template.TemplateID != def || pointerValue(updated.RequestID) != "update "+def {
+		t.Fatal(updated, err)
+	}
+	for _, row := range f.templates {
+		if obj(row["runtimeConfig"])["diskSize"] != float64(3072) {
+			t.Fatal(row)
+		}
+	}
+	_, err = c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: selected})
+	if err != nil || len(f.templates) != 0 || f.writes[len(f.writes)-1] != "delete "+def {
+		t.Fatal(err, f.writes)
+	}
+}
+
+func TestBoundedConcurrentCreates(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	defaultName := "abx_reports_1_2048_d"
+	barrier := make(chan struct{})
+	var mu sync.Mutex
+	var active, peak int
+	f.beforeCreate = func(ctx context.Context, name string) {
+		if name == defaultName {
+			return
+		}
+		mu.Lock()
+		active++
+		peak = max(peak, active)
+		if active == 3 && peak == 3 {
+			select {
+			case <-barrier:
+			default:
+				close(barrier)
+			}
+		}
+		mu.Unlock()
+		select {
+		case <-barrier:
+		case <-ctx.Done():
+		}
+		mu.Lock()
+		active--
+		mu.Unlock()
+	}
+	profileFile := filepath.Join(t.TempDir(), "sizes.json")
+	if err := os.WriteFile(profileFile, []byte(`[{"cpu":3,"memory_size":6144},{"cpu":5,"memory_size":10240}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES_FILE", profileFile)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got, err := f.client().Template.Create(ctx, nativeCreateRequest())
+	if err != nil || got == nil || peak != 3 || len(f.templates) != 6 || f.writes[0] != "create "+defaultName || len(f.templateReads) != 0 {
+		t.Fatal(got, err, peak, f.writes)
+	}
+}
+
+func TestPartialTemplateWrites(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name                   string
+		status                 int
+		malformed, failCleanup bool
+		expectedState          string
+		expectedRemaining      int
+	}{
+		{"rejected", 400, false, false, "failed", 0}, {"unacknowledged", 503, false, false, "unknown", 1},
+		{"malformed-receipt", 0, true, false, "unknown", 2}, {"cleanup-rejected", 400, false, true, "failed", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newTemplateHTTPFixture(t)
-			ctx := context.Background()
-			if _, err := f.client(nil).Template.Create(ctx, nativeCreateRequest()); err != nil {
-				t.Fatal(err)
+			const cloud = "abx_reports_2_4096"
+			f.fail["create "+cloud] = tc.status
+			if tc.malformed {
+				f.malformedCreateName = cloud
 			}
-			before := len(f.writes)
-			legacy := f.client(f.store)
-			var err error
-			if action == "delete" {
-				_, err = legacy.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: "template-3"})
-			} else {
-				_, err = legacy.Template.Update(ctx, UpdateTemplateRequest{TeamID: "scope", TemplateID: "template-3", RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(3072))})})
+			if tc.failCleanup {
+				f.fail["delete abx_reports_4_8192"] = 403
 			}
-			var unsupported *UnsupportedError
-			if !errors.As(err, &unsupported) || len(f.writes) != before || len(f.templates) != 4 {
-				t.Fatalf("%s: error %v, additional writes %d", action, err, len(f.writes)-before)
+			_, err := f.client().Template.Create(ctx, nativeCreateRequest())
+			var partial *TemplateOperationIncomplete
+			if !errors.As(err, &partial) || partial.TemplateID == "" || partial.TeamID != "scope" || partial.Endpoint != f.server.URL || !nativeSetID.MatchString(partial.CreationTag) || len(partial.Members) != 4 {
+				t.Fatal(err, partial)
+			}
+			failed := partial.Members[1]
+			if failed.OperationState != tc.expectedState || failed.CloudName != cloud || failed.Error == nil || len(f.templates) != tc.expectedRemaining {
+				t.Fatal(partial, failed, f.writes, f.templates)
+			}
+			if tc.status != 0 && (pointerValue(failed.Error.RequestID) != "rejection" || failed.Error.Message != "fixture") {
+				t.Fatal(failed.Error)
+			}
+			if tc.malformed && pointerValue(failed.Error.RequestID) != "accepted-no-id" {
+				t.Fatal(failed.Error)
+			}
+			if tc.failCleanup && (partial.Members[2].CleanupState != "failed" || pointerValue(partial.Members[2].CleanupError.Code) != "Forbidden") {
+				t.Fatal(partial.Members)
+			}
+			if (partial.Members[0].CleanupState == "done") != (tc.expectedRemaining == 0) {
+				t.Fatal(partial.Members)
+			}
+			if slices.Contains(f.writes, "read "+cloud) {
+				t.Fatal(f.writes)
 			}
 		})
+	}
+	f := newTemplateHTTPFixture(t)
+	f.fail["create abx_reports_1_2048_d"] = 403
+	_, err := f.client().Template.Create(ctx, nativeCreateRequest())
+	var api *APIError
+	var partial *TemplateOperationIncomplete
+	if errors.As(err, &partial) || !errors.As(err, &api) || api.Code != "Forbidden" || len(f.writes) != 1 {
+		t.Fatal(err, f.writes)
+	}
+	clear(f.fail)
+	f.malformedCreateName = "abx_reports_1_2048_d"
+	_, err = f.client().Template.Create(ctx, nativeCreateRequest())
+	if !errors.As(err, &partial) || partial.Members[0].OperationState != "unknown" || partial.Members[1].OperationState != "pending" || partial.Members[0].TemplateID != "" || len(f.writes) != 2 {
+		t.Fatal(err, f.writes)
+	}
+}
+
+func TestPartialUpdateAndDeleteStopAtFirstFailure(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	ctx := context.Background()
+	created, err := c.Template.Create(ctx, nativeCreateRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := created.Template.TemplateID
+	first, second, third := f.member(t, "abx_reports_2_4096"), f.member(t, "abx_reports_4_8192"), f.member(t, "abx_reports_8_16384")
+	fail := func(err error) *TemplateOperationIncomplete {
+		t.Helper()
+		var e *TemplateOperationIncomplete
+		if !errors.As(err, &e) {
+			t.Fatal(err)
+		}
+		return e
+	}
+	count := len(f.writes)
+	f.fail["update "+first] = 409
+	_, err = c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "scope", TemplateID: second, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(2048))})})
+	r := fail(err)
+	if !slices.Equal(f.writes[count:], []string{"update " + def, "update " + first}) || r.Members[0].OperationState != "done" || r.Members[1].OperationState != "failed" || r.Members[2].OperationState != "pending" {
+		t.Fatal(f.writes, r.Members)
+	}
+	f.omitTagID = first
+	f.fail["delete "+second] = 409
+	count = len(f.writes)
+	_, err = c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: def})
+	r = fail(err)
+	if !slices.Equal(f.writes[count:], []string{"delete " + first, "delete " + second}) || r.Members[1].OperationState != "done" || r.Members[2].OperationState != "failed" || r.Members[0].OperationState != "pending" {
+		t.Fatal(f.writes, r.Members)
+	}
+	info, err := c.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: def})
+	if err != nil || info.Template.Profiles[1].OperationState != "missing" || info.Template.Profiles[3].TemplateID != third {
+		t.Fatal(info, err)
+	}
+	count = len(f.writes)
+	clear(f.fail)
+	_, err = c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: def})
+	r = fail(err)
+	if !slices.Equal(f.writes[count:], []string{"delete " + second, "delete " + third}) || f.templates[def] == nil {
+		t.Fatal(f.writes, r.Members)
+	}
+}
+
+func TestFixedTemplatePermissionsAndSinglePageFiltering(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	ctx := context.Background()
+	id := "fixed-id"
+	f.templates[id] = map[string]any{"templateID": id, "teamID": "scope", "name": "base", "runtimeConfig": map[string]any{"cpu": 2, "memorySize": 2048, "sandboxConfig": map[string]any{"generation": 2}}}
+	f.fail["read "+id] = 403
+	_, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &id})
+	if err != nil || len(f.selected) != 1 {
+		t.Fatal(err)
+	}
+	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &id, CPU: Ptr(float32(2))})
+	var api *APIError
+	if !errors.As(err, &api) || api.Code != "Forbidden" || len(f.selected) != 1 {
+		t.Fatal(err)
+	}
+	_, err = c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id})
+	if !errors.As(err, &api) || api.Code != "Forbidden" {
+		t.Fatal(err)
+	}
+	sb, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("base"), CPU: Ptr(float32(2))})
+	if err != nil {
+		t.Fatal("available list row should suffice", err)
+	}
+	clear(f.fail)
+	page := func() (*SandboxPage, error) {
+		return c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id})
+	}
+	_, err = page()
+	if err == nil || !strings.Contains(err.Error(), "instance-1") || !strings.Contains(err.Error(), "base") {
+		t.Fatal("name-only ambiguous", err)
+	}
+	f.sandboxes["instance-1"]["templateID"] = "other-id"
+	// Cover an explicit snapshot even when its templateID is also echoed by the service.
+	f.sandboxes["instance-3"] = map[string]any{"sandboxID": "instance-3", "teamID": "scope", "templateID": id, "snapshotID": "snapshot-123", "state": "running"}
+	f.sandboxes["instance-4"] = map[string]any{"sandboxID": "instance-4", "teamID": "scope", "templateID": id, "state": "running"}
+	all, err := page()
+	if err != nil || len(all.Sandboxes) != 2 || pointerValue(all.Sandboxes[0].SandboxID) != sb.SandboxID || pointerValue(all.Sandboxes[0].TemplateID) != id || pointerValue(all.Sandboxes[0].TemplateName) != "base" || pointerValue(all.Sandboxes[1].SandboxID) != "instance-4" {
+		t.Fatal(all, err)
+	}
+	before := f.sandboxPages
+	pager, err := c.Sandbox.Pages(ListSandboxesRequest{TeamID: "scope", TemplateID: &id, MaxResults: Ptr(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := pager.NextPage(ctx)
+	if err != nil || len(empty.Sandboxes) != 0 || empty.NextToken == nil || pointerValue(empty.MaxResults) != 1 || f.sandboxPages != before+1 {
+		t.Fatal(empty, err)
+	}
+	next, err := pager.NextPage(ctx)
+	if err != nil || len(next.Sandboxes) != 1 || pointerValue(next.Sandboxes[0].SandboxID) != sb.SandboxID {
+		t.Fatal(next, err)
+	}
+	f.sandboxes["instance-1"]["templateID"] = nil
+	_, err = page()
+	if err == nil || !strings.Contains(err.Error(), "instance-1") || !strings.Contains(err.Error(), id) {
+		t.Fatal(err)
+	}
+}
+
+func TestIncompleteTemplateFilterDoesNotAdoptReplacement(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	ctx := context.Background()
+	result, err := c.Template.Create(ctx, nativeCreateRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := result.Template.TemplateID
+	old := f.member(t, "abx_reports_4_8192")
+	row := f.templates[old]
+	delete(f.templates, old)
+	row["templateID"] = "another-id"
+	row["resourceTags"] = []map[string]any{}
+	f.templates["another-id"] = row
+	before := len(f.writes)
+	var partial *TemplateOperationIncomplete
+	_, err = c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &def})
+	if !errors.As(err, &partial) || partial.Members[2].OperationState != "missing" || f.sandboxPages != 0 {
+		t.Fatal(err, partial)
+	}
+	_, err = c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: def})
+	if !errors.As(err, &partial) || len(f.writes) != before || f.templates["another-id"] == nil || f.templates[def] == nil {
+		t.Fatal(err, f.writes)
+	}
+}
+
+func TestCreateCancellationKeepsKnownIDsAndStopsSubmission(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	file := filepath.Join(t.TempDir(), "sizes.json")
+	if err := os.WriteFile(file, []byte(`[{"cpu":16,"memory_size":32768}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES_FILE", file)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	received := make(chan struct{})
+	wait := make(chan struct{})
+	var count int
+	f.beforeCreate = func(ctx context.Context, name string) {
+		if strings.HasSuffix(name, "_d") {
+			return
+		}
+		mu.Lock()
+		count++
+		if count == 3 {
+			close(received)
+		}
+		mu.Unlock()
+		<-wait
+	}
+	done := make(chan error, 1)
+	go func() { _, err := c.Template.Create(ctx, nativeCreateRequest()); done <- err }()
+	select {
+	case <-received:
+	case <-time.After(5 * time.Second):
+		close(wait)
+		cancel()
+		<-done
+		t.Fatal("parallel requests did not start")
+	}
+	cancel()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(5 * time.Second):
+		close(wait)
+		t.Fatal("SDK did not honor cancellation")
+	}
+	close(wait)
+	var partial *TemplateOperationIncomplete
+	if !errors.As(err, &partial) || !errors.Is(err, context.Canceled) || partial.TemplateID == "" || partial.Members[0].OperationState != "done" || partial.Members[0].CleanupState != "" || partial.Members[4].OperationState != "pending" {
+		t.Fatal(err, partial)
+	}
+}
+
+func TestTemplateCreationKeepsAllRejectionsAndValidatesInputs(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	ctx := context.Background()
+	req := nativeCreateRequest()
+	req.ClientToken = Ptr("unsupported")
+	if _, err := c.Template.Create(ctx, req); err == nil || len(f.writes) != 0 {
+		t.Fatal(err)
+	}
+	req.ClientToken = nil
+	req.ResourceTags = []CreateTemplateResourceTagsItem{{TagKey: Ptr(profileSetTag), TagValue: Ptr("user")}}
+	if _, err := c.Template.Create(ctx, req); err == nil || len(f.writes) != 0 {
+		t.Fatal(err)
+	}
+	req = nativeCreateRequest()
+	f.fail["create abx_reports_2_4096"] = 400
+	f.fail["create abx_reports_8_16384"] = 409
+	_, err := c.Template.Create(ctx, req)
+	var e *TemplateOperationIncomplete
+	if !errors.As(err, &e) || pointerValue(e.Members[1].Error.Code) != "InvalidSize" || pointerValue(e.Members[3].Error.Code) != "TemplateInUse" || len(f.templates) != 0 {
+		t.Fatal(err, e)
+	}
+}
+
+func TestExplicitTeamKeyDoesNotBypassMemberListFailure(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	ctx := context.Background()
+	got, err := c.Template.Create(ctx, nativeCreateRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := got.Template.TemplateID
+	f.fail["list templates"] = 403
+	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &def})
+	var api *APIError
+	if !errors.As(err, &api) || api.Code != "Forbidden" || len(f.selected) != 0 {
+		t.Fatal(err)
+	}
+	before := len(f.writes)
+	_, updateErr := c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "scope", TemplateID: def, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(2048))})})
+	_, deleteErr := c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: def})
+	for _, err := range []error{updateErr, deleteErr} {
+		var partial *TemplateOperationIncomplete
+		if errors.As(err, &partial) || !errors.As(err, &api) || api.Code != "Forbidden" || len(f.writes) != before {
+			t.Fatal(err, f.writes)
+		}
+	}
+}
+
+func TestManagedCreateWithMissingSourcePreservesSandboxID(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	ctx := context.Background()
+	created, err := c.Template.Create(ctx, nativeCreateRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.sandboxReply = func(row map[string]any) { delete(row, "templateID") }
+	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &created.Template.TemplateID})
+	var invalid *ContractError
+	if !errors.As(err, &invalid) || invalid.SandboxID != "instance-1" || invalid.Field != "templateID" || len(f.selected) != 1 {
+		t.Fatal(err, invalid)
+	}
+}
+
+func TestFixedTemplateConflictingCreateReceipt(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	const id = "fixed-physical"
+	f.templates[id] = map[string]any{"templateID": id, "teamID": "scope", "name": "fixed", "runtimeConfig": map[string]any{"cpu": 2, "memorySize": 2048, "sandboxConfig": map[string]any{"generation": 2}}}
+	f.sandboxReply = func(row map[string]any) { row["templateID"] = "different-template" }
+	_, err := f.client().Sandbox.Create(context.Background(), CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr(id)})
+	var invalid *ContractError
+	if !errors.As(err, &invalid) || invalid.SandboxID != "instance-1" || invalid.Field != "templateID" || len(f.selected) != 1 {
+		t.Fatal(err)
 	}
 }

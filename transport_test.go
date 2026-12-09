@@ -45,3 +45,42 @@ func TestConfiguredControlTimeoutAndBase64(t *testing.T) {
 		}
 	}
 }
+
+func TestConcurrentClientsShareCredentialResolution(t *testing.T) {
+	t.Setenv("ALIBABA_CLOUD_ACCESS_KEY_ID", "unit-access-key")
+	t.Setenv("ALIBABA_CLOUD_ACCESS_KEY_SECRET", "unit-access-secret")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			t.Error("missing signature")
+		}
+		fmt.Fprint(w, `{"templates":[]}`)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := NewClient(Config{Endpoint: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := c.WithAPIHeaders(http.Header{"X-Test": {"one"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	done := make(chan error, 16)
+	for i := range 16 {
+		client := c
+		if i%2 == 1 {
+			client = other
+		}
+		go func() {
+			<-start
+			_, err := client.Template.List(context.Background(), ListTemplatesRequest{TeamID: "scope"})
+			done <- err
+		}()
+	}
+	close(start)
+	for range 16 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+}

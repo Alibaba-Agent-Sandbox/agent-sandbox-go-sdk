@@ -317,7 +317,6 @@ class Writer:
                 lines.append('controlResultFields `json:"-"`')
             if name == "TemplateInfo":
                 lines.append('Profiles []TemplateProfile `json:"-"`')
-                lines.append('Management *TemplateManagement `json:"-"`')
             if name == "OperationSuccessResult":
                 lines.append("headerOnlyID bool")
             for go, t, wire, req in fields:

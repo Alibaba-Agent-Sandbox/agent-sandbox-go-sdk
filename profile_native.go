@@ -2,7 +2,8 @@ package sandbox
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/native"
 )
@@ -100,14 +102,14 @@ func nativeMember(row map[string]any) (*nativeTemplateSet, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		member := TemplateProfile{TemplateSize: size, OperationState: "missing", unavailable: true}
+		member := TemplateProfile{TemplateSize: size, CloudName: name, OperationState: "missing"}
 		if name == cloudName {
 			if !hasCPU || !hasMemory || actualCPU != cpu || actualMemory != mem {
 				return nil, 0, errors.New("sandbox: managed template size differs from the cloud configuration")
 			}
 			index = i
 			member.TemplateID = stringField(row, "templateId")
-			member.OperationState, member.unavailable = "done", false
+			member.OperationState = "done"
 			if status := obj(row["status"]); status != nil {
 				member.Status, err = decodeTemplateStatus(status)
 				if err != nil {
@@ -140,6 +142,7 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 	query.Set("maxResults", "100")
 	p := controlRequest{action: "ListTemplates", path: map[string]string{"teamId": team}, query: query}
 	names := map[string]bool{}
+	conflicts := map[string]bool{}
 	for i, m := range s.members {
 		name, _ := profileName(s.name, m.TemplateSize, i == 0)
 		names[name] = true
@@ -162,7 +165,7 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 			}
 			if id != s.id {
 				if checkConflicts {
-					return errors.New("sandbox: a physical template name belongs to a different creation")
+					conflicts[stringField(row, "name")] = true
 				}
 				continue
 			}
@@ -179,6 +182,16 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 		}
 		token := stringField(r.Body, "nextToken")
 		if token == "" {
+			if len(conflicts) > 0 {
+				progress := pendingMembers(s.members)
+				for i := range progress {
+					if conflicts[progress[i].CloudName] {
+						progress[i].OperationState = "failed"
+						progress[i].Error = &TemplateProfileError{Code: Ptr("TemplateIdentityConflict"), Message: "a different template now uses this cloud name"}
+					}
+				}
+				return &TemplateOperationIncomplete{TeamID: team, Endpoint: c.endpoint, CreationTag: s.id, Name: s.name, TemplateID: s.members[0].TemplateID, Members: progress, Cause: errors.New("a different template uses one or more cloud names")}
+			}
 			return nil
 		}
 		if seen[token] {
@@ -213,16 +226,7 @@ func (s *nativeTemplateSet) project(r wireResponse) (wireResponse, error) {
 	}
 	row["name"], row["resourceTags"] = s.name, user
 	r.Body["template"] = row
-	rid := s.members[0].TemplateID
-	r.profiles = map[string][]TemplateProfile{rid: s.members}
-	state := "active"
-	for _, m := range s.members {
-		if m.unavailable {
-			state = "incomplete"
-			break
-		}
-	}
-	r.management = map[string]*TemplateManagement{rid: {State: state}}
+	r.profiles = s.members
 	return r, nil
 }
 
@@ -232,52 +236,113 @@ func isProfileMetadata(key string) bool {
 
 func writePhysicalTemplate(ctx context.Context, c *Client, p controlRequest) (wireResponse, error) {
 	op, _ := native.Lookup(p.action)
-	return invokePreviewTemplate(ctx, c.pop, op, p.path, p.query, p.body, nil, true)
+	return invokePreviewTemplate(ctx, c.pop, op, p.path, p.query, p.body, true)
 }
 
-func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, sizes []TemplateSize, members []profileMember) (wireResponse, error) {
-	if _, ok := p.body["clientToken"]; ok {
-		return wireResponse{}, &UnsupportedError{Action: p.action, Reason: "the regional template API does not accept ClientToken"}
-	}
+func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, sizes []TemplateSize) (wireResponse, error) {
 	manifest := manifestFor(sizes)
 	tags, _ := p.body["resourceTags"].([]any)
-	if err := checkUserProfileTags(tags); err != nil {
-		return wireResponse{}, err
-	}
 	if len(manifest) > 128 || len(tags) > 18 {
 		return wireResponse{}, errors.New("sandbox: multi-size templates allow 18 user tags and a size list of up to 128 characters")
 	}
-	id, err := profileIdentifier()
-	if err != nil {
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
 		return wireResponse{}, err
 	}
-	marker := strings.ReplaceAll(id, "-", "")
-	req := maps.Clone(p.body)
-	req["resourceTags"] = append(slices.Clone(tags), map[string]any{"tagKey": profileSetTag, "tagValue": marker}, map[string]any{"tagKey": profileSizesTag, "tagValue": manifest})
-	team, name := p.path["teamId"], stringField(req, "name")
-	f := &profileFamily{Name: name, Operation: "create", Members: members, Request: req}
-	for i := range f.Members {
-		f.Members[i].OperationState = "pending"
-		if err := validateProfileRequest(physicalMemberRequest(team, f, f.Members[i])); err != nil {
+	marker := hex.EncodeToString(nonce[:])
+	tags = append(slices.Clone(tags), map[string]any{"tagKey": profileSetTag, "tagValue": marker}, map[string]any{"tagKey": profileSizesTag, "tagValue": manifest})
+	team, name := p.path["teamId"], stringField(p.body, "name")
+	members := make([]TemplateProfile, len(sizes))
+	calls := make([]controlRequest, len(sizes))
+	for i, size := range sizes {
+		cloudName, err := profileName(name, size, i == 0)
+		if err != nil {
 			return wireResponse{}, err
 		}
+		members[i] = TemplateProfile{TemplateSize: size, CloudName: cloudName, OperationState: "pending"}
+		call := p
+		call.body = maps.Clone(p.body)
+		runtime := maps.Clone(obj(p.body["runtimeConfig"]))
+		runtime["cpu"], runtime["memorySize"] = int64(size.CPU), size.MemorySize
+		call.body["name"], call.body["resourceTags"], call.body["runtimeConfig"] = cloudName, tags, runtime
+		if err := validateProfileRequest(call); err != nil {
+			return wireResponse{}, err
+		}
+		calls[i] = call
 	}
 	if err := c.checkProfileNames(ctx, team, name, members); err != nil {
 		return wireResponse{}, err
 	}
-	var first wireResponse
-	for i, m := range f.Members {
-		r, err := writePhysicalTemplate(ctx, c, physicalMemberRequest(team, f, m))
-		if err != nil {
-			return r, nativePartial(profileViews(f), i, r, err)
+	partial := &TemplateOperationIncomplete{TeamID: team, Endpoint: c.endpoint, Name: name, CreationTag: marker, Members: members}
+	create := func(i int) (wireResponse, error) {
+		if err := ctx.Err(); err != nil {
+			return wireResponse{}, err
 		}
-		f.Members[i].TemplateID = stringField(obj(r.Body["template"]), "templateId")
-		f.Members[i].OperationState = "done"
-		if i == 0 {
-			first = r
+		r, err := writePhysicalTemplate(ctx, c, calls[i])
+		if err != nil {
+			markNativeFailure(members, i, r, err)
+			return r, err
+		}
+		members[i].TemplateID = stringField(obj(r.Body["template"]), "templateId")
+		members[i].OperationState = "done"
+		return r, nil
+	}
+	first, err := create(0)
+	if err != nil {
+		if members[0].OperationState != "unknown" {
+			return first, err
+		}
+		partial.Cause = err
+		return first, partial
+	}
+	partial.TemplateID = members[0].TemplateID
+	// Submit up to three requests together and wait for their receipts. Once a
+	// batch fails, later sizes stay pending and their requests are never sent.
+	for start := 1; start < len(sizes); start += 3 {
+		if err := ctx.Err(); err != nil {
+			partial.Cause = err
+			break
+		}
+		end := min(start+3, len(sizes))
+		failures := make([]error, end-start)
+		var wg sync.WaitGroup
+		for i := start; i < end; i++ {
+			wg.Go(func() { _, failures[i-start] = create(i) })
+		}
+		wg.Wait()
+		if partial.Cause = errors.Join(failures...); partial.Cause != nil {
+			break
 		}
 	}
+	if partial.Cause != nil {
+		retainDefault := false
+		for n := range members {
+			i := (n + 1) % len(members)
+			if ctx.Err() != nil || i == 0 && retainDefault {
+				break
+			}
+			switch members[i].OperationState {
+			case "unknown":
+				retainDefault = true
+			case "done":
+				call := controlRequest{action: "DeleteTemplate", path: map[string]string{"teamId": team, "templateId": members[i].TemplateID}}
+				r, err := writePhysicalTemplate(ctx, c, call)
+				if err == nil && stringField(r.Body, "code") != "200" {
+					err = &ContractError{Action: call.action, Field: "confirmed delete receipt"}
+				}
+				if err == nil {
+					members[i].CleanupState = "done"
+					continue
+				}
+				retainDefault = true
+				members[i].CleanupState, members[i].CleanupError = profileFailure(r, err)
+				partial.Cause = errors.Join(partial.Cause, err)
+			}
+		}
+		return first, partial
+	}
 	obj(first.Body["template"])["name"] = name
+	first.profiles = members
 	return first, nil
 }
 
@@ -291,25 +356,35 @@ func checkUserProfileTags(tags []any) error {
 	return nil
 }
 
-func nativePartial(members []TemplateProfile, i int, r wireResponse, err error) error {
-	markNativeFailure(members, i, r, err)
-	return &TemplateOperationIncomplete{Cause: err, Members: members, TemplateID: members[0].TemplateID}
+func profileFailure(r wireResponse, err error) (string, *TemplateProfileError) {
+	state := "unknown"
+	if definiteProfileRejection(err) {
+		state = "failed"
+	}
+	e := &TemplateProfileError{Message: err.Error()}
+	if code, ok := r.errorFields["code"]; ok {
+		e.Code = &code
+	}
+	if id, ok := r.errorFields["request_id"]; ok {
+		e.RequestID = &id
+	} else if r.Metadata.RequestID != "" {
+		e.RequestID = &r.Metadata.RequestID
+	}
+	var api *APIError
+	if errors.As(err, &api) && api.Message != "" {
+		e.Message = api.Message
+	}
+	return state, e
 }
 
 func markNativeFailure(members []TemplateProfile, i int, r wireResponse, err error) {
-	members[i].OperationState = "unknown"
-	if definiteProfileRejection(err) {
-		members[i].OperationState = "failed"
-	}
-	if code := r.errorFields["code"]; code != "" {
-		members[i].Error = &TemplateProfileError{Code: Ptr(code), RequestID: Ptr(r.errorFields["request_id"])}
-	}
+	members[i].OperationState, members[i].Error = profileFailure(r, err)
 }
 
 func pendingMembers(members []TemplateProfile) []TemplateProfile {
 	progress := slices.Clone(members)
 	for i := range progress {
-		if !progress[i].unavailable {
+		if progress[i].TemplateID != "" {
 			progress[i].OperationState = "pending"
 		}
 	}
@@ -318,7 +393,7 @@ func pendingMembers(members []TemplateProfile) []TemplateProfile {
 
 func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequest) (wireResponse, error) {
 	var r wireResponse
-	if s.members[0].unavailable {
+	if s.members[0].TemplateID == "" {
 		return r, &TemplateOperationIncomplete{Members: s.members, Cause: errors.New("the default physical template is unavailable")}
 	}
 	team := p.path["teamId"]
@@ -331,59 +406,50 @@ func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequ
 	// A successful unfiltered Team scan can recover members not yet indexed by
 	// their tag. A same-name replacement never proves that a missing member
 	// belongs to this operation.
-	if deleting && slices.ContainsFunc(s.members, func(m TemplateProfile) bool { return m.unavailable }) {
+	if deleting && slices.ContainsFunc(s.members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
 		if err := s.discover(ctx, c, team, url.Values{}, true); err != nil {
-			return r, &TemplateOperationIncomplete{Members: pendingMembers(s.members), TemplateID: s.members[0].TemplateID, Cause: err}
+			return r, err
 		}
 	}
 	members := pendingMembers(s.members)
-	if !deleting && slices.ContainsFunc(members, func(m TemplateProfile) bool { return m.unavailable }) {
+	if !deleting && slices.ContainsFunc(members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
 		return r, &TemplateOperationIncomplete{Members: members, TemplateID: members[0].TemplateID, Cause: errors.New("not all template sizes are visible for this update")}
 	}
 	var firstResult wireResponse
-	var failure error
+	incomplete := func(err error) error {
+		return &TemplateOperationIncomplete{Members: members, TemplateID: members[0].TemplateID, TeamID: team, Endpoint: c.endpoint, Name: s.name, CreationTag: s.id, Cause: err}
+	}
 	for n := range members {
 		i := n
 		if deleting {
 			i = (n + 1) % len(members)
-			if i == 0 && failure != nil {
-				break
-			}
 		}
 		m := members[i]
-		if m.unavailable {
+		if m.TemplateID == "" {
 			continue
 		}
+		if deleting && i == 0 && slices.ContainsFunc(members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
+			return r, incomplete(errors.New("missing sizes have no confirmed deletion receipt; the default template was retained"))
+		}
+		if err := ctx.Err(); err != nil {
+			return r, incomplete(err)
+		}
+		// The list and seed detail already established the Team, creation tags
+		// and immutable ID. A write names that exact ID, never a replacement.
 		p.path = map[string]string{"teamId": team, "templateId": m.TemplateID}
-		read := controlRequest{action: "GetTemplate", path: p.path}
-		current, err := read.profileRead(ctx, c)
-		if err != nil {
-			return r, &TemplateOperationIncomplete{Members: members, TemplateID: members[0].TemplateID, Cause: err}
-		}
-		found, idx, err := nativeMember(obj(current.Body["template"]))
-		if err != nil || found == nil || found.id != s.id || found.name != s.name || found.manifest != s.manifest || idx != i {
-			return r, &TemplateOperationIncomplete{Members: members, TemplateID: members[0].TemplateID, Cause: errors.New("template identity or size changed before write")}
-		}
+		var err error
 		r, err = writePhysicalTemplate(ctx, c, p)
 		if err == nil && deleting && stringField(r.Body, "code") != "200" {
 			err = &ContractError{Action: p.action, Field: "confirmed delete receipt"}
 		}
 		if err != nil {
 			markNativeFailure(members, i, r, err)
-			failure = errors.Join(failure, err)
-			var api *APIError
-			if members[i].OperationState == "unknown" || errors.As(err, &api) && (api.StatusCode == 401 || api.StatusCode == 403 || api.StatusCode == 429) {
-				break
-			}
-			continue
+			return r, incomplete(err)
 		}
+		members[i].OperationState = "done"
 		if i == 0 {
 			firstResult = r
 		}
-		members[i].OperationState = "done"
-	}
-	if failure != nil {
-		return r, &TemplateOperationIncomplete{Members: members, TemplateID: members[0].TemplateID, Cause: failure}
 	}
 	if !deleting {
 		firstResult.Body["template"] = map[string]any{"templateId": s.members[0].TemplateID, "name": s.name}
@@ -396,44 +462,18 @@ func (c *Client) nativeProfileControl(ctx context.Context, p controlRequest) (wi
 	var err error
 	team := p.path["teamId"]
 	switch p.action {
-	case "ListTemplates":
-		var filters []map[string]string
-		if tags := p.query.Get("resourceTags"); tags != "" {
-			if err := json.Unmarshal([]byte(tags), &filters); err != nil {
-				return r, true, err
-			}
+	case "CreateTemplate":
+		tags, _ := p.body["resourceTags"].([]any)
+		if err := checkUserProfileTags(tags); err != nil {
+			return r, true, err
 		}
-		r, err = profilePage(ctx, c, p, "templates", func(rows []any, _ wireResponse) ([]any, error) {
-			out := make([]any, 0, len(rows))
-			for _, raw := range rows {
-				row := obj(raw)
-				set, i, err := nativeMember(row)
-				if err != nil {
-					return nil, err
-				}
-				if set != nil {
-					if i != 0 {
-						continue
-					}
-					if len(filters) > 0 {
-						set, err = c.nativeTemplateSet(ctx, team, row)
-						if err != nil {
-							return nil, err
-						}
-						if !set.allTags(filters) {
-							continue
-						}
-					}
-					_, _, tags, _ := profileTags(row)
-					if tags == nil {
-						tags = []any{}
-					}
-					row["name"], row["resourceTags"] = set.name, tags
-				}
-				out = append(out, row)
-			}
-			return out, nil
-		})
+		conf := obj(p.body["runtimeConfig"])
+		if p.body["templateType"] == "layer" || conf["cpu"] == nil || conf["memorySize"] == nil {
+			return r, false, nil
+		}
+		r, err = c.createTemplateProfiles(ctx, p)
+	case "ListTemplates":
+		r, err = c.templateProfilePage(ctx, p)
 	case "GetTemplate", "UpdateTemplate", "DeleteTemplate":
 		if p.action == "UpdateTemplate" {
 			if err := validateProfileRequest(p); err != nil {
@@ -449,20 +489,13 @@ func (c *Client) nativeProfileControl(ctx context.Context, p controlRequest) (wi
 		var set *nativeTemplateSet
 		set, err = c.nativeTemplateSet(ctx, team, row)
 		if err != nil {
-			if set != nil && p.action != "GetTemplate" {
-				err = &TemplateOperationIncomplete{TemplateID: set.members[0].TemplateID, Members: pendingMembers(set.members), Cause: err}
-			}
 			break
 		}
 		if set == nil {
-			if p.action != "GetTemplate" {
-				if err = c.guardUncertainProfile(ctx, team, stringField(row, "templateId"), stringField(row, "name")); err == nil {
-					if p.action == "UpdateTemplate" && row["templateType"] == "layer" {
-						err = &UnsupportedError{p.action, "Layer templates cannot be updated"}
-					} else {
-						r, err = writePhysicalTemplate(ctx, c, p)
-					}
-				}
+			if p.action == "UpdateTemplate" && row["templateType"] == "layer" {
+				err = &UnsupportedError{p.action, "Layer templates cannot be updated"}
+			} else if p.action != "GetTemplate" {
+				r, err = writePhysicalTemplate(ctx, c, p)
 			}
 			break
 		}
@@ -488,318 +521,10 @@ func (c *Client) nativeProfileControl(ctx context.Context, p controlRequest) (wi
 		}
 	case "CreateSandbox":
 		r, err = c.nativeProfileLaunch(ctx, p)
-	case "GetSandbox", "ConnectSandbox":
-		r, err = p.physical(ctx, c)
-		if err == nil {
-			row := obj(r.Body["sandbox"])
-			cache := map[string]*nativeTemplateSet{}
-			known := c.verifyNativeSource(ctx, team, row, cache)
-			if p.action == "ConnectSandbox" && !known && !completeNativeMetadata(row) && physicalProfileName.MatchString(stringField(row, "templateId")) {
-				detail, e := (controlRequest{action: "GetSandbox", path: p.path}).physical(ctx, c)
-				if e == nil {
-					source := obj(detail.Body["sandbox"])
-					if stringField(source, "templateId") == stringField(row, "templateId") && c.verifyNativeSource(ctx, team, source, cache) {
-						row["templateId"], row["templateName"] = source["templateId"], source["templateName"]
-					}
-				}
-			}
-		}
 	case "ListSandboxes":
 		r, err = c.nativeProfileSandboxes(ctx, p)
 	default:
 		return r, false, nil
 	}
 	return r, true, err
-}
-
-// A unique ordinary template from ListTemplates can be launched by name with
-// ListTemplates permission alone. Only a managed source or size selection
-// needs the detailed membership and readiness checks on GetTemplate.
-func (c *Client) lookupNativeName(ctx context.Context, team, name string) (string, bool, error) {
-	if name == "" || strings.Contains(name, "/") {
-		return "", false, errors.New("sandbox: invalid template name")
-	}
-	page := controlRequest{action: "ListTemplates", path: map[string]string{"teamId": team}, query: url.Values{"maxResults": {"100"}}}
-	var id string
-	var managed bool
-	seen := map[string]bool{}
-	for {
-		r, err := page.profileRead(ctx, c)
-		if err != nil {
-			return "", false, err
-		}
-		for _, v := range r.Body["templates"].([]any) {
-			row := obj(v)
-			if row["templateType"] != "default" {
-				continue
-			}
-			actual := stringField(row, "name")
-			match := physicalProfileName.FindStringSubmatch(actual)
-			if actual != name && (len(match) == 0 || match[1] != name) {
-				continue
-			}
-			set, i, err := nativeMember(row)
-			if err != nil {
-				return "", false, err
-			}
-			if set != nil {
-				if i != 0 {
-					continue
-				}
-				actual = set.name
-			}
-			if actual != name {
-				continue
-			}
-			candidate := stringField(row, "templateId")
-			if id != "" && candidate != id {
-				return "", false, errors.New("sandbox: template name matches multiple templates")
-			}
-			id, managed = candidate, set != nil
-		}
-		token := stringField(r.Body, "nextToken")
-		if token == "" {
-			break
-		}
-		if seen[token] {
-			return "", false, &ContractError{Action: page.action, Field: "nextToken"}
-		}
-		seen[token] = true
-		page.query.Set("nextToken", token)
-	}
-	if err := validateTemplateID(id); err != nil {
-		return "", false, fmt.Errorf("sandbox: no unique ordinary template for this name: %w", err)
-	}
-	return id, managed, nil
-}
-
-func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wireResponse, error) {
-	team := p.path["teamId"]
-	id, name := stringField(p.body, "templateId"), stringField(p.body, "templateName")
-	explicit := p.profileCPU != nil || p.profileMemory != nil
-	if err := validateSelector(p.profileCPU, p.profileMemory); err != nil {
-		return wireResponse{}, err
-	}
-	if c.keyTeam != "" && c.keyTeam != team {
-		return wireResponse{}, errors.New("sandbox: Team must match the configured credential")
-	}
-	if p.body["snapshotName"] != nil || p.body["snapshotId"] != nil {
-		if explicit {
-			return wireResponse{}, &UnsupportedError{p.action, "snapshot recovery does not accept CPU or MemorySize"}
-		}
-		return p.physical(ctx, c)
-	}
-	if name == "" && !explicit && id == "base" {
-		return p.physical(ctx, c)
-	}
-	if name != "" {
-		var managed bool
-		var err error
-		id, managed, err = c.lookupNativeName(ctx, team, name)
-		if err != nil {
-			return wireResponse{}, err
-		}
-		p.body = maps.Clone(p.body)
-		delete(p.body, "templateName")
-		p.body["templateId"] = id
-		if !managed && !explicit {
-			return p.physical(ctx, c)
-		}
-	}
-	if err := validateTemplateID(id); err != nil {
-		return wireResponse{}, err
-	}
-	read := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": id}}
-	detail, err := read.profileRead(ctx, c)
-	if err != nil {
-		var api *APIError
-		hasAPIError := errors.As(err, &api)
-		unknownTemplate := hasAPIError && api.StatusCode == 404 && api.Code == "TemplateNotFound"
-		keyFallback := c.apiKey != "" && (errors.Is(err, errRAMCredential) || hasAPIError && (api.StatusCode == 401 || api.StatusCode == 403))
-		if !explicit && name == "" && (unknownTemplate || keyFallback) {
-			return p.physical(ctx, c)
-		}
-		return wireResponse{}, err
-	}
-	set, err := c.nativeTemplateSet(ctx, team, obj(detail.Body["template"]))
-	if err != nil {
-		return wireResponse{}, err
-	}
-	p.body = maps.Clone(p.body)
-	delete(p.body, "templateName")
-	p.body["templateId"] = id
-	if set == nil {
-		if obj(detail.Body["template"])["templateType"] != "default" {
-			return wireResponse{}, &UnsupportedError{p.action, "launch requires an ordinary template"}
-		}
-		if explicit {
-			if physicalProfileName.MatchString(stringField(obj(detail.Body["template"]), "name")) {
-				return wireResponse{}, &UnsupportedError{p.action, "membership of this unmarked template cannot be verified"}
-			}
-			runtime := obj(obj(detail.Body["template"])["runtimeConfig"])
-			cpu, cok := wholeProfileCPU(runtime["cpu"])
-			mem, mok := numberAsInt(runtime["memorySize"])
-			if p.profileCPU != nil && (!cok || *p.profileCPU != float32(cpu)) || p.profileMemory != nil && (!mok || *p.profileMemory != int32(mem)) {
-				return wireResponse{}, fmt.Errorf("sandbox: requested size does not match the fixed template; available (vCPU/MB): %d/%d", cpu, mem)
-			}
-		}
-		return p.physical(ctx, c)
-	}
-	for _, m := range set.members {
-		if m.unavailable || m.Status == nil || m.Status.State != "ready" {
-			return wireResponse{}, fmt.Errorf("sandbox: template size %s is missing or not ready", m.TemplateSize)
-		}
-	}
-	chosen, err := selectTemplateProfile(set.members, p.profileCPU, p.profileMemory)
-	if err != nil {
-		return wireResponse{}, err
-	}
-	p.body["templateId"] = chosen.TemplateID
-	meta := maps.Clone(obj(p.body["metadata"]))
-	for k := range meta {
-		if isProfileMetadata(k) {
-			return wireResponse{}, errors.New("sandbox: reserved template profile metadata key")
-		}
-	}
-	if meta == nil {
-		meta = map[string]any{}
-	}
-	meta[profileDefaultMeta], meta[profilePhysicalMeta], meta[profileNameMeta] = set.members[0].TemplateID, chosen.TemplateID, set.name
-	p.body["metadata"] = meta
-	submitted := false
-	p.beforeSandboxSend = func() error { submitted = true; return nil }
-	r, err := p.physical(ctx, c)
-	if err != nil {
-		if !submitted || definiteProfileRejection(err) {
-			return r, err
-		}
-		var malformed *ContractError
-		if errors.As(err, &malformed) && malformed.SandboxID != "" {
-			return r, err
-		}
-		return r, &TemplateOperationIncomplete{Cause: err, TemplateID: chosen.TemplateID}
-	}
-	row := obj(r.Body["sandbox"])
-	physical := set.rowFor(chosen.TemplateID)
-	if raw := stringField(row, "templateId"); raw != chosen.TemplateID && raw != stringField(physical, "name") {
-		return r, &TemplateOperationIncomplete{Cause: errors.New("sandbox response reports a different template"), SandboxID: stringField(row, "sandboxId"), TemplateID: chosen.TemplateID}
-	}
-	set.projectSource(row)
-	row["templateId"], row["templateName"] = set.members[0].TemplateID, set.name
-	return r, nil
-}
-
-func (s *nativeTemplateSet) rowFor(id string) map[string]any {
-	for i, m := range s.members {
-		if m.TemplateID == id {
-			return s.rows[i]
-		}
-	}
-	return nil
-}
-
-func completeNativeMetadata(row map[string]any) bool {
-	meta := obj(row["metadata"])
-	return stringField(meta, profilePhysicalMeta) != "" && stringField(meta, profileDefaultMeta) != "" && logicalName.MatchString(stringField(meta, profileNameMeta))
-}
-
-// The metadata supplied to the E2B creation API can also be written by other
-// clients. Verify it against the identified physical cloud template and its set.
-func (s *nativeTemplateSet) projectSource(row map[string]any) bool {
-	meta := obj(row["metadata"])
-	physical := stringField(meta, profilePhysicalMeta)
-	if physical == "" || s.members[0].TemplateID == "" || stringField(meta, profileDefaultMeta) != s.members[0].TemplateID || stringField(meta, profileNameMeta) != s.name {
-		return false
-	}
-	member := s.rowFor(physical)
-	if member == nil {
-		return false
-	}
-	raw := stringField(row, "templateId")
-	if raw != physical && raw != stringField(member, "name") {
-		return false
-	}
-	for _, key := range []string{profileDefaultMeta, profilePhysicalMeta, profileNameMeta} {
-		delete(meta, key)
-	}
-	row["templateId"], row["templateName"] = s.members[0].TemplateID, s.name
-	return true
-}
-
-func (c *Client) verifyNativeSource(ctx context.Context, team string, row map[string]any, cache map[string]*nativeTemplateSet) bool {
-	meta := obj(row["metadata"])
-	physical := stringField(meta, profilePhysicalMeta)
-	if !completeNativeMetadata(row) {
-		return false
-	}
-	set, cached := cache[physical]
-	if !cached {
-		read := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": physical}}
-		detail, err := read.profileRead(ctx, c)
-		if err == nil {
-			set, err = c.nativeTemplateSet(ctx, team, obj(detail.Body["template"]))
-		}
-		if err != nil {
-			set = nil
-		}
-		cache[physical] = set
-		if set != nil {
-			for _, m := range set.members {
-				if m.TemplateID != "" {
-					cache[m.TemplateID] = set
-				}
-			}
-		}
-	}
-	return set != nil && set.projectSource(row)
-}
-
-func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (wireResponse, error) {
-	requested := p.query.Get("templateId")
-	if requested == "" {
-		r, err := p.profileRead(ctx, c)
-		if err != nil {
-			return r, err
-		}
-		cache := map[string]*nativeTemplateSet{}
-		for _, v := range r.Body["sandboxes"].([]any) {
-			c.verifyNativeSource(ctx, p.path["teamId"], obj(v), cache)
-		}
-		return r, nil
-	}
-	q := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": p.path["teamId"], "templateId": requested}}
-	detail, err := q.profileRead(ctx, c)
-	if err != nil {
-		return wireResponse{}, err
-	}
-	set, err := c.nativeTemplateSet(ctx, p.path["teamId"], obj(detail.Body["template"]))
-	if err != nil {
-		return wireResponse{}, err
-	}
-	if set == nil || set.members[0].TemplateID == "" {
-		return wireResponse{}, &UnsupportedError{p.action, "the service cannot reliably filter by this template ID"}
-	}
-	p.query = maps.Clone(p.query)
-	p.query.Del("templateId")
-	r, err := p.profileRead(ctx, c)
-	if err != nil {
-		return r, err
-	}
-	rows := r.Body["sandboxes"].([]any)
-	matched := make([]any, 0, len(rows))
-	for _, raw := range rows {
-		row := obj(raw)
-		physical := stringField(row, "templateId")
-		if set.projectSource(row) {
-			matched = append(matched, row)
-			continue
-		}
-		for i, m := range set.members {
-			if physical == "" || (m.TemplateID != "" && physical == m.TemplateID) || (set.rows[i] != nil && stringField(set.rows[i], "name") == physical) {
-				return r, &UnsupportedError{p.action, "cannot verify the origin of an instance for this template filter"}
-			}
-		}
-	}
-	r.Body["sandboxes"] = matched
-	return r, nil
 }

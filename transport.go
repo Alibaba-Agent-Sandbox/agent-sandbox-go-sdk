@@ -30,7 +30,10 @@ func (c *Client) pop(ctx context.Context, action, version, method, path string, 
 	if err != nil {
 		return wireResponse{}, err
 	}
+	// The default credentials chain updates its selected provider on first use.
+	c.credentialMu.Lock()
 	cm, err := c.credential.GetCredential()
+	c.credentialMu.Unlock()
 	if err != nil {
 		return wireResponse{}, fmt.Errorf("%w: %w", errRAMCredential, err)
 	}

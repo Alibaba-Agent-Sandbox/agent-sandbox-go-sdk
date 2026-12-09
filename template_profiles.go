@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,15 +25,18 @@ type TemplateSize struct {
 // TemplateProfile is the cloud state of one size of a managed template.
 type TemplateProfile struct {
 	TemplateSize
-	unavailable    bool
+	CloudName      string                    `json:"cloud_name,omitempty"`
 	TemplateID     string                    `json:"template_id"`
 	Status         *PublicTemplateStatusInfo `json:"status,omitempty"`
 	OperationState string                    `json:"operation_state,omitempty"`
 	Error          *TemplateProfileError     `json:"error,omitempty"`
+	CleanupState   string                    `json:"cleanup_state,omitempty"`
+	CleanupError   *TemplateProfileError     `json:"cleanup_error,omitempty"`
 }
 
 // TemplateProfileError contains the fields returned for a failed physical operation.
 type TemplateProfileError struct {
+	Message   string  `json:"message,omitempty"`
 	Code      *string `json:"code,omitempty"`
 	RequestID *string `json:"request_id,omitempty"`
 }
@@ -211,66 +213,4 @@ func selectTemplateProfile(profiles []TemplateProfile, cpu *float32, memory *int
 		return TemplateProfile{}, fmt.Errorf("sandbox: no matching template size for %s; available (vCPU/MB): %s", strings.Join(request, ", "), strings.Join(available, ", "))
 	}
 	return selected, nil
-}
-
-// ResolveTemplateIDRequest selects a physical template by its vCPUs, memory, or both.
-type ResolveTemplateIDRequest struct {
-	TeamID     string
-	TemplateID string
-	CPU        *float32
-	MemorySize *int32
-}
-
-// ResolveID returns the physical template ID for the selected size.
-func (s TemplateService) ResolveID(ctx context.Context, req ResolveTemplateIDRequest) (string, error) {
-	profile, _, err := s.resolveSize(ctx, req, false)
-	return profile.TemplateID, err
-}
-
-func (s TemplateService) resolveSize(ctx context.Context, req ResolveTemplateIDRequest, forLaunch bool) (TemplateProfile, string, error) {
-	if err := validateSelector(req.CPU, req.MemorySize); err != nil {
-		return TemplateProfile{}, "", err
-	}
-	r, err := s.GetInfo(ctx, GetTemplateRequest{TeamID: req.TeamID, TemplateID: req.TemplateID})
-	if err != nil {
-		return TemplateProfile{}, "", err
-	}
-	t := r.Template
-	if t.TemplateType == nil || *t.TemplateType != "default" {
-		return TemplateProfile{}, "", errors.New("sandbox: size selection requires an ordinary template")
-	}
-	if t.Management != nil && t.Management.State != "active" && (forLaunch || t.Management.State != "updating") {
-		return TemplateProfile{}, "", fmt.Errorf("sandbox: template is %s", t.Management.State)
-	}
-	if len(t.Profiles) == 0 && t.Name != nil {
-		if err := s.c.guardUncertainProfile(ctx, req.TeamID, t.TemplateID, *t.Name); err != nil {
-			return TemplateProfile{}, "", err
-		}
-	}
-	profiles := t.Profiles
-	if len(profiles) == 0 {
-		if req.CPU == nil && req.MemorySize == nil {
-			return TemplateProfile{TemplateID: t.TemplateID}, t.TemplateID, nil
-		}
-		rt := t.RuntimeConfig
-		if rt == nil || req.CPU != nil && rt.CPU == nil || req.MemorySize != nil && rt.MemorySize == nil {
-			return TemplateProfile{}, "", errors.New("sandbox: template details did not return the requested size fields")
-		}
-		profiles = []TemplateProfile{{TemplateID: t.TemplateID, TemplateSize: TemplateSize{pointerValue(rt.CPU), pointerValue(rt.MemorySize)}}}
-	} else if forLaunch {
-		for _, p := range profiles {
-			if p.Status == nil || p.Status.State != "ready" || p.OperationState != "done" {
-				state := "unknown"
-				if p.Status != nil {
-					state = p.Status.State
-				}
-				return TemplateProfile{}, "", fmt.Errorf("sandbox: template size %s cannot start (build %s, operation %s)", p.TemplateSize, state, p.OperationState)
-			}
-		}
-	}
-	p, err := selectTemplateProfile(profiles, req.CPU, req.MemorySize)
-	if err == nil && p.unavailable {
-		return TemplateProfile{}, "", errors.New("sandbox: the selected physical template is no longer visible")
-	}
-	return p, t.TemplateID, err
 }

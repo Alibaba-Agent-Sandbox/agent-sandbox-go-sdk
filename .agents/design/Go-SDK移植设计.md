@@ -74,19 +74,9 @@ E2B 上游仓库的基础 SDK 为 Python 与 TypeScript。阿里云函数计算�
 | 通用 4 项 | 获取业务端口域名、健康查询、上传和下载 URL。受保护 URL 单独使用可能被拒，要单独验证签名、实例访问令牌及上传数据。 |
 | 辅助能力 21 项 | Python 的 9 个句柄/流操作、分页器和 11 个本地方法是覆盖基线。Go 用类型、方法或标准库 io/os/encoding/base64 实现等价业务效果；close/aclose 等语言差异不重复计数。 |
 
-## Preview 多规格模板
+## Preview 多规格模板（已实现）
 
-创建普通模板时，`RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize` 决定默认档；再并入 2/4096、4/8192、8/16384 与可选规格文件中的组合。每档在创建时附上同一批次的标签及规格清单。普通客户端直接读取 Team 的 Sandbox 模板，不用配置数据表。
-
-| Go 调用 | 处理方式 |
-| --- | --- |
-| `Template.Create/List/GetInfo/Update/Delete` | 每档有自己的真实模板 ID。名称和批次都经云端核对。列表显示默认档一项；详情显示各档。更新逐档提交，删除最后处理默认档。明确被拒、写入结果未知、首次构建失败分别报告。 |
-| `Template.ResolveID`、`Sandbox.Create` | 省略 CPU 和内存选默认档，填写一项须唯一匹配，填写两项须同时匹配。启动只向所选物理 ID 提交一次，返回默认模板 ID 和一台实例的 ID。 |
-| `Sandbox.GetInfo/Connect/List` | 核实实例来源后显示默认模板 ID。重连使用原实例 ID。带模板筛选的每次列表调用只读取一个原生实例页，空页也可带下一页游标。 |
-| 快照 | 创建快照使用源实例 ID，读取和删除使用快照 ID。 |
-| 错误与重试 | 模板详情、模板和实例分页的暂时性读取错误最多尝试三次。对未确认结果的写入不重发。普通路径可查询仍可读的物理 ID；已删 ID 没有可供回查的操作历史。 |
-
-Go 的 `TemplateProfileStore` 仅用于显式配置旧版操作记录的程序。两种语言的方法清单、输入输出、成功与失败分支在同一份设计中维护。[逐方法流程图](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/main/.agents/design/多规格模板与批量操作设计.md)
+多规格影响七个 Go 方法。Template 涉及 `Create`、`List`、`GetInfo`、`Update`、`Delete`，Sandbox 涉及 `Create`、`List`。`Sandbox.Create` 在内部选档，并向所选云模板 ID 请求创建一台实例。需要各档的 ID 时，从 `Template.GetInfo` 的结果读取。两种语言共用一份规格、权限和逐方法流程设计。[Python 和 Go 多规格模板方案](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/main/.agents/design/多规格模板与批量操作设计.md)
 
 ## 验收与风险
 

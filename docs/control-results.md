@@ -162,29 +162,19 @@
 
 ## Template.Create
 
-Go 客户端在杭州创建了默认 2 核、4096 MB 的模板。`teamID`、`name`、`image`、`token` 和 `marker` 为本次调用的实际值，示例已脱敏。
+以下为杭州同一模板的七次 SDK 调用。示例用 `<T1>`、`<T2>`、`<T3>` 代替模板 ID，`<S1>` 代替实例 ID。创建时指定 2 核、4096 MB，生成三档。各方法的完整输入和返回类型见[方法手册](control.md)。
 
-```go
-result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
-    TeamID: teamID, Name: name, ClientToken: sandbox.Ptr(token),
-    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{
-        CPU: sandbox.Ptr(float32(2)), MemorySize: sandbox.Ptr(int32(4096)),
-    }),
-    BuildConfig: sandbox.TemplateBuildConfig{Image: image, OSType: sandbox.Ptr("linux-amd64")},
-    ResourceTags: []sandbox.CreateTemplateResourceTagsItem{{
-        TagKey: sandbox.Ptr("sdk-multisize-test"), TagValue: sandbox.Ptr(marker),
-    }},
-})
-```
+| Go 调用和输入 | 实际返回字段 |
+| --- | --- |
+| `client.Template.Create(ctx, req)`，`req.RuntimeConfig` 中 CPU 为 2、MemorySize 为 4096 | `result.Template.TemplateID` 为 `"<T1>"`。按 `CPU, MemorySize, TemplateID` 读取 `result.Template.Profiles`，依次为 `2, 4096, "<T1>"`、`4, 8192, "<T2>"`、`8, 16384, "<T3>"` |
+| `client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: id})`，`id` 为 `<T2>` | `result.Template.TemplateID` 为 `"<T1>"`，各档的 `Status.State` 均为 `"ready"` |
+| `client.Template.List(ctx, req)`，按本次创建时设置的资源标签筛选 | `len(page.Templates)` 为 `1`，`page.Templates[0].TemplateID` 为 `"<T1>"` |
+| `client.Sandbox.Create(ctx, req)`，`TemplateName` 为创建时的公开名称，CPU 为 4、MemorySize 为 8192 | `sb.SandboxID` 为 `"<S1>"`，`*sb.Result.Sandbox.TemplateID` 为 `"<T1>"`。运行 `printf ready` 得到 `Stdout == "ready"`、`ExitCode == 0` |
+| `client.Sandbox.List(ctx, req)`，`TemplateID` 为 `<T2>`，`State` 为 `[]string{"running"}` | 匹配项的 `SandboxID`、`TemplateID`、`State` 分别指向 `"<S1>"`、`"<T1>"`、`"running"` |
+| `client.Template.Update(ctx, req)`，以 `<T2>` 为模板 ID，将 `AllowInternetAccess` 设为 `false` | `result.Template.TemplateID` 为 `"<T1>"`，`*result.Code` 为 `"200"`。按三个原 ID 读取的出网设置均为 `false` |
+| `client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: id})`，`id` 为 `<T1>` | `*result.Code` 为 `"200"`，返回请求 ID。按三个原 ID 分别查询均返回 404 |
 
-返回 `*sandbox.TemplateCreateResult`。下列两行分别显示本次创建的 `result.Template.TemplateID`（已脱敏），以及复用同一请求后，两次返回的 `Template.TemplateID` 是否相同。
-
-```text
-<default-id>
-true
-```
-
-按这个 ID 查询全部规格和启动实例的示例见[多规格模板](template-profiles.md)。
+[创建模板与启动实例的完整示例](template-profiles.md#创建模板)
 
 ## Template.List
 
@@ -284,6 +274,8 @@ true
 
 ## Template.Update
 
+以下示例修改固定模板的内存。更新多规格模板时省略 `RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize`。
+
 入参
 
 ```json
@@ -320,23 +312,6 @@ true
   "requestId": "<redacted>"
 }
 ```
-
-## 多规格模板的 ID 和操作结果
-
-`id4` 是 4 核档的物理 ID，表中 ID 已脱敏。
-
-| 调用 | 本次返回 |
-| --- | --- |
-| `client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDRequest{TeamID: teamID, TemplateID: id4})` | `"<default-id>"`，类型为 `string` |
-| `client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDRequest{TeamID: teamID, TemplateID: id4, CPU: sandbox.Ptr(float32(4)), MemorySize: sandbox.Ptr(int32(8192))})` | `"<physical-4c-id>"`，即传入的 `id4` |
-
-原来显式配置了 `TemplateProfileStore` 的应用，还可以读取并操作之前的创建或删除任务。
-
-| 调用 | 返回 |
-| --- | --- |
-| `createOp, err := client.Template.GetOperation(ctx, sandbox.GetTemplateOperationRequest{TeamID: teamID, OperationID: createOperationID})` | `createOp.State == "creating"`，`createOp.Members[0].OperationState == "done"`，`createOp.Members[0].TemplateID == "<default-id>"` |
-| `deleteOp.Resume(ctx)` | 实际结果类型为 `*sandbox.OperationSuccessResult`，`*result.Code == "200"`，`*result.Message == "success"` |
-| `createOp.Cancel(ctx)` | 已创建的默认档被删除。返回 `*sandbox.OperationSuccessResult`，`*result.Code == "200"`，`*result.Message == "success"` |
 
 ## Team.Create
 

@@ -10,7 +10,6 @@
 | `CreateAPIKeyIfMissing` | `bool` | 默认 `false`。显式启用后，若目标 Team 缺少有效 Key，客户端可创建一把长期 Key。需要该 Team 的建 Key 权限。 |
 | `SandboxEndpoint` | `string` | 使用自定义控制地址时填写对应的 Sandbox 网关。标准地域地址可自动确定网关。 |
 | `RequestTimeout` | `*time.Duration` | 控制请求的网络超时。默认传输建连期限为 5 秒，等待响应头及每次读取为 10 秒。指向 0 时关闭 SDK 的这些期限。 |
-| `TemplateProfileStore` | `TemplateProfileStore` | 仅供已经使用该配置的应用管理原有模板，新建多规格模板可省略。 |
 | `HTTPClient` | `*http.Client` | 可指定 HTTP 传输、代理及 CA 等。自定义 Transport 决定其建连和响应头期限。调用方传入的 Context 可限定整次调用。 |
 
 ## Team API Key
