@@ -123,7 +123,7 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
-| `TemplateID` | `*string` | 非必填 | 固定模板的真实 ID，或多规格模板任一仍可读取的成员 ID |
+| `TemplateID` | `*string` | 非必填 | 固定模板的 ID，或多规格模板其中任一档的 ID |
 | `MaxResults` | `*int` | 非必填 | 服务默认 `20`，范围 1 至 100 |
 | `State` | `[]string` | 非必填 | 省略时返回可见状态。可选 `running`、`paused`、`snapshotting`、`snapshot_failed`、`terminated` |
 
@@ -515,12 +515,12 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 })
 ```
 
-固定模板返回自己的详情。传入多规格模板任一仍可读的成员 ID 可查询默认档详情和各档状态。
+单规格模板返回自己的详情。多规格可传其中任一档的 ID，查询默认档详情和各档状态。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 固定模板或 Layer 的真实 ID，需 sandbox:GetTemplate。多规格可传任一成员 ID，还需 sandbox:ListTemplates |
+| `TemplateID` | `string` | 必填 | 固定模板或 Layer 的真实 ID，需 sandbox:GetTemplate。多规格可传其中任一档的 ID，还需 sandbox:ListTemplates |
 
 返回 `*sandbox.TemplateGetResult`。
 
@@ -601,7 +601,7 @@ result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。多规格可传任一成员 ID，还需 sandbox:ListTemplates |
+| `TemplateID` | `string` | 必填 | 普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。多规格可传其中任一档的 ID，还需 sandbox:ListTemplates |
 | `RuntimeConfig` | `Optional[TemplateRuntimeUpdateConfig]` | 非必填 | 只设置本次修改的字段。传空 AllowedVPCs 列表可清除入站 VPC 列表，不能传 null |
 | `RuntimeConfig.CPU` | `Optional[float32]` | 非必填 | vCPU 核数，至少 1 核，须为整核 |
 | `RuntimeConfig.MemorySize` | `Optional[int32]` | 非必填 | 内存容量，1 至 2,147,483,647 MB，实际可用规格取决于地域和模板 |
@@ -655,12 +655,12 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
 })
 ```
 
-多规格模板会按真实 ID 删除可核实的档，默认档最后删除。部分失败返回 *sandbox.TemplateOperationIncomplete。
+单规格只删除传入的 ID。多规格删除同一次创建的各档，默认档最后删。ID 不存在或无权读取时返回查询错误。部分删除失败时通过 *sandbox.TemplateOperationIncomplete 的 Members 查看逐档结果。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:DeleteTemplate。多规格可传任一成员 ID，还需 sandbox:ListTemplates |
+| `TemplateID` | `string` | 必填 | 要删除的模板 ID。多规格可传其中任一档的 ID。需要 sandbox:GetTemplate 和 sandbox:DeleteTemplate，多规格还需 sandbox:ListTemplates |
 
 返回 `*sandbox.OperationSuccessResult`。
 

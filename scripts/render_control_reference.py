@@ -39,9 +39,9 @@ NOTES = {
         "AllocateSandboxL4Endpoint": "需要已开通入站 VPC 的团队和已设置入站网络的实例。",
         "CreateTemplate": "在 RuntimeConfig 同时指定 CPU 和 MemorySize 会创建多规格模板。result.Template.TemplateID 是默认档 ID。最多可添加 18 个自定义标签。",
         "ListTemplates": "列表读到默认档时显示该多规格模板一次。MaxResults 按返回的模板数计，ResourceTags 筛选各档共有的标签。",
-        "GetTemplate": "固定模板返回自己的详情。传入多规格模板任一仍可读的成员 ID 可查询默认档详情和各档状态。",
+        "GetTemplate": "单规格模板返回自己的详情。多规格可传其中任一档的 ID，查询默认档详情和各档状态。",
         "UpdateTemplate": "多规格模板会更新所有档的共同配置。保留各档的 CPU 和 MemorySize；单规格模板可照常修改规格。",
-        "DeleteTemplate": "多规格模板会按真实 ID 删除可核实的档，默认档最后删除。部分失败返回 *sandbox.TemplateOperationIncomplete。",
+        "DeleteTemplate": "单规格只删除传入的 ID。多规格删除同一次创建的各档，默认档最后删。ID 不存在或无权读取时返回查询错误。部分删除失败时通过 *sandbox.TemplateOperationIncomplete 的 Members 查看逐档结果。",
         "ListSandboxes": "TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例。每次筛选一页实例，空页也可有 NextToken。疑似匹配的实例来源无法核实时返回错误。",
         "ConnectSandbox": "按 SandboxID 连接原实例。返回实例服务给出的模板标识。",
         "GetSandbox": "TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的实际规格。",
@@ -197,12 +197,12 @@ def render(root, models, ops, mode, schemas, go_name):
     if mode == "preview":
         params["CreateTemplate"].pop("clientToken", None)
         params["CreateTemplate"]["teamId"] = "所属 Team ID。固定模板需 sandbox:CreateTemplate。多规格创建还需 sandbox:ListTemplates，部分失败后的清理需 sandbox:DeleteTemplate。"
-        params["GetTemplate"]["templateId"] = "固定模板或 Layer 的真实 ID，需 sandbox:GetTemplate。多规格可传任一成员 ID，还需 sandbox:ListTemplates。"
-        params["UpdateTemplate"]["templateId"] = "普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。多规格可传任一成员 ID，还需 sandbox:ListTemplates。"
-        params["DeleteTemplate"]["templateId"] = "模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:DeleteTemplate。多规格可传任一成员 ID，还需 sandbox:ListTemplates。"
+        params["GetTemplate"]["templateId"] = "固定模板或 Layer 的真实 ID，需 sandbox:GetTemplate。多规格可传其中任一档的 ID，还需 sandbox:ListTemplates。"
+        params["UpdateTemplate"]["templateId"] = "普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。多规格可传其中任一档的 ID，还需 sandbox:ListTemplates。"
+        params["DeleteTemplate"]["templateId"] = "要删除的模板 ID。多规格可传其中任一档的 ID。需要 sandbox:GetTemplate 和 sandbox:DeleteTemplate，多规格还需 sandbox:ListTemplates。"
         params["CreateSandbox"]["templateId"] = "模板 ID。选择规格需 sandbox:GetTemplate，多规格还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名。"
         params["CreateSandbox"]["templateName"] = "当前 Team 内唯一的普通模板名，需 sandbox:ListTemplates。列表缺少所选规格的字段时还需 sandbox:GetTemplate。"
-        params["ListSandboxes"]["templateId"] = "固定模板的真实 ID，或多规格模板任一仍可读取的成员 ID"
+        params["ListSandboxes"]["templateId"] = "固定模板的 ID，或多规格模板其中任一档的 ID"
         params["ListSandboxes"]["state"] = params["ListSandboxes"]["state"].replace("SnapshotFailed","snapshot_failed")
     order = sorted(ops, key=lambda x: (ORDER.index(x[1]), METHODS.index(x[2])))
     lines = [
