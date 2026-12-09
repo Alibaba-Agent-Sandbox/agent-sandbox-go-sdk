@@ -12,6 +12,10 @@ import pathlib
 import sys
 import urllib.request
 
+# Use the same preview operation selection for the exported API and its native adapter.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'scripts'))
+from generate_controls import ops as public_operations
+
 REVISION = 'e88cedb8aef49f66cf444c38732d7c4c494ef46b'
 HASHES = {
     '_native_schema.py': '65f43a1704cfb57777767543a182bcc7f536663377bcfe2b1e4cf08e72f89f27',
@@ -83,10 +87,11 @@ def flatten(shape):
 
 used = {}
 ops = {}
+exposed = {action for action, *_ in public_operations()}
 for public_action, spec in public_ops.items():
     action = {'GetTeamQuota': 'DescribeQuota', 'UpdateTeamQuota': 'UpdateQuota',
               'DeleteTeamQuota': 'DeleteQuota'}.get(public_action, public_action)
-    if action not in native_ops:
+    if public_action not in exposed or action not in native_ops:
         continue
     current = native_ops[action]
     op = {'action': action, 'method': current['method'], 'path': current['path'],
@@ -98,7 +103,7 @@ for public_action, spec in public_ops.items():
         if field in envelope:
             op[field] = True
     if 'items' in spec:
-        op['items'] = {'api_keys': 'apiKeys', 'template_caches': 'templateCaches', 'warm_pools': 'warmPools'}.get(spec['items'], spec['items'])
+        op['items'] = {'api_keys': 'apiKeys'}.get(spec['items'], spec['items'])
     if action not in extra_ops:
         op['response'] = flatten(next(iter(spec['responses'].values()))[1])
     ops[public_action] = op
@@ -108,7 +113,7 @@ while any(s is None for s in used.values()):
         if used[key] is None:
             used[key] = flatten(public_defs[key])
 
-assert len(ops) == 38
+assert len(ops) == 29
 out = pathlib.Path(__file__).with_name('contract.json')
 with out.open('w') as file:
     # Keep each operation or model on one line for a readable generated diff.
@@ -124,38 +129,32 @@ with out.open('w') as file:
 # Validate the real service message before applying the public projection. An
 # omitted native field stays omitted; fields declared with a different type
 # cannot turn into a plausible public value.
-input_names = set(input_overrides)
-observations = ('ready', 'preparing', 'releasing', 'capacityObservedTime', 'currentError')
-pool = native_defs['PublicWarmPool']
-pool_props = pool['properties']
-public_pool = {**pool, 'properties': {**pool_props, **{
-    k: {'anyOf': [pool_props[k], {'type': 'null'}]} for k in observations
-}}}
+defs = {}
 
 
-def references(value, direction):
+def references(value, is_input=False):
     if isinstance(value, list):
-        return [references(v, direction) for v in value]
+        return [references(v, is_input) for v in value]
     if not isinstance(value, dict):
         return value
     if '$ref' in value:
         original = value['$ref'].split('/')[-1]
-        prefix = 'input_' if direction == 'input' and original in input_names else ''
-        if direction == 'output' and original == 'PublicWarmPool':
-            prefix = 'output_'
-        return {'$ref': '#/$defs/' + prefix + original}
-    return {k: references(v, direction) for k, v in value.items()}
+        override = is_input and original in input_overrides
+        name = 'input_' + original if override else original
+        if name not in defs:
+            defs[name] = {}
+            source = input_overrides[original] if override else native_defs[original]
+            defs[name] = references(source, override)
+        return {'$ref': '#/$defs/' + name}
+    return {k: references(v, is_input) for k, v in value.items()}
 
 
-defs = {k: references(v, '') for k, v in native_defs.items()}
-defs.update({'input_' + k: references(v, 'input') for k, v in input_overrides.items()})
-defs['output_PublicWarmPool'] = references(public_pool, 'output')
-for public, op in ops.items():
+for op in ops.values():
     wire = native_ops[op['action']]
     if wire['body'] is not None:
-        defs['body_' + op['action']] = references(wire['body'], 'input')
+        defs['body_' + op['action']] = references(wire['body'], is_input=True)
     for status, (_, schema) in wire['responses'].items():
-        defs['res_' + op['action'] + '_' + str(status)] = references(schema, 'output')
+        defs['res_' + op['action'] + '_' + str(status)] = references(schema)
 
 wirefile = out.with_name('schemas.json')
 with wirefile.open('w') as file:
@@ -183,8 +182,9 @@ def canonical(value):
 
 results = json.loads(read_source('tests/fixtures/control_results.json'))
 routes = []
+native_actions = {op['action'] for op in ops.values()}
 for row in csv.DictReader(io.StringIO(read_source('tests/fixtures/control_routes.tsv').decode()), delimiter='\t'):
-    if row['service'] != 'native':
+    if row['service'] != 'native' or row['action'] not in native_actions:
         continue
     example = results[row['response']]
     parts = row['resource_method'].split('.')

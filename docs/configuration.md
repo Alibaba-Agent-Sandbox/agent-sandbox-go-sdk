@@ -75,20 +75,11 @@ client, err := sandbox.NewClient(sandbox.Config{
 | `Template.GetInfo` | `sandbox:GetTemplate` | `*` |
 | `Template.List` | `sandbox:ListTemplates` | `*` |
 | `Template.Update` | `sandbox:GetTemplate`, `sandbox:UpdateTemplate` | `*` |
-| `TemplateCache.Create` | `sandbox:CreateTemplateCache` | `*` |
-| `TemplateCache.Delete` | `sandbox:DeleteTemplateCache` | `*` |
-| `TemplateCache.GetInfo` | `sandbox:DescribeTemplateCache` | `*` |
-| `TemplateCache.List` | `sandbox:ListTemplateCache` | `*` |
 | `Volume.Create` | `sandbox:CreateVolume` | `*` |
 | `Volume.Delete` | `sandbox:DeleteVolume` | `*` |
 | `Volume.GetInfo` | `sandbox:GetVolume` | `*` |
 | `Volume.List` | `sandbox:ListVolumes` | `*` |
 | `Volume.Update` | `sandbox:UpdateVolume` | `*` |
-| `WarmPool.Create` | `sandbox:CreateWarmPool` | `*` |
-| `WarmPool.Delete` | `sandbox:DeleteWarmPool` | `*` |
-| `WarmPool.GetInfo` | `sandbox:DescribeWarmPool` | `*` |
-| `WarmPool.List` | `sandbox:ListWarmPools` | `*` |
-| `WarmPool.Update` | `sandbox:UpdateWarmPool` | `*` |
 
 将 ARN 中的地域和账号替换为实际值。需要多项操作时，逐项授权。[阿里云 Sandbox 操作授权定义](https://api.aliyun.com/product/Sandbox)
 

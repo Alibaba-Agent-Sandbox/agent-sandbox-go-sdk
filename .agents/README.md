@@ -10,3 +10,5 @@ The Go SDK maintainers own these records. Keep one Chinese or English design per
 - [Multi-size template decisions](notes/implemented/2026-12-08-template-profiles.md) and [Go verification](evidence/verify/2026-12-08-template-profiles.md).
 
 - [Multi-size templates using the Sandbox service](notes/implemented/2026-12-08-native-template-profiles.md) and [verification](evidence/verify/2026-12-08-native-template-profiles.md).
+
+- [Preview control resource scope](notes/implemented/2026-12-09-preview-control-scope.md) and [module verification](evidence/verify/2026-12-09-preview-control-scope.md).

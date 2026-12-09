@@ -221,8 +221,7 @@ type ResolveTemplateIDRequest struct {
 	MemorySize *int32
 }
 
-// ResolveID returns the physical template ID to use for the selected size (for
-// example when managing that size's warm pool). It does not start an instance.
+// ResolveID returns the physical template ID for the selected size.
 func (s TemplateService) ResolveID(ctx context.Context, req ResolveTemplateIDRequest) (string, error) {
 	profile, _, err := s.resolveSize(ctx, req, false)
 	return profile.TemplateID, err

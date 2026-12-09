@@ -45,7 +45,7 @@ func readPOPExamples(t *testing.T) []nativeExample {
 	if err := json.Unmarshal(previewRouteCases, &examples); err != nil {
 		t.Fatal(err)
 	}
-	if len(examples) != 38 {
+	if len(examples) != 29 {
 		t.Fatalf("have %d native operation cases", len(examples))
 	}
 	return examples

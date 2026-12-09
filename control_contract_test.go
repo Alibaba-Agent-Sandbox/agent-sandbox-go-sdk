@@ -37,7 +37,7 @@ func examplesByOperation(t *testing.T) []controlExample {
 	if err := json.Unmarshal(controlExamples, &examples); err != nil {
 		t.Fatal(err)
 	}
-	if len(examples) != len(controlRoutes) || len(examples) != 46 {
+	if len(examples) != len(controlRoutes) || len(examples) != 37 {
 		t.Fatalf("unexpected coverage: %d", len(examples))
 	}
 	visited := make(map[string]bool)
@@ -48,6 +48,14 @@ func examplesByOperation(t *testing.T) []controlExample {
 		visited[e.Action] = true
 	}
 	return examples
+}
+
+func TestPreviewResourceScope(t *testing.T) {
+	for _, name := range []string{"TemplateCache", "WarmPool"} {
+		if _, ok := reflect.TypeFor[Client]().FieldByName(name); ok {
+			t.Errorf("unexpected preview client resource %s", name)
+		}
+	}
 }
 
 func TestTargetControlMethods(t *testing.T) {
@@ -322,7 +330,7 @@ func TestMalformedCreateRetainsOnlyScopedID(t *testing.T) {
 }
 
 func TestMissingListAndEnvelopeIdentities(t *testing.T) {
-	for _, action := range []string{"GetTeam", "GetVolume", "DescribeApiKey", "DescribeTemplateCache", "DescribeWarmPool", "GetSnapshot"} {
+	for _, action := range []string{"GetTeam", "GetVolume", "DescribeApiKey", "GetSnapshot"} {
 		for _, example := range examplesByOperation(t) {
 			if example.Action != action {
 				continue
