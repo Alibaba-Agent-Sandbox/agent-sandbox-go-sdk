@@ -260,8 +260,8 @@ func previewTemplateRecord(row map[string]any, kind string) map[string]any {
 	return record
 }
 
-// The old list mixes generations. Ask for only the still-needed count on each
-// native page so a resumable token never skips a supported entry.
+// Filter one native page at a time. The caller follows its cursor and retries
+// a failed read without replaying earlier pages.
 func previewTemplatePage(ctx context.Context, send nativePOPCall, req previewPOPRequest, team string) (wireResponse, error) {
 	limit := 20
 	if req.query.Has("maxResults") {
@@ -271,52 +271,40 @@ func previewTemplatePage(ctx context.Context, send nativePOPCall, req previewPOP
 		}
 		limit = n
 	}
-	items := make([]any, 0, limit)
-	seen := map[string]bool{req.query.Get("nextToken"): true}
-	for {
-		remaining := limit - len(items)
-		req.query.Set("maxResults", strconv.Itoa(remaining))
-		r, err := req.send(ctx, send)
+	req.query.Set("maxResults", strconv.Itoa(limit))
+	r, err := req.send(ctx, send)
+	if err != nil {
+		return r, err
+	}
+	rows, ok := r.Body["templates"].([]any)
+	if !ok || len(rows) > limit {
+		return r, &ContractError{Action: req.op.Action, Field: "$.templates"}
+	}
+	items := make([]any, 0, len(rows))
+	for _, item := range rows {
+		row, ok := item.(map[string]any)
+		if !ok {
+			return r, &ContractError{Action: req.op.Action, Field: "$.templates[]"}
+		}
+		kind, err := previewTemplateIdentity(req.op.Action, row, team, "")
 		if err != nil {
 			return r, err
 		}
-		rows, ok := r.Body["templates"].([]any)
-		if !ok || len(rows) > remaining {
-			return r, &ContractError{Action: req.op.Action, Field: "$.templates"}
+		if kind != "" {
+			items = append(items, previewTemplateRecord(row, kind))
 		}
-		for _, item := range rows {
-			row, ok := item.(map[string]any)
-			if !ok {
-				return r, &ContractError{Action: req.op.Action, Field: "$.templates[]"}
-			}
-			kind, err := previewTemplateIdentity(req.op.Action, row, team, "")
-			if err != nil {
-				return r, err
-			}
-			if kind != "" {
-				items = append(items, previewTemplateRecord(row, kind))
-			}
-		}
-		next := ""
-		if v, ok := r.Body["nextToken"]; ok && v != nil {
-			next, ok = v.(string)
-			if !ok {
-				return r, &ContractError{Action: req.op.Action, Field: "$.nextToken"}
-			}
-		}
-		if next != "" && seen[next] {
+	}
+	out := previewReceipt(r.Body)
+	out["templates"], out["maxResults"] = items, limit
+	if raw := r.Body["nextToken"]; raw != nil {
+		next, ok := raw.(string)
+		if !ok {
 			return r, &ContractError{Action: req.op.Action, Field: "$.nextToken"}
 		}
-		if next == "" || len(items) == limit {
-			out := previewReceipt(r.Body)
-			out["templates"], out["maxResults"] = items, limit
-			if next != "" {
-				out["nextToken"] = next
-			}
-			r.Body = out
-			return r, nil
+		if next != "" {
+			out["nextToken"] = next
 		}
-		seen[next] = true
-		req.query.Set("nextToken", next)
 	}
+	r.Body = out
+	return r, nil
 }

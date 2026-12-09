@@ -51,6 +51,9 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 	c.keyState.Lock()
 	saved, owns := c.keyState.created[team]
 	c.keyState.Unlock()
+	if owns {
+		return c.describeTeamKey(ctx, team, saved.id)
+	}
 	pager, err := c.APIKey.Pages(ListAPIKeysRequest{TeamID: team, Status: Ptr("active"), MaxResults: Ptr(int32(100))})
 	if err != nil {
 		return "", err
@@ -84,7 +87,7 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 				return "", &TeamKeyError{"repeated key in Team listing"}
 			}
 			seen[id] = true
-			if active && (!owns || saved.id == id) {
+			if active {
 				if selected != "" {
 					return "", &TeamKeyError{"multiple active Team keys; configure APIKey and APIKeyTeamID"}
 				}
@@ -96,14 +99,7 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 		return "", &TeamKeyError{"incomplete Team key listing"}
 	}
 	if selected != "" {
-		r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: team, APIKeyID: selected})
-		if err != nil {
-			return "", err
-		}
-		return c.resolvedKey(r.APIKey, team, selected, false)
-	}
-	if owns {
-		return "", &TeamKeyError{"previously issued Team key is no longer active"}
+		return c.describeTeamKey(ctx, team, selected)
 	}
 	if !c.createKey {
 		return "", &TeamKeyError{"no active key; configure a Team key or explicitly enable creation"}
@@ -117,10 +113,26 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 	c.keyState.Unlock()
 	r, err := c.APIKey.Create(ctx, CreateAPIKeyRequest{TeamID: team, Name: Ptr("agent-sandbox-sdk-preview")})
 	if err != nil {
+		if unsignedCredentialFailure(err) {
+			// Only the caller that claimed this creation may release it. A
+			// credential failure occurs before the HTTP request is sent.
+			c.keyState.Lock()
+			delete(c.keyState.attempted, team)
+			c.keyState.Unlock()
+		}
 		return "", err
 	}
 	return c.resolvedKey(r.APIKey, team, "", true)
 }
+
+func (c *Client) describeTeamKey(ctx context.Context, team, id string) (string, error) {
+	r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: team, APIKeyID: id})
+	if err != nil {
+		return "", err
+	}
+	return c.resolvedKey(r.APIKey, team, id, false)
+}
+
 func (c *Client) resolvedKey(k APIKeyInfo, team, expected string, created bool) (string, error) {
 	ok, err := validTeamKey(k, team)
 	if err != nil {

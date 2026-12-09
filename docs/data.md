@@ -84,6 +84,8 @@ return err
 
 `path` 是实例里的路径。`Write` 和 `WriteEntry.Data` 接受文本 `string`、二进制 `[]byte`、已打开的 `io.Reader`。字符串按内容写入。上传本地文件时，通过 `os.Open` 打开文件，在上传完成后关闭它。Base64 数据先用 `base64.StdEncoding.DecodeString` 解码，再将返回的 `[]byte` 传给 `Write`。
 
+逐文件上传时，每个文本或字节切片请求各有 60 秒默认时限。使用 multipart 时，整批共用一个请求。含 `io.Reader` 的请求沿用流式上传，从调用方传入的 `ctx` 或 `HTTPClient.Timeout` 取得时限。显式设置的 `ctx` 截止时间适用于整次调用。
+
 ```go
 f, err := os.Open("report.pdf")
 if err != nil { return err }

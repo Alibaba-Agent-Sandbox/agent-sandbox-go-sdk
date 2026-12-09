@@ -17,8 +17,3 @@ type Config struct {
 	CreateAPIKeyIfMissing bool
 	SandboxEndpoint       string
 }
-
-// NewClient creates a preview client. No cloud resources are created during construction.
-func NewClient(config Config) (*Client, error) {
-	return newClient(config, false)
-}

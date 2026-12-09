@@ -1,8 +1,9 @@
-"""Build the preview wire projection from the pinned Apache-2.0 Python SDK.
+"""Build the preview wire projection from the Go public contract and pinned, Apache-2.0 wire fixtures.
 
-Run ``python3 internal/native/generate.py [python-sdk-checkout]`` in the module.
+Run ``python3 internal/native/generate.py [--check] [pinned-python-checkout]`` in the module.
 The Go SDK contains the compiled projection and never invokes Python at runtime.
 """
+import argparse
 import ast
 import csv
 import io
@@ -13,8 +14,9 @@ import sys
 import urllib.request
 
 # Use the same preview operation selection for the exported API and its native adapter.
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'scripts'))
-from generate_controls import ops as public_operations
+from generate_controls import SCHEMAS as public_defs, deref, ops as public_operations
 
 REVISION = 'e88cedb8aef49f66cf444c38732d7c4c494ef46b'
 HASHES = {
@@ -22,14 +24,27 @@ HASHES = {
     '_native_template_schema.py': 'a081e44e3931a8230a9d60ae6ca79166223558bf2a6aa5dd90661fc0e0da03e2',
     'control_routes.tsv': '2c2d5fddd06c27d02b2458c6ba25684872488696227b42eccdf68220c9a4972d',
     'control_results.json': '56d8f6650c6428386179fde3d233f080cc34d8b1b93d6e015074de4f37bb0518',
-    '_schema_data.py': 'ab1e0043fc05b13ce4172b7d0379791512b0a6262a198c0042f62190a0deed88',
 }
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('checkout', type=pathlib.Path, nargs='?', help='read the pinned wire fixtures locally')
+parser.add_argument('--check', action='store_true', help='compare outputs without writing files')
+args = parser.parse_args()
+
+
+def emit(path, value):
+    if args.check:
+        if not path.is_file() or path.read_bytes() != value.encode('utf-8'):
+            raise SystemExit(f'stale generated file: {path.name}')
+    else:
+        path.write_bytes(value.encode('utf-8'))
 
 
 def read_source(path):
     filename = path.rsplit('/', 1)[-1]
-    if len(sys.argv) > 1:
-        data = (pathlib.Path(sys.argv[1]) / path).read_bytes()
+    if args.checkout is not None:
+        data = (args.checkout / path).read_bytes()
     else:
         url = f'https://raw.githubusercontent.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/{REVISION}/{path}'
         with urllib.request.urlopen(url, timeout=30) as response:
@@ -52,12 +67,14 @@ native_ops, native_defs, input_overrides = read_tables('_native_schema.py')
 extra_ops, extra_defs, _ = read_tables('_native_template_schema.py')
 native_ops.update(extra_ops)
 native_defs.update(extra_defs)
-public_ops, public_schemas, _ = read_tables('_schema_data.py')
-public_defs = public_schemas['Target']
 
 
 def flatten(shape):
     """Public property names and nullability used for the legacy response projection."""
+    if shape.get('nullable'):
+        node = flatten({k: v for k, v in shape.items() if k != 'nullable'})
+        node['nullable'] = True
+        return node
     if '$ref' in shape:
         name = shape['$ref'].split('/')[-1]
         used.setdefault(name, None)
@@ -87,11 +104,10 @@ def flatten(shape):
 
 used = {}
 ops = {}
-exposed = {action for action, *_ in public_operations()}
-for public_action, spec in public_ops.items():
+for public_action, _, method, _, _, _, _, _, responses in public_operations():
     action = {'GetTeamQuota': 'DescribeQuota', 'UpdateTeamQuota': 'UpdateQuota',
               'DeleteTeamQuota': 'DeleteQuota'}.get(public_action, public_action)
-    if public_action not in exposed or action not in native_ops:
+    if action not in native_ops:
         continue
     current = native_ops[action]
     op = {'action': action, 'method': current['method'], 'path': current['path'],
@@ -102,10 +118,12 @@ for public_action, spec in public_ops.items():
     for field in ['success', 'httpStatusCode']:
         if field in envelope:
             op[field] = True
-    if 'items' in spec:
-        op['items'] = {'api_keys': 'apiKeys'}.get(spec['items'], spec['items'])
+    response = next(iter(responses.values()))
+    if method == 'List':
+        op['items'], = (key for key, field in deref(response)['properties'].items()
+                        if field.get('type') == 'array')
     if action not in extra_ops:
-        op['response'] = flatten(next(iter(spec['responses'].values()))[1])
+        op['response'] = flatten(response)
     ops[public_action] = op
 
 while any(s is None for s in used.values()):
@@ -113,17 +131,14 @@ while any(s is None for s in used.values()):
         if used[key] is None:
             used[key] = flatten(public_defs[key])
 
-assert len(ops) == 29
 out = pathlib.Path(__file__).with_name('contract.json')
-with out.open('w') as file:
-    # Keep each operation or model on one line for a readable generated diff.
-    file.write('{\n  "operations": {\n')
-    for i, (key, op) in enumerate(sorted(ops.items())):
-        file.write(f'    {json.dumps(key)}: {json.dumps(op, sort_keys=True)}' + (',' if i+1 < len(ops) else '') + '\n')
-    file.write('  },\n  "schemas": {\n')
-    for i, (key, schema) in enumerate(sorted(used.items())):
-        file.write(f'    {json.dumps(key)}: {json.dumps(schema, sort_keys=True)}' + (',' if i+1 < len(used) else '') + '\n')
-    file.write('  }\n}\n')
+def json_rows(rows, indent):
+    return ',\n'.join(f'{indent}{json.dumps(key)}: {json.dumps(shape, sort_keys=True)}'
+                      for key, shape in sorted(rows.items()))
+
+
+emit(out, '{\n  "operations": {\n' + json_rows(ops, '    ') +
+     '\n  },\n  "schemas": {\n' + json_rows(used, '    ') + '\n  }\n}\n')
 
 
 # Validate the real service message before applying the public projection. An
@@ -157,12 +172,9 @@ for op in ops.values():
         defs['res_' + op['action'] + '_' + str(status)] = references(schema)
 
 wirefile = out.with_name('schemas.json')
-with wirefile.open('w') as file:
-    file.write('{"$defs":{\n')
-    for i, (name, shape) in enumerate(sorted(defs.items())):
-        file.write(f'{json.dumps(name)}:{json.dumps(shape, separators=(",", ":"), sort_keys=True)}' +
-                   (',' if i+1 < len(defs) else '') + '\n')
-    file.write('}}\n')
+wire_rows = (f'{json.dumps(name)}:{json.dumps(shape, separators=(",", ":"), sort_keys=True)}'
+             for name, shape in sorted(defs.items()))
+emit(wirefile, '{"$defs":{\n' + ',\n'.join(wire_rows) + '\n}}\n')
 
 
 # Independent request/response fixtures maintained as examples for the Python
@@ -201,6 +213,7 @@ for row in csv.DictReader(io.StringIO(read_source('tests/fixtures/control_routes
     })
 
 testfile = out.parent / 'testdata' / 'routes.json'
-testfile.parent.mkdir(exist_ok=True)
-with testfile.open('w') as file:
-    file.write('[\n' + ',\n'.join('  ' + json.dumps(r, sort_keys=True) for r in routes) + '\n]\n')
+tested = [case['action'] for case in routes]
+if set(tested) != native_actions or len(tested) != len(native_actions):
+    raise ValueError(f'missing, extra or duplicate native examples: {set(tested) ^ native_actions}')
+emit(testfile, '[\n' + ',\n'.join('  ' + json.dumps(r, sort_keys=True) for r in routes) + '\n]\n')

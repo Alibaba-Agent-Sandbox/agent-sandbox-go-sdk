@@ -33,7 +33,6 @@ type Client struct {
 	apiKey, keyTeam                   string
 	createKey                         bool
 	keyState                          *keyState
-	target                            bool
 	headers                           http.Header
 }
 
@@ -67,7 +66,8 @@ func origin(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func newClient(config Config, target bool) (*Client, error) {
+// NewClient creates a preview client without contacting the service.
+func NewClient(config Config) (*Client, error) {
 	u, err := origin(config.Endpoint)
 	if err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func newClient(config Config, target bool) (*Client, error) {
 	}
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	hc.Jar = nil
-	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, credentialMu: new(sync.Mutex), apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing, target: target, keyState: &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}}
+	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, credentialMu: new(sync.Mutex), apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing, keyState: &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}}
 	c.controlHTTP, c.readTimeout, err = controlHTTPClient(&hc, config.RequestTimeout)
 	if err != nil {
 		return nil, err
@@ -224,19 +224,6 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 	}
 	if err := ctx.Err(); err != nil {
 		return wireResponse{}, err
-	}
-	if c.target {
-		method, pattern, ok := targetRoute(action)
-		if !ok {
-			return wireResponse{}, fmt.Errorf("sandbox: unknown control operation %s", action)
-		}
-		for name, id := range path {
-			if id == "" {
-				return wireResponse{}, fmt.Errorf("sandbox: empty path field %s", name)
-			}
-			pattern = strings.ReplaceAll(pattern, "{"+name+"}", escapeID(id))
-		}
-		return c.pop(ctx, action, "2026-12-15", method, pattern, query, body)
 	}
 	switch action {
 	case "CreateSandbox", "ConnectSandbox", "ListSandboxes", "GetSandbox", "UpdateSandbox", "PauseSandbox", "DeleteSandbox", "AllocateSandboxL4Endpoint":

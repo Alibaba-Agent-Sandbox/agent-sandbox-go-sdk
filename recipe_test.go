@@ -90,3 +90,23 @@ func TestLocalRecipeInvalidInputsReturnErrors(t *testing.T) {
 		t.Fatal("empty environment produced a spurious build step")
 	}
 }
+
+func TestRegistryCredentialsPreserveWhitespace(t *testing.T) {
+	b, err := FromImage("image", CreateTemplateRegistryAuthConfig{UserName: Ptr(" user "), Password: Ptr(" ")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := prepareControl("CreateTemplate", CreateTemplateRequest{TeamID: "team", Name: "sample", BuildConfig: b}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := previewTemplateBody("CreateTemplate", "team", req.body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := obj(obj(wire["runtimeConfig"])["sandboxConfig"])
+	auth := obj(obj(box["registryConfig"])["authConfig"])
+	if auth["userName"] != " user " || auth["password"] != " " {
+		t.Fatal("registry credential changed")
+	}
+}

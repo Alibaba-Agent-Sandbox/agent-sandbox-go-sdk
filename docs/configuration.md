@@ -23,7 +23,7 @@ client, err := sandbox.NewClient(sandbox.Config{
 })
 ```
 
-只配置 RAM 凭据时，SDK 会查找目标 Team 唯一已启用、未过期并能读取完整值的 Key。Team 内有多把有效 Key，或查询只返回掩码时，传入要使用的明文及 Team ID。自动签发需要显式启用；已有明文和自动签发选项互斥。停用、重置或删除 Key 会影响使用它的客户端。
+只配置 RAM 凭据时，SDK 会查找目标 Team 唯一已启用、未过期并能读取完整值的 Key。Team 内有多把有效 Key，或查询只返回掩码时，传入要使用的明文及 Team ID。自动签发需要显式启用；已有明文和自动签发选项互斥。同一个客户端再次使用自己创建的 Key 时，按 ID 查询详情，只需要 `sandbox:DescribeApiKey` 权限。新客户端会重新查找。停用、重置或删除 Key 会影响使用它的客户端。
 
 仅有 Team Key 时，可传真实模板 ID 并省略 `CPU`、`MemorySize`，直接启动该档。传 ID 和两项规格时，单规格模板需要 `sandbox:GetTemplate`，多规格模板还需要 `sandbox:ListTemplates`。按模板名称启动需要 `sandbox:ListTemplates`，列表中缺少所选规格的字段时还需 `sandbox:GetTemplate`。[多规格模板与权限](template-profiles.md)
 
@@ -92,4 +92,4 @@ sb, err := client.Sandbox.FromConnection(receipt, sandbox.DataConnection{
 })
 ```
 
-`URL` 和 `Version` 必填。`DirectURL` 选填，表示专用于该实例的文件签名地址。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。
+`URL` 和 `Version` 必填。回执含实例 ID 和访问令牌时，即使省略 `Domain`，也可以检查健康状态、运行命令、操作终端和读写文件。`GetHost(port)` 需要已确认的实例端口域名。生成文件签名链接时，可以通过 `DirectURL` 指定实例专属的文件地址。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。

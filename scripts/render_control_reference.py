@@ -40,7 +40,7 @@ NOTES = {
         "CreateTemplate": "普通模板在 RuntimeConfig 中同时指定 CPU 和 MemorySize 时，该组合作为默认档。result.Template.TemplateID 是其 ID。最多可添加 18 个自定义标签。可用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的三个可选规格，传 `[]` 只创建默认档。[自定义规格清单](template-profiles.md#自定义规格清单)",
         "ListTemplates": "列表读到默认档时显示该多规格模板一次。MaxResults 按返回的模板数计，ResourceTags 筛选各档共有的标签。",
         "GetTemplate": "单规格模板返回自己的详情。多规格可传其中任一档的 ID，查询默认档详情和各档状态。",
-        "UpdateTemplate": "多规格模板会更新所有档的共同配置。保留各档的 CPU 和 MemorySize；单规格模板可照常修改规格。",
+        "UpdateTemplate": "多规格模板会更新各档的共同配置。`[]` 创建的模板也会保留创建时的 CPU 和内存。",
         "DeleteTemplate": "单规格只删除传入的 ID。多规格删除同一次创建的各档，默认档最后删。ID 不存在或无权读取时返回查询错误。部分删除失败时通过 *sandbox.TemplateOperationIncomplete 的 Members 查看逐档结果。",
         "ListSandboxes": "TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例。每次筛选一页实例，空页也可有 NextToken。疑似匹配的实例来源无法核实时返回错误。",
         "ConnectSandbox": "按 SandboxID 连接原实例。返回实例服务给出的模板标识。",
@@ -197,10 +197,10 @@ def render(root, models, ops, mode, schemas, go_name):
     if mode == "preview":
         params["CreateTemplate"].pop("clientToken", None)
         params["CreateTemplate"]["teamId"] = "所属 Team ID。固定模板需 sandbox:CreateTemplate。多规格创建还需 sandbox:ListTemplates，部分失败后的清理需 sandbox:DeleteTemplate。"
-        params["GetTemplate"]["templateId"] = "固定模板或 Layer 的真实 ID，需 sandbox:GetTemplate。多规格可传其中任一档的 ID，还需 sandbox:ListTemplates。"
-        params["UpdateTemplate"]["templateId"] = "普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。多规格可传其中任一档的 ID，还需 sandbox:ListTemplates。"
-        params["DeleteTemplate"]["templateId"] = "要删除的模板 ID。多规格可传其中任一档的 ID。需要 sandbox:GetTemplate 和 sandbox:DeleteTemplate，多规格还需 sandbox:ListTemplates。"
-        params["CreateSandbox"]["templateId"] = "模板 ID。选择规格需 sandbox:GetTemplate，多规格还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名。"
+        params["GetTemplate"]["templateId"] = "模板的真实 ID，需 sandbox:GetTemplate。两档及以上可传其中任一档的 ID，还需 sandbox:ListTemplates。"
+        params["UpdateTemplate"]["templateId"] = "普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。两档及以上可传其中任一档的 ID，还需 sandbox:ListTemplates。"
+        params["DeleteTemplate"]["templateId"] = "要删除的模板 ID。多规格可传其中任一档的 ID。需要 sandbox:GetTemplate 和 sandbox:DeleteTemplate，两档及以上还需 sandbox:ListTemplates。"
+        params["CreateSandbox"]["templateId"] = "模板 ID。选规格需 sandbox:GetTemplate。用默认档 ID 启动默认档只查该 ID。需要查其他档时还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名。"
         params["CreateSandbox"]["templateName"] = "当前 Team 内唯一的普通模板名，需 sandbox:ListTemplates。列表缺少所选规格的字段时还需 sandbox:GetTemplate。"
         params["ListSandboxes"]["templateId"] = "固定模板的 ID，或多规格模板其中任一档的 ID"
         params["ListSandboxes"]["state"] = params["ListSandboxes"]["state"].replace("SnapshotFailed","snapshot_failed")
@@ -221,6 +221,8 @@ def render(root, models, ops, mode, schemas, go_name):
         "可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。",
         "",
         "查询一页用 `List(ctx, req)`。连续翻页用 `Pages(req)` 和 `NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每次调用可通过 context 设置期限，自定义控制请求头使用 `client.WithAPIHeaders(headers)`。",
+        "",
+        "Team 和 API Key 最多可查询 10000 页。如果最后一页仍有未读记录，返回该页和 `*sandbox.PaginationError`。",
         "",
         "调用失败时检查返回的 error。每个结果对象的 `ResponseMetadata` 包含 `StatusCode int`、`RequestID string`、`Headers http.Header` 和 `EnvelopeFields map[string]any`。服务返回的其他允许字段保存在 `ExtraFields map[string]any`。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。",
         "",
@@ -347,6 +349,8 @@ def render(root, models, ops, mode, schemas, go_name):
                         desc = "镜像仓库密码"
                     if pos == "RuntimeConfig.MemorySize":
                         desc = "内存容量，1 至 2,147,483,647 MB，实际可用规格取决于地域和模板"
+                    if method == "Update" and pos in ("RuntimeConfig.CPU", "RuntimeConfig.MemorySize"):
+                        desc += "。仅未使用规格清单创建的普通模板可修改"
                     if pos == "RuntimeConfig.AllowedVPCs" and method == "Update":
                         desc = "传空列表可清除入站 VPC 列表，不能传 null"
                 if shape and (values := shape[1].get("enum")):

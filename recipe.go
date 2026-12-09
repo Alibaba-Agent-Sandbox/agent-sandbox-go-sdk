@@ -9,7 +9,7 @@ import (
 )
 
 // FromImage starts a local build configuration. For a private registry, supply
-// one credentials object with UserName and Password set.
+// one credentials object with nonempty UserName and Password. Both values are passed verbatim.
 func FromImage(image string, auth ...CreateTemplateRegistryAuthConfig) (TemplateBuildConfig, error) {
 	if err := recipeText("image", image); err != nil {
 		return TemplateBuildConfig{}, err
@@ -19,11 +19,8 @@ func FromImage(image string, auth ...CreateTemplateRegistryAuthConfig) (Template
 	case 0:
 	case 1:
 		user, pass := pointerValue(auth[0].UserName), pointerValue(auth[0].Password)
-		if err := recipeText("registry userName", user); err != nil {
-			return TemplateBuildConfig{}, err
-		}
-		if err := recipeText("registry password", pass); err != nil {
-			return TemplateBuildConfig{}, err
+		if user == "" || pass == "" {
+			return TemplateBuildConfig{}, errors.New("sandbox: registry userName and password must both be nonempty")
 		}
 		b.RegistryConfig = &CreateTemplateRegistryConfig{AuthConfig: &CreateTemplateRegistryAuthConfig{UserName: &user, Password: &pass}}
 	default:

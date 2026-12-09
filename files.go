@@ -290,11 +290,6 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 			return nil, fmt.Errorf("file content must be string, []byte or io.Reader, got %T", file.Data)
 		}
 	}
-	if !hasStream {
-		var cancel context.CancelFunc
-		ctx, cancel = envd.RequestContext(ctx)
-		defer cancel()
-	}
 	h, err := uploadHeaders(options.Metadata)
 	if err != nil {
 		return nil, err
@@ -327,7 +322,8 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 					return gz.Close()
 				})
 			}
-			rows, err := f.upload(ctx, fileParams(f.r, file.Path, options.User), h, body, 1)
+			_, streaming := file.Data.(io.Reader)
+			rows, err := f.upload(ctx, fileParams(f.r, file.Path, options.User), h, body, 1, streaming)
 			if err != nil {
 				return result, err
 			}
@@ -359,15 +355,20 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 		}()
 		output.CloseWithError(err)
 	}()
-	return f.upload(ctx, fileParams(f.r, path, options.User), h, input, len(files))
+	return f.upload(ctx, fileParams(f.r, path, options.User), h, input, len(files), hasStream)
 }
 func pipeUpload(fn func(io.Writer) error) io.ReadCloser {
 	input, output := io.Pipe()
 	go func() { output.CloseWithError(fn(output)) }()
 	return input
 }
-func (f *Files) upload(ctx context.Context, query url.Values, headers http.Header, body io.ReadCloser, count int) ([]WriteInfo, error) {
+func (f *Files) upload(ctx context.Context, query url.Values, headers http.Header, body io.ReadCloser, count int, streaming bool) ([]WriteInfo, error) {
 	defer body.Close()
+	if !streaming {
+		var cancel context.CancelFunc
+		ctx, cancel = envd.RequestContext(ctx)
+		defer cancel()
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.r.origin+"/files?"+query.Encode(), body)
 	if err != nil {
 		return nil, err

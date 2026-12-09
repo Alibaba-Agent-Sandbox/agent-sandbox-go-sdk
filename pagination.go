@@ -7,7 +7,7 @@ import (
 	"net/url"
 )
 
-// PaginationError reports a malformed page. LastResult is the page the service returned.
+// PaginationError reports a pagination error. LastResult is the page the service returned.
 type PaginationError struct {
 	Action     string
 	Reason     string
@@ -72,6 +72,14 @@ func (p *Pager[T]) NextPage(ctx context.Context) (*T, error) {
 	}
 	if next == "" {
 		p.done = true
+		counters := r.Metadata.EnvelopeFields
+		if number, _ := numberAsInt(counters["pageNumber"]); number == maxPreviewPageNumber {
+			size, _ := numberAsInt(counters["pageSize"])
+			total, _ := numberAsInt(counters["total"])
+			if number*size < total {
+				return fail(fmt.Sprintf("the service page limit (%d) was reached before all results were read", number))
+			}
+		}
 	} else {
 		p.seen[next] = true
 		// The caller's filters are already frozen in request. Some transports retain their query map.

@@ -3,11 +3,9 @@ package sandbox
 import (
 	"context"
 	"errors"
-	"net/http"
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 )
 
 // Sandbox is one existing instance and its data connection. SandboxID identifies the
@@ -24,7 +22,7 @@ type Sandbox struct {
 func (s *Sandbox) String() string   { return "Sandbox(" + s.SandboxID + ")" }
 func (s *Sandbox) GoString() string { return s.String() }
 
-func (c *Client) bindSandbox(ctx context.Context, r wireResponse, team, expected string) (*Sandbox, error) {
+func (c *Client) bindSandbox(r wireResponse, team, expected string) (*Sandbox, error) {
 	raw := obj(r.Body["sandbox"])
 	id := stringField(raw, "sandboxId")
 	actualTeam := stringField(raw, "teamId")
@@ -43,39 +41,7 @@ func (c *Client) bindSandbox(ctx context.Context, r wireResponse, team, expected
 		verifiedDomain = domain
 		envdURL = "https://49983-" + id + "." + domain
 	}
-	version := r.EnvdVersion
-	if c.target && envdURL != "" && printableToken(token) {
-		version = c.healthVersion(ctx, envdURL, token)
-	}
-	return &Sandbox{Runtime: newRuntime(c.httpClient, id, verifiedDomain, version, envdURL, token, traffic), SandboxID: id, TeamID: team, Result: result, client: c, reconnectMu: new(sync.Mutex)}, nil
-}
-
-func (c *Client) healthVersion(ctx context.Context, addr, token string) string {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", addr+"/health", nil)
-	if err != nil {
-		return ""
-	}
-	req.Header.Set("X-Access-Token", token)
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer resp.Body.Close()
-	values := resp.Header.Values("X-Envd-Version")
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 || len(values) != 1 {
-		return ""
-	}
-	v := values[0]
-	if v == "0.6.1-microsandbox-20260602" {
-		return "0.6.1"
-	}
-	// Recognize stable versions and only the vendor build attested above.
-	if _, pre, ok := envdVersionParts(v); len(v) > 128 || !ok || pre || strings.Contains(v, "+") {
-		return ""
-	}
-	return v
+	return &Sandbox{Runtime: newRuntime(c.httpClient, id, verifiedDomain, r.EnvdVersion, envdURL, token, traffic), SandboxID: id, TeamID: team, Result: result, client: c, reconnectMu: new(sync.Mutex)}, nil
 }
 
 // DataConnection supplies the trusted envd addresses for an existing instance.
@@ -109,6 +75,10 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 	}
 	info := s.Result.Sandbox
 	domain := strings.TrimSuffix(strings.ToLower(val(info.Domain)), ".")
+	region := ""
+	if issued := instanceDomain.FindStringSubmatch(domain); issued != nil {
+		region = issued[1]
+	}
 
 	matched := false
 	checked := func(raw string, direct bool) (string, error) {
@@ -117,10 +87,18 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 			return "", err
 		}
 		host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-		if label, yes := strings.CutSuffix(host, "."+domain); domain != "" && yes {
+		label, suffix, hasSuffix := strings.Cut(host, ".")
+		regional := instanceDomain.FindStringSubmatch(suffix)
+		if regional != nil {
+			if region != "" && region != regional[1] {
+				return "", errors.New("sandbox: data origin identifies a different region")
+			}
+			region = regional[1]
+		}
+		if hasSuffix && (suffix == domain || regional != nil) {
 			switch {
 			case label == "49983-"+strings.ToLower(s.SandboxID):
-				matched = true
+				matched = matched || suffix == domain
 			case routedPort.MatchString(label), direct && label == "sandbox":
 				return "", errors.New("sandbox: data origin identifies a different instance or port")
 			}
@@ -143,7 +121,7 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 		knownDomain = domain
 	}
 	// A sparse receipt still identifies the control resource and may expose a port host.
-	if domain == "" || !printableToken(val(info.AccessToken)) {
+	if !printableToken(val(info.AccessToken)) {
 		addr = ""
 	}
 	clone := *s

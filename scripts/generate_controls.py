@@ -400,7 +400,6 @@ def generate():
     }
     table = []
     index = []
-    counts = collections.Counter()
     for a, resource, method, verb, path, fs, body, body_req, success in ops():
         g = go_name(a)
         req = g + "Request"
@@ -446,8 +445,7 @@ def generate():
         defs["pre_" + a] = normalized(deref(shape), "preview", ret)
         path_keys = [k for k, v in fs.items() if v[0] == "path"]
         query_keys = {k: v[3] for k, v in fs.items() if v[0] == "query"}
-        counts.update(v[0] for v in fs.values())
-        spec = [f"method:{jsonlit(verb)}, pattern:{jsonlit(path)},success:{code}"]
+        spec = []
         if path_keys:
             spec.append("path: []string{" + ",".join(map(jsonlit, path_keys)) + "}")
         if query_keys:
@@ -469,9 +467,11 @@ def generate():
         table.append(jsonlit(a) + ":{" + ",".join(spec) + "},")
         methods.append((resource, method, a, req, ret, PROJECT.get(a), fs))
         index.append((a, resource, method, req, ret, fs))
-    assert len(methods) == 37 and counts == {"path": 52, "query": 34, "body": 84}, (
-        counts
-    )
+    examples = json.loads((ROOT / "internal/contract/testdata/operations.json").read_text())
+    expected = {case["action"] for case in examples}
+    generated = {row[2] for row in methods}
+    if expected != generated or len(expected) != len(examples) or len(generated) != len(methods):
+        raise ValueError(f"missing, extra or duplicate public contract examples: {expected ^ generated}")
     deps = set()
 
     def references(s):
@@ -488,7 +488,7 @@ def generate():
                 references(v)
 
     for k in list(defs):
-        if k.startswith(("req_", "res_", "pre_")):
+        if k.startswith(("req_", "pre_")):
             deps.add(k)
             references(defs[k])
     executable = {
@@ -528,7 +528,7 @@ def generate():
                 [
                     "r,err:=p.execute(ctx,s.c)",
                     "if err!=nil{return nil,err}",
-                    f"return s.c.bindSandbox(ctx,r,req.TeamID,{expected})",
+                    f"return s.c.bindSandbox(r,req.TeamID,{expected})",
                 ]
             )
         elif m == "List":
@@ -569,6 +569,7 @@ def generate():
         },
         index,
         w,
+        defs,
     )
 
 
@@ -581,13 +582,13 @@ def main():
         help="generate the 0.0.1 target method reference",
     )
     args = p.parse_args()
-    files, index, w = generate()
+    files, index, w, doc_schemas = generate()
     files["docs/control.md"] = render(
         ROOT,
         w,
         index,
         "target" if args.target_docs else "preview",
-        json.loads(files["internal/contract/schemas.json"])["$defs"],
+        doc_schemas,
         go_name,
     )
     for name, value in files.items():
@@ -601,7 +602,8 @@ def main():
                 raise SystemExit(f"stale generated file: {name}")
         else:
             path.write_text(value)
-    print(f"{len(index)} operations, 52 path / 34 query / 84 body parameters")
+    counts = collections.Counter(value[0] for *_, fields in index for value in fields.values())
+    print(f"{len(index)} operations, {counts['path']} path / {counts['query']} query / {counts['body']} body parameters")
 
 
 if __name__ == "__main__":

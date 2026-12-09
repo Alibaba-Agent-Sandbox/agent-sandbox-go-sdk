@@ -171,3 +171,28 @@ func TestManualSparseReceiptKeepsControlIdentity(t *testing.T) {
 		t.Fatal("invented Team")
 	}
 }
+
+func TestNetworkTLSFlagRequiresExplicitPort(t *testing.T) {
+	for _, tc := range []struct {
+		host     string
+		settings map[string]any
+		want     string
+		invalid  bool
+	}{
+		{"example.test", map[string]any{"tlsSkipVerify": false}, "", true},
+		{"example.test:443", map[string]any{"tlsSkipVerify": false}, "false", false},
+		{"example.test", map[string]any{}, "", false},
+	} {
+		rules := map[string]any{tc.host: []any{map[string]any{"transform": tc.settings}}}
+		_, err := legacyNetwork(map[string]any{"rules": rules}, true)
+		if (err != nil) != tc.invalid {
+			t.Fatalf("%s: %v", tc.host, err)
+		}
+		if err == nil {
+			header, ok := obj(tc.settings["headers"])["fc.sandbox.network.tls-skip-verify"]
+			if ok != (tc.want != "") || ok && header != tc.want {
+				t.Fatalf("%s: TLS header %v", tc.host, header)
+			}
+		}
+	}
+}

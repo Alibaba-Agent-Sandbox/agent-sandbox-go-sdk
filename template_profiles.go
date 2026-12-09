@@ -178,13 +178,13 @@ func profileFields(raw []byte) (map[string]json.RawMessage, error) {
 	return fields, nil
 }
 
-func selectTemplateProfile(profiles []TemplateProfile, size TemplateSize) (TemplateProfile, error) {
+func templateProfileIndex(profiles []TemplateProfile, size TemplateSize) (int, error) {
 	var available []string
-	for _, p := range profiles {
+	for i, p := range profiles {
 		if p.TemplateSize == size {
-			return p, nil
+			return i, nil
 		}
 		available = append(available, p.TemplateSize.String())
 	}
-	return TemplateProfile{}, fmt.Errorf("sandbox: no matching template size for CPU=%g, MemorySize=%d; available (vCPU/MB): %s", size.CPU, size.MemorySize, strings.Join(available, ", "))
+	return -1, fmt.Errorf("sandbox: no matching template size for CPU=%g, MemorySize=%d; available (vCPU/MB): %s", size.CPU, size.MemorySize, strings.Join(available, ", "))
 }
