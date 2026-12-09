@@ -1,6 +1,8 @@
 # 多规格模板
 
-创建普通模板时，同时填写 `RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize`。SDK 默认准备 2 核 4096 MB、4 核 8192 MB、8 核 16384 MB，并把你指定的组合作为默认规格。例如，填 1 核 2048 MB 会创建四份，填 4 核 8192 MB 会创建三份。普通模板只填一项或两项都省略时创建一份。Layer 模板也只创建一份。
+创建普通模板时，同时填写 `RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize`。SDK 默认准备 2 核 4096 MB、4 核 8192 MB、8 核 16384 MB，并把你指定的组合作为默认规格。例如，填 1 核 2048 MB 会创建四份，填 4 核 8192 MB 会创建三份。
+
+只填 CPU、只填内存或都不填时，SDK 只提交一次普通模板创建请求，只发送已填的规格字段。服务拒绝时返回原错误。要明确只建指定的一档，填齐 CPU 和内存，并将 `AGENT_SANDBOX_TEMPLATE_PROFILES` 设为 `[]`。Layer 模板单独创建。
 
 ## 创建模板
 
