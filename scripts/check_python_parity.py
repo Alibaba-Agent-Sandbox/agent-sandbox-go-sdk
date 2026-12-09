@@ -152,10 +152,10 @@ def check(checkout):
         else:
             go_result = returned
         check_type(shape, go_result, "response", action + ".result")
-    if counters != {"path": 66, "query": 40, "body": 88}:
+    if counters != {"path": 52, "query": 34, "body": 84}:
         raise ValueError(counters)
     print(
-        f"{checkout.name}: {len(go)} methods, 92 Python signatures, {sum(counters.values())} fields, {len(visited)} nested/request/response types"
+        f"{checkout.name}: {len(go)} methods, {2 * len(go)} Python signatures, {sum(counters.values())} fields, {len(visited)} nested/request/response types"
     )
 
 

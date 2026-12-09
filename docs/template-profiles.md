@@ -72,7 +72,7 @@ fmt.Println(out.Stdout)
 
 `Sandbox.List` 允许用仍可读的任一档 ID 筛选从同一模板直接启动的实例。每次调用只筛选服务的一页实例，空页仍可有 `NextToken`。服务返回疑似匹配的实例但缺少可核验的来源时，返回错误。
 
-预热池和模板缓存使用实际要操作的那一档 ID。例如，可先调用以下方法，随后将 `physicalID` 传给 `WarmPool.Create` 或 `TemplateCache.GetInfo`。
+调用 `Template.ResolveID` 可以取得某个规格的真实模板 ID。
 
 ```go
 physicalID, err := client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDRequest{
@@ -80,6 +80,7 @@ physicalID, err := client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDReque
     CPU: sandbox.Ptr(float32(4)), MemorySize: sandbox.Ptr(int32(8192)),
 })
 if err != nil { return err }
+fmt.Println(physicalID)
 ```
 
 使用已有 RAM 凭据，设置 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID`、`SANDBOX_TEMPLATE_ID`，可运行 `go run ./examples/template-profiles` 查看各档规格。[可运行示例](../examples/template-profiles/main.go)

@@ -5,28 +5,24 @@ package sandbox
 import "context"
 
 type Resources struct {
-	APIKey        APIKeyService
-	Quota         QuotaService
-	Sandbox       SandboxService
-	Snapshot      SnapshotService
-	Team          TeamService
-	Template      TemplateService
-	TemplateCache TemplateCacheService
-	Volume        VolumeService
-	WarmPool      WarmPoolService
+	APIKey   APIKeyService
+	Quota    QuotaService
+	Sandbox  SandboxService
+	Snapshot SnapshotService
+	Team     TeamService
+	Template TemplateService
+	Volume   VolumeService
 }
 
 func newResources(c *Client) Resources {
 	return Resources{
-		APIKey:        APIKeyService{c},
-		Quota:         QuotaService{c},
-		Sandbox:       SandboxService{c},
-		Snapshot:      SnapshotService{c},
-		Team:          TeamService{c},
-		Template:      TemplateService{c},
-		TemplateCache: TemplateCacheService{c},
-		Volume:        VolumeService{c},
-		WarmPool:      WarmPoolService{c},
+		APIKey:   APIKeyService{c},
+		Quota:    QuotaService{c},
+		Sandbox:  SandboxService{c},
+		Snapshot: SnapshotService{c},
+		Team:     TeamService{c},
+		Template: TemplateService{c},
+		Volume:   VolumeService{c},
 	}
 }
 
@@ -36,9 +32,7 @@ type SandboxService struct{ c *Client }
 type SnapshotService struct{ c *Client }
 type TeamService struct{ c *Client }
 type TemplateService struct{ c *Client }
-type TemplateCacheService struct{ c *Client }
 type VolumeService struct{ c *Client }
-type WarmPoolService struct{ c *Client }
 
 // List calls ListQuota for the selected resource.
 func (s QuotaService) List(ctx context.Context, req ListQuotaRequest) (*QuotaPage, error) {
@@ -346,105 +340,6 @@ func (s TemplateService) Update(ctx context.Context, req UpdateTemplateRequest) 
 	return fetchControlPage[TemplateUpdateResult](ctx, s.c, p, "")
 }
 
-// Create calls CreateTemplateCache for the selected resource.
-func (s TemplateCacheService) Create(ctx context.Context, req CreateTemplateCacheRequest) (*TemplateCacheCreateResult, error) {
-	p, err := prepareControl("CreateTemplateCache", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[TemplateCacheCreateResult](ctx, s.c, p, "")
-}
-
-// List calls ListTemplateCache for the selected resource.
-func (s TemplateCacheService) List(ctx context.Context, req ListTemplateCacheRequest) (*TemplateCachePage, error) {
-	p, err := prepareControl("ListTemplateCache", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[TemplateCachePage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s TemplateCacheService) Pages(req ListTemplateCacheRequest) (*Pager[TemplateCachePage], error) {
-	p, err := prepareControl("ListTemplateCache", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[TemplateCachePage](s.c, p), nil
-}
-
-// Create calls CreateWarmPool for the selected resource.
-func (s WarmPoolService) Create(ctx context.Context, req CreateWarmPoolRequest) (*WarmPoolCreateResult, error) {
-	p, err := prepareControl("CreateWarmPool", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[WarmPoolCreateResult](ctx, s.c, p, "")
-}
-
-// List calls ListWarmPools for the selected resource.
-func (s WarmPoolService) List(ctx context.Context, req ListWarmPoolsRequest) (*WarmPoolPage, error) {
-	p, err := prepareControl("ListWarmPools", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[WarmPoolPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s WarmPoolService) Pages(req ListWarmPoolsRequest) (*Pager[WarmPoolPage], error) {
-	p, err := prepareControl("ListWarmPools", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[WarmPoolPage](s.c, p), nil
-}
-
-// Delete calls DeleteTemplateCache for the selected resource.
-func (s TemplateCacheService) Delete(ctx context.Context, req DeleteTemplateCacheRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteTemplateCache", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[OperationSuccessResult](ctx, s.c, p, "")
-}
-
-// GetInfo calls DescribeTemplateCache for the selected resource.
-func (s TemplateCacheService) GetInfo(ctx context.Context, req DescribeTemplateCacheRequest) (*TemplateCacheGetResult, error) {
-	p, err := prepareControl("DescribeTemplateCache", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[TemplateCacheGetResult](ctx, s.c, p, "")
-}
-
-// Delete calls DeleteWarmPool for the selected resource.
-func (s WarmPoolService) Delete(ctx context.Context, req DeleteWarmPoolRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteWarmPool", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[OperationSuccessResult](ctx, s.c, p, "")
-}
-
-// GetInfo calls DescribeWarmPool for the selected resource.
-func (s WarmPoolService) GetInfo(ctx context.Context, req DescribeWarmPoolRequest) (*WarmPoolGetResult, error) {
-	p, err := prepareControl("DescribeWarmPool", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[WarmPoolGetResult](ctx, s.c, p, "")
-}
-
-// Update calls UpdateWarmPool for the selected resource.
-func (s WarmPoolService) Update(ctx context.Context, req UpdateWarmPoolRequest) (*WarmPoolUpdateResult, error) {
-	p, err := prepareControl("UpdateWarmPool", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[WarmPoolUpdateResult](ctx, s.c, p, "")
-}
-
 // Create calls CreateSnapshot for the selected resource.
 func (s SnapshotService) Create(ctx context.Context, req CreateSnapshotRequest) (*SnapshotCreateResult, error) {
 	p, err := prepareControl("CreateSnapshot", req, false)
@@ -573,15 +468,6 @@ var controlRoutes = map[string]controlOperation{
 	"DeleteTemplate":            {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/templates/{templateId}", success: 200, path: []string{"teamId", "templateId"}},
 	"GetTemplate":               {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/templates/{templateId}", success: 200, path: []string{"teamId", "templateId"}},
 	"UpdateTemplate":            {method: "PATCH", pattern: "/pop/2026-12-15/teams/{teamId}/templates/{templateId}", success: 200, path: []string{"teamId", "templateId"}, bodyRequired: true},
-	"CreateTemplateCache":       {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/templateCaches", success: 200, path: []string{"teamId"}, bodyRequired: true},
-	"ListTemplateCache":         {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/templateCaches", success: 200, path: []string{"teamId"}, query: map[string]string{"templateId": "", "status": "", "maxResults": "", "nextToken": ""}, items: "templateCaches"},
-	"CreateWarmPool":            {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/warmPools", success: 200, path: []string{"teamId"}, bodyRequired: true},
-	"ListWarmPools":             {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/warmPools", success: 200, path: []string{"teamId"}, query: map[string]string{"maxResults": "", "nextToken": ""}, items: "warmPools"},
-	"DeleteTemplateCache":       {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/templateCaches/{templateId}", success: 200, path: []string{"templateId", "teamId"}},
-	"DescribeTemplateCache":     {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/templateCaches/{templateId}", success: 200, path: []string{"templateId", "teamId"}},
-	"DeleteWarmPool":            {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/warmPools/{templateId}", success: 202, path: []string{"teamId", "templateId"}},
-	"DescribeWarmPool":          {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/warmPools/{templateId}", success: 200, path: []string{"teamId", "templateId"}},
-	"UpdateWarmPool":            {method: "PUT", pattern: "/pop/2026-12-15/teams/{teamId}/warmPools/{templateId}", success: 200, path: []string{"teamId", "templateId"}, bodyRequired: true},
 	"CreateSnapshot":            {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/snapshots", success: 200, path: []string{"teamId"}, bodyRequired: true},
 	"ListSnapshots":             {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/snapshots", success: 200, path: []string{"teamId"}, query: map[string]string{"sandboxId": "", "name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "resourceTags": "json"}, items: "snapshots"},
 	"DeleteSnapshot":            {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/snapshots/{snapshotId}", success: 200, path: []string{"teamId", "snapshotId"}},
@@ -710,24 +596,6 @@ func (v *TeamUpdateResult) attachControlMetadata(meta ResponseMetadata) {
 		v.RequestID = Ptr(meta.RequestID)
 	}
 }
-func (v *TemplateCacheCreateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *TemplateCacheGetResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *TemplateCachePage) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
 func (v *TemplateCreateResult) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {
@@ -771,30 +639,6 @@ func (v *VolumePage) attachControlMetadata(meta ResponseMetadata) {
 	}
 }
 func (v *VolumeUpdateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *WarmPoolCreateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *WarmPoolGetResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *WarmPoolPage) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *WarmPoolUpdateResult) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {
 		v.RequestID = Ptr(meta.RequestID)

@@ -104,7 +104,7 @@ func TestPreviewNumberedCursorsAndFailingAcknowledgements(t *testing.T) {
 	}
 }
 
-func TestPreviewLosslessQuotaAndWarmPoolValues(t *testing.T) {
+func TestPreviewQuotaUnitsAndVolumeFields(t *testing.T) {
 	op, _ := native.Lookup("GetTeamQuota")
 	for _, v := range []struct {
 		in   string
@@ -118,14 +118,6 @@ func TestPreviewLosslessQuotaAndWarmPoolValues(t *testing.T) {
 	if _, err := native.MemoryMB(json.Number("0.0001")); err == nil {
 		t.Fatal("fractional MB silently rounded")
 	}
-	warm, _ := native.Lookup("DescribeWarmPool")
-	data, err := warm.Project(map[string]any{"warmPool": map[string]any{"teamID": "t", "templateID": "tpl", "currentError": nil, "ready": 0}})
-	row := obj(data["warmPool"])
-	_, hasError := row["currentError"]
-	_, hasPreparing := row["preparing"]
-	if err != nil || !hasError || row["currentError"] != nil || row["ready"] != int64(0) || hasPreparing {
-		t.Fatalf("null, zero or omission lost: %v, %v", data, err)
-	}
 	volume, _ := native.Lookup("GetVolume")
 	result, err := volume.Project(map[string]any{"volume": map[string]any{"volumeID": "v", "juiceFSVolumeConfig": map[string]any{"volumeName": "work", "token": "private-token"}}})
 	b, _ := json.Marshal(result)
@@ -135,16 +127,24 @@ func TestPreviewLosslessQuotaAndWarmPoolValues(t *testing.T) {
 }
 
 func TestPreviewCurrentInputRejectionAndSafeURL(t *testing.T) {
-	op, _ := native.Lookup("UpdateWarmPool")
-	req, err := makePreviewPOPRequest(op, "https://example.test", "UpdateWarmPool", map[string]string{"teamId": "a/b", "templateId": ".."}, nil, map[string]any{"capacityPolicy": map[string]any{"minReadySandboxes": 0, "scheduledPolicies": []any{map[string]any{"name": "missing target"}}}})
+	op, _ := native.Lookup("UpdateVolume")
+	makeRequest := func(id string) (previewPOPRequest, error) {
+		return makePreviewPOPRequest(op, "https://example.test", "UpdateVolume",
+			map[string]string{"teamId": "team", "volumeId": id}, nil,
+			map[string]any{"ossVolumeConfig": map[string]any{"readOnly": "invalid"}})
+	}
+	for id, suffix := range map[string]string{"..": "%2E%2E", "a/b": "a%2Fb"} {
+		req, err := makeRequest(id)
+		if err != nil || !strings.HasSuffix(req.path, "/volumes/"+suffix) {
+			t.Fatalf("volume path = %q, err = %v", req.path, err)
+		}
+	}
+	req, err := makeRequest("volume")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(req.path, "/teams/a%2Fb/warmPools/%2E%2E") {
-		t.Fatal(req.path)
-	}
 	send := func(context.Context, string, string, string, string, url.Values, map[string]any) (wireResponse, error) {
-		t.Fatal("invalid native schedule reached the wire")
+		t.Fatal("invalid volume configuration reached the wire")
 		return wireResponse{}, nil
 	}
 	_, err = req.send(context.Background(), send)

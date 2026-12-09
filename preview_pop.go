@@ -423,7 +423,7 @@ func guardPreviewScope(action string, path map[string]string, payload map[string
 	if team == "" {
 		return nil
 	}
-	for _, k := range []string{"team", "volume", "snapshot", "warmPool", "templateCache", "quota"} {
+	for _, k := range []string{"team", "volume", "snapshot", "quota"} {
 		row, ok := payload[k].(map[string]any)
 		if !ok {
 			continue
@@ -443,7 +443,7 @@ func guardPreviewScope(action string, path map[string]string, payload map[string
 			}
 		}
 	}
-	for _, k := range []string{"volumes", "snapshots", "warmPools", "templateCaches"} {
+	for _, k := range []string{"volumes", "snapshots"} {
 		rows, _ := payload[k].([]any)
 		for _, item := range rows {
 			row, ok := item.(map[string]any)

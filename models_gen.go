@@ -175,12 +175,6 @@ type CreateTemplateBuildNetworkConfig struct {
 	SecurityGroupID *string `json:"securityGroupId,omitzero"`
 }
 
-// CreateTemplateCacheRequest supplies the parameters to CreateTemplateCache.
-type CreateTemplateCacheRequest struct {
-	TeamID     string `json:"teamId"`
-	TemplateID string `json:"templateId"`
-}
-
 type CreateTemplateLogConfig struct {
 	Project  *string `json:"project,omitzero"`
 	Logstore *string `json:"logstore,omitzero"`
@@ -248,13 +242,6 @@ type CreateVolumeVPCConfig struct {
 	VSwitchIDs      []string `json:"vSwitchIds"`
 }
 
-// CreateWarmPoolRequest supplies the parameters to CreateWarmPool.
-type CreateWarmPoolRequest struct {
-	TeamID         string                      `json:"teamId"`
-	TemplateID     string                      `json:"templateId"`
-	CapacityPolicy WarmPoolCapacityPolicyInput `json:"capacityPolicy"`
-}
-
 // DeleteAPIKeyRequest supplies the parameters to DeleteAPIKey.
 type DeleteAPIKeyRequest struct {
 	TeamID   string `json:"teamId"`
@@ -283,12 +270,6 @@ type DeleteTeamRequest struct {
 	TeamID string `json:"teamId"`
 }
 
-// DeleteTemplateCacheRequest supplies the parameters to DeleteTemplateCache.
-type DeleteTemplateCacheRequest struct {
-	TemplateID string `json:"templateId"`
-	TeamID     string `json:"teamId"`
-}
-
 // DeleteTemplateRequest supplies the parameters to DeleteTemplate.
 type DeleteTemplateRequest struct {
 	TeamID     string `json:"teamId"`
@@ -301,28 +282,10 @@ type DeleteVolumeRequest struct {
 	VolumeID string `json:"volumeId"`
 }
 
-// DeleteWarmPoolRequest supplies the parameters to DeleteWarmPool.
-type DeleteWarmPoolRequest struct {
-	TeamID     string `json:"teamId"`
-	TemplateID string `json:"templateId"`
-}
-
 // DescribeAPIKeyRequest supplies the parameters to DescribeAPIKey.
 type DescribeAPIKeyRequest struct {
 	TeamID   string `json:"teamId"`
 	APIKeyID string `json:"apiKeyId"`
-}
-
-// DescribeTemplateCacheRequest supplies the parameters to DescribeTemplateCache.
-type DescribeTemplateCacheRequest struct {
-	TemplateID string `json:"templateId"`
-	TeamID     string `json:"teamId"`
-}
-
-// DescribeWarmPoolRequest supplies the parameters to DescribeWarmPool.
-type DescribeWarmPoolRequest struct {
-	TeamID     string `json:"teamId"`
-	TemplateID string `json:"templateId"`
 }
 
 // GetSandboxRequest supplies the parameters to GetSandbox.
@@ -478,15 +441,6 @@ type ListTeamsRequest struct {
 	QoS             *string          `json:"qos,omitzero"`
 }
 
-// ListTemplateCacheRequest supplies the parameters to ListTemplateCache.
-type ListTemplateCacheRequest struct {
-	TeamID     string           `json:"teamId"`
-	TemplateID *string          `json:"templateId,omitzero"`
-	Status     *string          `json:"status,omitzero"`
-	MaxResults *int32           `json:"maxResults,omitzero"`
-	NextToken  Optional[string] `json:"nextToken,omitzero"`
-}
-
 // ListTemplatesRequest supplies the parameters to ListTemplates.
 type ListTemplatesRequest struct {
 	TeamID       string                          `json:"teamId"`
@@ -510,13 +464,6 @@ type ListVolumesRequest struct {
 	MaxResults      *int32           `json:"maxResults,omitzero"`
 	NextToken       Optional[string] `json:"nextToken,omitzero"`
 	StorageClass    *string          `json:"storageClass,omitzero"`
-}
-
-// ListWarmPoolsRequest supplies the parameters to ListWarmPools.
-type ListWarmPoolsRequest struct {
-	TeamID     string           `json:"teamId"`
-	MaxResults *int32           `json:"maxResults,omitzero"`
-	NextToken  Optional[string] `json:"nextToken,omitzero"`
 }
 
 type ManagedIdentity struct {
@@ -974,45 +921,6 @@ type TemplateBuildUpdateConfig struct {
 	InstallStorageClients Optional[bool]                                   `json:"installStorageClients,omitzero"`
 }
 
-type TemplateCacheCreateResult struct {
-	controlResultFields `json:"-"`
-	Code                *string           `json:"code,omitzero"`
-	Message             *string           `json:"message,omitzero"`
-	RequestID           *string           `json:"requestId,omitzero"`
-	TemplateCache       TemplateCacheInfo `json:"templateCache"`
-}
-
-type TemplateCacheGetResult struct {
-	controlResultFields `json:"-"`
-	Code                *string           `json:"code,omitzero"`
-	Message             *string           `json:"message,omitzero"`
-	RequestID           *string           `json:"requestId,omitzero"`
-	TemplateCache       TemplateCacheInfo `json:"templateCache"`
-}
-
-type TemplateCacheInfo struct {
-	controlResultFields `json:"-"`
-	TeamID              *string `json:"teamId,omitzero"`
-	TemplateID          *string `json:"templateId,omitzero"`
-	Status              *string `json:"status,omitzero"`
-	StatusReason        *string `json:"statusReason,omitzero"`
-	Progress            *int32  `json:"progress,omitzero"`
-	CreatedTime         *string `json:"createdTime,omitzero"`
-	ImageDigest         *string `json:"imageDigest,omitzero"`
-	ImageSizeMB         *int32  `json:"imageSizeMB,omitzero"`
-	ReadyTime           *string `json:"readyTime,omitzero"`
-}
-
-type TemplateCachePage struct {
-	controlResultFields `json:"-"`
-	RequestID           *string             `json:"requestId,omitzero"`
-	Code                *string             `json:"code,omitzero"`
-	Message             *string             `json:"message,omitzero"`
-	TemplateCaches      []TemplateCacheInfo `json:"templateCaches,omitzero"`
-	NextToken           *string             `json:"nextToken,omitzero"`
-	MaxResults          *int32              `json:"maxResults,omitzero"`
-}
-
 type TemplateCreateResult struct {
 	controlResultFields `json:"-"`
 	Code                *string      `json:"code,omitzero"`
@@ -1170,13 +1078,6 @@ type UpdateVolumeVPCConfig struct {
 	VSwitchIDs      []string `json:"vSwitchIds"`
 }
 
-// UpdateWarmPoolRequest supplies the parameters to UpdateWarmPool.
-type UpdateWarmPoolRequest struct {
-	TeamID         string                      `json:"teamId"`
-	TemplateID     string                      `json:"templateId"`
-	CapacityPolicy WarmPoolCapacityPolicyInput `json:"capacityPolicy"`
-}
-
 type VPCConfig struct {
 	VPCID           *string  `json:"vpcId,omitzero"`
 	SecurityGroupID *string  `json:"securityGroupId,omitzero"`
@@ -1241,91 +1142,4 @@ type VolumeUpdateResult struct {
 	Message             *string    `json:"message,omitzero"`
 	RequestID           *string    `json:"requestId,omitzero"`
 	Volume              VolumeInfo `json:"volume"`
-}
-
-type WarmPoolCapacityPolicyInfo struct {
-	controlResultFields `json:"-"`
-	MinReadySandboxes   *int64                        `json:"minReadySandboxes,omitzero"`
-	ScheduledPolicies   []WarmPoolScheduledPolicyInfo `json:"scheduledPolicies,omitzero"`
-}
-
-type WarmPoolCapacityPolicyInput struct {
-	MinReadySandboxes int64                          `json:"minReadySandboxes"`
-	ScheduledPolicies []WarmPoolScheduledPolicyInput `json:"scheduledPolicies,omitzero"`
-}
-
-type WarmPoolConfigInfo struct {
-	controlResultFields `json:"-"`
-	TeamID              *string                     `json:"teamId,omitzero"`
-	TemplateID          *string                     `json:"templateId,omitzero"`
-	CapacityPolicy      *WarmPoolCapacityPolicyInfo `json:"capacityPolicy,omitzero"`
-	Deleting            *bool                       `json:"deleting,omitzero"`
-}
-
-type WarmPoolCreateResult struct {
-	controlResultFields `json:"-"`
-	Code                *string      `json:"code,omitzero"`
-	Message             *string      `json:"message,omitzero"`
-	RequestID           *string      `json:"requestId,omitzero"`
-	WarmPool            WarmPoolInfo `json:"warmPool"`
-}
-
-type WarmPoolGetResult struct {
-	controlResultFields `json:"-"`
-	Code                *string      `json:"code,omitzero"`
-	Message             *string      `json:"message,omitzero"`
-	RequestID           *string      `json:"requestId,omitzero"`
-	WarmPool            WarmPoolInfo `json:"warmPool"`
-}
-
-type WarmPoolInfo struct {
-	controlResultFields  `json:"-"`
-	TeamID               *string                     `json:"teamId,omitzero"`
-	TemplateID           *string                     `json:"templateId,omitzero"`
-	CapacityPolicy       *WarmPoolCapacityPolicyInfo `json:"capacityPolicy,omitzero"`
-	Deleting             *bool                       `json:"deleting,omitzero"`
-	SourceUnavailable    *bool                       `json:"sourceUnavailable,omitzero"`
-	TargetCapacity       *int64                      `json:"targetCapacity,omitzero"`
-	Ready                Optional[int64]             `json:"ready,omitzero"`
-	Preparing            Optional[int64]             `json:"preparing,omitzero"`
-	Releasing            Optional[int64]             `json:"releasing,omitzero"`
-	CapacityObservedTime Optional[string]            `json:"capacityObservedTime,omitzero"`
-	CurrentError         Optional[string]            `json:"currentError,omitzero"`
-}
-
-type WarmPoolPage struct {
-	controlResultFields `json:"-"`
-	RequestID           *string              `json:"requestId,omitzero"`
-	Code                *string              `json:"code,omitzero"`
-	Message             *string              `json:"message,omitzero"`
-	WarmPools           []WarmPoolConfigInfo `json:"warmPools,omitzero"`
-	MaxResults          *int32               `json:"maxResults,omitzero"`
-	NextToken           Optional[string]     `json:"nextToken,omitzero"`
-}
-
-type WarmPoolScheduledPolicyInfo struct {
-	controlResultFields `json:"-"`
-	Name                *string `json:"name,omitzero"`
-	ScheduleExpression  *string `json:"scheduleExpression,omitzero"`
-	StartTime           *string `json:"startTime,omitzero"`
-	EndTime             *string `json:"endTime,omitzero"`
-	TimeZone            *string `json:"timeZone,omitzero"`
-	Target              *int64  `json:"target,omitzero"`
-}
-
-type WarmPoolScheduledPolicyInput struct {
-	Name               string  `json:"name"`
-	ScheduleExpression string  `json:"scheduleExpression"`
-	StartTime          *string `json:"startTime,omitzero"`
-	EndTime            *string `json:"endTime,omitzero"`
-	TimeZone           *string `json:"timeZone,omitzero"`
-	Target             int64   `json:"target"`
-}
-
-type WarmPoolUpdateResult struct {
-	controlResultFields `json:"-"`
-	Code                *string      `json:"code,omitzero"`
-	Message             *string      `json:"message,omitzero"`
-	RequestID           *string      `json:"requestId,omitzero"`
-	WarmPool            WarmPoolInfo `json:"warmPool"`
 }

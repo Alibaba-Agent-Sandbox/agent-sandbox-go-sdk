@@ -252,7 +252,6 @@ func (s popLive) read(t *testing.T) {
 	s.step(t, "Quota.GetInfo", "Quota.GetInfo", liveObject{"teamId": s.team}, nil)
 	for _, p := range []struct{ resource, array, id string }{
 		{"Team", "teams", "teamId"}, {"APIKey", "apiKeys", "apiKeyId"}, {"Template", "templates", "templateId"},
-		{"TemplateCache", "templateCaches", "templateId"}, {"WarmPool", "warmPools", "templateId"},
 		{"Volume", "volumes", "volumeId"}, {"Snapshot", "snapshots", "snapshotId"},
 	} {
 		query := liveObject{"teamId": s.team, "maxResults": 1}
@@ -473,83 +472,9 @@ func (s popLive) templates(t *testing.T) {
 	if !t.Run("Template.verify-update", func(t *testing.T) { wait(t, 3072) }) {
 		return
 	}
-	t.Run("template-cache", func(t *testing.T) { s.templateChild(t, "TemplateCache", id) })
-	t.Run("warm-pool", func(t *testing.T) { s.templateChild(t, "WarmPool", id) })
 	// This template is still owned and ready at this point.
 	if os.Getenv("SANDBOX_TEMPLATE_ID") == "" {
 		t.Run("owned-snapshot", func(t *testing.T) { s.fromTemplate(t, id) })
-	}
-}
-
-func (s popLive) templateChild(t *testing.T, group, id string) {
-	q := liveObject{"teamId": s.team, "templateId": id}
-	_, err := s.call(t, group+".GetInfo", q)
-	if !popNotFound(err) {
-		t.Fatal("exclusive template does not have a verified empty slot")
-	}
-	args := liveObject{"teamId": s.team, "templateId": id}
-	if group == "WarmPool" {
-		args["capacityPolicy"] = liveObject{"minReadySandboxes": 0}
-	}
-	owned := false
-	defer func() {
-		if owned {
-			s.erase(t, group, q)
-		}
-	}()
-	if !t.Run(group+".Create", func(t *testing.T) {
-		value, e := s.call(t, group+".Create", args)
-		if e != nil {
-			if !popRejected(e) {
-				popUntil(t, 45*time.Second, func() (bool, error) {
-					r, e := s.call(t, group+".GetInfo", q)
-					if popNotFound(e) {
-						return false, nil
-					}
-					record := popChild(r, map[string]string{"WarmPool": "warmPool", "TemplateCache": "templateCache"}[group])
-					owned = record["templateId"] == id && record["teamId"] == s.team
-					return owned, e
-				})
-			}
-			t.Fatalf("service response: %v", popLiveError(e))
-		}
-		entity := map[string]string{"WarmPool": "warmPool", "TemplateCache": "templateCache"}[group]
-		r := popChild(value, entity)
-		owned = r["templateId"] == id && r["teamId"] == s.team
-		if !owned {
-			t.Fatal("receipt does not identify the newly created resource")
-		}
-	}) {
-		return
-	}
-	if group == "TemplateCache" {
-		t.Run("TemplateCache.GetInfo", func(t *testing.T) {
-			popUntil(t, 3*time.Minute, func() (bool, error) {
-				r, e := s.call(t, "TemplateCache.GetInfo", q)
-				return strings.EqualFold(popStr(popChild(r, "templateCache"), "status"), "ready"), e
-			})
-		})
-		s.step(t, "TemplateCache.List", "TemplateCache.List", q, func(o liveObject) bool { return popFirst(o, "templateCaches")["templateId"] == id })
-		return
-	}
-	s.step(t, "WarmPool.GetInfo", "WarmPool.GetInfo", q, func(o liveObject) bool {
-		return popChild(popChild(o, "warmPool"), "capacityPolicy")["minReadySandboxes"] == float64(0)
-	})
-	t.Run("WarmPool.List", func(t *testing.T) {
-		r, e := s.listMatch(t, "WarmPool.List", "warmPools", liveObject{"teamId": s.team, "maxResults": 100}, func(r liveObject) bool { return r["templateId"] == id && r["teamId"] == s.team })
-		if e != nil || r == nil {
-			t.Fatal("owned warm pool missing from list")
-		}
-	})
-	args["capacityPolicy"] = liveObject{"minReadySandboxes": 1}
-	if s.step(t, "WarmPool.Update", "WarmPool.Update", args, nil) != nil {
-		t.Run("WarmPool.verify-update", func(t *testing.T) {
-			popUntil(t, 4*time.Minute, func() (bool, error) {
-				r, e := s.call(t, "WarmPool.GetInfo", q)
-				pool := popChild(r, "warmPool")
-				return pool["targetCapacity"] == float64(1) && pool["ready"] == float64(1), e
-			})
-		})
 	}
 }
 

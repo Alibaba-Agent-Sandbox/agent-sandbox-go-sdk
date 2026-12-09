@@ -13,7 +13,7 @@ from render_control_reference import render
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = json.loads((ROOT / "contracts/control-2026-12-15.json").read_text())
 SCHEMAS = SPEC["components"]["schemas"]
-EXCLUDE = {"CustomDomain", "ResourceGroup", "ResourceTag", "Metric", "ResourceUsage"}
+EXCLUDE = {"CustomDomain", "ResourceGroup", "ResourceTag", "Metric", "ResourceUsage", "TemplateCache", "WarmPool"}
 METHODS = {
     "DeleteSandbox": "Kill",
     "ConnectSandbox": "Connect",
@@ -57,9 +57,6 @@ NAMES = {
     "E2BSnapshot": "Snapshot",
     "E2BVolume": "Volume",
     "PublicTemplate": "Template",
-    "PublicTemplateCache": "TemplateCache",
-    "PublicWarmPool": "WarmPool",
-    "PublicWarmPoolConfig": "WarmPoolConfig",
     "Tag": "ResourceTag",
     "CreateNetwork": "SandboxNetworkCreate",
     "UpdateNetworkRequest": "SandboxNetworkUpdate",
@@ -92,7 +89,6 @@ SPARSE = {
     "PublicTemplate": {"name", "teamId", "status", "resourceTags"},
     "SandboxPage": {"maxResults"},
     "QuotaUpdateResult": {"usage"},
-    "WarmPoolPage": {"nextToken"},
     "OSSVolumeConfig": {"endpoint"},
     "AgenticBucketVolumeConfig": {"agenticBucket", "bucketName", "endpoint"},
     "JuiceFSVolumeConfig": {"name", "baseUrl"},
@@ -357,15 +353,6 @@ def normalized(s, mode, parent=None):
         if parent in ("Sandbox", "SandboxConnection"):
             for k in ("alias", "clientID", "envdVersion", "memoryMB", "diskSizeMB"):
                 x["properties"][k] = {}
-    if mode != "in" and parent == "PublicWarmPool":
-        for k in (
-            "ready",
-            "preparing",
-            "releasing",
-            "capacityObservedTime",
-            "currentError",
-        ):
-            x["properties"][k]["nullable"] = True
     if mode == "in" and parent in NULL_INPUT:
         for k in NULL_INPUT[parent]:
             x["properties"][k]["nullable"] = True
@@ -483,7 +470,7 @@ def generate():
         table.append(jsonlit(a) + ":{" + ",".join(spec) + "},")
         methods.append((resource, method, a, req, ret, PROJECT.get(a), fs))
         index.append((a, resource, method, req, ret, fs))
-    assert len(methods) == 46 and counts == {"path": 66, "query": 40, "body": 88}, (
+    assert len(methods) == 37 and counts == {"path": 52, "query": 34, "body": 84}, (
         counts
     )
     deps = set()
@@ -615,7 +602,7 @@ def main():
                 raise SystemExit(f"stale generated file: {name}")
         else:
             path.write_text(value)
-    print(f"{len(index)} operations, 66 path / 40 query / 88 body parameters")
+    print(f"{len(index)} operations, 52 path / 34 query / 84 body parameters")
 
 
 if __name__ == "__main__":

@@ -10,8 +10,6 @@ ORDER = [
     "Quota",
     "Volume",
     "Snapshot",
-    "TemplateCache",
-    "WarmPool",
 ]
 METHODS = [
     "Create",
@@ -33,8 +31,6 @@ RESOURCE = {
     "Quota": "团队配额",
     "Volume": "挂载卷",
     "Snapshot": "实例快照",
-    "TemplateCache": "模板缓存",
-    "WarmPool": "预热池",
 }
 NOTES = {
     "preview": {
@@ -111,8 +107,6 @@ def example_call(models, resource, method, action, req, args, mode, allowed):
         values.pop("memory", None)
     elif action == "UpdateApiKey":
         values = {"teamId": "t", "apiKeyId": "key", "name": "reports-reader"}
-    elif action == "UpdateWarmPool":
-        values["capacityPolicy"] = {"minReadySandboxes": 0}
     if action in ("CreateVolume", "UpdateVolume"):
         values["ossVolumeConfig"] = {
             "endpoint": "ossEndpoint",
@@ -295,8 +289,6 @@ def render(root, models, ops, mode, schemas, go_name):
                 "Quota": "Quotas",
                 "Volume": "Volumes",
                 "Snapshot": "Snapshots",
-                "TemplateCache": "TemplateCaches",
-                "WarmPool": "WarmPools",
             }
             guaranteed.add(arrays[resource])
 
@@ -333,8 +325,6 @@ def render(root, models, ops, mode, schemas, go_name):
                 desc = (
                     params[action].get(wire, "") if root_input else ""
                 ) or labels.get(go, "")
-                if go == "StatusReason" and resource == "TemplateCache":
-                    desc = "缓存状态的原因"
                 if go == "EmptyBody":
                     desc = "设为 true 并省略更新字段，显式提交空对象。"
                     if mode == "preview":
@@ -446,7 +436,7 @@ def render(root, models, ops, mode, schemas, go_name):
                 "| `TemplateID` | `string` | 必填 | 原始模板 ID |",
                 "| `CPU` | `*float32` | 非必填 | 正整核 |",
                 "| `MemorySize` | `*int32` | 非必填 | 内存 MB，正整数 |", "",
-                "返回 `string`，即所选规格的真实模板 ID。可用于单档预热池、模板缓存。", "",
+                "返回 `string`，即所选规格的真实模板 ID。", "",
                 "### Template.GetOperation", "",
                 "仅用于已经显式配置 TemplateProfileStore 的模板。默认创建返回真实模板 ID，不生成操作 ID。", "",
                 "`op, err := client.Template.GetOperation(ctx, sandbox.GetTemplateOperationRequest{TeamID: teamID, ClientToken: token})`", "",
