@@ -92,7 +92,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 	if image == "" {
 		t.Fatal("set SDK_ACCEPTANCE_TEMPLATE_IMAGE to an image accessible to this Team")
 	}
-	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES_FILE", "")
+	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", `[{"cpu":4,"memory_size":12288},{"cpu":2,"memory_size":4096}]`)
 	client, err := NewClient(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 	}
 	marker, tag := hex.EncodeToString(nonce[:]), "sdk-go-profile-test"
 	name := "gp" + marker
-	names := map[string]bool{"abx_" + name + "_2_4096_d": true, "abx_" + name + "_4_8192": true, "abx_" + name + "_8_16384": true}
+	names := map[string]bool{"abx_" + name + "_2_4096_d": true, "abx_" + name + "_4_12288": true}
 	query := ListTemplatesRequest{TeamID: team, MaxResults: Ptr(int32(1)), ResourceTags: []ListTemplatesResourceTagsItem{{TagKey: &tag, TagValue: &marker}}}
 	ctx, cancel := context.WithTimeout(t.Context(), 7*time.Minute)
 	defer cancel()
@@ -215,11 +215,14 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 		createdProfiles = append(createdProfiles, map[string]any{"cpu": profile.CPU, "memory_size": profile.MemorySize,
 			"template_id": labels[profile.TemplateID], "operation_state": profile.OperationState})
 	}
-	if len(received) != len(names) || len(ids) != len(names) || received[TemplateSize{2, 4096}] != defaultID || labels[defaultID] != "<T1>" {
-		t.Fatal("Template.Create must return three distinct IDs including the default size")
+	if len(res.Template.Profiles) != len(names) || len(received) != len(names) || len(ids) != len(names) || received[TemplateSize{2, 4096}] != defaultID || labels[defaultID] != "<T1>" {
+		t.Fatal("Template.Create must return a distinct ID for each expected size, including the default")
 	}
 	logHostedProfileResult(t, "Template.Create", res, res.ResponseMetadata, res.Code,
 		map[string]any{"template": map[string]any{"template_id": labels[defaultID], "profiles": createdProfiles}})
+	if err := os.Unsetenv("AGENT_SANDBOX_TEMPLATE_PROFILES"); err != nil {
+		t.Fatal(err)
+	}
 
 	// The accepted IDs can take time to appear in the Team's template list.
 	readiness, stopWaiting := context.WithTimeout(ctx, 5*time.Minute)
@@ -235,7 +238,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 				}
 			} else {
 				if info.Template.TemplateID != defaultID || pointerValue(info.Template.Name) != name || len(info.Template.Profiles) != len(names) {
-					t.Fatal("Template.GetInfo did not return the public name, default ID and three sizes")
+					t.Fatal("Template.GetInfo did not return the public name, default ID and expected sizes")
 				}
 				ready := true
 				seen := map[string]bool{}
@@ -270,7 +273,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 		}
 	}
 	waitReady(defaultID)
-	selected = received[TemplateSize{4, 8192}]
+	selected = received[TemplateSize{4, 12288}]
 	if selected == "" || selected == defaultID {
 		t.Fatal("the selected size lacks its own ID")
 	}
@@ -309,7 +312,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 		t.Fatalf("Template.List returned %d templates for the test tag; expected one", listed)
 	}
 
-	sb, err := client.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateName: &name, CPU: Ptr(float32(4)), MemorySize: Ptr(int32(8192)),
+	sb, err := client.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: &defaultID, CPU: Ptr(float32(4)), MemorySize: Ptr(int32(12288)),
 		Timeout: Ptr(int32(300)), Network: &SandboxNetworkCreate{AllowPublicTraffic: Ptr(false)}, Metadata: map[string]string{"go-sdk-test": marker}})
 	if err != nil {
 		var ce *ContractError
@@ -336,7 +339,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 		t.Fatalf("Sandbox.GetInfo: %v", popLiveError(err))
 	}
 	memory, ok := numberAsInt(detail.ExtraFields["memoryMB"])
-	if !matchesLiveSandbox(detail, team, sb.SandboxID, marker) || pointerValue(detail.CPU) != 4 || !ok || memory != 8192 {
+	if !matchesLiveSandbox(detail, team, sb.SandboxID, marker) || pointerValue(detail.CPU) != 4 || !ok || memory != 12288 {
 		t.Fatalf("wrong live instance, CPU or memory; got %g vCPU and %d MiB", pointerValue(detail.CPU), memory)
 	}
 	out, err := connected.Commands.Run(ctx, "printf ready", nil)

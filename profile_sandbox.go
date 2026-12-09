@@ -71,10 +71,11 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string) (map[s
 func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wireResponse, error) {
 	team := p.path["teamId"]
 	id, name := stringField(p.body, "templateId"), stringField(p.body, "templateName")
-	explicit := p.profileCPU != nil || p.profileMemory != nil
 	if err := validateSelector(p.profileCPU, p.profileMemory); err != nil {
 		return wireResponse{}, err
 	}
+	explicit := p.profileCPU != nil
+	requested := TemplateSize{CPU: pointerValue(p.profileCPU), MemorySize: pointerValue(p.profileMemory)}
 	if c.keyTeam != "" && c.keyTeam != team {
 		return wireResponse{}, errors.New("sandbox: Team must match the configured credential")
 	}
@@ -101,7 +102,8 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	if err := validateTemplateID(id); err != nil {
 		return wireResponse{}, err
 	}
-	if seed == nil || explicit && (p.profileCPU != nil && obj(seed["runtimeConfig"])["cpu"] == nil || p.profileMemory != nil && obj(seed["runtimeConfig"])["memorySize"] == nil) {
+	runtimeConfig := obj(seed["runtimeConfig"])
+	if seed == nil || explicit && (runtimeConfig["cpu"] == nil || runtimeConfig["memorySize"] == nil) {
 		read := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": id}}
 		detail, err := read.profileRead(ctx, c)
 		if err != nil {
@@ -128,19 +130,22 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 		if slices.ContainsFunc(set.members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
 			return wireResponse{}, &TemplateOperationIncomplete{TemplateID: set.members[0].TemplateID, Members: set.members, Cause: errors.New("one or more template sizes are missing")}
 		}
-		chosen, err := selectTemplateProfile(set.members, p.profileCPU, p.profileMemory)
-		if err != nil {
-			return wireResponse{}, err
+		chosen := set.members[0]
+		if explicit {
+			chosen, err = selectTemplateProfile(set.members, requested)
+			if err != nil {
+				return wireResponse{}, err
+			}
 		}
 		defaultID, physicalID, publicName, cloudName = set.members[0].TemplateID, chosen.TemplateID, set.name, chosen.CloudName
 	} else if explicit {
 		rt := obj(seed["runtimeConfig"])
 		cpu, cok := wholeProfileCPU(rt["cpu"])
 		memory, mok := numberAsInt(rt["memorySize"])
-		if p.profileCPU != nil && !cok || p.profileMemory != nil && !mok {
+		if !cok || !mok {
 			return wireResponse{}, errors.New("sandbox: template details did not return the requested CPU or MemorySize")
 		}
-		if _, err := selectTemplateProfile([]TemplateProfile{{TemplateID: id, TemplateSize: TemplateSize{CPU: float32(cpu), MemorySize: int32(memory)}}}, p.profileCPU, p.profileMemory); err != nil {
+		if _, err := selectTemplateProfile([]TemplateProfile{{TemplateID: id, TemplateSize: TemplateSize{CPU: float32(cpu), MemorySize: int32(memory)}}}, requested); err != nil {
 			return wireResponse{}, err
 		}
 	}

@@ -30,7 +30,7 @@ sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
 })
 ```
 
-TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 UUID。按模板启动时可用 CPU 和 MemorySize 选档。两项均省略且能读取多规格模板时，使用默认档。仅有 Team Key 时，按传入的真实模板 ID 启动该档。快照恢复时省略这两项。
+TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 UUID。CPU 和 MemorySize 须同时指定或同时省略。指定规格时，SDK 按模板 ID 或名称查询云上可用规格，启动匹配的一档。省略规格且能读取多规格模板时使用默认档。仅有 Team Key 时，可省略规格按真实模板 ID 启动该档。快照恢复时省略这两项。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -74,8 +74,8 @@ TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 U
 | `VolumeMounts[].Name` | `string` | 必填 | 名称 |
 | `VolumeMounts[].Path` | `string` | 必填 | 挂载位置的绝对路径 |
 | `SandboxID` | `*string` | 非必填 | 使用获准的自定义实例 ID |
-| `CPU` | `*float32` | 非必填 | 正整核，选择模板中匹配的规格 |
-| `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB。只传一项时须能唯一选档 |
+| `CPU` | `*float32` | 非必填 | 正整核，与 MemorySize 同时指定 |
+| `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB，与 CPU 同时指定 |
 
 返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
 
@@ -371,7 +371,7 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 })
 ```
 
-在 RuntimeConfig 同时指定 CPU 和 MemorySize 会创建多规格模板。result.Template.TemplateID 是默认档 ID。最多可添加 18 个自定义标签。
+普通模板在 RuntimeConfig 中同时指定 CPU 和 MemorySize 时，该组合作为默认档。result.Template.TemplateID 是其 ID。最多可添加 18 个自定义标签。可用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的三个可选规格，传 `[]` 只创建默认档。[自定义规格清单](template-profiles.md#自定义规格清单)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |

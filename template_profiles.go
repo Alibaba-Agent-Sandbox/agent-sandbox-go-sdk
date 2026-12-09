@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"math"
 	"math/big"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 // TemplateSize identifies one physical template size. CPU is a whole number
@@ -45,6 +43,8 @@ func (s TemplateSize) String() string {
 	return strconv.FormatInt(int64(s.CPU), 10) + "/" + strconv.FormatInt(int64(s.MemorySize), 10)
 }
 
+const templateProfilesEnv = "AGENT_SANDBOX_TEMPLATE_PROFILES"
+
 var physicalProfileName = regexp.MustCompile(`^abx_([A-Za-z0-9][A-Za-z0-9_-]*)_([1-9][0-9]*)_([1-9][0-9]*)(_d)?$`)
 var logicalName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,35}$`)
 
@@ -60,13 +60,17 @@ func profileName(name string, size TemplateSize, defaultSize bool) (string, erro
 }
 
 func validateSelector(cpu *float32, memory *int32) error {
-	if cpu != nil {
-		n := float64(*cpu)
-		if !(n > 0) || math.IsInf(n, 0) || math.Trunc(n) != n {
-			return errors.New("sandbox: CPU must be a positive whole number of vCPUs")
-		}
+	if (cpu == nil) != (memory == nil) {
+		return errors.New("sandbox: CPU and MemorySize must be supplied together")
 	}
-	if memory != nil && *memory < 1 {
+	if cpu == nil {
+		return nil
+	}
+	n := float64(*cpu)
+	if !(n > 0) || math.IsInf(n, 0) || math.Trunc(n) != n {
+		return errors.New("sandbox: CPU must be a positive whole number of vCPUs")
+	}
+	if *memory < 1 {
 		return errors.New("sandbox: MemorySize must be a positive integer in MB")
 	}
 	return nil
@@ -87,46 +91,41 @@ func wholeProfileCPU(v any) (int64, bool) {
 	return x.Num().Int64(), true
 }
 
-func creationSizes(name string, declared TemplateSize, file string) ([]TemplateSize, error) {
+func creationSizes(name string, declared TemplateSize, profilesJSON string) ([]TemplateSize, error) {
 	if err := validateSelector(&declared.CPU, &declared.MemorySize); err != nil {
 		return nil, err
 	}
 	if float64(declared.CPU) >= math.Exp2(63) {
 		return nil, errors.New("sandbox: CPU must be less than 2^63 for a multi-size template")
 	}
-	all := []TemplateSize{declared, {2, 4096}, {4, 8192}, {8, 16384}}
-	if file != "" {
-		input, err := os.ReadFile(file)
-		if err != nil {
-			return nil, fmt.Errorf("sandbox: read template profiles file: %w", err)
+	all := []TemplateSize{declared}
+	if profilesJSON == "" {
+		all = append(all, TemplateSize{2, 4096}, TemplateSize{4, 8192}, TemplateSize{8, 16384})
+	} else {
+		var configured []json.RawMessage
+		if err := json.Unmarshal([]byte(profilesJSON), &configured); err != nil || configured == nil {
+			return nil, fmt.Errorf("sandbox: %s must be a JSON array of sizes", templateProfilesEnv)
 		}
-		if !utf8.Valid(input) {
-			return nil, errors.New("sandbox: expected UTF-8 in template profiles file")
-		}
-		var extra []json.RawMessage
-		if err := json.Unmarshal(input, &extra); err != nil || extra == nil {
-			return nil, errors.New("sandbox: template profiles file must contain a JSON array of sizes")
-		}
-		for i, raw := range extra {
+		for i, raw := range configured {
 			row, err := profileFields(raw)
 			if err != nil {
-				return nil, fmt.Errorf("template profile %d: %w", i, err)
+				return nil, fmt.Errorf("sandbox: %s[%d]: %w", templateProfilesEnv, i, err)
 			}
 			cpu, mem := row["cpu"], row["memory_size"]
 			var size TemplateSize
 			if len(row) != 2 || cpu == nil || mem == nil || bytes.Equal(cpu, []byte("null")) || bytes.Equal(mem, []byte("null")) ||
 				json.Unmarshal(cpu, &size.CPU) != nil || json.Unmarshal(mem, &size.MemorySize) != nil {
-				return nil, fmt.Errorf("sandbox: template profile %d must contain numeric cpu and integer memory_size", i)
+				return nil, fmt.Errorf("sandbox: %s[%d] must contain numeric cpu and integer memory_size", templateProfilesEnv, i)
 			}
 			// Decode validates that cpu was a JSON number. Check its original
 			// decimal value as well: a conversion to the POP float32 field can
 			// otherwise silently turn a fractional or larger integer into another size.
 			exact, ok := new(big.Rat).SetString(string(cpu))
 			if !ok || !exact.IsInt() || !exact.Num().IsInt64() || exact.Cmp(new(big.Rat).SetFloat64(float64(size.CPU))) != 0 {
-				return nil, fmt.Errorf("template profile %d: cpu must be a whole number exactly representable by the template API", i)
+				return nil, fmt.Errorf("sandbox: %s[%d]: cpu must be a whole number exactly representable by the template API", templateProfilesEnv, i)
 			}
 			if err := validateSelector(&size.CPU, &size.MemorySize); err != nil {
-				return nil, fmt.Errorf("template profile %d: %w", i, err)
+				return nil, fmt.Errorf("%s[%d]: %w", templateProfilesEnv, i, err)
 			}
 			all = append(all, size)
 		}
@@ -179,38 +178,13 @@ func profileFields(raw []byte) (map[string]json.RawMessage, error) {
 	return fields, nil
 }
 
-func selectTemplateProfile(profiles []TemplateProfile, cpu *float32, memory *int32) (TemplateProfile, error) {
-	if err := validateSelector(cpu, memory); err != nil {
-		return TemplateProfile{}, err
-	}
-	if len(profiles) == 0 {
-		return TemplateProfile{}, errors.New("sandbox: template has no recorded sizes")
-	}
-	if cpu == nil && memory == nil {
-		return profiles[0], nil
-	}
-	var selected TemplateProfile
-	var available, matches []string
+func selectTemplateProfile(profiles []TemplateProfile, size TemplateSize) (TemplateProfile, error) {
+	var available []string
 	for _, p := range profiles {
+		if p.TemplateSize == size {
+			return p, nil
+		}
 		available = append(available, p.TemplateSize.String())
-		if cpu != nil && *cpu != p.CPU || memory != nil && *memory != p.MemorySize {
-			continue
-		}
-		selected = p
-		matches = append(matches, p.TemplateSize.String())
 	}
-	if len(matches) > 1 {
-		return TemplateProfile{}, fmt.Errorf("sandbox: multiple template sizes match: %s; supply both CPU and MemorySize", strings.Join(matches, ", "))
-	}
-	if len(matches) == 0 {
-		var request []string
-		if cpu != nil {
-			request = append(request, fmt.Sprintf("CPU=%g", *cpu))
-		}
-		if memory != nil {
-			request = append(request, fmt.Sprintf("MemorySize=%d", *memory))
-		}
-		return TemplateProfile{}, fmt.Errorf("sandbox: no matching template size for %s; available (vCPU/MB): %s", strings.Join(request, ", "), strings.Join(available, ", "))
-	}
-	return selected, nil
+	return TemplateProfile{}, fmt.Errorf("sandbox: no matching template size for CPU=%g, MemorySize=%d; available (vCPU/MB): %s", size.CPU, size.MemorySize, strings.Join(available, ", "))
 }
