@@ -23,13 +23,29 @@ if err != nil { return err }
 id := created.Template.TemplateID
 ```
 
-`id` 是默认档的真实模板 ID。创建回执的 `created.Template.Profiles` 包含每档的 ID、名称和规格，构建状态须查详情。要额外加入一档，可把环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES_FILE` 设为一个 UTF-8 JSON 文件的路径。文件内容例如 `[{"cpu":4,"memory_size":12288}]`，单位为核和 MB。重复组合只建一份。文件仅在创建时使用。
+`id` 是默认档的模板 ID。`created.Template.Profiles` 包含各档的 ID、名称和规格。
 
 SDK 显示你填写的名称。上例在控制台的默认档名为 `abx_reports_1_2048_d`，4 核档名为 `abx_reports_4_8192`。名称以字母或数字开头，只含 ASCII 字母、数字、连字符和下划线，生成的每个名称最长 36 个字符。多规格模板最多可自定义 18 个标签，`abx-profile-set`、`abx-profile-sizes` 由 SDK 使用。创建后请保留这两个标签。
 
+### 增加自定义规格
+
+例如要增加 4 核、12288 MB，将以下内容保存为 UTF-8 文件 `profiles.json`。数组中每项填写 `cpu`（正整数，单位核）和 `memory_size`（正整数，单位 MB）。
+
+```json
+[{"cpu": 4, "memory_size": 12288}]
+```
+
+在运行创建模板的程序前，设置文件路径。
+
+```sh
+export AGENT_SANDBOX_TEMPLATE_PROFILES_FILE="$PWD/profiles.json"
+```
+
+上例会创建五档，默认仍是 1 核、2048 MB。文件中的规格与默认档或内置档重复时只建一次。修改文件只影响之后创建的模板。查询模板、启动实例或删除模板时都不需要这个文件。
+
 ## 查询和启动
 
-`Template.Create` 成功表示各档已取得 ID。用任一仍可读的成员 ID 查询 `Template.GetInfo`，可取得默认档的详细配置，以及各档的 ID 和构建状态。`Status.State` 为 `ready` 表示该档已构建完成，`building` 表示仍在构建。构建失败时状态为 `error`，服务给出的原因在 `Status.Reason`。
+`Template.Create` 成功表示各档已取得 ID。用任一档的 ID 调用 `Template.GetInfo`，可取得默认档的详细配置，以及各档的 ID 和构建状态。`Status.State` 为 `ready` 表示该档已构建完成，`building` 表示仍在构建。构建失败时状态为 `error`，服务给出的原因在 `Status.Reason`。
 
 ```go
 info, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
@@ -76,7 +92,9 @@ fmt.Println(out.Stdout)
 
 ## 更新、删除和重试
 
-`Template.Update` 修改所有档的共同配置。创建后的多规格模板保持各档原有的 CPU 和内存。`Template.Delete` 按真实 ID 删除，默认档最后删除。批量写入可能部分成功，每档写请求只发一次。
+对多规格模板调用 `Template.Update` 会修改各档的共同配置，各档保留原有的 CPU 和内存。单规格模板可修改这两项。
+
+`Template.Delete` 先查传入的模板 ID。单规格只删这个 ID。多规格可传其中任一档的 ID，SDK 删除同一次创建的各档，默认档最后删。传入的 ID 不存在或无权读取时，直接返回查询错误。批量更新或删除可能部分成功，每档写请求只发一次。
 
 | 情况 | 返回或处理方式 |
 | --- | --- |
