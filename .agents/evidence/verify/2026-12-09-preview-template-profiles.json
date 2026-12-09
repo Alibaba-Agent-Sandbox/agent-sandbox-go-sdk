@@ -1,0 +1,129 @@
+{
+  "region": "cn-hangzhou",
+  "observations": {
+    "go": {
+      "methods": [
+        {
+          "code": "200",
+          "http": 200,
+          "method": "Template.Create",
+          "return_type": "*sandbox.TemplateCreateResult",
+          "template": {
+            "profiles": [
+              {
+                "cpu": 2,
+                "memory_size": 4096,
+                "operation_state": "done",
+                "template_id": "<T1>"
+              },
+              {
+                "cpu": 4,
+                "memory_size": 8192,
+                "operation_state": "done",
+                "template_id": "<T2>"
+              },
+              {
+                "cpu": 8,
+                "memory_size": 16384,
+                "operation_state": "done",
+                "template_id": "<T3>"
+              }
+            ],
+            "template_id": "<T1>"
+          }
+        },
+        {
+          "code": "200",
+          "http": 200,
+          "ids_match_create": true,
+          "method": "Template.GetInfo",
+          "return_type": "*sandbox.TemplateGetResult",
+          "template": {
+            "profiles": [
+              {
+                "cpu": 2,
+                "memory_size": 4096,
+                "state": "ready",
+                "template_id": "<T1>"
+              },
+              {
+                "cpu": 4,
+                "memory_size": 8192,
+                "state": "ready",
+                "template_id": "<T2>"
+              },
+              {
+                "cpu": 8,
+                "memory_size": 16384,
+                "state": "ready",
+                "template_id": "<T3>"
+              }
+            ],
+            "template_id": "<T1>"
+          }
+        },
+        {
+          "code": "200",
+          "has_next": false,
+          "http": 200,
+          "method": "Template.List",
+          "return_type": "*sandbox.TemplatePage",
+          "templates": [
+            {
+              "template_id": "<T1>"
+            }
+          ]
+        },
+        {
+          "code": null,
+          "http": 201,
+          "method": "Sandbox.Create",
+          "return_type": "*sandbox.Sandbox",
+          "sandbox": {
+            "sandbox_id": "<S1>",
+            "template_id": "<T1>"
+          }
+        },
+        {
+          "code": null,
+          "has_next": false,
+          "http": 200,
+          "item": {
+            "sandbox_id": "<S1>",
+            "state": "running",
+            "template_id": "<T1>"
+          },
+          "method": "Sandbox.List",
+          "page_count": 1,
+          "return_type": "*sandbox.SandboxPage"
+        },
+        {
+          "code": "200",
+          "http": 200,
+          "method": "Template.Update",
+          "return_type": "*sandbox.TemplateUpdateResult",
+          "template": {
+            "template_id": "<T1>"
+          }
+        },
+        {
+          "code": "200",
+          "http": 200,
+          "method": "Template.Delete",
+          "request_id_present": true,
+          "return_type": "*sandbox.OperationSuccessResult"
+        }
+      ],
+      "instance": {
+        "cpu": 4,
+        "memoryMB": 8192,
+        "stdout": "ready",
+        "exit_code": 0
+      },
+      "cleanup": {
+        "instance_get": 404,
+        "template_get_TemplateNotFound_count": 3
+      }
+    }
+  }
+}

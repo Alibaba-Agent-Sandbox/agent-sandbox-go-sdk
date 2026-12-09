@@ -29,8 +29,8 @@ type Client struct {
 	controlHTTP                       *http.Client
 	readTimeout                       time.Duration
 	credential                        CredentialProvider
+	credentialMu                      *sync.Mutex // shared with clients returned by WithAPIHeaders
 	apiKey, keyTeam                   string
-	profileStore                      TemplateProfileStore
 	createKey                         bool
 	keyState                          *keyState
 	target                            bool
@@ -78,7 +78,7 @@ func newClient(config Config, target bool) (*Client, error) {
 	}
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	hc.Jar = nil
-	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing, target: target, profileStore: config.TemplateProfileStore, keyState: &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}}
+	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, credentialMu: new(sync.Mutex), apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing, target: target, keyState: &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}}
 	c.controlHTTP, c.readTimeout, err = controlHTTPClient(&hc, config.RequestTimeout)
 	if err != nil {
 		return nil, err
@@ -187,8 +187,7 @@ type wireResponse struct {
 	Body        map[string]any
 	Metadata    ResponseMetadata
 	EnvdVersion string
-	profiles    map[string][]TemplateProfile
-	management  map[string]*TemplateManagement
+	profiles    []TemplateProfile
 	errorFields map[string]string
 	nextToken   string
 }
@@ -219,7 +218,7 @@ func (e *ContractError) Error() string {
 	return fmt.Sprintf("sandbox: invalid %s response at %s", e.Action, e.Field)
 }
 
-func (c *Client) call(ctx context.Context, action string, path map[string]string, query url.Values, body map[string]any, beforeSandboxSend func() error) (wireResponse, error) {
+func (c *Client) call(ctx context.Context, action string, path map[string]string, query url.Values, body map[string]any) (wireResponse, error) {
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
 	}
@@ -241,9 +240,9 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 	}
 	switch action {
 	case "CreateSandbox", "ConnectSandbox", "ListSandboxes", "GetSandbox", "UpdateSandbox", "PauseSandbox", "DeleteSandbox", "AllocateSandboxL4Endpoint":
-		return c.previewSandbox(ctx, action, path, query, body, beforeSandboxSend)
+		return c.previewSandbox(ctx, action, path, query, body)
 	}
-	return c.previewPOP(ctx, action, path, query, body)
+	return invokePreviewPOP(ctx, c.pop, c.endpoint, action, path, query, body)
 }
 
 func escapeID(id string) string {

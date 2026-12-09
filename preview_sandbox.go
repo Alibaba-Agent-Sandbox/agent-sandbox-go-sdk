@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net"
 	"net/url"
@@ -108,44 +107,12 @@ func validateTemplateID(id string) error {
 	}
 	return nil
 }
-func (c *Client) resolveTemplateName(ctx context.Context, team, name string) (string, error) {
-	if name == "" || strings.Contains(name, "/") {
-		return "", errors.New("sandbox: invalid template name")
-	}
-	pager, err := c.Template.Pages(ListTemplatesRequest{TeamID: team, MaxResults: Ptr(int32(100))})
-	if err != nil {
-		return "", err
-	}
-	id := ""
-	for {
-		page, err := pager.NextPage(ctx)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return "", err
-		}
-		for _, row := range page.Templates {
-			if row.Name == nil || *row.Name != name || row.TemplateType == nil || *row.TemplateType != "default" {
-				continue
-			}
-			if id != "" && id != row.TemplateID {
-				return "", errors.New("sandbox: template name matches multiple templates")
-			}
-			id = row.TemplateID
-		}
-	}
-	if err := validateTemplateID(id); err != nil {
-		return "", fmt.Errorf("sandbox: no unique ordinary template for this name: %w", err)
-	}
-	return id, nil
-}
-func (c *Client) legacyCreate(ctx context.Context, team string, b map[string]any) (map[string]any, error) {
+func legacyCreate(b map[string]any) (map[string]any, error) {
 	if e := unsupportedFields("CreateSandbox", b, "templateId", "templateName", "snapshotId", "snapshotName", "timeout", "onTimeout", "autoResume", "envVars", "metadata", "network", "iam", "sandboxId", "ingressVpcConfig", "egressVpcConfig", "volumeMounts"); e != nil {
 		return nil, e
 	}
 	out := map[string]any{"secure": true}
-	var source, lookupName string
+	var source string
 	switch {
 	case keyPresent(b, "snapshotId"):
 		return nil, &UnsupportedError{"CreateSandbox", "use a qualified snapshot name to restore on this service"}
@@ -159,8 +126,6 @@ func (c *Client) legacyCreate(ctx context.Context, team string, b map[string]any
 				return nil, &UnsupportedError{"CreateSandbox", "snapshot recovery cannot override " + k}
 			}
 		}
-	case keyPresent(b, "templateName"):
-		lookupName = stringField(b, "templateName")
 	default:
 		source = stringField(b, "templateId")
 		if err := validateTemplateID(source); err != nil {
@@ -236,18 +201,11 @@ func (c *Client) legacyCreate(ctx context.Context, team string, b map[string]any
 		}
 		out["network"] = n
 	}
-	if lookupName != "" {
-		var err error
-		source, err = c.resolveTemplateName(ctx, team, lookupName)
-		if err != nil {
-			return nil, err
-		}
-	}
 	out["templateID"] = source
 	return out, nil
 }
 
-func (c *Client) previewSandbox(ctx context.Context, action string, p map[string]string, q url.Values, b map[string]any, beforeSend func() error) (wireResponse, error) {
+func (c *Client) previewSandbox(ctx context.Context, action string, p map[string]string, q url.Values, b map[string]any) (wireResponse, error) {
 	var r wireResponse
 	team, id := p["teamId"], p["sandboxId"]
 	if strings.TrimSpace(team) == "" || c.apiKey != "" && c.keyTeam != team {
@@ -296,7 +254,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		}
 		method, path = "GET", "/v2/sandboxes"
 	case "CreateSandbox":
-		body, err = c.legacyCreate(ctx, team, b)
+		body, err = legacyCreate(b)
 	case "GetSandbox":
 		method = "GET"
 	case "DeleteSandbox":
@@ -361,11 +319,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		}
 	}
 	req.Header.Set("X-API-Key", key)
-	if beforeSend != nil {
-		if err := beforeSend(); err != nil {
-			return r, err
-		}
-	}
+
 	r, data, err := c.do(req)
 	if err != nil {
 		return r, err
@@ -467,6 +421,12 @@ func sandboxRecord(m map[string]any, expected, team string, connection bool) (ma
 	for _, k := range []string{"state", "startedAt", "endAt"} {
 		if m[k] != nil {
 			row[k] = m[k]
+		}
+	}
+	for _, key := range []string{"snapshotID", "snapshotId"} {
+		if snapshot := stringField(m, key); snapshot != "" {
+			row["snapshotId"] = snapshot
+			break
 		}
 	}
 	if v, ok := m["templateID"].(string); ok {

@@ -88,13 +88,12 @@ func targetRoute(action string) (string, string, bool) {
 }
 
 type controlRequest struct {
-	beforeSandboxSend func() error
-	action            string
-	path              map[string]string
-	query             url.Values
-	body              map[string]any
-	profileCPU        *float32
-	profileMemory     *int32
+	action        string
+	path          map[string]string
+	query         url.Values
+	body          map[string]any
+	profileCPU    *float32
+	profileMemory *int32
 }
 
 //go:embed internal/contract/schemas.json
@@ -258,17 +257,31 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (wireResponse, e
 		return wireResponse{}, err
 	}
 	if !c.target {
-		if r, handled, err := c.withTemplateProfiles(ctx, p); handled {
+		if r, handled, err := c.nativeProfileControl(ctx, p); handled {
+			if err == nil {
+				switch p.action {
+				case "CreateSandbox":
+					stripProfileMetadata(obj(r.Body["sandbox"]))
+				case "ListSandboxes":
+					for _, item := range r.Body["sandboxes"].([]any) {
+						stripProfileMetadata(obj(item))
+					}
+				}
+			}
 			return r, err
 		}
 	} else if p.profileCPU != nil || p.profileMemory != nil {
 		return wireResponse{}, &UnsupportedError{p.action, "template size selection is only available in preview"}
 	}
-	return p.physical(ctx, c)
+	r, err := p.physical(ctx, c)
+	if err == nil && !c.target && (p.action == "GetSandbox" || p.action == "ConnectSandbox") {
+		stripProfileMetadata(obj(r.Body["sandbox"]))
+	}
+	return r, err
 }
 
 func (p controlRequest) physical(ctx context.Context, c *Client) (wireResponse, error) {
-	r, err := c.call(ctx, p.action, p.path, p.query, p.body, p.beforeSandboxSend)
+	r, err := c.call(ctx, p.action, p.path, p.query, p.body)
 	if err != nil {
 		return r, err
 	}

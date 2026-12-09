@@ -88,8 +88,8 @@ func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if !reflect.DeepEqual(body, map[string]any{"templateID": "single", "secure": true}) {
-				t.Errorf("SDK options leaked to cloud: %v", body)
+			if !reflect.DeepEqual(body, map[string]any{"templateID": "single", "secure": true, "metadata": map[string]any{profileDefaultMeta: "single", profilePhysicalMeta: "single", profileNameMeta: "one"}}) {
+				t.Errorf("unexpected template launch request: %v", body)
 			}
 			w.WriteHeader(201)
 			fmt.Fprint(w, `{"sandboxID":"instance","templateID":"single","teamID":"scope","envdVersion":"0.6.1","envdAccessToken":"sample","domain":"cn-test.e2b.fc.aliyuncs.com"}`)

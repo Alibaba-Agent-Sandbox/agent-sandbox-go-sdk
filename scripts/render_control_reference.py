@@ -34,17 +34,17 @@ RESOURCE = {
 }
 NOTES = {
     "preview": {
-        "CreateSandbox": "TemplateID、TemplateName、SnapshotName 必须选一项。按模板启动时，填写或查到的模板 ID 不能是 UUID。普通模板可用 CPU 和 MemorySize 选档。两项均省略时使用模板默认档，从快照恢复时省略这两项。",
+        "CreateSandbox": "TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 UUID。按模板启动时可用 CPU 和 MemorySize 选档。两项均省略且能读取多规格模板时，使用默认档。仅有 Team Key 时，按传入的真实模板 ID 启动该档。快照恢复时省略这两项。",
         "UpdateSandbox": "Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo 可以没有实例字段。",
         "AllocateSandboxL4Endpoint": "需要已开通入站 VPC 的团队和已设置入站网络的实例。",
         "CreateTemplate": "在 RuntimeConfig 同时指定 CPU 和 MemorySize 会创建多规格模板。result.Template.TemplateID 是默认档 ID。最多可添加 18 个自定义标签。",
-        "ListTemplates": "多规格模板在列表里显示一次。MaxResults 按返回的模板数计，ResourceTags 筛选各档共有的标签。",
-        "GetTemplate": "传入任一仍可读的成员 ID，返回默认档详情和各档的构建状态。",
+        "ListTemplates": "列表读到默认档时显示该多规格模板一次。MaxResults 按返回的模板数计，ResourceTags 筛选各档共有的标签。",
+        "GetTemplate": "固定模板返回自己的详情。传入多规格模板任一仍可读的成员 ID 可查询默认档详情和各档状态。",
         "UpdateTemplate": "多规格模板会更新所有档的共同配置。保留各档的 CPU 和 MemorySize；单规格模板可照常修改规格。",
         "DeleteTemplate": "多规格模板会按真实 ID 删除可核实的档，默认档最后删除。部分失败返回 *sandbox.TemplateOperationIncomplete。",
-        "ListSandboxes": "TemplateID 可筛选从同一多规格模板直接启动的实例。每次筛选一页实例，空页也可有 NextToken。疑似匹配的实例来源无法核实时返回错误。",
-        "ConnectSandbox": "按 SandboxID 连接原实例。能核实模板来源时，结果含创建模板的默认档 ID。",
-        "GetSandbox": "能核实模板来源时，TemplateID 为默认档 ID；CPU、MemorySize 为实例返回的实际规格。",
+        "ListSandboxes": "TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例。每次筛选一页实例，空页也可有 NextToken。疑似匹配的实例来源无法核实时返回错误。",
+        "ConnectSandbox": "按 SandboxID 连接原实例。返回实例服务给出的模板标识。",
+        "GetSandbox": "TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的实际规格。",
         "DeleteTeam": "团队仍有资源时，删除可能返回冲突错误。",
         "DeleteApiKey": "删除前须将状态设为 inactive。",
     },
@@ -196,7 +196,13 @@ def render(root, models, ops, mode, schemas, go_name):
     params = reference["inputs"][mode]
     if mode == "preview":
         params["CreateTemplate"].pop("clientToken", None)
-        params["ListSandboxes"]["templateId"] = "同一多规格模板中仍可读取的任一成员 ID"
+        params["CreateTemplate"]["teamId"] = "所属 Team ID。固定模板需 sandbox:CreateTemplate。多规格创建还需 sandbox:ListTemplates，部分失败后的清理需 sandbox:DeleteTemplate。"
+        params["GetTemplate"]["templateId"] = "固定模板或 Layer 的真实 ID，需 sandbox:GetTemplate。多规格可传任一成员 ID，还需 sandbox:ListTemplates。"
+        params["UpdateTemplate"]["templateId"] = "普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。多规格可传任一成员 ID，还需 sandbox:ListTemplates。"
+        params["DeleteTemplate"]["templateId"] = "模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:DeleteTemplate。多规格可传任一成员 ID，还需 sandbox:ListTemplates。"
+        params["CreateSandbox"]["templateId"] = "模板 ID。选择规格需 sandbox:GetTemplate，多规格还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名。"
+        params["CreateSandbox"]["templateName"] = "当前 Team 内唯一的普通模板名，需 sandbox:ListTemplates。列表缺少所选规格的字段时还需 sandbox:GetTemplate。"
+        params["ListSandboxes"]["templateId"] = "固定模板的真实 ID，或多规格模板任一仍可读取的成员 ID"
         params["ListSandboxes"]["state"] = params["ListSandboxes"]["state"].replace("SnapshotFailed","snapshot_failed")
     order = sorted(ops, key=lambda x: (ORDER.index(x[1]), METHODS.index(x[2])))
     lines = [
@@ -209,8 +215,6 @@ def render(root, models, ops, mode, schemas, go_name):
     ]
     for res in ORDER:
         names = [f"`{m}`" for _, r, m, *_ in order if r == res]
-        if mode == "preview" and res == "Template":
-            names += ["`ResolveID`", "`GetOperation`"]
         lines.append(f"| `client.{res}` | {RESOURCE[res]} | {', '.join(names)} |")
     lines += [
         "",
@@ -329,11 +333,18 @@ def render(root, models, ops, mode, schemas, go_name):
                     desc = "设为 true 并省略更新字段，显式提交空对象。"
                     if mode == "preview":
                         desc += "此操作会同时移除 IP 和 VPC 限制。"
+                if output and mode == "preview" and go == "TemplateID":
+                    if action == "CreateSandbox":
+                        desc = "已核实多规格模板时返回默认档的真实 ID。其他情况取服务回执，可能为云模板名或缺省。"
+                    elif action == "ListSandboxes":
+                        desc = "按模板筛选时为固定模板或默认档的真实 ID。未按模板筛选时取服务返回的模板标识。"
+                    elif action in ("GetSandbox", "ConnectSandbox"):
+                        desc = "实例服务返回的模板标识，可能为云模板名或缺省。"
                 if not output and mode == "preview" and resource == "Template":
                     if pos == "RuntimeConfig.CPU":
                         desc = "vCPU 核数，至少 1 核，须为整核"
                     if method == "Create" and pos == "BuildConfig.RegistryConfig.AuthConfig.Password":
-                        desc = "镜像仓库密码，仅单规格模板可用"
+                        desc = "镜像仓库密码"
                     if pos == "RuntimeConfig.MemorySize":
                         desc = "内存容量，1 至 2,147,483,647 MB，实际可用规格取决于地域和模板"
                     if pos == "RuntimeConfig.AllowedVPCs" and method == "Update":
@@ -400,56 +411,32 @@ def render(root, models, ops, mode, schemas, go_name):
             "| --- | --- | --- | --- |",
         ]
         collect(result, output=True)
-        if mode == "preview" and action in ("GetTemplate", "ListTemplates"):
-            parent = "Template." if action == "GetTemplate" else "Templates[]."
+        if mode == "preview" and action == "CreateTemplate":
             for name, kind, meaning in [
-                ("Management", "*TemplateManagement", "多规格模板的管理进度"),
-                ("Management.State", "string", "active 表示各档均可见，incomplete 表示缺少成员"),
-                ("Management.OperationID", "string", "默认配置为空，仅旧显式存储模式返回操作 ID"),
+                ("Profiles", "[]TemplateProfile", "本次成功创建的各档，默认档排第一"),
+                ("Profiles[].CPU", "float32", "CPU 核数"),
+                ("Profiles[].MemorySize", "int32", "内存 MB"),
+                ("Profiles[].CloudName", "string", "控制台显示的云模板名"),
+                ("Profiles[].TemplateID", "string", "创建该档返回的真实 ID"),
+                ("Profiles[].OperationState", "string", "成功创建为 done"),
             ]:
-                if action == "GetTemplate":
-                    lines.append(f"| `{parent}{name}` | `{kind}` | 多规格模板 | {meaning} |")
-            if action == "GetTemplate":
-                for name, kind, meaning in [
-                    ("Profiles", "[]TemplateProfile", "第一项为默认档"),
-                    ("Profiles[].CPU", "float32", "vCPU 核数"),
-                    ("Profiles[].MemorySize", "int32", "内存 MB"),
-                    ("Profiles[].TemplateID", "string", "该档真实 ID，尚未取得时为空"),
-                    ("Profiles[].Status", "*PublicTemplateStatusInfo", "云端本次可见的构建状态，可为空"),
-                    ("Profiles[].Status.State", "string", "如 building、ready、error"),
-                    ("Profiles[].Status.FinishedAt", "*string", "服务返回的完成时间，可能缺省"),
-                    ("Profiles[].Status.Reason.Step", "*string", "服务返回的构建步骤，Reason 可能为空"),
-                    ("Profiles[].Status.Reason.Message", "*string", "服务返回的原因，可能缺省"),
-                    ("Profiles[].OperationState", "string", "done 表示可见，missing 表示本次查询缺少该档"),
-                    ("Profiles[].Error", "*TemplateProfileError", "服务返回的该档错误，可为空"),
-                    ("Profiles[].Error.Code", "*string", "服务返回的错误码，可能缺省"),
-                    ("Profiles[].Error.RequestID", "*string", "失败请求的 ID，可能缺省"),
-                ]:
-                    lines.append(f"| `{parent}{name}` | `{kind}` | 多规格模板 | {meaning} |")
+                lines.append(f"| `Template.{name}` | `{kind}` | 多规格模板 | {meaning} |")
+        if mode == "preview" and action == "GetTemplate":
+            parent = "Template."
+            for name, kind, meaning in [
+                ("Profiles", "[]TemplateProfile", "第一项为默认档"),
+                ("Profiles[].CloudName", "string", "该档在控制台显示的名称"),
+                ("Profiles[].CPU", "float32", "vCPU 核数"),
+                ("Profiles[].MemorySize", "int32", "内存 MB"),
+                ("Profiles[].TemplateID", "string", "该档真实 ID，尚未取得时为空"),
+                ("Profiles[].Status", "*PublicTemplateStatusInfo", "云端本次可见的构建状态，可为空"),
+                ("Profiles[].Status.State", "string", "如 building、ready、error"),
+                ("Profiles[].Status.FinishedAt", "*string", "服务返回的完成时间，可能缺省"),
+                ("Profiles[].Status.Reason.Step", "*string", "服务返回的构建步骤，Reason 可能为空"),
+                ("Profiles[].Status.Reason.Message", "*string", "服务返回的原因，可能缺省"),
+                ("Profiles[].OperationState", "string", "done 表示可见，missing 表示本次查询缺少该档"),
+                ("Profiles[].Error", "*TemplateProfileError", "成功返回的详情中为 nil。构建失败原因见 Status.Reason。"),
+            ]:
+                lines.append(f"| `{parent}{name}` | `{kind}` | 多规格模板 | {meaning} |")
         lines += [""]
-        if mode == "preview" and action == "DeleteTemplate":
-            lines += [
-                "### Template.ResolveID", "",
-                "`physicalID, err := client.Template.ResolveID(ctx, sandbox.ResolveTemplateIDRequest{TeamID: teamID, TemplateID: templateID, CPU: sandbox.Ptr(float32(4))})`", "",
-                "| 入参 | Go 类型 | 填写条件 | 含义 |", "| --- | --- | --- | --- |",
-                "| `TeamID` | `string` | 必填 | 所属 Team ID |",
-                "| `TemplateID` | `string` | 必填 | 原始模板 ID |",
-                "| `CPU` | `*float32` | 非必填 | 正整核 |",
-                "| `MemorySize` | `*int32` | 非必填 | 内存 MB，正整数 |", "",
-                "返回 `string`，即所选规格的真实模板 ID。", "",
-                "### Template.GetOperation", "",
-                "仅用于已经显式配置 TemplateProfileStore 的模板。默认创建返回真实模板 ID，不生成操作 ID。", "",
-                "`op, err := client.Template.GetOperation(ctx, sandbox.GetTemplateOperationRequest{TeamID: teamID, ClientToken: token})`", "",
-                "| 入参 | Go 类型 | 填写条件 | 含义 |", "| --- | --- | --- | --- |",
-                "| `TeamID` | `string` | 必填 | 所属 Team ID |",
-                "| `OperationID` | `string` | 二选一 | 操作 ID |",
-                "| `ClientToken` | `string` | 二选一 | 初次创建使用的标识 |", "",
-                "返回 `*sandbox.TemplateOperation`。", "",
-                "| 出参字段 | Go 类型 | 含义 |", "| --- | --- | --- |",
-                "| `OperationID` | `string` | 当前操作 ID |",
-                "| `ClientToken` | `string` | 创建标识 |",
-                "| `State` | `string` | creating、active、updating、deleting、deleted、cancelling 或 cancelled |",
-                "| `Members` | `[]TemplateProfile` | 各档及操作进度。第一项是默认档，可从 Members[0].TemplateID 读取其 ID |", "",
-                "`op.Resume(ctx)` 续办原操作，返回 `sandbox.TemplateOperationResult` 和 `error`。具体结果是 `*sandbox.TemplateCreateResult`、`*sandbox.TemplateUpdateResult` 或 `*sandbox.OperationSuccessResult`。`op.Cancel(ctx)` 取消尚未完成的创建，返回 `*sandbox.OperationSuccessResult` 和 `error`。取消时若没有需要删除的档，成功结果为 nil。", "",
-            ]
     return "\n".join(lines)

@@ -25,6 +25,4 @@ The optional live cases have distinct prerequisites:
 
 To exercise multi-size templates with the normal client, set `SANDBOX_GO_LIVE=1`, `SDK_LIVE_TEMPLATE_PROFILES=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and `SDK_ACCEPTANCE_TEMPLATE_IMAGE`. Use RAM credentials for the template actions and an existing Team key. Run `go test -count=1 -v . -run '^TestHostedNativeTemplateProfiles$'`. This creates three sizes and one instance, checks the selected size and command output through a second client, then verifies cleanup. [Required RAM actions](docs/template-profiles.md)
 
-To verify an existing Tablestore adapter separately, set `SDK_LIVE_PROFILE_TABLESTORE=1`, `OTS_ENDPOINT`, `OTS_INSTANCE` and `OTS_TABLE` in addition to the Team, endpoint, image and credentials. Run `go test -count=1 -v ./profilestoretables -run '^TestHostedTemplateProfiles$'`. The adapter uses the supplied table for that test.
-
 Use a topic branch and a Conventional Commit. Describe the user-visible change, applicable SDK version, checks run and significant limitations in the pull request. Preserve notices under the project's [Apache-2.0 license](LICENSE).
