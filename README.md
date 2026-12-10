@@ -49,10 +49,12 @@ Hello from the sandbox!
 
 | 任务 | 用法 |
 | --- | --- |
+| 上手 SDK、运行示例 | [使用指南](docs/README.md) |
 | 配置地域、Team API Key、RAM 权限或超时 | [客户端配置](docs/configuration.md) |
-| 创建模板、管理沙箱、配额、Key、卷与快照 | [参数和返回值](docs/control.md) · [真实返回示例](docs/control-results.md) |
+| 创建模板、管理沙箱、配额、Key、卷与快照 | [参数和返回值](docs/control.md) |
 | 创建多规格模板并按 CPU、内存启动实例 | [多规格模板](docs/template-profiles.md) |
 | 执行命令、操作文件、使用终端和业务端口 | [实例内操作](docs/data.md) |
+| 判断实例是否已终止或可以执行命令 | [Sandbox 状态](docs/sandbox-states.md) |
 
 ## 交流与贡献
 
