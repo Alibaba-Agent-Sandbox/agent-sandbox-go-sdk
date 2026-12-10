@@ -25,6 +25,7 @@ type Commands struct {
 // CommandOptions controls the shell, output delivery and lifetime of its output stream.
 // Timeout defaults to one minute. A pointer to zero leaves the stream subject to ctx alone.
 type CommandOptions struct {
+	Background              bool
 	User                    string
 	Cwd                     string
 	Envs                    map[string]string
@@ -124,17 +125,27 @@ func (c *Commands) CloseStdin(ctx context.Context, pid uint32) error {
 	return err
 }
 
-// Run starts a command and waits for its exit event.
-func (c *Commands) Run(ctx context.Context, cmd string, options *CommandOptions) (CommandResult, error) {
-	h, err := c.Start(ctx, cmd, options)
-	if err != nil {
-		return CommandResult{}, err
-	}
-	return h.Wait(ctx)
+// RunResult contains the finished process output, or Handle when Background is true.
+type RunResult struct {
+	CommandResult
+	Handle *CommandHandle
 }
 
-// Start returns a handle after envd confirms the remote PID. It does not wait for completion.
-func (c *Commands) Start(ctx context.Context, cmd string, options *CommandOptions) (*CommandHandle, error) {
+// Run starts a command and waits for its exit, or returns its handle once the
+// remote PID is confirmed when options.Background is true.
+func (c *Commands) Run(ctx context.Context, cmd string, options *CommandOptions) (RunResult, error) {
+	h, err := c.startCommand(ctx, cmd, options)
+	if err != nil {
+		return RunResult{}, err
+	}
+	if options != nil && options.Background {
+		return RunResult{Handle: h}, nil
+	}
+	result, err := h.Wait(ctx)
+	return RunResult{CommandResult: result}, err
+}
+
+func (c *Commands) startCommand(ctx context.Context, cmd string, options *CommandOptions) (*CommandHandle, error) {
 	if err := c.r.available(); err != nil {
 		return nil, err
 	}
@@ -198,7 +209,7 @@ func openCommandStream(ctx context.Context, timeout, requestTimeout *time.Durati
 	return handle, nil
 }
 func (c *Commands) start(ctx context.Context, msg *proc.StartRequest, user string, timeout, requestTimeout *time.Duration, out *ProcessOutput, pty bool) (*CommandHandle, error) {
-	return openCommandStream(ctx, timeout, requestTimeout, func(streamCtx context.Context, cancel context.CancelFunc) (*CommandHandle, error) {
+	return openCommandStream(ctx, timeout, c.r.streamTimeout(ctx, requestTimeout), func(streamCtx context.Context, cancel context.CancelFunc) (*CommandHandle, error) {
 		stream, err := c.rpc.Start(streamCtx, dataRequest(c.r, msg, user, true, true))
 		if err != nil {
 			return nil, err
@@ -213,7 +224,7 @@ func (c *Commands) attach(ctx context.Context, pid uint32, options *ConnectOptio
 	if options == nil {
 		options = &ConnectOptions{}
 	}
-	return openCommandStream(ctx, options.Timeout, options.RequestTimeout, func(streamCtx context.Context, cancel context.CancelFunc) (*CommandHandle, error) {
+	return openCommandStream(ctx, options.Timeout, c.r.streamTimeout(ctx, options.RequestTimeout), func(streamCtx context.Context, cancel context.CancelFunc) (*CommandHandle, error) {
 		stream, err := c.rpc.Connect(streamCtx, dataRequest(c.r, &proc.ConnectRequest{Process: processSelector(pid)}, "", false, true))
 		if err != nil {
 			return nil, err
@@ -225,6 +236,7 @@ func (c *Commands) attach(ctx context.Context, pid uint32, options *ConnectOptio
 // CommandHandle owns the local output stream for a single remote PID.
 // Wait can be repeated and returns the same final result. Disconnect releases the stream.
 type CommandHandle struct {
+	outputDone     chan struct{}
 	PID            uint32
 	commands       *Commands
 	pty            bool
@@ -260,7 +272,16 @@ func newCommandHandle[T any](c *Commands, stream *connect.ServerStreamForClient[
 		}
 		return nil, errors.New("envd did not send the expected process start event")
 	}
-	return &CommandHandle{PID: pid, commands: c, pty: pty, next: next, cancel: cancel, close: stream.Close, waitSlot: make(chan struct{}, 1), output: *out}, nil
+	handle := &CommandHandle{PID: pid, commands: c, pty: pty, next: next, cancel: cancel, close: stream.Close, waitSlot: make(chan struct{}, 1), output: *out}
+	if out.PTY != nil || out.Stdout != nil || out.Stderr != nil {
+		// Writers supplied when opening a stream receive output immediately.
+		handle.outputDone = make(chan struct{})
+		go func() {
+			defer close(handle.outputDone)
+			_, _ = handle.wait(context.Background(), nil)
+		}()
+	}
+	return handle, nil
 }
 
 // Disconnect stops receiving output. The remote process keeps its own lifecycle.
@@ -297,7 +318,25 @@ func commandTextWriter(capture *strings.Builder, destination io.Writer) io.Write
 }
 
 // Wait reads through the exit event and returns the accumulated stdout and stderr.
-func (h *CommandHandle) Wait(ctx context.Context) (CommandResult, error) {
+func (h *CommandHandle) Wait(ctx context.Context, output ...ProcessOutput) (CommandResult, error) {
+	if len(output) > 1 {
+		return CommandResult{}, errors.New("at most one set of output writers is allowed")
+	}
+	if h.outputDone != nil {
+		if len(output) > 0 {
+			return CommandResult{}, errors.New("output writers were already set when opening this command")
+		}
+		select {
+		case <-h.outputDone:
+			return h.result, h.waitErr
+		case <-ctx.Done():
+			return CommandResult{}, ctx.Err()
+		}
+	}
+	return h.wait(ctx, output)
+}
+
+func (h *CommandHandle) wait(ctx context.Context, output []ProcessOutput) (CommandResult, error) {
 	select {
 	case h.waitSlot <- struct{}{}:
 		defer func() { <-h.waitSlot }()
@@ -312,8 +351,20 @@ func (h *CommandHandle) Wait(ctx context.Context) (CommandResult, error) {
 	defer stop()
 	defer h.Disconnect()
 	var stdout, stderr strings.Builder
-	out := commandTextWriter(&stdout, h.output.Stdout)
-	errOut := commandTextWriter(&stderr, h.output.Stderr)
+	destination := h.output
+	if len(output) > 0 {
+		if output[0].Stdout != nil {
+			destination.Stdout = output[0].Stdout
+		}
+		if output[0].Stderr != nil {
+			destination.Stderr = output[0].Stderr
+		}
+		if output[0].PTY != nil {
+			destination.PTY = output[0].PTY
+		}
+	}
+	out := commandTextWriter(&stdout, destination.Stdout)
+	errOut := commandTextWriter(&stderr, destination.Stderr)
 	for {
 		ev, err := h.next()
 		if err != nil {
@@ -343,7 +394,7 @@ func (h *CommandHandle) Wait(ctx context.Context) (CommandResult, error) {
 			writer = errOut
 		case *proc.ProcessEvent_DataEvent_Pty:
 			b = channel.Pty
-			writer = h.output.PTY
+			writer = destination.PTY
 		}
 		if writer != nil {
 			n, werr := writer.Write(b)

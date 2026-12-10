@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -37,7 +38,7 @@ func examplesByOperation(t *testing.T) []controlExample {
 	if err := json.Unmarshal(controlExamples, &examples); err != nil {
 		t.Fatal(err)
 	}
-	if len(examples) != len(controlRoutes) || len(examples) != 46 {
+	if len(examples) != len(controlRoutes) || len(examples) != 37 {
 		t.Fatalf("unexpected coverage: %d", len(examples))
 	}
 	visited := make(map[string]bool)
@@ -48,6 +49,33 @@ func examplesByOperation(t *testing.T) []controlExample {
 		visited[e.Action] = true
 	}
 	return examples
+}
+
+func TestExportedResourceMethods(t *testing.T) {
+	expected := map[string]map[string]bool{}
+	for _, operation := range examplesByOperation(t) {
+		if expected[operation.Service] == nil {
+			expected[operation.Service] = map[string]bool{}
+		}
+		expected[operation.Service][operation.Method] = true
+	}
+	// FromConnection binds an existing receipt and performs no resource operation.
+	expected["Sandbox"]["FromConnection"] = true
+	resources := reflect.TypeFor[Resources]()
+	if resources.NumField() != len(expected) {
+		t.Fatalf("public resources %d, expected %d", resources.NumField(), len(expected))
+	}
+	for i := 0; i < resources.NumField(); i++ {
+		field := resources.Field(i)
+		service := reflect.PointerTo(field.Type)
+		actual := map[string]bool{}
+		for i := 0; i < service.NumMethod(); i++ {
+			actual[service.Method(i).Name] = true
+		}
+		if !reflect.DeepEqual(actual, expected[field.Name]) {
+			t.Errorf("%s public methods %v, expected %v", field.Name, actual, expected[field.Name])
+		}
+	}
 }
 
 func TestTargetControlMethods(t *testing.T) {
@@ -114,6 +142,10 @@ func TestTargetControlMethods(t *testing.T) {
 				result = sb.Result
 			}
 			switch ex.Action {
+			case "ListSnapshots":
+				projected := maps.Clone(ex.Payload)
+				projected["requestId"] = "header-request"
+				expected = projected
 			case "GetSandbox", "UpdateSandbox":
 				expected = ex.Payload["sandbox"]
 			case "AllocateSandboxL4Endpoint":
@@ -185,8 +217,8 @@ func TestReceiptPresenceAndExtras(t *testing.T) {
 	}
 	for _, key := range []string{"alias", "clientID", "envdVersion", "memoryMB", "diskSizeMB"} {
 		row := map[string]any{"sandboxId": "s", "teamId": "t", "state": "running", "onTimeout": "kill", "autoResume": false, key: nil}
-		if err := validateControl("GetSandbox", "response", map[string]any{"code": "OK", "message": "", "requestId": "rid", "sandbox": row}); !errors.As(err, &contractErr) {
-			t.Errorf("accepted undocumented instance property %s", key)
+		if err := validateControl("GetSandbox", "response", map[string]any{"code": "OK", "message": "", "requestId": "rid", "sandbox": row}); err != nil {
+			t.Errorf("could not read returned instance property %s: %v", key, err)
 		}
 	}
 	if _, err := decodeControl[SandboxInfo](wireResponse{Body: map[string]any{}}, "sandbox"); err == nil {
@@ -195,11 +227,13 @@ func TestReceiptPresenceAndExtras(t *testing.T) {
 }
 
 func TestControlPager(t *testing.T) {
-	var tokens []string
+	var tokens, overrides []string
 	failOnce := true
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		tokens = append(tokens, q.Get("nextToken"))
+		overrides = append(overrides, r.Header.Get("X-Single-Page"))
+		w.Header().Set("X-Acs-Request-Id", "request-"+q.Get("nextToken"))
 		if q.Get("name") != "before" {
 			t.Errorf("changed original filter: %s", q.Get("name"))
 		}
@@ -223,38 +257,101 @@ func TestControlPager(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := "before"
-	p, err := c.Team.Pages(ListTeamsRequest{Name: &name})
+	firstCtx, cancel := context.WithCancel(t.Context())
+	page, err := c.Team.List(firstCtx, ListTeamsRequest{Name: &name})
 	if err != nil {
 		t.Fatal(err)
 	}
+	cancel()
 	name = "after"
-	page, err := p.NextPage(context.Background())
 	if err != nil || len(page.Teams) != 0 {
 		t.Fatalf("empty intermediary page: %v", err)
 	}
-	if _, err = p.NextPage(context.Background()); err == nil {
+	if _, err = page.NextPage(t.Context(), http.Header{"X-Single-Page": {"once"}}); err == nil {
 		t.Fatal("lost 503")
 	}
-	if _, err = p.NextPage(context.Background()); err != nil {
+	if _, err = page.NextPage(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.NextPage(context.Background()); !errors.Is(err, io.EOF) {
+	if _, err = page.NextPage(t.Context()); !errors.Is(err, io.EOF) {
 		t.Fatalf("end of pages: %v", err)
 	}
-	if !reflect.DeepEqual(tokens, []string{"", "page2", "page2"}) {
-		t.Fatalf("requests %v", tokens)
+	if !reflect.DeepEqual(tokens, []string{"", "page2", "page2"}) || !reflect.DeepEqual(overrides, []string{"", "once", ""}) {
+		t.Fatalf("requests %v, overrides %v", tokens, overrides)
 	}
-	p, err = c.Team.Pages(ListTeamsRequest{Name: Ptr("before"), NextToken: Some("loop")})
+	last, err := c.Team.List(t.Context(), ListTeamsRequest{Name: Ptr("before"), NextToken: Some("loop")})
+	var paginationErr *PaginationError
+	if !errors.As(err, &paginationErr) || last == nil || paginationErr.LastResult != last || paginationErr.RequestID != last.ResponseMetadata.RequestID || paginationErr.RequestID == "" {
+		t.Fatalf("repeated cursor: %v", err)
+	}
+	if _, err = last.NextPage(t.Context()); !errors.Is(err, io.EOF) {
+		t.Fatalf("pager kept invalid cursor: %v", err)
+	}
+}
+
+func TestListPageCopiesSerializeContinuation(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := r.URL.Query().Get("nextToken")
+		out := map[string]any{"code": "200", "message": "ok", "requestId": "id-" + token, "teams": []any{}, "maxResults": 1}
+		switch token {
+		case "":
+			out["nextToken"] = "two"
+		case "two":
+			close(entered)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			out["nextToken"] = "three"
+		case "three":
+		default:
+			t.Errorf("unexpected page cursor %q", token)
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	last, err := p.NextPage(context.Background())
-	var paginationErr *PaginationError
-	if !errors.As(err, &paginationErr) || last == nil || paginationErr.LastResult != last {
-		t.Fatalf("repeated cursor: %v", err)
+	first, err := c.Team.List(t.Context(), ListTeamsRequest{})
+	if err != nil || first.ResponseMetadata.RequestID != "id-" {
+		t.Fatal(first, err)
 	}
-	if _, err = p.NextPage(context.Background()); !errors.Is(err, io.EOF) {
-		t.Fatalf("pager kept invalid cursor: %v", err)
+	alias := *first
+	type read struct {
+		page *TeamPage
+		err  error
+	}
+	done := make(chan read, 1)
+	go func() {
+		page, err := alias.NextPage(t.Context())
+		done <- read{page, err}
+	}()
+	select {
+	case <-entered:
+	case early := <-done:
+		t.Fatalf("second page finished before receiving the cursor: %v", early.err)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, cancelledErr := first.NextPage(cancelled)
+	close(release)
+	if !errors.Is(cancelledErr, context.Canceled) {
+		t.Fatalf("concurrent wait: %v", cancelledErr)
+	}
+	second := <-done
+	if second.err != nil || second.page.ResponseMetadata.RequestID != "id-two" {
+		t.Fatal(second)
+	}
+	third, err := second.page.NextPage(t.Context())
+	if err != nil || third.ResponseMetadata.RequestID != "id-three" {
+		t.Fatal(third, err)
+	}
+	if _, err = first.NextPage(t.Context()); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
 	}
 }
 
@@ -303,7 +400,7 @@ func TestMalformedCreateRetainsOnlyScopedID(t *testing.T) {
 }
 
 func TestMissingListAndEnvelopeIdentities(t *testing.T) {
-	for _, action := range []string{"GetTeam", "GetVolume", "DescribeApiKey", "DescribeTemplateCache", "DescribeWarmPool", "GetSnapshot"} {
+	for _, action := range []string{"GetTeam", "GetVolume", "DescribeApiKey", "GetSnapshot"} {
 		for _, example := range examplesByOperation(t) {
 			if example.Action != action {
 				continue
@@ -468,4 +565,107 @@ func TestControlExplicitGzip(t *testing.T) {
 	if err != nil || page.ResponseMetadata.RequestID != "compressed-page" || len(page.Teams) != 0 {
 		t.Fatalf("explicit gzip page: %v", err)
 	}
+}
+
+func TestTemplatePagesRetainPrefixAndExtendedBuildReceipt(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Query().Has("prefix") || r.URL.Query().Get("maxResults") != "1" {
+			t.Error(r.URL.Query())
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		next, name := "second", "app"
+		if r.URL.Query().Get("nextToken") == "second" {
+			next, name = "", "App"
+		}
+		row := map[string]any{"templateId": "t1", "name": name, "teamId": "t", "status": map[string]any{"state": "ready"}, "resourceTags": []any{}, "qos": "economy",
+			"runtimeConfig": map[string]any{"sandboxConfig": map[string]any{"generation": 1}},
+			"buildConfig":   map[string]any{"copy": map[string]any{"enabled": false, "image": "image"}, "envdInject": map[string]any{"enabled": true}, "acrInstanceId": "source"}}
+		body := map[string]any{"code": "200", "message": "ok", "requestId": "page", "templates": []any{row}, "maxResults": 1}
+		if next != "" {
+			body["nextToken"] = next
+		}
+		json.NewEncoder(w).Encode(body)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := "App"
+	page, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "t", Prefix: &prefix, MaxResults: Ptr(int32(1))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix = "changed" // Pagination retains the filter used to create it.
+	if err != nil || len(page.Templates) != 0 || pointerValue(page.NextToken) != "second" {
+		t.Fatal(page, err)
+	}
+	page, err = page.NextPage(t.Context())
+	if err != nil || len(page.Templates) != 1 {
+		t.Fatal(page, err)
+	}
+	item := page.Templates[0]
+	if pointerValue(item.BuildConfig.EnvdInject.Enabled) != true || item.BuildConfig.Copy.Enabled == nil || *item.BuildConfig.Copy.Enabled ||
+		pointerValue(item.RuntimeConfig.SandboxConfig.Generation) != 1 || pointerValue(item.BuildConfig.Copy.Image) != "image" || calls != 2 {
+		t.Fatal(item)
+	}
+	for _, value := range []*string{nil, Ptr("")} {
+		first, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "t", Prefix: value, MaxResults: Ptr(int32(1))})
+		if err != nil || len(first.Templates) != 1 || pointerValue(first.Templates[0].Name) != "app" {
+			t.Fatal(first, err)
+		}
+	}
+}
+
+func TestTargetInstanceDetailExtensionsAndRecovery(t *testing.T) {
+	base := map[string]any{"sandboxId": "instance", "teamId": "team", "state": "running", "onTimeout": "kill", "autoResume": false}
+	detail := maps.Clone(base)
+	for key, value := range map[string]any{"alias": nil, "clientID": "client", "accountID": "account", "userID": "user",
+		"envdVersion": "0.6.1", "envdAccessToken": "instance-test", "memoryMB": 1024, "diskSizeMB": 2048, "sandboxIdleTimeoutInSeconds": 0,
+		"network":      map[string]any{"rules": map[string]any{"service.test": []any{map[string]any{"transform": map[string]any{"headers": map[string]any{"X": "case"}}}}}},
+		"volumeMounts": []any{map[string]any{"name": "vol", "path": "/mnt/vol"}}} {
+		detail[key] = value
+	}
+	foreign := maps.Clone(base)
+	foreign["teamId"] = "another-team"
+	remaining := []map[string]any{detail, base, foreign}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Acs-Request-Id", "case-request")
+		value := remaining[0]
+		remaining = remaining[1:]
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": "OK", "message": "", "requestId": "case-request", "sandbox": value})
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := client.Sandbox.GetInfo(t.Context(), GetSandboxRequest{TeamID: "team", SandboxID: "instance"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, _ := info.AccountID.Get()
+	token, _ := info.EnvdAccessToken.Get()
+	uid, _ := info.UserID.Get()
+	mem, _ := info.MemoryMB.Get()
+	idle, hasIdle := info.SandboxIdleTimeoutInSeconds.Get()
+	rules, hasRules := info.Network.Rules.Get()
+	if !info.Alias.IsNull() || uid != "user" || account != "account" || token != "instance-test" || mem != 1024 || !hasIdle || idle != 0 || !hasRules || len(rules["service.test"]) != 1 || info.VolumeMounts[0].Path != "/mnt/vol" {
+		t.Fatal(info)
+	}
+	for _, want := range []string{"instance", ""} {
+		_, err = client.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "team", TemplateID: Ptr("tpl")})
+		var failure *ContractError
+		if !errors.As(err, &failure) || failure.SandboxID != want || failure.RequestID != "case-request" {
+			t.Fatal(err, failure)
+		}
+	}
+	if len(remaining) != 0 {
+		t.Fatal("requests left", len(remaining))
+	}
+
 }

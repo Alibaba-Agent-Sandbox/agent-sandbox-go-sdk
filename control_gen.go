@@ -5,28 +5,24 @@ package sandbox
 import "context"
 
 type Resources struct {
-	APIKey        APIKeyService
-	Quota         QuotaService
-	Sandbox       SandboxService
-	Snapshot      SnapshotService
-	Team          TeamService
-	Template      TemplateService
-	TemplateCache TemplateCacheService
-	Volume        VolumeService
-	WarmPool      WarmPoolService
+	APIKey   APIKeyService
+	Quota    QuotaService
+	Sandbox  SandboxService
+	Snapshot SnapshotService
+	Team     TeamService
+	Template TemplateService
+	Volume   VolumeService
 }
 
 func newResources(c *Client) Resources {
 	return Resources{
-		APIKey:        APIKeyService{c},
-		Quota:         QuotaService{c},
-		Sandbox:       SandboxService{c},
-		Snapshot:      SnapshotService{c},
-		Team:          TeamService{c},
-		Template:      TemplateService{c},
-		TemplateCache: TemplateCacheService{c},
-		Volume:        VolumeService{c},
-		WarmPool:      WarmPoolService{c},
+		APIKey:   APIKeyService{c},
+		Quota:    QuotaService{c},
+		Sandbox:  SandboxService{c},
+		Snapshot: SnapshotService{c},
+		Team:     TeamService{c},
+		Template: TemplateService{c},
+		Volume:   VolumeService{c},
 	}
 }
 
@@ -36,9 +32,7 @@ type SandboxService struct{ c *Client }
 type SnapshotService struct{ c *Client }
 type TeamService struct{ c *Client }
 type TemplateService struct{ c *Client }
-type TemplateCacheService struct{ c *Client }
 type VolumeService struct{ c *Client }
-type WarmPoolService struct{ c *Client }
 
 // List calls ListQuota for the selected resource.
 func (s QuotaService) List(ctx context.Context, req ListQuotaRequest) (*QuotaPage, error) {
@@ -46,16 +40,7 @@ func (s QuotaService) List(ctx context.Context, req ListQuotaRequest) (*QuotaPag
 	if err != nil {
 		return nil, err
 	}
-	return newPager[QuotaPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s QuotaService) Pages(req ListQuotaRequest) (*Pager[QuotaPage], error) {
-	p, err := prepareControl("ListQuota", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[QuotaPage](s.c, p), nil
+	return newPager[QuotaPage](s.c, p).nextPage(ctx)
 }
 
 // Delete calls DeleteTeamQuota for the selected resource.
@@ -100,16 +85,7 @@ func (s APIKeyService) List(ctx context.Context, req ListAPIKeysRequest) (*APIKe
 	if err != nil {
 		return nil, err
 	}
-	return newPager[APIKeyPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s APIKeyService) Pages(req ListAPIKeysRequest) (*Pager[APIKeyPage], error) {
-	p, err := prepareControl("ListApiKeys", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[APIKeyPage](s.c, p), nil
+	return newPager[APIKeyPage](s.c, p).nextPage(ctx)
 }
 
 // Create calls CreateTeam for the selected resource.
@@ -127,16 +103,7 @@ func (s TeamService) List(ctx context.Context, req ListTeamsRequest) (*TeamPage,
 	if err != nil {
 		return nil, err
 	}
-	return newPager[TeamPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s TeamService) Pages(req ListTeamsRequest) (*Pager[TeamPage], error) {
-	p, err := prepareControl("ListTeams", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[TeamPage](s.c, p), nil
+	return newPager[TeamPage](s.c, p).nextPage(ctx)
 }
 
 // Delete calls DeleteApiKey for the selected resource.
@@ -208,6 +175,10 @@ func (s SandboxService) Create(ctx context.Context, req CreateSandboxRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	s.c, err = s.c.connectionForCall(ctx, req.Connection, nil)
+	if err != nil {
+		return nil, err
+	}
 	r, err := p.execute(ctx, s.c)
 	if err != nil {
 		return nil, err
@@ -221,16 +192,7 @@ func (s SandboxService) List(ctx context.Context, req ListSandboxesRequest) (*Sa
 	if err != nil {
 		return nil, err
 	}
-	return newPager[SandboxPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s SandboxService) Pages(req ListSandboxesRequest) (*Pager[SandboxPage], error) {
-	p, err := prepareControl("ListSandboxes", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[SandboxPage](s.c, p), nil
+	return newPager[SandboxPage](s.c, p).nextPage(ctx)
 }
 
 // GetInfo calls GetSandbox for the selected resource.
@@ -275,6 +237,10 @@ func (s SandboxService) Connect(ctx context.Context, req ConnectSandboxRequest) 
 	if err != nil {
 		return nil, err
 	}
+	s.c, err = s.c.connectionForCall(ctx, req.Connection, req.Retries)
+	if err != nil {
+		return nil, err
+	}
 	r, err := p.execute(ctx, s.c)
 	if err != nil {
 		return nil, err
@@ -306,16 +272,7 @@ func (s TemplateService) List(ctx context.Context, req ListTemplatesRequest) (*T
 	if err != nil {
 		return nil, err
 	}
-	return newPager[TemplatePage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s TemplateService) Pages(req ListTemplatesRequest) (*Pager[TemplatePage], error) {
-	p, err := prepareControl("ListTemplates", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[TemplatePage](s.c, p), nil
+	return newPager[TemplatePage](s.c, p).nextPage(ctx)
 }
 
 // Delete calls DeleteTemplate for the selected resource.
@@ -345,105 +302,6 @@ func (s TemplateService) Update(ctx context.Context, req UpdateTemplateRequest) 
 	return fetchControlPage[TemplateUpdateResult](ctx, s.c, p, "")
 }
 
-// Create calls CreateTemplateCache for the selected resource.
-func (s TemplateCacheService) Create(ctx context.Context, req CreateTemplateCacheRequest) (*TemplateCacheCreateResult, error) {
-	p, err := prepareControl("CreateTemplateCache", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[TemplateCacheCreateResult](ctx, s.c, p, "")
-}
-
-// List calls ListTemplateCache for the selected resource.
-func (s TemplateCacheService) List(ctx context.Context, req ListTemplateCacheRequest) (*TemplateCachePage, error) {
-	p, err := prepareControl("ListTemplateCache", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[TemplateCachePage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s TemplateCacheService) Pages(req ListTemplateCacheRequest) (*Pager[TemplateCachePage], error) {
-	p, err := prepareControl("ListTemplateCache", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[TemplateCachePage](s.c, p), nil
-}
-
-// Create calls CreateWarmPool for the selected resource.
-func (s WarmPoolService) Create(ctx context.Context, req CreateWarmPoolRequest) (*WarmPoolCreateResult, error) {
-	p, err := prepareControl("CreateWarmPool", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[WarmPoolCreateResult](ctx, s.c, p, "")
-}
-
-// List calls ListWarmPools for the selected resource.
-func (s WarmPoolService) List(ctx context.Context, req ListWarmPoolsRequest) (*WarmPoolPage, error) {
-	p, err := prepareControl("ListWarmPools", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[WarmPoolPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s WarmPoolService) Pages(req ListWarmPoolsRequest) (*Pager[WarmPoolPage], error) {
-	p, err := prepareControl("ListWarmPools", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[WarmPoolPage](s.c, p), nil
-}
-
-// Delete calls DeleteTemplateCache for the selected resource.
-func (s TemplateCacheService) Delete(ctx context.Context, req DeleteTemplateCacheRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteTemplateCache", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[OperationSuccessResult](ctx, s.c, p, "")
-}
-
-// GetInfo calls DescribeTemplateCache for the selected resource.
-func (s TemplateCacheService) GetInfo(ctx context.Context, req DescribeTemplateCacheRequest) (*TemplateCacheGetResult, error) {
-	p, err := prepareControl("DescribeTemplateCache", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[TemplateCacheGetResult](ctx, s.c, p, "")
-}
-
-// Delete calls DeleteWarmPool for the selected resource.
-func (s WarmPoolService) Delete(ctx context.Context, req DeleteWarmPoolRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteWarmPool", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[OperationSuccessResult](ctx, s.c, p, "")
-}
-
-// GetInfo calls DescribeWarmPool for the selected resource.
-func (s WarmPoolService) GetInfo(ctx context.Context, req DescribeWarmPoolRequest) (*WarmPoolGetResult, error) {
-	p, err := prepareControl("DescribeWarmPool", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[WarmPoolGetResult](ctx, s.c, p, "")
-}
-
-// Update calls UpdateWarmPool for the selected resource.
-func (s WarmPoolService) Update(ctx context.Context, req UpdateWarmPoolRequest) (*WarmPoolUpdateResult, error) {
-	p, err := prepareControl("UpdateWarmPool", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[WarmPoolUpdateResult](ctx, s.c, p, "")
-}
-
 // Create calls CreateSnapshot for the selected resource.
 func (s SnapshotService) Create(ctx context.Context, req CreateSnapshotRequest) (*SnapshotCreateResult, error) {
 	p, err := prepareControl("CreateSnapshot", req, false)
@@ -459,16 +317,7 @@ func (s SnapshotService) List(ctx context.Context, req ListSnapshotsRequest) (*S
 	if err != nil {
 		return nil, err
 	}
-	return newPager[SnapshotPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s SnapshotService) Pages(req ListSnapshotsRequest) (*Pager[SnapshotPage], error) {
-	p, err := prepareControl("ListSnapshots", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[SnapshotPage](s.c, p), nil
+	return newPager[SnapshotPage](s.c, p).nextPage(ctx)
 }
 
 // Delete calls DeleteSnapshot for the selected resource.
@@ -504,16 +353,7 @@ func (s VolumeService) List(ctx context.Context, req ListVolumesRequest) (*Volum
 	if err != nil {
 		return nil, err
 	}
-	return newPager[VolumePage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s VolumeService) Pages(req ListVolumesRequest) (*Pager[VolumePage], error) {
-	p, err := prepareControl("ListVolumes", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[VolumePage](s.c, p), nil
+	return newPager[VolumePage](s.c, p).nextPage(ctx)
 }
 
 // Delete calls DeleteVolume for the selected resource.
@@ -572,15 +412,6 @@ var controlRoutes = map[string]controlOperation{
 	"DeleteTemplate":            {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/templates/{templateId}", success: 200, path: []string{"teamId", "templateId"}},
 	"GetTemplate":               {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/templates/{templateId}", success: 200, path: []string{"teamId", "templateId"}},
 	"UpdateTemplate":            {method: "PATCH", pattern: "/pop/2026-12-15/teams/{teamId}/templates/{templateId}", success: 200, path: []string{"teamId", "templateId"}, bodyRequired: true},
-	"CreateTemplateCache":       {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/templateCaches", success: 200, path: []string{"teamId"}, bodyRequired: true},
-	"ListTemplateCache":         {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/templateCaches", success: 200, path: []string{"teamId"}, query: map[string]string{"templateId": "", "status": "", "maxResults": "", "nextToken": ""}, items: "templateCaches"},
-	"CreateWarmPool":            {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/warmPools", success: 200, path: []string{"teamId"}, bodyRequired: true},
-	"ListWarmPools":             {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/warmPools", success: 200, path: []string{"teamId"}, query: map[string]string{"maxResults": "", "nextToken": ""}, items: "warmPools"},
-	"DeleteTemplateCache":       {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/templateCaches/{templateId}", success: 200, path: []string{"templateId", "teamId"}},
-	"DescribeTemplateCache":     {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/templateCaches/{templateId}", success: 200, path: []string{"templateId", "teamId"}},
-	"DeleteWarmPool":            {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/warmPools/{templateId}", success: 202, path: []string{"teamId", "templateId"}},
-	"DescribeWarmPool":          {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/warmPools/{templateId}", success: 200, path: []string{"teamId", "templateId"}},
-	"UpdateWarmPool":            {method: "PUT", pattern: "/pop/2026-12-15/teams/{teamId}/warmPools/{templateId}", success: 200, path: []string{"teamId", "templateId"}, bodyRequired: true},
 	"CreateSnapshot":            {method: "POST", pattern: "/pop/2026-12-15/teams/{teamId}/snapshots", success: 200, path: []string{"teamId"}, bodyRequired: true},
 	"ListSnapshots":             {method: "GET", pattern: "/pop/2026-12-15/teams/{teamId}/snapshots", success: 200, path: []string{"teamId"}, query: map[string]string{"sandboxId": "", "name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "resourceTags": "json"}, items: "snapshots"},
 	"DeleteSnapshot":            {method: "DELETE", pattern: "/pop/2026-12-15/teams/{teamId}/snapshots/{snapshotId}", success: 200, path: []string{"teamId", "snapshotId"}},
@@ -684,7 +515,12 @@ func (v *SnapshotGetResult) attachControlMetadata(meta ResponseMetadata) {
 		v.RequestID = Ptr(meta.RequestID)
 	}
 }
-func (v *SnapshotPage) attachControlMetadata(meta ResponseMetadata) { v.ResponseMetadata = meta }
+func (v *SnapshotPage) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
 func (v *TeamCreateResult) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {
@@ -704,24 +540,6 @@ func (v *TeamPage) attachControlMetadata(meta ResponseMetadata) {
 	}
 }
 func (v *TeamUpdateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *TemplateCacheCreateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *TemplateCacheGetResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *TemplateCachePage) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {
 		v.RequestID = Ptr(meta.RequestID)
@@ -770,30 +588,6 @@ func (v *VolumePage) attachControlMetadata(meta ResponseMetadata) {
 	}
 }
 func (v *VolumeUpdateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *WarmPoolCreateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *WarmPoolGetResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *WarmPoolPage) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *WarmPoolUpdateResult) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {
 		v.RequestID = Ptr(meta.RequestID)

@@ -13,6 +13,9 @@ from render_control_reference import render
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = json.loads((ROOT / "contracts/control-2026-12-15.json").read_text())
 SCHEMAS = SPEC["components"]["schemas"]
+OUTPUT_SCHEMAS = copy.deepcopy(SCHEMAS)
+for name, properties in json.loads((ROOT / "contracts/response-extensions.json").read_text())["schemas"].items():
+    OUTPUT_SCHEMAS[name]["properties"].update(properties)
 EXCLUDE = {"CustomDomain", "ResourceGroup", "ResourceTag", "Metric", "ResourceUsage"}
 METHODS = {
     "DeleteSandbox": "Kill",
@@ -24,6 +27,7 @@ METHODS = {
 INITIALISMS = {
     v.lower(): v
     for v in (
+        "ACR",
         "API",
         "APIs",
         "CPU",
@@ -57,9 +61,6 @@ NAMES = {
     "E2BSnapshot": "Snapshot",
     "E2BVolume": "Volume",
     "PublicTemplate": "Template",
-    "PublicTemplateCache": "TemplateCache",
-    "PublicWarmPool": "WarmPool",
-    "PublicWarmPoolConfig": "WarmPoolConfig",
     "Tag": "ResourceTag",
     "CreateNetwork": "SandboxNetworkCreate",
     "UpdateNetworkRequest": "SandboxNetworkUpdate",
@@ -92,7 +93,6 @@ SPARSE = {
     "PublicTemplate": {"name", "teamId", "status", "resourceTags"},
     "SandboxPage": {"maxResults"},
     "QuotaUpdateResult": {"usage"},
-    "WarmPoolPage": {"nextToken"},
     "OSSVolumeConfig": {"endpoint"},
     "AgenticBucketVolumeConfig": {"agenticBucket", "bucketName", "endpoint"},
     "JuiceFSVolumeConfig": {"name", "baseUrl"},
@@ -251,7 +251,7 @@ class Writer:
         if "$ref" in s:
             n = ref(s)
             return self.type(
-                deref(s), go_name(NAMES.get(n, n)) + ("Info" if out else ""), out
+                (OUTPUT_SCHEMAS if out else SCHEMAS)[n], go_name(NAMES.get(n, n)) + ("Info" if out else ""), out
             )
         for ch in s.get("allOf", []):
             if "$ref" in ch or "type" in ch:
@@ -319,6 +319,8 @@ class Writer:
             lines.append(f"type {name} struct {{")
             if name in self.outputs:
                 lines.append('controlResultFields `json:"-"`')
+                if name.endswith("Page"):
+                    lines.append(f'pageContinuation[{name}] `json:"-"`')
             for go, t, wire, req in fields:
                 if go == "EmptyBody" and wire == "-":
                     lines.append("// EmptyBody sends {} when no update fields are set.")
@@ -342,15 +344,6 @@ def normalized(s, mode, parent=None):
     # Python accepts unknown future Sandbox state strings in results.
     if mode != "in" and parent == "SandboxState":
         return {"type": "string"}
-    if mode != "in" and parent == "PublicWarmPool":
-        for k in (
-            "ready",
-            "preparing",
-            "releasing",
-            "capacityObservedTime",
-            "currentError",
-        ):
-            x["properties"][k]["nullable"] = True
     if mode == "in" and parent in NULL_INPUT:
         for k in NULL_INPUT[parent]:
             x["properties"][k]["nullable"] = True
@@ -395,7 +388,7 @@ def generate():
     defs = {
         mode + "_" + k: normalized(v, mode, k)
         for mode in ("in", "out")
-        for k, v in SCHEMAS.items()
+        for k, v in (OUTPUT_SCHEMAS if mode == "out" else SCHEMAS).items()
     }
     table = []
     index = []
@@ -407,12 +400,22 @@ def generate():
             w.field(g, k, shape, required, False)
             for k, (_, shape, required, _) in fs.items()
         ]
+        if a == "ListTemplates":
+            w.structs[req].append(("Prefix", "*string", "-", False))
+        if a in ("CreateSandbox", "ConnectSandbox"):
+            w.structs[req].append(("Connection", "*DataConnection", "-", False))
+        if a == "ConnectSandbox":
+            w.structs[req].append(("Retries", "*int", "-", False))
         if a == "UpdateApiKey":
             w.structs[req].append(("EmptyBody", "bool", "-", False))
         code, shape = next(iter(success.items()))
         ret = output_name(a, resource, method, shape)
         w.responses.add(ret)
-        w.declare(deref(shape), ret, True)
+        response = OUTPUT_SCHEMAS[ref(shape)] if "$ref" in shape else shape
+        if a == "UpdateTeamQuota":
+            response = {**response, "required": [key for key in response["required"] if key != "usage"]}
+            shape = response
+        w.declare(response, ret, True)
         if a in PROJECT:
             w.responses.add(PROJECT[a][1])
         locations = {}
@@ -464,9 +467,9 @@ def generate():
         table.append(jsonlit(a) + ":{" + ",".join(spec) + "},")
         methods.append((resource, method, a, req, ret, PROJECT.get(a), fs))
         index.append((a, resource, method, req, ret, fs))
-    assert len(methods) == 46 and counts == {"path": 66, "query": 40, "body": 88}, (
-        counts
-    )
+    examples = json.loads((ROOT / "internal/contract/testdata/operations.json").read_text())
+    if {row[2] for row in methods} != {example["action"] for example in examples}:
+        raise ValueError("Public operations and executable examples differ")
     deps = set()
 
     def references(s):
@@ -512,6 +515,9 @@ def generate():
             ]
         )
         if bind:
+            retries = "req.Retries" if a == "ConnectSandbox" else "nil"
+            lines.append(f"s.c,err=s.c.connectionForCall(ctx,req.Connection,{retries});if err!=nil{{return nil,err}}")
+        if bind:
             expected = (
                 "req.SandboxID"
                 if a == "ConnectSandbox"
@@ -525,22 +531,12 @@ def generate():
                 ]
             )
         elif m == "List":
-            lines.append(f"return newPager[{dest}](s.c,p).NextPage(ctx)")
+            lines.append(f"return newPager[{dest}](s.c,p).nextPage(ctx)")
         else:
             lines += [
                 f"return fetchControlPage[{dest}](ctx,s.c,p,{jsonlit(proj[0] if proj else '')})"
             ]
         lines += ["}"]
-        if m == "List":
-            lines += [
-                "",
-                "// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.",
-                f"func (s {r}Service) Pages(req {req})(*Pager[{ret}],error){{",
-                f"p,err:=prepareControl({jsonlit(a)},req,false)",
-                "if err!=nil{return nil,err}",
-                f"return newPager[{ret}](s.c,p),nil",
-                "}",
-            ]
     lines += ["", "var controlRoutes=map[string]controlOperation{", *table, "}", ""]
     for r in sorted(w.responses):
         fallback = (
@@ -594,7 +590,7 @@ def main():
                 raise SystemExit(f"stale generated file: {name}")
         else:
             path.write_text(value)
-    print(f"{len(index)} operations, 66 path / 40 query / 88 body parameters")
+    print(f"{len(index)} operations")
 
 
 if __name__ == "__main__":

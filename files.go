@@ -32,6 +32,7 @@ type Files struct {
 
 // ReadOptions controls the user and compression of a remote download.
 type ReadOptions struct {
+	Format            ReadFormat
 	User              string
 	Gzip              bool
 	StreamIdleTimeout *time.Duration
@@ -56,6 +57,10 @@ type ListOptions struct {
 
 // WatchOptions selects the directory events reported by envd.
 type WatchOptions struct {
+	Timeout, RequestTimeout *time.Duration
+	OnEvent                 func(FilesystemEvent) error
+	OnExit                  func(error)
+
 	User                                        string
 	Recursive, IncludeEntry, AllowNetworkMounts bool
 }
@@ -117,15 +122,48 @@ func fileParams(r *Runtime, path, user string) url.Values {
 	return q
 }
 
-// Read returns file text decoded using the declared charset, or UTF-8 by default.
-func (f *Files) Read(ctx context.Context, path string, options *ReadOptions) (string, error) {
-	ctx, cancel := envd.RequestContext(ctx)
+// ReadFormat selects the result field that Files.Read populates.
+type ReadFormat string
+
+const (
+	ReadText      ReadFormat = "text"
+	ReadBinary    ReadFormat = "bytes"
+	ReadStreaming ReadFormat = "stream"
+)
+
+// ReadResult contains the requested file representation. Close Stream when finished.
+type ReadResult struct {
+	Text   string
+	Bytes  []byte
+	Stream io.ReadCloser
+}
+
+// Read returns text by default. Choose ReadBinary or ReadStreaming for exact bytes.
+func (f *Files) Read(ctx context.Context, path string, options *ReadOptions) (ReadResult, error) {
+	var result ReadResult
+	var format ReadFormat
+	if options != nil {
+		format = options.Format
+	}
+	if format == ReadStreaming {
+		var err error
+		result.Stream, err = f.readStream(ctx, path, options)
+		return result, err
+	}
+	if format != "" && format != ReadText && format != ReadBinary {
+		return result, fmt.Errorf("unsupported file format %q", format)
+	}
+	ctx, cancel := envd.RequestContext(ctx, f.r.requestTimeout)
 	defer cancel()
 	reader, contentType, err := f.openRead(ctx, path, options)
 	if err != nil {
-		return "", err
+		return result, err
 	}
 	defer reader.Close()
+	if format == ReadBinary {
+		result.Bytes, err = io.ReadAll(reader)
+		return result, err
+	}
 	decoder := unicode.UTF8.NewDecoder()
 	if _, attrs, err := mime.ParseMediaType(contentType); err == nil && attrs["charset"] != "" {
 		if enc, err := ianaindex.MIME.Encoding(attrs["charset"]); err == nil && enc != nil {
@@ -133,27 +171,15 @@ func (f *Files) Read(ctx context.Context, path string, options *ReadOptions) (st
 		}
 	}
 	raw, err := io.ReadAll(decoder.Reader(reader))
-	return string(raw), err
+	result.Text = string(raw)
+	return result, err
 }
 
-// ReadBytes returns the file's exact bytes. Use ReadStream for bounded-memory consumption.
-func (f *Files) ReadBytes(ctx context.Context, path string, options *ReadOptions) ([]byte, error) {
-	ctx, cancel := envd.RequestContext(ctx)
-	defer cancel()
-	reader, _, err := f.openRead(ctx, path, options)
-	if err != nil {
-		return nil, err
-	}
-	defer reader.Close()
-	return io.ReadAll(reader)
-}
-
-// ReadStream opens a download. Close it on all paths, including early termination.
-func (f *Files) ReadStream(ctx context.Context, path string, options *ReadOptions) (io.ReadCloser, error) {
+func (f *Files) readStream(ctx context.Context, path string, options *ReadOptions) (io.ReadCloser, error) {
 	if options == nil {
 		options = &ReadOptions{}
 	}
-	transfer, cancel := context.WithCancel(ctx)
+	transfer, cancel := envd.StreamContext(ctx)
 	limit := options.StreamIdleTimeout
 	if limit != nil {
 		copyOfLimit := *limit
@@ -292,7 +318,7 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 	}
 	if !hasStream {
 		var cancel context.CancelFunc
-		ctx, cancel = envd.RequestContext(ctx)
+		ctx, cancel = envd.RequestContext(ctx, f.r.requestTimeout)
 		defer cancel()
 	}
 	h, err := uploadHeaders(options.Metadata)
@@ -382,12 +408,7 @@ func (f *Files) upload(ctx context.Context, query url.Values, headers http.Heade
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, &EnvdHTTPError{resp.StatusCode, "upload"}
 	}
-	var wire []struct {
-		Name     string            `json:"name"`
-		Path     string            `json:"path"`
-		Type     json.RawMessage   `json:"type"`
-		Metadata map[string]string `json:"metadata"`
-	}
+	var wire []map[string]json.RawMessage
 	if err = json.NewDecoder(resp.Body).Decode(&wire); err != nil {
 		return nil, err
 	}
@@ -396,26 +417,58 @@ func (f *Files) upload(ctx context.Context, query url.Values, headers http.Heade
 	}
 	rows := make([]WriteInfo, len(wire))
 	for i, raw := range wire {
-		if raw.Path == "" || raw.Name == "" {
-			return nil, errors.New("envd file receipt is missing its name or path")
-		}
-		row := WriteInfo{Path: raw.Path, Name: raw.Name}
-		if len(raw.Metadata) > 0 {
-			row.Metadata = raw.Metadata
-		}
-		var typ FileType
-		switch string(raw.Type) {
-		case `"file"`, `1`:
-			typ = FileRegular // Hosted envd also returns the protobuf file enum.
-		case `"dir"`, `2`:
-			typ = FileDirectory
-		}
-		if typ != "" {
-			row.Type = &typ
+		row, err := parseWriteInfo(raw, true)
+		if err != nil {
+			return nil, err
 		}
 		rows[i] = row
 	}
 	return rows, nil
+}
+
+// WriteInfoFromMap decodes one /files upload receipt without contacting envd.
+func WriteInfoFromMap(payload map[string]any) (WriteInfo, error) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return WriteInfo{}, err
+	}
+	var raw map[string]json.RawMessage
+	if err = json.Unmarshal(encoded, &raw); err != nil {
+		return WriteInfo{}, err
+	}
+	return parseWriteInfo(raw, false)
+}
+
+func parseWriteInfo(raw map[string]json.RawMessage, hosted bool) (WriteInfo, error) {
+	var row WriteInfo
+	if err := json.Unmarshal(raw["name"], &row.Name); err != nil || hosted && row.Name == "" {
+		return row, errors.New("envd file receipt is missing its name")
+	}
+	if err := json.Unmarshal(raw["path"], &row.Path); err != nil || hosted && row.Path == "" {
+		return row, errors.New("envd file receipt is missing its path")
+	}
+	if data := raw["metadata"]; data != nil {
+		if err := json.Unmarshal(data, &row.Metadata); err != nil {
+			return row, err
+		}
+		if len(row.Metadata) == 0 {
+			row.Metadata = nil
+		}
+	}
+	kind := string(raw["type"])
+	// Some hosted envds return the numeric protobuf enum over the HTTP API.
+	// The fixed E2B public dict helper only recognizes 'file' and 'dir'.
+	var typ FileType
+	switch {
+	case kind == `"file"` || hosted && kind == "1":
+		typ = FileRegular
+	case kind == `"dir"` || hosted && kind == "2":
+		typ = FileDirectory
+	default:
+		return row, nil
+	}
+	row.Type = &typ
+	return row, nil
 }
 
 func entry(v *fs.EntryInfo) EntryInfo {
@@ -528,6 +581,7 @@ func (f *Files) Rename(ctx context.Context, oldPath, newPath string, options *Fi
 
 // WatchHandle owns one remote polling watcher. Stop it when finished.
 type WatchHandle struct {
+	stream   *watchStream
 	files    *Files
 	id, user string
 	mu       sync.Mutex
@@ -559,6 +613,23 @@ func (f *Files) WatchDir(ctx context.Context, path string, options *WatchOptions
 	if err := f.watchOptions(options); err != nil {
 		return nil, err
 	}
+	if options.OnEvent != nil {
+		stream, err := f.watchStream(ctx, path, options)
+		if err != nil {
+			return nil, err
+		}
+		return &WatchHandle{stream: stream}, nil
+	}
+	if options.OnExit != nil || options.Timeout != nil {
+		return nil, errors.New("OnEvent is required for a pushed directory watch")
+	}
+	if options.RequestTimeout != nil {
+		var err error
+		ctx, err = WithRequestTimeout(ctx, *options.RequestTimeout)
+		if err != nil {
+			return nil, err
+		}
+	}
 	resp, err := f.rpc.CreateWatcher(ctx, dataRequest(f.r, &fs.CreateWatcherRequest{Path: path, Recursive: options.Recursive, IncludeEntry: options.IncludeEntry, AllowNetworkMounts: options.AllowNetworkMounts}, options.User, true, true))
 	if err != nil {
 		return nil, err
@@ -571,6 +642,9 @@ func (f *Files) WatchDir(ctx context.Context, path string, options *WatchOptions
 
 // GetNewEvents returns events since the previous poll.
 func (h *WatchHandle) GetNewEvents(ctx context.Context) ([]FilesystemEvent, error) {
+	if h.stream != nil {
+		return nil, errors.New("OnEvent consumes this watch")
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.stopped {
@@ -603,6 +677,9 @@ func watchEvent(e *fs.FilesystemEvent) (FilesystemEvent, bool) {
 
 // Stop removes this watcher. If removal fails, the handle can be used to retry it.
 func (h *WatchHandle) Stop(ctx context.Context) error {
+	if h.stream != nil {
+		return h.stream.close()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.stopped {

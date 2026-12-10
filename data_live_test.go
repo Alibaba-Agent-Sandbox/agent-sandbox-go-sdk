@@ -126,7 +126,8 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 			return errors.New("incorrect batch receipt")
 		}
 		for _, name := range []string{"a", "b"} {
-			b, err := sb.Files.Read(ctx, dir+"/"+name, nil)
+			bOutput, err := sb.Files.Read(ctx, dir+"/"+name, nil)
+			b := bOutput.Text
 			if err != nil {
 				return err
 			}
@@ -137,23 +138,26 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 		return nil
 	})
 	call("Files/Read", func(ctx context.Context) error {
-		v, err := sb.Files.Read(ctx, dir+"/a", nil)
+		vOutput, err := sb.Files.Read(ctx, dir+"/a", nil)
+		v := vOutput.Text
 		output = v
 		if err == nil && v != "a" {
 			return errors.New("decoded text differs")
 		}
 		return err
 	})
-	call("Files/ReadBytes", func(ctx context.Context) error {
-		v, err := sb.Files.ReadBytes(ctx, textPath, nil)
+	call("Files/Read/bytes", func(ctx context.Context) error {
+		vOutput, err := sb.Files.Read(ctx, textPath, &ReadOptions{Format: ReadBinary})
+		v := vOutput.Bytes
 		output = hex.EncodeToString(v)
 		if err == nil && !bytes.Equal(v, payload) {
 			return errors.New("file bytes differ")
 		}
 		return err
 	})
-	call("Files/ReadStream", func(ctx context.Context) error {
-		v, err := sb.Files.ReadStream(ctx, textPath, &ReadOptions{Gzip: true})
+	call("Files/Read/stream", func(ctx context.Context) error {
+		vOutput, err := sb.Files.Read(ctx, textPath, &ReadOptions{Format: ReadStreaming, Gzip: true})
+		v := vOutput.Stream
 		if err != nil {
 			return err
 		}
@@ -257,7 +261,8 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 		if _, err = sendSigned(ctx, addr, "POST", &body, mw.FormDataContentType()); err != nil {
 			return err
 		}
-		raw, err := sb.Files.ReadBytes(ctx, dir+"/signed", nil)
+		rawOutput, err := sb.Files.Read(ctx, dir+"/signed", &ReadOptions{Format: ReadBinary})
+		raw := rawOutput.Bytes
 		if err == nil && !bytes.Equal(raw, payload) {
 			return errors.New("signed upload bytes differ")
 		}
@@ -281,27 +286,45 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 		}
 		return err
 	})
-	var pushed *WatchStream
-	call("Files/WatchDirStream", func(ctx context.Context) error {
+	var pushed *WatchHandle
+	events := make(chan FilesystemEvent, 16)
+	exits := make(chan error, 1)
+	call("Files/WatchDir/callback", func(ctx context.Context) error {
 		var err error
 		life := 40 * time.Second
 		open := 10 * time.Second
-		pushed, err = sb.Files.WatchDirStream(t.Context(), dir, &WatchStreamOptions{Timeout: &life, RequestTimeout: &open})
+		pushed, err = sb.Files.WatchDir(t.Context(), dir, &WatchOptions{Timeout: &life, RequestTimeout: &open,
+			OnEvent: func(e FilesystemEvent) error {
+				select {
+				case events <- e:
+					return nil
+				case <-t.Context().Done():
+					return t.Context().Err()
+				}
+			},
+			OnExit: func(err error) { exits <- err }})
 		if pushed != nil {
-			output = "*sandbox.WatchStream"
+			output = "*sandbox.WatchHandle"
 		}
 		return err
 	})
 	if pushed != nil {
-		defer pushed.Close()
-		call("WatchStream/Next", func(ctx context.Context) error {
+		defer pushed.Stop(t.Context())
+		call("WatchHandle/OnEvent", func(ctx context.Context) error {
 			if _, err := sb.Files.Write(ctx, dir+"/push", "push", nil); err != nil {
 				return err
 			}
 			for {
-				event, err := pushed.Next()
-				if err != nil {
+				var event FilesystemEvent
+				select {
+				case event = <-events:
+				case err := <-exits:
+					if err == nil {
+						return io.ErrUnexpectedEOF
+					}
 					return err
+				case <-ctx.Done():
+					return ctx.Err()
 				}
 				if path.Base(event.Name) == "push" && (event.Type == "write" || event.Type == "create") {
 					output = event
@@ -309,9 +332,9 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 				}
 			}
 		})
-		call("WatchStream/Close", func(context.Context) error { return pushed.Close() })
+		call("WatchHandle/StopCallback", func(context.Context) error { return pushed.Stop(t.Context()) })
 	} else {
-		blocked("watch stream did not confirm start", "WatchStream/Next", "WatchStream/Close")
+		blocked("watch stream did not confirm start", "WatchHandle/OnEvent", "WatchHandle/StopCallback")
 	}
 	call("Commands/Run", func(ctx context.Context) error {
 		v, err := sb.Commands.Run(ctx, "printf go-stdout; printf go-stderr >&2; exit 7", nil)
@@ -333,9 +356,11 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 	defer cancel()
 	open := true
 	var command *CommandHandle
-	call("Commands/Start", func(ctx context.Context) error {
+	call("Commands/Run/background", func(ctx context.Context) error {
 		var err error
-		command, err = sb.Commands.Start(live, "cat", &CommandOptions{Stdin: &open})
+		var commandOutput RunResult
+		commandOutput, err = sb.Commands.Run(live, "cat", &CommandOptions{Background: true, Stdin: &open})
+		command = commandOutput.Handle
 		if command != nil {
 			output = map[string]any{"PID": command.PID}
 		}
@@ -378,7 +403,8 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 		blocked("command start did not return a PID", "Commands/List", "Commands/Connect", "Commands/SendStdin", "Commands/CloseStdin", "CommandHandle/Wait")
 	}
 	call("Commands/Kill", func(ctx context.Context) error {
-		h, err := sb.Commands.Start(ctx, "sleep 60", nil)
+		hOutput, err := sb.Commands.Run(ctx, "sleep 60", &CommandOptions{Background: true})
+		h := hOutput.Handle
 		if err != nil {
 			return err
 		}
@@ -388,7 +414,9 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 	var piped *CommandHandle
 	call("CommandHandle/Open", func(ctx context.Context) error {
 		var err error
-		piped, err = sb.Commands.Start(live, "cat", &CommandOptions{Stdin: &open})
+		var pipedOutput RunResult
+		pipedOutput, err = sb.Commands.Run(live, "cat", &CommandOptions{Background: true, Stdin: &open})
+		piped = pipedOutput.Handle
 		if piped != nil {
 			output = map[string]any{"PID": piped.PID}
 		}
@@ -414,7 +442,9 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 	var detached *CommandHandle
 	call("CommandHandle/Disconnect", func(ctx context.Context) error {
 		var err error
-		detached, err = sb.Commands.Start(ctx, "sleep 60", nil)
+		var detachedOutput RunResult
+		detachedOutput, err = sb.Commands.Run(ctx, "sleep 60", &CommandOptions{Background: true})
+		detached = detachedOutput.Handle
 		if err != nil {
 			return err
 		}
@@ -460,7 +490,8 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 			if _, err := terminal.Wait(ctx); err != nil {
 				return err
 			}
-			b, err := sb.Files.Read(ctx, dir+"/pty", nil)
+			bOutput, err := sb.Files.Read(ctx, dir+"/pty", nil)
+			b := bOutput.Text
 			output = map[string]any{"file": b, "terminalBytes": terminalData.Len()}
 			if err == nil && (string(b) != "terminal-result" || terminalData.Len() == 0) {
 				return errors.New("terminal produced unexpected bytes")

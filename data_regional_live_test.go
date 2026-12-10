@@ -55,9 +55,11 @@ func TestLiveEnvdRegional(t *testing.T) {
 		t.Fatal(err)
 	}
 	for {
-		status, err := sb.Files.Read(ctx, dir+"/status", nil)
+		statusOutput, err := sb.Files.Read(ctx, dir+"/status", nil)
+		status := statusOutput.Text
 		if err == nil && status != "" {
-			report, err := sb.Files.Read(ctx, dir+"/log", nil)
+			reportOutput, err := sb.Files.Read(ctx, dir+"/log", nil)
+			report := reportOutput.Text
 			if err != nil {
 				t.Fatal(err)
 			}

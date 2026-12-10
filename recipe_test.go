@@ -14,7 +14,7 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 	}
 	user = "mutated"
 	source := b
-	b, err = b.RunCmds([]string{"id", "pwd"}, "1000")
+	b, err = b.RunCmd([]string{"id", "pwd"}, "1000")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,8 +60,8 @@ func TestLocalRecipeInvalidInputsReturnErrors(t *testing.T) {
 	}
 	b, _ := FromImage("image")
 	for _, attempt := range []func() (TemplateBuildConfig, error){
-		func() (TemplateBuildConfig, error) { return b.RunCmds([]string{"id", "\x00"}) },
-		func() (TemplateBuildConfig, error) { return b.RunCmds(nil) },
+		func() (TemplateBuildConfig, error) { return b.RunCmd([]string{"id", "\x00"}) },
+		func() (TemplateBuildConfig, error) { return b.RunCmd(nil) },
 		func() (TemplateBuildConfig, error) { return b.RunCmd("echo hi", "root:users") },
 		func() (TemplateBuildConfig, error) { return b.SetWorkdir(" ") },
 		func() (TemplateBuildConfig, error) { return b.SetUser("0:users") },

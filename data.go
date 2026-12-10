@@ -42,6 +42,9 @@ func (e *EnvdHTTPError) Error() string {
 
 // Runtime provides the data operations on one sandbox. Contexts belong to individual calls.
 type Runtime struct {
+	authDisabled                                                           bool
+	requestTimeout                                                         *time.Duration
+	userAgent                                                              string
 	Commands                                                               *Commands
 	Files                                                                  *Files
 	PTY                                                                    *PTY
@@ -73,7 +76,7 @@ func http1StreamPool(base *http.Transport) *http.Transport {
 	return stream
 }
 
-func newRuntime(client *http.Client, id, domain, version, origin, token, trafficToken string) *Runtime {
+func newRuntime(client *http.Client, id, domain, version, origin, token, trafficToken string, owner ...*Client) *Runtime {
 	if client == nil {
 		client = http.DefaultClient
 	}
@@ -87,8 +90,26 @@ func newRuntime(client *http.Client, id, domain, version, origin, token, traffic
 	if streamHTTP.Transport == nil {
 		streamHTTP.Transport = defaultStreamTransport()
 	}
-	r.Commands = &Commands{r: r, rpc: envd.NewProcess(hc, &streamHTTP, r.origin)}
-	r.Files = &Files{r: r, rpc: envd.NewFilesystem(hc, &streamHTTP, r.origin)}
+	if len(owner) > 0 {
+		c := owner[0]
+		r.requestTimeout = c.connection.RequestTimeout
+		r.userAgent = c.headers.Get("User-Agent")
+		if c.connection.Proxy != "" && origin == "https://49983-"+id+"."+domain && instanceDomain.MatchString(domain) {
+			if base, ok := hc.Transport.(*http.Transport); ok {
+				streamHTTP.Transport = http1StreamPool(base)
+			}
+		}
+		if log := c.connection.Logger; log != nil {
+			tr := hc.Transport
+			if tr == nil {
+				tr = http.DefaultTransport
+			}
+			hc.Transport = observedTransport{tr, log}
+			streamHTTP.Transport = observedTransport{streamHTTP.Transport, log}
+		}
+	}
+	r.Commands = &Commands{r: r, rpc: envd.NewProcess(hc, &streamHTTP, r.origin, r.requestTimeout)}
+	r.Files = &Files{r: r, rpc: envd.NewFilesystem(hc, &streamHTTP, r.origin, r.requestTimeout)}
 	r.PTY = &PTY{commands: r.Commands}
 	return r
 }
@@ -97,7 +118,7 @@ func (r *Runtime) String() string   { return "Runtime(" + r.instanceID + ")" }
 func (r *Runtime) GoString() string { return r.String() }
 
 func (r *Runtime) available() error {
-	if r == nil || r.origin == "" || r.token == "" || r.version == "" {
+	if r == nil || r.origin == "" || (!printableToken(r.token) && !r.authDisabled) || r.version == "" {
 		return ErrDataUnavailable
 	}
 	if _, _, ok := envdVersionParts(r.version); !ok {
@@ -179,13 +200,19 @@ func (r *Runtime) userOrDefault(user string) string {
 	return user
 }
 func (r *Runtime) headers(h http.Header) {
-	h.Set("X-Access-Token", r.token)
+	if r.token != "" {
+		h.Set("X-Access-Token", r.token)
+	}
+	if r.userAgent != "" {
+		h.Set("User-Agent", r.userAgent)
+	}
 	h.Set("E2b-Sandbox-Id", r.instanceID)
 	h.Set("E2b-Sandbox-Port", "49983")
 }
 func dataRequest[T any](r *Runtime, msg *T, user string, asUser, keepAlive bool) *connect.Request[T] {
 	req := connect.NewRequest(msg)
 	r.headers(req.Header())
+	req.Header().Del("User-Agent")
 	req.Header().Set("Accept-Encoding", "identity")
 	if asUser {
 		if name := r.userOrDefault(user); name != "" {
@@ -203,7 +230,7 @@ func (r *Runtime) IsRunning(ctx context.Context) (bool, error) {
 	if err := r.available(); err != nil {
 		return false, err
 	}
-	ctx, cancel := envd.RequestContext(ctx)
+	ctx, cancel := envd.RequestContext(ctx, r.requestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.origin+"/health", nil)
 	if err != nil {
@@ -284,6 +311,19 @@ func (r *Runtime) fileURL(path, op string, options *FileURLOptions) (string, err
 	if user != "" {
 		q.Set("username", user)
 	}
+	if r.directOrigin == "" {
+		return "", ErrDataUnavailable
+	}
+	if r.token == "" {
+		if options.SignatureExpirationSeconds != nil {
+			return "", errors.New("signature expiration requires a secured sandbox")
+		}
+		u := r.directOrigin + "/files"
+		if len(q) > 0 {
+			u += "?" + strings.ReplaceAll(q.Encode(), "+", "%20")
+		}
+		return u, nil
+	}
 	msg := strings.Join([]string{path, op, user, r.token}, ":")
 	if expiry := options.SignatureExpirationSeconds; expiry != nil {
 		value := strconv.FormatInt(time.Now().Unix()+*expiry, 10)
@@ -320,4 +360,11 @@ func waitForIO[T any](limit *time.Duration, cancel context.CancelFunc, read func
 		return value, context.DeadlineExceeded
 	}
 	return value, err
+}
+
+func (r *Runtime) streamTimeout(ctx context.Context, limit *time.Duration) *time.Duration {
+	if limit != nil {
+		return limit
+	}
+	return envd.Timeout(ctx, r.requestTimeout)
 }

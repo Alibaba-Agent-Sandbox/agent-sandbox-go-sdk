@@ -2,6 +2,7 @@
 
 Keep API decisions under `notes/` and designs under `design/`. Report check summaries in the pull request. Save detailed output outside the checkout or as CI artifacts.
 
+- [Public parameters and cross-language parity](notes/implemented/2026-12-10-public-parameter-parity.md)
 - [Terminal dimensions](notes/implemented/2026-12-10-terminal-dimensions.md)
 - [Concurrent credential resolution](notes/implemented/2026-12-10-concurrent-credential-resolution.md)
 - [Go API and porting decisions](design/Go-SDK移植设计.md)

@@ -1,0 +1,186 @@
+{
+  "schemas": {
+    "E2BTeam": {
+      "plan": {
+        "type": "string"
+      },
+      "lastModifiedTime": {
+        "type": "string"
+      }
+    },
+    "ApiKey": {
+      "teamPlan": {
+        "type": "string"
+      },
+      "lastModifiedTime": {
+        "type": "string"
+      }
+    },
+    "E2BVolume": {
+      "userId": {
+        "type": "string"
+      }
+    },
+    "SnapshotListResponse": {
+      "code": {
+        "type": "string"
+      },
+      "message": {
+        "type": "string"
+      },
+      "requestId": {
+        "type": "string"
+      },
+      "totalCount": {
+        "type": "integer",
+        "format": "int64"
+      }
+    },
+    "PublicTemplateRuntimeConfig": {
+      "sandboxConfig": {
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      }
+    },
+    "PublicTemplateBuildConfig": {
+      "acrInstanceId": {
+        "type": "string"
+      },
+      "copy": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "image": {
+            "type": "string"
+          },
+          "registryType": {
+            "type": "string"
+          },
+          "acrInstanceId": {
+            "type": "string"
+          }
+        }
+      },
+      "envdInject": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "Sandbox": {
+      "alias": {
+        "type": "string",
+        "nullable": true
+      },
+      "clientID": {
+        "type": "string",
+        "nullable": true
+      },
+      "envdVersion": {
+        "type": "string",
+        "nullable": true
+      },
+      "accountID": {
+        "type": "string",
+        "nullable": true
+      },
+      "userID": {
+        "type": "string",
+        "nullable": true
+      },
+      "memoryMB": {
+        "type": "integer",
+        "nullable": true
+      },
+      "diskSizeMB": {
+        "type": "integer",
+        "nullable": true
+      },
+      "sandboxIdleTimeoutInSeconds": {
+        "type": "integer",
+        "nullable": true
+      },
+      "secure": {
+        "type": "boolean",
+        "nullable": true
+      },
+      "volumeMounts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SandboxVolumeMount"
+        }
+      },
+      "envdAccessToken": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "SandboxConnection": {
+      "alias": {
+        "type": "string",
+        "nullable": true
+      },
+      "clientID": {
+        "type": "string",
+        "nullable": true
+      },
+      "envdVersion": {
+        "type": "string",
+        "nullable": true
+      },
+      "accountID": {
+        "type": "string",
+        "nullable": true
+      },
+      "userID": {
+        "type": "string",
+        "nullable": true
+      },
+      "memoryMB": {
+        "type": "integer",
+        "nullable": true
+      },
+      "diskSizeMB": {
+        "type": "integer",
+        "nullable": true
+      },
+      "sandboxIdleTimeoutInSeconds": {
+        "type": "integer",
+        "nullable": true
+      },
+      "secure": {
+        "type": "boolean",
+        "nullable": true
+      },
+      "volumeMounts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SandboxVolumeMount"
+        }
+      }
+    },
+    "SandboxNetwork": {
+      "rules": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "nullable": true
+      }
+    }
+  }
+}
