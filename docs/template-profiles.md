@@ -25,7 +25,7 @@ if err != nil { return err }
 id := created.Template.TemplateID
 ```
 
-`id` 是默认档的模板 ID。`created.Template.Profiles` 包含各档的 ID、名称和规格。
+`id` 是默认档的模板 ID，也就是创建时填写的 CPU 和内存对应的那一档，不是最小规格档的 ID。`created.Template.Profiles` 包含各档自己的 ID、名称和规格。默认档先创建，其余各档同时提交；配置了 10 个附加档，就提交这 10 个创建请求，SDK 不设置额外并发档数上限。
 
 SDK 显示你填写的名称。使用内置清单时，上例在控制台的默认档名为 `abx_reports_1_2048_d`，4 核档名为 `abx_reports_4_8192`。名称以字母或数字开头，只含 ASCII 字母、数字、连字符和下划线，生成的每个名称最长 36 个字符。
 
@@ -47,7 +47,7 @@ export AGENT_SANDBOX_TEMPLATE_PROFILES='[{"cpu":4,"memory_size":12288}]'
 
 ## 查询和启动
 
-`Template.Create` 成功表示各档已取得 ID。用任一档的 ID 调用 `Template.GetInfo`，可取得默认档的详细配置，以及各档的 ID 和构建状态。`Status.State` 为 `ready` 表示该档已构建完成，`building` 表示仍在构建。构建失败时状态为 `error`，服务给出的原因在 `Status.Reason`。
+`Template.Create` 成功表示各档已取得 ID。用任一档的 ID 调用 `Template.GetInfo`，可取得默认档的详细配置，以及各档自己的 ID、规格和构建状态。返回的 `Template.TemplateID` 是默认档 ID；`Profiles[i].TemplateID` 是该档自己的真实 ID。创建时声明的某一档当前查不到时，查询返回 `*sandbox.TemplateOperationError`。`Status.State` 为 `ready` 表示该档已构建完成，`building` 表示仍在构建。构建失败时状态为 `error`，服务给出的原因在 `Status.Reason`；这是返回数据，不会让 `GetInfo` 调用本身失败。
 
 ```go
 info, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
@@ -61,7 +61,7 @@ for _, p := range info.Template.Profiles {
 }
 ```
 
-`Template.List` 读到默认档时显示该多规格模板一次。按 `ResourceTags` 筛选时，各档均须包含所填标签。
+`Template.List` 读到默认档时显示该多规格模板一次。`MaxResults` 限制服务本页返回的物理模板数，不是合并后的模板数。服务第一页返回 10 份物理模板，合并后可能只显示 5 个模板；第二页返回 10 份，合并后可能显示 8 个；某页也可能全是非默认档，合并后为空。只要服务仍返回 `NextToken`，就继续读取下一页。SDK 不为凑满 `MaxResults` 额外补页。按 `ResourceTags` 筛选时，各档均须包含所填标签。
 
 下面用默认档 ID 启动前例配置的 4 核、12288 MB 档。使用内置清单时，可改为 4 核、8192 MB。
 
@@ -88,11 +88,11 @@ fmt.Println(out.Stdout)
 | 只传一项 | 返回参数错误，不发送云请求。 |
 | 用 `SnapshotName` 恢复 | 使用快照规格，不能指定 CPU 或内存。 |
 
-默认档和所选档都有 ID 时，SDK 就会提交启动请求。若其中一档暂时查不到，返回 `*sandbox.TemplateOperationIncomplete`。
+默认档和所选档都有 ID 时，SDK 就会提交启动请求。若其中一档暂时查不到，返回 `*sandbox.TemplateOperationError`。未选中的其他档正在构建或构建失败，不影响启动所选档。
 
 `sb.SandboxID` 是新实例 ID。已核实多规格模板时，`*sb.Result.Sandbox.TemplateID` 是默认档 ID，选择其他档仅影响本次启动。仅有 Team Key 且按真实 ID 直接启动时，`sb.Result.Sandbox.TemplateID` 取自服务回执，可能是云模板名，也可能为 `nil`。可用 Team 内唯一的 `TemplateName` 代替 `TemplateID`。按实例 ID 查询或重连只需要 Team Key，返回实例服务提供的模板标识。
 
-`Sandbox.List` 可按固定模板 ID 或多规格模板任一档的 ID，筛选从该模板直接启动的实例。每次调用只筛选服务的一页实例，空页仍可有 `NextToken`。缺少某档的真实 ID 时，取页返回 `*sandbox.TemplateOperationIncomplete`。服务返回疑似匹配的实例但缺少可核验的来源时，返回错误。
+`Sandbox.List` 可按固定模板 ID 或多规格模板任一档的 ID，筛选从该模板直接启动的实例。每次调用只筛选服务的一页实例，空页仍可有 `NextToken`。缺少某档的真实 ID 时，取页返回 `*sandbox.TemplateOperationError`。服务返回疑似匹配的实例但缺少可核验的来源时，返回错误。
 
 使用已有 RAM 凭据，设置 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID`、`SANDBOX_TEMPLATE_ID`，可运行 `go run ./examples/template-profiles` 查看各档规格。[可运行示例](../examples/template-profiles/main.go)
 
@@ -105,23 +105,20 @@ fmt.Println(out.Stdout)
 | 情况 | 返回或处理方式 |
 | --- | --- |
 | 默认档创建被拒 | 直接返回服务错误。其他档尚未提交。 |
-| 已有档创建成功，后续创建失败 | SDK 清理本次已确认创建的档。用 `errors.As` 取得 `*sandbox.TemplateOperationIncomplete`，其中的 `Members` 列出各档 ID、创建和清理结果。仍有其他档可能存在时保留默认档。 |
+| 已有档创建成功，后续创建失败 | 整次创建失败。SDK 清理本次已确认创建的档；仍有其他档可能存在时保留默认档。用 `errors.As` 取得 `*sandbox.TemplateOperationError`，已知默认档 ID 在 `TemplateID`，原始错误在 `Cause`。 |
 | 已取得 ID，构建失败 | 在 `Template.GetInfo` 读取该档的 `Status.Reason`。 |
-| 更新或删除部分失败 | 用 `errors.As` 取得各档的 `OperationState` 和服务错误码。某档更新失败时，保留之前已成功的修改。某个非默认档删除失败时，保留默认档供查询。仅凭列表缺项无法确认已删除，须按此前记录的原 ID 核实。需要单独清理某档时可在控制台按该 ID 操作。如果默认档的删除请求已经发出却丢失回执，它可能已经被删除。 |
-| 写请求中断，结果未确定 | 该档标为 `unknown`。可按已有 ID 查询详情。 |
-| 详情缺少某一档 | 该档标为 `missing`，表示当前查询未找到它。已删除的 ID 无法用来查其他档。 |
+| 更新或删除部分失败 | 整次操作失败，返回 `*sandbox.TemplateOperationError`。某档更新失败时，保留之前已成功的修改。某个非默认档删除失败时，保留默认档供查询。仅凭列表缺项无法确认已删除，须按此前记录的原 ID 核实。需要单独清理某档时可在控制台按该 ID 操作。如果默认档的删除请求已经发出却丢失回执，它可能已经被删除。 |
+| 写请求中断，结果未确定 | 整次操作失败。可按已有 ID 查询详情。 |
+| 详情缺少某一档 | `GetInfo` 返回操作失败。已删除的 ID 无法用来查其他档。 |
 
 ```go
-var partial *sandbox.TemplateOperationIncomplete
+var partial *sandbox.TemplateOperationError
 if errors.As(err, &partial) {
-    for _, p := range partial.Members {
-        fmt.Println(p.CPU, p.MemorySize, p.TemplateID, p.OperationState)
-        if p.Error != nil && p.Error.Code != nil { fmt.Println(*p.Error.Code) }
-    }
+    fmt.Println(partial.TemplateID, partial.Cause)
 }
 ```
 
-`OperationState` 为 `pending` 表示尚未提交，`done` 表示已取得成功回执，`failed` 表示被拒，`unknown` 表示写入结果未知。创建失败后，已建档的清理结果在 `CleanupState`（`done`、`failed` 或 `unknown`）和 `CleanupError` 中。更新、删除遇到错误即停止提交后续档。
+错误不列出各档的成功、失败或尚未提交状态。更新、删除遇到错误即停止提交后续档。
 
 用于多规格处理的模板详情、模板列表和实例列表读取遇到 HTTP 429、502、503、504，或暂时的网络故障（如超时、连接重置），最多尝试三次，含首次。两次重试分别至少等 1 秒、2 秒，服务要求更长的 `Retry-After` 时按其等待。单项读取的剩余期限不足、调用已取消、证书验证失败或其他服务错误会直接返回。
 

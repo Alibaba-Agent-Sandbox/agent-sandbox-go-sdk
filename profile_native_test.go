@@ -72,7 +72,7 @@ func TestTemplateListRetriesOnlyTheFailedPage(t *testing.T) {
 		token := r.URL.Query().Get("nextToken")
 		cursors = append(cursors, token)
 		limit := r.URL.Query().Get("maxResults")
-		if token == "" && limit != "2" || token != "" && limit != "1" {
+		if limit != "2" {
 			t.Errorf("cursor %q requested %s templates", token, limit)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -93,8 +93,16 @@ func TestTemplateListRetriesOnlyTheFailedPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", MaxResults: Ptr(int32(2))})
-	if err != nil || len(page.Templates) != 2 || page.Templates[0].TemplateID != "first" || page.Templates[1].TemplateID != "wanted" || pointerValue(page.NextToken) != "next" || !slices.Equal(cursors, []string{"", "more", "more", "more"}) {
+	pager, err := c.Template.Pages(ListTemplatesRequest{TeamID: "scope", MaxResults: Ptr(int32(2))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := pager.NextPage(t.Context())
+	if err != nil || len(page.Templates) != 1 || page.Templates[0].TemplateID != "first" || pointerValue(page.NextToken) != "more" || !slices.Equal(cursors, []string{""}) {
+		t.Fatal(page, err, cursors)
+	}
+	page, err = pager.NextPage(t.Context())
+	if err != nil || len(page.Templates) != 1 || page.Templates[0].TemplateID != "wanted" || pointerValue(page.NextToken) != "next" || !slices.Equal(cursors, []string{"", "more", "more", "more"}) {
 		t.Fatal(page, err, cursors)
 	}
 }
@@ -189,7 +197,7 @@ func TestNativeTemplatesFromCloud(t *testing.T) {
 	}
 }
 
-func TestBoundedConcurrentCreates(t *testing.T) {
+func TestConcurrentCreatesSubmitEveryAdditionalSize(t *testing.T) {
 	f := newTemplateHTTPFixture(t)
 	defaultName := "abx_reports_1_2048_d"
 	barrier := make(chan struct{})
@@ -202,7 +210,7 @@ func TestBoundedConcurrentCreates(t *testing.T) {
 		mu.Lock()
 		active++
 		peak = max(peak, active)
-		if active == 2 {
+		if active == 5 {
 			select {
 			case <-barrier:
 			default:
@@ -222,7 +230,7 @@ func TestBoundedConcurrentCreates(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	got, err := f.client().Template.Create(ctx, nativeCreateRequest())
-	if err != nil || got == nil || (peak < 2 || peak > 3) || len(f.templates) != 6 || f.writes[0] != "create "+defaultName || len(f.templateReads) != 0 {
+	if err != nil || got == nil || peak != 5 || len(f.templates) != 6 || f.writes[0] != "create "+defaultName || len(f.templateReads) != 0 {
 		t.Fatal(got, err, peak, f.writes)
 	}
 }
@@ -263,6 +271,51 @@ func TestEmptyConfiguredProfilesCreateOnlyTheDefault(t *testing.T) {
 	}
 }
 
+func TestDefaultIDIsTheRequestedSizeNotTheSmallest(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", `[{"cpu":2,"memory_size":4096},{"cpu":4,"memory_size":8192}]`)
+	req := nativeCreateRequest()
+	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float32(8)), MemorySize: Ptr(int32(16384))})
+	created, err := f.client().Template.Create(t.Context(), req)
+	if err != nil || created.Template.Profiles[0].TemplateSize != (TemplateSize{8, 16384}) ||
+		created.Template.TemplateID != created.Template.Profiles[0].TemplateID {
+		t.Fatal(created, err)
+	}
+	smaller := created.Template.Profiles[1].TemplateID
+	f.templates[smaller]["status"] = map[string]any{"state": "error", "reason": map[string]any{"message": "bad build"}}
+	info, err := f.client().Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "scope", TemplateID: smaller})
+	if err != nil || info.Template.TemplateID != created.Template.TemplateID || info.Template.Profiles[0].CPU != 8 ||
+		info.Template.Profiles[1].Status == nil || info.Template.Profiles[1].Status.State != "error" {
+		t.Fatal(info, err)
+	}
+}
+
+func TestTemplateListReturnsOneGroupedServicePage(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	if _, err := c.Template.Create(t.Context(), nativeCreateRequest()); err != nil {
+		t.Fatal(err)
+	}
+	fixed := nativeCreateRequest()
+	fixed.Name = "fixed"
+	fixed.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float32(2))})
+	if _, err := c.Template.Create(t.Context(), fixed); err != nil {
+		t.Fatal(err)
+	}
+	pager, err := c.Template.Pages(ListTemplatesRequest{TeamID: "scope", MaxResults: Ptr(int32(3))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := pager.NextPage(t.Context())
+	if err != nil || len(page.Templates) != 1 || pointerValue(page.Templates[0].Name) != "reports" || pointerValue(page.NextToken) != "3" {
+		t.Fatal(page, err)
+	}
+	page, err = pager.NextPage(t.Context())
+	if err != nil || len(page.Templates) != 1 || pointerValue(page.Templates[0].Name) != "fixed" || pointerValue(page.NextToken) != "" {
+		t.Fatal(page, err)
+	}
+}
+
 func TestTransportCredentialErrorDoesNotProveTemplateWriteWasRejected(t *testing.T) {
 	f := newTemplateHTTPFixture(t)
 	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", "[]")
@@ -281,8 +334,8 @@ func TestTransportCredentialErrorDoesNotProveTemplateWriteWasRejected(t *testing
 		t.Fatal(err)
 	}
 	_, err = c.Template.Create(t.Context(), nativeCreateRequest())
-	var partial *TemplateOperationIncomplete
-	if !errors.As(err, &partial) || partial.Members[0].OperationState != "unknown" || len(f.templates) != 1 {
+	var partial *TemplateOperationError
+	if !errors.As(err, &partial) || !errors.Is(err, errRAMCredential) || len(f.templates) != 1 {
 		t.Fatal(err, f.writes)
 	}
 	id := f.member(t, "abx_reports_1_2048_d")
@@ -312,7 +365,7 @@ func TestLaunchNeedsOnlyTheDefaultAndSelectedIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(f.templates, "duplicate")
-	var incomplete *TemplateOperationIncomplete
+	var incomplete *TemplateOperationError
 	if _, err = c.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "scope", TemplateID: &def}); !errors.As(err, &incomplete) {
 		t.Fatal(err)
 	}
@@ -352,8 +405,8 @@ func TestDeleteDoesNotWriteWhenDefaultIsMissing(t *testing.T) {
 	delete(f.templates, got.Template.TemplateID)
 	before := len(f.writes)
 	_, err = c.Template.Delete(t.Context(), DeleteTemplateRequest{TeamID: "scope", TemplateID: got.Template.Profiles[1].TemplateID})
-	var incomplete *TemplateOperationIncomplete
-	if !errors.As(err, &incomplete) || incomplete.Members[0].OperationState != "missing" || len(f.writes) != before {
+	var incomplete *TemplateOperationError
+	if !errors.As(err, &incomplete) || len(f.writes) != before {
 		t.Fatal(err, f.writes)
 	}
 }
@@ -389,11 +442,10 @@ func TestPartialTemplateWrites(t *testing.T) {
 		name                   string
 		status                 int
 		malformed, failCleanup bool
-		expectedState          string
 		expectedRemaining      int
 	}{
-		{"rejected", 400, false, false, "failed", 0}, {"business-error-on-200", 200, false, false, "unknown", 1}, {"unacknowledged", 503, false, false, "unknown", 1},
-		{"malformed-receipt", 0, true, false, "unknown", 2}, {"cleanup-rejected", 400, false, true, "failed", 2},
+		{"rejected", 400, false, false, 0}, {"business-error-on-200", 200, false, false, 1}, {"unacknowledged", 503, false, false, 1},
+		{"malformed-receipt", 0, true, false, 2}, {"cleanup-rejected", 400, false, true, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTemplateHTTPFixture(t)
@@ -406,25 +458,9 @@ func TestPartialTemplateWrites(t *testing.T) {
 				f.fail["delete abx_reports_4_8192"] = 403
 			}
 			_, err := f.client().Template.Create(ctx, nativeCreateRequest())
-			var partial *TemplateOperationIncomplete
-			if !errors.As(err, &partial) || partial.TemplateID == "" || partial.TeamID != "scope" || partial.Endpoint != f.server.URL || !nativeSetID.MatchString(partial.CreationTag) || len(partial.Members) != 4 {
+			var partial *TemplateOperationError
+			if !errors.As(err, &partial) || partial.TemplateID == "" || partial.Cause == nil || len(f.templates) != tc.expectedRemaining {
 				t.Fatal(err, partial)
-			}
-			failed := partial.Members[1]
-			if failed.OperationState != tc.expectedState || failed.CloudName != cloud || failed.Error == nil || len(f.templates) != tc.expectedRemaining {
-				t.Fatal(partial, failed, f.writes, f.templates)
-			}
-			if tc.status != 0 && (pointerValue(failed.Error.RequestID) != "rejection" || failed.Error.Message != "fixture") {
-				t.Fatal(failed.Error)
-			}
-			if tc.malformed && pointerValue(failed.Error.RequestID) != "accepted-no-id" {
-				t.Fatal(failed.Error)
-			}
-			if tc.failCleanup && (partial.Members[2].CleanupState != "failed" || pointerValue(partial.Members[2].CleanupError.Code) != "Forbidden") {
-				t.Fatal(partial.Members)
-			}
-			if (partial.Members[0].CleanupState == "done") != (tc.expectedRemaining == 0) {
-				t.Fatal(partial.Members)
 			}
 			if slices.Contains(f.writes, "read "+cloud) {
 				t.Fatal(f.writes)
@@ -435,14 +471,14 @@ func TestPartialTemplateWrites(t *testing.T) {
 	f.fail["create abx_reports_1_2048_d"] = 403
 	_, err := f.client().Template.Create(ctx, nativeCreateRequest())
 	var api *APIError
-	var partial *TemplateOperationIncomplete
+	var partial *TemplateOperationError
 	if errors.As(err, &partial) || !errors.As(err, &api) || api.Code != "Forbidden" || len(f.writes) != 1 {
 		t.Fatal(err, f.writes)
 	}
 	clear(f.fail)
 	f.malformedCreateName = "abx_reports_1_2048_d"
 	_, err = f.client().Template.Create(ctx, nativeCreateRequest())
-	if !errors.As(err, &partial) || partial.Members[0].OperationState != "unknown" || partial.Members[1].OperationState != "pending" || partial.Members[0].TemplateID != "" || len(f.writes) != 2 {
+	if !errors.As(err, &partial) || partial.TemplateID != "" || len(f.writes) != 2 {
 		t.Fatal(err, f.writes)
 	}
 }
@@ -457,9 +493,9 @@ func TestPartialUpdateAndDeleteStopAtFirstFailure(t *testing.T) {
 	}
 	def := created.Template.TemplateID
 	first, second, third := f.member(t, "abx_reports_2_4096"), f.member(t, "abx_reports_4_8192"), f.member(t, "abx_reports_8_16384")
-	fail := func(err error) *TemplateOperationIncomplete {
+	fail := func(err error) *TemplateOperationError {
 		t.Helper()
-		var e *TemplateOperationIncomplete
+		var e *TemplateOperationError
 		if !errors.As(err, &e) {
 			t.Fatal(err)
 		}
@@ -469,27 +505,27 @@ func TestPartialUpdateAndDeleteStopAtFirstFailure(t *testing.T) {
 	f.fail["update "+first] = 409
 	_, err = c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "scope", TemplateID: second, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(2048))})})
 	r := fail(err)
-	if !slices.Equal(f.writes[count:], []string{"update " + def, "update " + first}) || r.Members[0].OperationState != "done" || r.Members[1].OperationState != "failed" || r.Members[2].OperationState != "pending" {
-		t.Fatal(f.writes, r.Members)
+	if !slices.Equal(f.writes[count:], []string{"update " + def, "update " + first}) || r.TemplateID != def {
+		t.Fatal(f.writes, r)
 	}
 	f.omitTagID = first
 	f.fail["delete "+second] = 409
 	count = len(f.writes)
 	_, err = c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: def})
 	r = fail(err)
-	if !slices.Equal(f.writes[count:], []string{"delete " + first, "delete " + second}) || r.Members[1].OperationState != "done" || r.Members[2].OperationState != "failed" || r.Members[0].OperationState != "pending" {
-		t.Fatal(f.writes, r.Members)
+	if !slices.Equal(f.writes[count:], []string{"delete " + first, "delete " + second}) || r.TemplateID != def {
+		t.Fatal(f.writes, r)
 	}
-	info, err := c.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: def})
-	if err != nil || info.Template.Profiles[1].OperationState != "missing" || info.Template.Profiles[3].TemplateID != third {
-		t.Fatal(info, err)
+	_, err = c.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: def})
+	if !errors.As(err, &r) {
+		t.Fatal(err)
 	}
 	count = len(f.writes)
 	clear(f.fail)
 	_, err = c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: def})
 	r = fail(err)
-	if !slices.Equal(f.writes[count:], []string{"delete " + second, "delete " + third}) || f.templates[def] == nil {
-		t.Fatal(f.writes, r.Members)
+	if !slices.Equal(f.writes[count:], []string{"delete " + second, "delete " + third}) || f.templates[def] == nil || f.templates[second] != nil || f.templates[third] != nil {
+		t.Fatal(f.writes, r)
 	}
 }
 
@@ -569,9 +605,9 @@ func TestIncompleteTemplateFilterDoesNotAdoptReplacement(t *testing.T) {
 	row["resourceTags"] = []map[string]any{}
 	f.templates["another-id"] = row
 	before := len(f.writes)
-	var partial *TemplateOperationIncomplete
+	var partial *TemplateOperationError
 	_, err = c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &def})
-	if !errors.As(err, &partial) || partial.Members[2].OperationState != "missing" || f.sandboxPages != 0 {
+	if !errors.As(err, &partial) || f.sandboxPages != 0 {
 		t.Fatal(err, partial)
 	}
 	_, err = c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: def})
@@ -621,8 +657,8 @@ func TestCreateCancellationKeepsKnownIDsAndStopsSubmission(t *testing.T) {
 		t.Fatal("SDK did not honor cancellation")
 	}
 	close(wait)
-	var partial *TemplateOperationIncomplete
-	if !errors.As(err, &partial) || !errors.Is(err, context.Canceled) || partial.TemplateID == "" || partial.Members[0].OperationState != "done" || partial.Members[0].CleanupState != "" || partial.Members[4].OperationState != "pending" {
+	var partial *TemplateOperationError
+	if !errors.As(err, &partial) || !errors.Is(err, context.Canceled) || partial.TemplateID == "" {
 		t.Fatal(err, partial)
 	}
 }
@@ -645,8 +681,8 @@ func TestTemplateCreationKeepsAllRejectionsAndValidatesInputs(t *testing.T) {
 	f.fail["create abx_reports_2_4096"] = 400
 	f.fail["create abx_reports_8_16384"] = 409
 	_, err := c.Template.Create(ctx, req)
-	var e *TemplateOperationIncomplete
-	if !errors.As(err, &e) || pointerValue(e.Members[1].Error.Code) != "InvalidSize" || pointerValue(e.Members[3].Error.Code) != "TemplateInUse" || len(f.templates) != 0 {
+	var e *TemplateOperationError
+	if !errors.As(err, &e) || len(f.templates) != 0 {
 		t.Fatal(err, e)
 	}
 }
@@ -702,7 +738,7 @@ func TestExplicitTeamKeyDoesNotBypassMemberListFailure(t *testing.T) {
 	_, updateErr := c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "scope", TemplateID: def, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(2048))})})
 	_, deleteErr := c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: def})
 	for _, err := range []error{updateErr, deleteErr} {
-		var partial *TemplateOperationIncomplete
+		var partial *TemplateOperationError
 		if errors.As(err, &partial) || !errors.As(err, &api) || api.Code != "Forbidden" || len(f.writes) != before {
 			t.Fatal(err, f.writes)
 		}

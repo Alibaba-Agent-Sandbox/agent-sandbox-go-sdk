@@ -12,22 +12,16 @@ import (
 	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/native"
 )
 
-// TemplateOperationIncomplete describes the outcome of each size when a
-// template operation could not finish. Cause retains the underlying errors.
-type TemplateOperationIncomplete struct {
-	TemplateID  string
-	TeamID      string
-	Endpoint    string
-	Name        string
-	CreationTag string
-	Members     []TemplateProfile
-	Cause       error
+// TemplateOperationError reports a failed template operation. Cause retains the underlying error.
+type TemplateOperationError struct {
+	TemplateID string
+	Cause      error
 }
 
-func (e *TemplateOperationIncomplete) Error() string {
-	return fmt.Sprintf("sandbox: template operation incomplete: %v", e.Cause)
+func (e *TemplateOperationError) Error() string {
+	return fmt.Sprintf("sandbox: template operation failed: %v", e.Cause)
 }
-func (e *TemplateOperationIncomplete) Unwrap() error { return e.Cause }
+func (e *TemplateOperationError) Unwrap() error { return e.Cause }
 
 func attachTemplateProfiles(result any, r wireResponse) {
 	var info *TemplateInfo

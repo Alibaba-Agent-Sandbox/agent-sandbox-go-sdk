@@ -37,14 +37,21 @@ TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 U
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
+| `ClientToken` | `*string` | 非必填 | 创建请求的去重标识。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 | `TemplateID` | `*string` | 非必填 | 模板 ID。选规格需 sandbox:GetTemplate。用默认档 ID 启动默认档只查该 ID。需要查其他档时还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名 |
 | `TemplateName` | `*string` | 非必填 | 当前 Team 内唯一的普通模板名，需 sandbox:ListTemplates。列表缺少所选规格的字段时还需 sandbox:GetTemplate |
+| `SnapshotID` | `*string` | 非必填 | 快照 UUID。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`；按快照恢复请使用 `SnapshotName` |
 | `SnapshotName` | `*string` | 非必填 | 使用 `TeamName/name[:tag]`。无法覆盖源实例的环境变量、挂载卷、VPC 或身份配置 |
 | `Timeout` | `*int32` | 非必填 | 实例运行时限，0 至 604800 秒。传 0 使用服务默认值，1 至 59 秒按 60 秒计算 |
-| `OnTimeout` | `*string` | 非必填 | 到期动作。默认 `"kill"`，终止实例。`"pause"` 保存内存和文件系统，要求模板支持完整暂停 |
+| `OnTimeout` | `*string` | 非必填 | 到期动作。默认 `"kill"`，终止实例。`"pause"` 保存内存和文件系统，要求模板支持完整暂停。当前 preview 不支持 `"pause_filesystem"`，传入返回 `*sandbox.UnsupportedError` |
 | `AutoResume` | `*bool` | 非必填 | 默认 false。设为 true 时，OnTimeout 必须为 "pause" |
+| `IdleTimeout` | `*int64` | 非必填 | 空闲时限，单位秒。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
+| `PausedRetention` | `*int64` | 非必填 | 暂停后的保留秒数。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 | `Metadata` | `map[string]string` | 非必填 | 自定义键值对。键不能以 `fc.sandbox.` 开头，也不能使用 `layerTemplateMounts` |
 | `EnvVars` | `map[string]string` | 非必填 | 实例环境变量 |
+| `ResourceTags` | `[]ResourceTag` | 非必填 | 实例资源标签。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
+| `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
+| `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
 | `Network` | `*SandboxNetworkCreate` | 非必填 | 网络策略。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
 | `Network.AllowPublicTraffic` | `*bool` | 非必填 | 是否允许匿名访问实例的公网业务端口 |
@@ -64,6 +71,7 @@ TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 U
 | `IAM.ManagedIdentity.SessionPolicy` | `map[string]any` | 非必填 | 会话权限策略 |
 | `IAM.ManagedIdentity.RoleDomains` | `[]string` | 非必填 | 允许使用的角色域名 |
 | `IAM.ManagedIdentity.FailStrategy` | `*string` | 非必填 | 身份准备失败时的处理方式 |
+| `IAM.ManagedIdentity.OAuth` | `*OAuthConfiguration` | 非必填 | 托管身份的 OAuth 配置。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 | `IngressVPCConfig` | `*VPCConfig` | 非必填 | 入站 VPC、交换机和安全组，须先开通入站 VPC |
 | `IngressVPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
 | `IngressVPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
@@ -76,6 +84,10 @@ TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 U
 | `VolumeMounts[].Name` | `string` | 必填 | 名称 |
 | `VolumeMounts[].Path` | `string` | 必填 | 挂载位置的绝对路径 |
 | `SandboxID` | `*string` | 非必填 | 使用获准的自定义实例 ID |
+| `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 挂载 Layer 模板。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
+| `LayerTemplateMounts[].MountDir` | `string` | 必填 | — |
+| `LayerTemplateMounts[].LayerTemplates` | `[]LayerTemplateRef` | 必填 | — |
+| `LayerTemplateMounts[].LayerTemplates[].LayerTemplateID` | `string` | 必填 | — |
 | `CPU` | `*float32` | 非必填 | 正整核，与 MemorySize 同时指定 |
 | `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB，与 CPU 同时指定 |
 
@@ -128,6 +140,9 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `TemplateID` | `*string` | 非必填 | 固定模板的 ID，或多规格模板其中任一档的 ID |
 | `MaxResults` | `*int` | 非必填 | 服务默认 `20`，范围 1 至 100 |
 | `State` | `[]string` | 非必填 | 省略时返回可见状态。可选 `running`、`paused`、`snapshotting`、`snapshot_failed`、`terminated` |
+| `ResourceTags` | `[]ResourceTag` | 非必填 | 实例资源标签筛选。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
+| `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
+| `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
 
 返回 `*sandbox.SandboxPage`。
 
@@ -206,6 +221,7 @@ result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
     TeamID: teamID,
     SandboxID: sandboxID,
     Timeout: sandbox.Ptr(180),
+    IdleTimeout: sandbox.Null[int64](),
 })
 ```
 
@@ -216,6 +232,7 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `TeamID` | `string` | 必填 | Team ID |
 | `SandboxID` | `string` | 必填 | 实例 ID |
 | `Timeout` | `*int` | 非必填 | 实例运行时限，1 至 604740 秒。1 至 59 秒按 60 秒计算 |
+| `IdleTimeout` | `Optional[int64]` | 非必填 | 空闲时限，单位秒。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 | `Network` | `*SandboxNetworkUpdate` | 非必填 | 完整的网络策略，包含本次要保留的所有规则 |
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
@@ -227,6 +244,9 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.Rules[host][].Transform.HeaderValueReplacements` | `[]HeaderValueReplacement` | 非必填 | 请求头值的替换规则 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Placeholder` | `string` | 必填 | 要替换的占位文本 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Value` | `string` | 必填 | 替换后的值 |
+| `VolumeMounts` | `[]SandboxVolumeMount` | 非必填 | 追加卷挂载。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
+| `VolumeMounts[].Name` | `string` | 必填 | 名称 |
+| `VolumeMounts[].Path` | `string` | 必填 | 挂载位置的绝对路径 |
 
 返回 `*sandbox.SandboxInfo`。
 
@@ -373,11 +393,12 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 })
 ```
 
-普通模板在 RuntimeConfig 中同时指定 CPU 和 MemorySize 时，该组合作为默认档。result.Template.TemplateID 是其 ID。最多可添加 18 个自定义标签。可用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的三个可选规格，传 `[]` 只创建默认档。[自定义规格清单](template-profiles.md#自定义规格清单)
+普通模板在 RuntimeConfig 中同时指定 CPU 和 MemorySize 时，该组合作为默认档。result.Template.TemplateID 是默认档 ID，不是最小规格档的 ID。默认档先创建，其余各档同时提交，SDK 不设置额外并发档数上限。只要有一档失败，整次创建返回 *sandbox.TemplateOperationError。最多可添加 18 个自定义标签。可用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的三个可选规格，传 `[]` 只创建默认档。[自定义规格清单](template-profiles.md#自定义规格清单)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 所属 Team ID。固定模板需 sandbox:CreateTemplate。多规格创建还需 sandbox:ListTemplates，部分失败后的清理需 sandbox:DeleteTemplate |
+| `ClientToken` | `*string` | 非必填 | 创建请求的去重标识。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 | `Name` | `string` | 必填 | Team 内唯一的模板名 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存与网络。Layer 可省略或传 null |
 | `RuntimeConfig.CPU` | `*float32` | 非必填 | vCPU 核数，至少 1 核，须为整核 |
@@ -416,6 +437,7 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
 | `TemplateType` | `*string` | 非必填 | 默认 `"default"`，创建普通模板。传 `"layer"` 创建 Layer 模板，账号未开通 Layer 时返回 403 |
+| `QoS` | `Optional[string]` | 非必填 | 模板套餐覆盖。当前 preview 不支持，传入非省略值返回 `*sandbox.UnsupportedError` |
 
 返回 `*sandbox.TemplateCreateResult`。
 
@@ -432,7 +454,6 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 | `Template.Profiles[].MemorySize` | `int32` | 多规格模板 | 内存 MB |
 | `Template.Profiles[].CloudName` | `string` | 多规格模板 | 控制台显示的云模板名 |
 | `Template.Profiles[].TemplateID` | `string` | 多规格模板 | 创建该档返回的真实 ID |
-| `Template.Profiles[].OperationState` | `string` | 多规格模板 | 成功创建为 done |
 
 ### Template.List
 
@@ -443,7 +464,7 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
 })
 ```
 
-列表读到默认档时显示该多规格模板一次。MaxResults 按返回的模板数计，ResourceTags 筛选各档共有的标签。
+列表读到默认档时显示该多规格模板一次。MaxResults 限制服务本页返回的物理模板数，不是合并后的模板数；本页可能变短或为空，只要 NextToken 有值就继续翻页。ResourceTags 筛选各档共有的标签。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -517,7 +538,7 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 })
 ```
 
-单规格模板返回自己的详情。多规格可传其中任一档的 ID，查询默认档详情和各档状态。
+单规格模板返回自己的详情。多规格可传其中任一档的 ID，返回默认档详情和各档自己的 ID、规格、构建状态。默认档是创建时填写的规格，不是最小规格。创建时声明的某一档当前查不到时返回 *sandbox.TemplateOperationError；某档构建状态为 error 是返回数据，不会让查询本身失败。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -579,14 +600,12 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 | `Template.Profiles[].CloudName` | `string` | 多规格模板 | 该档在控制台显示的名称 |
 | `Template.Profiles[].CPU` | `float32` | 多规格模板 | vCPU 核数 |
 | `Template.Profiles[].MemorySize` | `int32` | 多规格模板 | 内存 MB |
-| `Template.Profiles[].TemplateID` | `string` | 多规格模板 | 该档真实 ID，尚未取得时为空 |
+| `Template.Profiles[].TemplateID` | `string` | 多规格模板 | 该档自己的真实 ID |
 | `Template.Profiles[].Status` | `*PublicTemplateStatusInfo` | 多规格模板 | 云端本次可见的构建状态，可为空 |
 | `Template.Profiles[].Status.State` | `string` | 多规格模板 | 如 building、ready、error |
 | `Template.Profiles[].Status.FinishedAt` | `*string` | 多规格模板 | 服务返回的完成时间，可能缺省 |
 | `Template.Profiles[].Status.Reason.Step` | `*string` | 多规格模板 | 服务返回的构建步骤，Reason 可能为空 |
 | `Template.Profiles[].Status.Reason.Message` | `*string` | 多规格模板 | 服务返回的原因，可能缺省 |
-| `Template.Profiles[].OperationState` | `string` | 多规格模板 | done 表示可见，missing 表示本次查询缺少该档 |
-| `Template.Profiles[].Error` | `*TemplateProfileError` | 多规格模板 | 成功返回的详情中为 nil。构建失败原因见 Status.Reason。 |
 
 ### Template.Update
 
@@ -598,7 +617,7 @@ result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
 })
 ```
 
-多规格模板会更新各档的共同配置。`[]` 创建的模板也会保留创建时的 CPU 和内存。
+多规格模板会更新各档的共同配置。`[]` 创建的模板也会保留创建时的 CPU 和内存。只要有一档失败，整次更新返回 *sandbox.TemplateOperationError，并停止提交后续档。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -636,6 +655,7 @@ result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
 | `BuildConfig.Steps[].Type` | `string` | 必填 | 类型 |
 | `BuildConfig.Steps[].Args` | `[]string` | 必填 | 参数列表 |
 | `BuildConfig.InstallStorageClients` | `Optional[bool]` | 非必填 | 是否安装存储客户端 |
+| `QoS` | `Optional[string]` | 非必填 | 模板套餐覆盖。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 
 返回 `*sandbox.TemplateUpdateResult`。
 
@@ -657,7 +677,7 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
 })
 ```
 
-单规格只删除传入的 ID。多规格删除同一次创建的各档，默认档最后删。ID 不存在或无权读取时返回查询错误。部分删除失败时通过 *sandbox.TemplateOperationIncomplete 的 Members 查看逐档结果。
+单规格只删除传入的 ID。多规格删除同一次创建的各档，默认档最后删。ID 不存在或无权读取时返回查询错误。只要有一档缺少删除确认，整次删除返回 *sandbox.TemplateOperationError。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -680,6 +700,7 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
 result, err := client.Team.Create(ctx, sandbox.CreateTeamRequest{
     Name: sandbox.Ptr("acceptance"),
     Description: sandbox.Ptr("test group"),
+    QoS: sandbox.Ptr("economy"),
 })
 ```
 
@@ -688,6 +709,7 @@ result, err := client.Team.Create(ctx, sandbox.CreateTeamRequest{
 | `Name` | `*string` | 非必填 | 名称 |
 | `Description` | `*string` | 非必填 | 说明 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
+| `QoS` | `*string` | 非必填 | 团队套餐。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 
 返回 `*sandbox.TeamCreateResult`。
 
@@ -722,6 +744,7 @@ page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `MaxResults` | `*int32` | 非必填 | 1 至 100，默认 20 |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
+| `QoS` | `*string` | 非必填 | 团队套餐筛选。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 
 返回 `*sandbox.TeamPage`。
 
@@ -783,6 +806,7 @@ result, err := client.Team.Update(ctx, sandbox.UpdateTeamRequest{
     TeamID: teamID,
     Description: sandbox.Ptr("updated group"),
     Name: sandbox.Ptr("updated"),
+    QoS: sandbox.Ptr("default"),
 })
 ```
 
@@ -792,6 +816,7 @@ result, err := client.Team.Update(ctx, sandbox.UpdateTeamRequest{
 | `Description` | `*string` | 非必填 | 说明 |
 | `Name` | `*string` | 非必填 | 新的团队名称，仅允许改名的团队可修改 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
+| `QoS` | `*string` | 非必填 | 团队套餐。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 
 返回 `*sandbox.TeamUpdateResult`。
 
@@ -1593,6 +1618,7 @@ result, err := client.Volume.Delete(ctx, sandbox.DeleteVolumeRequest{
 result, err := client.Snapshot.Create(ctx, sandbox.CreateSnapshotRequest{
     TeamID: teamID,
     SandboxID: sandboxID,
+    SnapshotRetention: sandbox.Ptr(int64(86400)),
     Name: sandbox.Ptr("daily"),
     ResourceTags: []sandbox.CreateSnapshotResourceTagsItem{sandbox.CreateSnapshotResourceTagsItem{TagKey: sandbox.Ptr("env"), TagValue: sandbox.Ptr("blue & green")}},
 })
@@ -1601,7 +1627,9 @@ result, err := client.Snapshot.Create(ctx, sandbox.CreateSnapshotRequest{
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
+| `ClientToken` | `*string` | 非必填 | 创建请求的去重标识。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 | `SandboxID` | `string` | 必填 | 支持快照的 MicroSandbox 实例 ID |
+| `SnapshotRetention` | `*int64` | 非必填 | 快照保留秒数。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError` |
 | `Name` | `*string` | 非必填 | 名称 |
 | `ResourceTags` | `[]CreateSnapshotResourceTagsItem` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
