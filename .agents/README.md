@@ -11,4 +11,5 @@ The Go SDK maintainers own these records. Keep one Chinese or English design per
 - [Target control contract and regional service check](evidence/verify/2026-12-08-go-target.md)
 - [Installed target module and migration table](evidence/verify/2026-12-08-go-module-target.md)
 - [Preview-to-0.0.1 compatibility table final review](notes/implemented/2026-12-10-compat-final-review.md)
+- [List filters in the Go upgrade guide](notes/implemented/2026-12-10-list-filter-upgrade-guide.md)
 - [Compatibility final review checks](evidence/verify/2026-12-10-compat-final-review.md)
