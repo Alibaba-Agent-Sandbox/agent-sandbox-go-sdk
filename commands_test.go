@@ -208,3 +208,37 @@ func TestCommandsAndPTY(t *testing.T) {
 		t.Fatal("cancelling output terminated the process")
 	}
 }
+
+func TestPTYZeroDimensionReachesEnvd(t *testing.T) {
+	const start, update = "/process.Process/Start", "/process.Process/Update"
+	mux := http.NewServeMux()
+	mux.Handle(start, connect.NewServerStreamHandler(start, func(_ context.Context, r *connect.Request[proc.StartRequest], stream *connect.ServerStream[proc.StartResponse]) error {
+		size := r.Msg.GetPty().GetSize()
+		if size == nil || size.Rows != 0 || size.Cols != 80 {
+			t.Errorf("wrong create size: %v", size)
+		}
+		return stream.Send(&proc.StartResponse{Event: startEvent(17)})
+	}))
+	addUnary(mux, update, func(r *connect.Request[proc.UpdateRequest]) (*proc.UpdateResponse, error) {
+		size := r.Msg.GetPty().GetSize()
+		if r.Msg.GetProcess().GetPid() != 17 || size == nil || size.Rows != 24 || size.Cols != 0 {
+			t.Errorf("wrong resize request: %v", r.Msg)
+		}
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("fixture refused resize"))
+	})
+	rt := localRuntime(t, mux, "0.6.1")
+	handle, err := rt.PTY.Create(t.Context(), PTYSize{Rows: 0, Cols: 80}, nil)
+	if err != nil {
+		t.Errorf("create: %v", err)
+	} else {
+		defer handle.Disconnect()
+		if handle.PID != 17 {
+			t.Errorf("unexpected terminal PID: %d", handle.PID)
+		}
+	}
+	err = rt.PTY.Resize(t.Context(), 17, PTYSize{Rows: 24, Cols: 0})
+	var rpcErr *connect.Error
+	if !errors.As(err, &rpcErr) || rpcErr.Code() != connect.CodeInvalidArgument || rpcErr.Message() != "fixture refused resize" {
+		t.Fatalf("resize lost the service error: %v", err)
+	}
+}
