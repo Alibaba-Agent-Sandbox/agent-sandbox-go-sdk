@@ -10,9 +10,45 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
+
+// Prefix searches use two native name ranges. Only default members from the
+// abx_ range are exposed as managed templates under their public names.
+const (
+	ordinaryTemplateCursor = "tpl:ordinary:"
+	managedTemplateCursor  = "tpl:managed:"
+)
+
+func setTemplatePrefixQuery(q url.Values, prefix string) (string, error) {
+	if prefix == "" {
+		return "", nil
+	}
+	phase := ordinaryTemplateCursor
+	token := q.Get("nextToken")
+	q.Del("nextToken")
+	if token != "" {
+		var cursor string
+		switch {
+		case strings.HasPrefix(token, managedTemplateCursor):
+			phase = managedTemplateCursor
+			cursor = strings.TrimPrefix(token, phase)
+		case strings.HasPrefix(token, ordinaryTemplateCursor) && token != ordinaryTemplateCursor:
+			cursor = strings.TrimPrefix(token, phase)
+		default:
+			return "", &ControlValidationError{"ListTemplates", "request", "$.query.nextToken"}
+		}
+		if cursor != "" {
+			q.Set("nextToken", cursor)
+		}
+	}
+	if phase == managedTemplateCursor {
+		q.Set("prefix", "abx_"+prefix)
+	}
+	return phase, nil
+}
 
 func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wireResponse, error) {
 	var filters []map[string]string
@@ -26,6 +62,11 @@ func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wir
 		q[k] = append([]string(nil), v...)
 	}
 	p.query = q
+	prefix := q.Get("prefix")
+	phase, err := setTemplatePrefixQuery(q, prefix)
+	if err != nil {
+		return wireResponse{}, err
+	}
 	limit := 20
 	if s := q.Get("maxResults"); s != "" {
 		n, err := strconv.Atoi(s)
@@ -42,20 +83,25 @@ func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wir
 	if !ok || len(raw) > limit {
 		return r, &ContractError{Action: p.action, Field: "templates"}
 	}
-	visible, err := c.visibleTemplates(ctx, p.path["teamId"], raw, filters)
-	if err != nil {
-		return r, err
-	}
 	token := stringField(r.Body, "nextToken")
 	if token != "" && token == q.Get("nextToken") {
 		return r, &ContractError{Action: p.action, Field: "nextToken"}
+	}
+	visible, err := c.visibleTemplates(ctx, p.path["teamId"], raw, filters, phase, prefix)
+	if err != nil {
+		return r, err
+	}
+	if phase != "" && token != "" {
+		r.Body["nextToken"] = phase + token
+	} else if phase == ordinaryTemplateCursor {
+		r.Body["nextToken"] = managedTemplateCursor
 	}
 	r.Body["templates"] = visible
 	r.Body["maxResults"] = limit
 	return r, nil
 }
 
-func (c *Client) visibleTemplates(ctx context.Context, team string, rows []any, filters []map[string]string) ([]any, error) {
+func (c *Client) visibleTemplates(ctx context.Context, team string, rows []any, filters []map[string]string, phase, prefix string) ([]any, error) {
 	out := make([]any, 0, len(rows))
 	for _, raw := range rows {
 		row := obj(raw)
@@ -64,7 +110,7 @@ func (c *Client) visibleTemplates(ctx context.Context, team string, rows []any, 
 			return nil, err
 		}
 		if set != nil {
-			if i != 0 {
+			if i != 0 || phase == ordinaryTemplateCursor || !strings.HasPrefix(set.name, prefix) {
 				continue
 			}
 			if len(filters) > 0 {
@@ -81,6 +127,8 @@ func (c *Client) visibleTemplates(ctx context.Context, team string, rows []any, 
 				tags = []any{}
 			}
 			row["name"], row["resourceTags"] = set.name, tags
+		} else if phase == managedTemplateCursor || !strings.HasPrefix(stringField(row, "name"), prefix) {
+			continue
 		}
 		out = append(out, row)
 	}

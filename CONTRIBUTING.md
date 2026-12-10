@@ -14,7 +14,7 @@ go test -race ./...
 go vet ./...
 ```
 
-The default tests use local protocol fixtures. For opt-in regional tests, set `SANDBOX_GO_LIVE=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and `SANDBOX_TEMPLATE_ID`. Provide the exact RAM actions or Team key needed. The tests create disposable resources that may incur charges. See the [verification record](.agents/evidence/verify/2026-12-08-go-sdk.md) for commands and observed results. Never include credentials, signed URLs, private account identifiers or unfiltered logs in a contribution.
+The default tests use local protocol fixtures. For opt-in regional tests, set `SANDBOX_GO_LIVE=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and `SANDBOX_TEMPLATE_ID`. Provide the exact RAM actions or Team key needed. The tests create disposable resources that may incur charges. Report outcomes and limitations in the pull request. Keep detailed run logs in CI or a directory outside the checkout. Never include credentials, signed URLs, private account identifiers or unfiltered logs in a contribution.
 
 The optional live cases have distinct prerequisites:
 

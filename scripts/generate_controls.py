@@ -198,6 +198,10 @@ def ops():
                     assert k not in fields
                     fields[k] = ("body", v, k in required, "")
             a = o["operationId"]
+            if a == "ListTemplates":
+                # The current Sandbox/2026-08-20 service adds this query field.
+                # Keep the original December contract reproducible.
+                fields.setdefault("prefix", ("query", {"type": "string"}, False, ""))
             res = {
                 int(k): v["content"]["application/json"]["schema"]
                 for k, v in o["responses"].items()

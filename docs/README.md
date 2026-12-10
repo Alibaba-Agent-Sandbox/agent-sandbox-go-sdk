@@ -2,7 +2,7 @@
 
 使用 Go 1.25 或更高版本。在模块目录运行 `go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main`，导入名为 `sandbox`。预览版模块版本为 `0.0.1-preview`。
 
-按方法查看参数和真实输出，或直接运行快速开始与多规格模板示例。[逐方法手册](control.md) · [Go 示例](../examples/)
+按方法查看参数和真实输出，或直接运行快速开始与多规格模板示例。[逐方法手册](control.md) · [请求 ID 和响应信息](control.md#读取请求-id-和公共响应信息) · [Go 示例](../examples/)
 
 ## 创建实例、运行命令与清理
 

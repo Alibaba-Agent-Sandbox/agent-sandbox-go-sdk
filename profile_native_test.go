@@ -316,6 +316,138 @@ func TestTemplateListReturnsOneGroupedServicePage(t *testing.T) {
 	}
 }
 
+func TestTemplateListPrefixUsesPublicNamesAcrossPages(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", `[{"cpu":2,"memory_size":4096}]`)
+	req := nativeCreateRequest()
+	req.Name = "apple"
+	if _, err := c.Template.Create(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	// An ordinary template can also have a name resembling a physical member.
+	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float32(2))})
+	for _, name := range []string{"apple-pie", "abx_apple_other", "Apple", "app-store"} {
+		req.Name = name
+		if _, err := c.Template.Create(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var queries []url.Values
+	tr := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if q := r.URL.Query(); r.Header.Get("x-acs-action") == "ListTemplates" && q.Has("prefix") {
+			queries = append(queries, q)
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	c, err := NewClient(Config{Endpoint: f.server.URL, Credential: exampleRAM{}, HTTPClient: &http.Client{Transport: tr}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := ListTemplatesRequest{TeamID: "scope", Prefix: Ptr("app"), MaxResults: Ptr(int32(1)),
+		ResourceTags: []ListTemplatesResourceTagsItem{{TagKey: Ptr("business"), TagValue: Ptr("reports")}}}
+	page, err := c.Template.List(t.Context(), filter)
+	if err != nil || len(page.Templates) != 1 || pointerValue(page.Templates[0].Name) != "apple-pie" ||
+		pointerValue(page.NextToken) != "tpl:ordinary:1" {
+		t.Fatal(page, err)
+	}
+	filter.NextToken = Some(*page.NextToken)
+	pages, err := c.Template.Pages(filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for {
+		page, err = pages.NextPage(t.Context())
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range page.Templates {
+			names = append(names, pointerValue(item.Name))
+		}
+	}
+	if !slices.Equal(names, []string{"app-store", "apple"}) {
+		t.Fatalf("remaining public names = %v", names)
+	}
+	wantPrefix := []string{"app", "app", "abx_app", "abx_app", "abx_app"}
+	wantToken := []string{"", "1", "", "1", "2"}
+	if len(queries) != len(wantPrefix) {
+		t.Fatalf("unexpected native queries: %v", queries)
+	}
+	for i, q := range queries {
+		if q.Get("prefix") != wantPrefix[i] || q.Get("nextToken") != wantToken[i] || q.Has("nextToken") != (wantToken[i] != "") ||
+			q.Get("teamID") != "scope" || q.Get("maxResults") != "1" || q.Get("resourceTags") != `[{"key":"business","value":"reports"}]` {
+			t.Fatalf("page %d native query = %v", i+1, q)
+		}
+	}
+	// The prefix "a" covers ordinary abx_* names and every physical member on
+	// the first scan. The same public template must appear only once.
+	filter.Prefix, filter.NextToken, filter.MaxResults = Ptr("a"), Optional[string]{}, Ptr(int32(100))
+	pages, err = c.Template.Pages(filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names = nil
+	for _, token := range []string{"tpl:managed:", ""} {
+		page, err = pages.NextPage(t.Context())
+		if err != nil || pointerValue(page.NextToken) != token {
+			t.Fatal(page, err)
+		}
+		for _, item := range page.Templates {
+			names = append(names, pointerValue(item.Name))
+		}
+	}
+	if !slices.Equal(names, []string{"apple-pie", "abx_apple_other", "app-store", "apple"}) {
+		t.Fatalf("overlapping prefix returned %v", names)
+	}
+}
+
+func TestTemplateListPrefixCursorBoundaries(t *testing.T) {
+	var queries []url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.Query())
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"templates":[],"nextToken":"opaque:1"}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []*string{nil, Ptr("")} {
+		page, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", Prefix: prefix, NextToken: Some("raw:token")})
+		if err != nil || pointerValue(page.NextToken) != "opaque:1" {
+			t.Fatal(page, err)
+		}
+		q := queries[len(queries)-1]
+		if q.Has("prefix") != (prefix != nil) || q.Get("prefix") != "" || q.Get("nextToken") != "raw:token" {
+			t.Fatal(q)
+		}
+	}
+	first, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", Prefix: Ptr("Example"), NextToken: Some("")})
+	if err != nil || pointerValue(first.NextToken) != "tpl:ordinary:opaque:1" || queries[len(queries)-1].Has("nextToken") {
+		t.Fatal(first, err, queries)
+	}
+	for _, token := range []string{"tpl:ordinary:opaque:1", "tpl:managed:opaque:1"} {
+		_, err = c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", Prefix: Ptr("Example"), NextToken: Some(token)})
+		var malformed *ContractError
+		if !errors.As(err, &malformed) || malformed.Field != "nextToken" {
+			t.Fatalf("repeated native cursor %q: %v", token, err)
+		}
+	}
+	before := len(queries)
+	for _, token := range []string{"raw:token", "tpl:ordinary:"} {
+		_, err = c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", Prefix: Ptr("Example"), NextToken: Some(token)})
+		var badRequest *ControlValidationError
+		if !errors.As(err, &badRequest) || len(queries) != before {
+			t.Fatalf("invalid public cursor %q: %v, queries %v", token, err, queries)
+		}
+	}
+}
+
 func TestTransportCredentialErrorDoesNotProveTemplateWriteWasRejected(t *testing.T) {
 	f := newTemplateHTTPFixture(t)
 	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", "[]")

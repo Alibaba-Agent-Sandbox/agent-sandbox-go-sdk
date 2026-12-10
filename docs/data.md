@@ -30,7 +30,7 @@ fmt.Print(result.Stdout)
 | `sb.Commands.Connect(ctx, pid, opts)` | 连接已有进程的输出并返回命令句柄。 |
 | `sb.Commands.SendStdin(ctx, pid, data)`、`sb.Commands.CloseStdin(ctx, pid)` | 写入文本或字节，随后可关闭标准输入发送 EOF。关闭标准输入要求 envd 至少为 0.5.2。 |
 | `sb.Commands.Kill(ctx, pid)` | 终止指定进程。找不到进程时返回 `false, nil`。 |
-| `sb.PTY.Create(ctx, size, opts)`、`sb.PTY.Connect(ctx, pid, opts)` | 创建或连接交互终端并返回句柄。尺寸使用 `sandbox.PTYSize{Rows: 24, Cols: 80}`。`opts.Output.PTY` 接收终端字节。 |
+| `sb.PTY.Create(ctx, size, opts)`、`sb.PTY.Connect(ctx, pid, opts)` | 创建或连接交互终端并返回句柄。尺寸使用 `sandbox.PTYSize{Rows: 24, Cols: 80}`。创建时用 `PTYOptions.Output` 接收终端字节，重新连接时用 `ConnectOptions.Output.PTY`。 |
 | `sb.PTY.Resize(ctx, pid, size)`、`sb.PTY.SendStdin(ctx, pid, data)`、`sb.PTY.Kill(ctx, pid)` | 调整终端尺寸、向终端发送字节或关闭进程。 |
 
 后台命令和终端都返回句柄。`handle.Wait(ctx)` 等待进程结束，`handle.Disconnect()` 断开输出，`handle.Kill(ctx)` 结束进程。断开输出后，进程可以继续运行。
@@ -99,7 +99,7 @@ if exists, err := sb.Files.Exists(ctx, remote, nil); err == nil && exists {
 }
 ```
 
-**杭州实例实测读回**
+**读回的字节（十六进制）**
 
 ```text
 476f00ff0d0a

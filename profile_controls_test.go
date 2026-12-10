@@ -158,6 +158,11 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		listed := maps.Clone(f.templates)
+		if prefix := r.URL.Query().Get("prefix"); prefix != "" {
+			maps.DeleteFunc(listed, func(_ string, row map[string]any) bool {
+				return !strings.HasPrefix(stringField(row, "name"), prefix)
+			})
+		}
 		if f.omitTagID != "" && r.URL.Query().Has("resourceTags") {
 			delete(listed, f.omitTagID)
 		}

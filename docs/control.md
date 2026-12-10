@@ -1,6 +1,6 @@
 # 0.0.1-preview 方法手册与返回示例
 
-本手册适用于 Go 模块 `0.0.1-preview`，导入名为 `sandbox`。标为「实际输出」的代码块来自对应的运行记录，ID、凭据、镜像地址等值已替换为 `<redacted>` 或尖括号。命令、文件和终端使用实例内的 envd 服务。方法都接受 `context.Context` 和一个请求结构。API Key 的创建、更新、重置、删除，以及 Volume 的创建、查询、更新、删除，尚未在 Go 真实运行中取得回执，只列出参数、返回和调用示例。
+Go 模块 `0.0.1-preview` 的云资源方法通过 `client.Sandbox`、`client.Template` 等对象调用。传入 Go 结构体，先检查 `err`，再从返回对象读取字段。创建或连接实例后，用 `sb.Commands`、`sb.Files` 和 `sb.PTY` 操作该实例。示例输出中，尖括号代替资源标识等私有值。
 
 ## 按任务查找方法
 
@@ -22,19 +22,21 @@
 
 | 任务 | 入口 | 方法 |
 | --- | --- | --- |
-| 检查 envd 是否运行 | `sb` | [IsRunning](#健康检查端口和文件链接) |
-| 获取业务端口主机名、文件传输 URL | `sb` | [GetHost、UploadURL、DownloadURL](#健康检查端口和文件链接) |
-| 启动、连接、查看和结束进程 | `sb.Commands` | [Run、Start、Connect、List、Kill](#命令) |
-| 向命令写入或关闭标准输入 | `sb.Commands` | [SendStdin、CloseStdin](#命令) |
-| 创建和操作交互终端 | `sb.PTY` | [Create、Connect、SendStdin、Resize、Kill](#交互终端) |
-| 读写文件、批量写入 | `sb.Files` | [Read、ReadBytes、ReadStream、Write、WriteFiles](#文件) |
-| 查询路径和目录内容 | `sb.Files` | [Exists、GetInfo、List](#文件) |
-| 创建目录、重命名、删除和监听 | `sb.Files` | [MakeDir、Rename、Remove、WatchDir、WatchDirStream](#文件) |
+| 检查 envd 是否运行 | `sb` | [IsRunning](#isrunning) |
+| 获取业务端口主机名、文件传输 URL | `sb` | [GetHost](#gethost)、[UploadURL](#uploadurl)、[DownloadURL](#downloadurl) |
+| 启动、连接、查看和结束进程 | `sb.Commands` | [Run](#commandsrun)、[Start](#commandsstart)、[Connect](#commandsconnect)、[List](#commandslist)、[Kill](#commandskill) |
+| 向命令写入或关闭标准输入 | `sb.Commands` | [SendStdin](#commandssendstdin)、[CloseStdin](#commandsclosestdin) |
+| 创建和操作交互终端 | `sb.PTY` | [Create](#ptycreate)、[Connect](#ptyconnect)、[SendStdin](#ptysendstdin)、[Resize](#ptyresize)、[Kill](#ptykill) |
+| 读写文件、批量写入 | `sb.Files` | [Read](#filesread)、[ReadBytes](#filesreadbytes)、[ReadStream](#filesreadstream)、[Write](#fileswrite)、[WriteFiles](#fileswritefiles) |
+| 查询路径和目录内容 | `sb.Files` | [Exists](#filesexists)、[GetInfo](#filesgetinfo)、[List](#fileslist) |
+| 创建目录、重命名、删除和监听 | `sb.Files` | [MakeDir](#filesmakedir)、[Rename](#filesrename)、[Remove](#filesremove)、[WatchDir](#fileswatchdir)、[WatchDirStream](#fileswatchdirstream) |
 
 ### 处理返回对象和本地输入
 
 | 任务 | 入口或返回对象 | 方法 |
 | --- | --- | --- |
+| 读取请求 ID、状态码和响应头 | 控制结果、分页、实例或错误 | [公共响应信息](#读取请求-id-和公共响应信息) |
+| 用已有连接信息构造实例句柄 | `client.Sandbox`、`sb` | [FromConnection、BindData 与连接信息](#已有实例的连接信息) |
 | 等待或结束进程、断开输出连接 | 命令或 PTY 返回的进程句柄 | [Wait、Kill、Disconnect](#commandhandle) |
 | 给命令句柄写入或关闭标准输入 | 命令句柄 | [SendStdin、CloseStdin](#commandhandle) |
 | 读取目录事件、停止监听 | `WatchDir` 返回的句柄、`WatchDirStream` 返回的流 | [GetNewEvents、Stop](#watchhandle)；流式用 [Next、Close](#watchstream) |
@@ -45,39 +47,80 @@
 
 ## 如何调用资源方法
 
+示例以 `sandbox` 导入 Go 包 `github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk`。
+
 ```go
 client, err := sandbox.NewClient(sandbox.Config{
     Endpoint: "sandbox.cn-hangzhou.aliyuncs.com",
 })
+if err != nil { return err }
 ```
 
 管理模板、团队等资源需要有相应权限的 RAM 身份。管理 Sandbox 使用所属 Team 的 API Key，可以显式提供，也可以用 RAM 凭据查找该 Team 中唯一有效且能读取完整值的 Key。[配置凭据](configuration.md)
 
-将 `teamID`、`sandboxID`、`templateID` 换成自己的资源 ID，`image` 填写该地域能拉取的镜像地址。写操作请使用自己的测试资源。每次调用通过 `ctx` 设置期限，自定义控制请求头使用 `client.WithAPIHeaders(headers)`。
+以下片段放在返回 `error` 的 Go 函数中，`ctx` 是调用者传入的 `context.Context`。资源 ID、名称、标签和镜像地址使用自己的值。自定义控制请求头可用 `client.WithAPIHeaders(headers)`。
 
 可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。出参表中的「可缺」表示服务未返回时读到 `nil`；「始终为 nil」表示当前 preview 不返回该字段。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。
 
-每个结果对象的 `ResponseMetadata` 包含 `StatusCode int`、`RequestID string`、`Headers http.Header` 和 `EnvelopeFields map[string]any`。服务返回的其他允许字段保存在 `ExtraFields map[string]any`，例如实例回执中的 `envdVersion`、`clientID`、`alias`，以及保留原始 MiB 值的 `memoryMB`、`diskSizeMB`。
+### 读取请求 ID 和公共响应信息
+
+| 调用返回值 | 请求 ID | 同次响应的其他信息 |
+| --- | --- | --- |
+| `client.Team.GetInfo` 等方法的结果 `result` | `result.ResponseMetadata.RequestID` | `result.ResponseMetadata.StatusCode` 是 HTTP 状态码，`result.ResponseMetadata.Headers` 是 SDK 保留的响应头。业务字段在 `result.Team` 等具体对象上 |
+| `client.Sandbox.Create`、`Connect` 返回的实例 `sb` | `sb.Result.ResponseMetadata.RequestID` | `sb.Result` 保存创建或连接的回执，`sb.SandboxID` 是实例 ID。后续 `sb.GetInfo(ctx)` 等调用各自返回本次结果 |
+| `List`、`NextPage` 返回的页 `page` | `page.ResponseMetadata.RequestID` | `page.ResponseMetadata.StatusCode` 属于该页，条目在 `page.Teams`、`page.Templates` 等字段中 |
+| 云服务错误 `apiErr`（`*sandbox.APIError`） | `apiErr.RequestID` | 可读 `apiErr.StatusCode`、`apiErr.Code`、`apiErr.Message` 和 `apiErr.Headers` |
+
+`ResponseMetadata.RequestID` 是字符串。SDK 优先取正文中的 `requestId` 或 `RequestId`，也能从 `x-acs-request-id`、`x-request-id` 响应头读取。服务未给出时得到空字符串。出参表中另列有 `RequestID *string` 的结果，也可以直接读 `result.RequestID`，先判断指针是否为 `nil`。业务结果码 `Code`、说明 `Message` 可能缺省。空正文的成功响应仍携带 HTTP 状态码和服务提供的请求 ID。
+
+```go
+result, err := client.Team.GetInfo(ctx, sandbox.GetTeamRequest{TeamID: teamID})
+if err != nil {
+    var apiErr *sandbox.APIError
+    if errors.As(err, &apiErr) {
+        fmt.Println(apiErr.StatusCode, apiErr.Code, apiErr.RequestID)
+    }
+    return err
+}
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+if result.Team.Name != nil {
+    fmt.Println(*result.Team.Name)
+}
+```
+
+本例输出
+
+```text
+200 <请求 ID>
+<Team 名称>
+```
+
+响应头类型为 `http.Header`，可用 `result.ResponseMetadata.Headers.Get("Content-Type")` 取值。`ResponseMetadata.EnvelopeFields` 保存额外的响应外层字段，例如部分服务列表的计数。`ExtraFields` 保存结果对象中额外的服务字段，例如连接回执 `sb.Result.Sandbox.ExtraFields["envdVersion"]`。各数据方法按各自的返回类型取值，例如 `sb.Commands.Run` 返回 `CommandResult`，可直接读 `Stdout` 和 `ExitCode`。
+
+### 读取多页结果
 
 查询一页用 `List(ctx, req)`。连续翻页用 `Pages(req)` 和 `NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。Team 和 API Key 最多可查询 10000 页；如果最后一页仍有未读记录，返回该页和 `*sandbox.PaginationError`。
 
+本例用同一前缀读完模板列表。第一列是每一页的 HTTP 状态码，第二列是该页匹配的模板数。
+
 ```go
-pages, err := client.Team.Pages(sandbox.ListTeamsRequest{MaxResults: sandbox.Ptr(int32(10))})
-if err != nil {
-    return err
-}
+pages, err := client.Template.Pages(sandbox.ListTemplatesRequest{
+    TeamID: teamID, Prefix: sandbox.Ptr("e2"), MaxResults: sandbox.Ptr(int32(1)),
+})
+if err != nil { return err }
 for {
     page, err := pages.NextPage(ctx)
-    if err == io.EOF {
-        break
-    }
-    if err != nil {
-        return err
-    }
-    for _, item := range page.Teams {
-        fmt.Println(item.Name)
-    }
+    if err == io.EOF { break }
+    if err != nil { return err }
+    fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates))
 }
+```
+
+输出
+
+```text
+200 1
+200 0
 ```
 
 ### 错误类型
@@ -88,6 +131,9 @@ for {
 | --- | --- | --- |
 | `*sandbox.APIError` | 云服务返回的错误 | `StatusCode`、`Code`、`Message`、`RequestID`、`Headers`、`Details`、`AccessDeniedDetail` |
 | `*sandbox.UnsupportedError` | 当前 preview 不支持所传选项 | `Action`、`Reason` |
+| `*sandbox.ControlValidationError` | 请求参数或返回字段不符合方法约定 | `Operation`、`Direction`、`Field`。请求阶段报错时尚未产生云端请求 ID |
+| `*sandbox.TemplateOperationError` | 多规格模板操作未完成 | `TemplateID`、`Cause`。可以用 `errors.As` 继续读取底层服务错误的请求 ID |
+| `*sandbox.TeamKeyError` | 无法为 Team 选取可用的 API Key | `Reason` |
 | `*sandbox.ContractError` | 服务响应不符合约定 | `Action`、`Field`、`SandboxID`。创建回执无法完整解码但已确认 `SandboxID` 时，可用该 ID 核对实例 |
 | `*sandbox.PaginationError` | 分页契约错误 | `Action`、`Reason`、`LastResult`（服务返回的该页）。原因包括缺少条目列表、游标不是字符串、游标重复、达到页数上限仍有未读记录 |
 | `*sandbox.CommandExitError` | 命令以非零状态退出 | `Result`（同一份输出和退出码） |
@@ -205,28 +251,32 @@ TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 U
 
 ```go
 sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
-    TeamID: teamID,
-    TemplateID: sandbox.Ptr(templateID),
-    Timeout: sandbox.Ptr(int32(120)),
+    TeamID: teamID, TemplateID: &templateID, Timeout: sandbox.Ptr(int32(1200)),
+    Metadata: map[string]string{"go-sdk-test": marker},
+    Network: &sandbox.SandboxNetworkCreate{AllowPublicTraffic: sandbox.Ptr(false)},
 })
+if err != nil { return err }
+fmt.Println(sb.SandboxID)
+fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.RequestID)
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.Sandbox`
-
-```json
-{
-  "requestId": "<redacted>",
-  "sandbox": {
-    "accessToken": "<redacted>",
-    "domain": "<redacted>",
-    "sandboxId": "<redacted>",
-    "templateId": "<redacted>",
-    "trafficAccessToken": "<redacted>"
-  }
-}
+```text
+<实例 ID>
+201 <请求 ID>
 ```
+
+`sb` 已绑定 Team 和实例 ID。可以直接调用下列实例方法。用完自己创建的实例后，调用 `sb.Kill(ctx)` 释放资源。
+
+| 在实例上调用 | 返回和字段用法 |
+| --- | --- |
+| `info, err := sb.GetInfo(ctx)` | `*sandbox.SandboxInfo`，从 `info.State` 读取当前状态。[查询实例](#sandboxgetinfo) |
+| `info, err := sb.Update(ctx, sandbox.UpdateSandboxRequest{Timeout: sandbox.Ptr(1200)})` | `*sandbox.SandboxInfo`，空正文时通过 `info.ResponseMetadata.StatusCode` 读取 HTTP 状态码。[更新实例](#sandboxupdate) |
+| `result, err := sb.Pause(ctx, nil)` | `*sandbox.OperationSuccessResult`，`nil` 使用服务默认暂停选项。[暂停实例](#sandboxpause) |
+| `connected, err := sb.Connect(ctx, sandbox.ConnectSandboxRequest{})` | `*sandbox.Sandbox`，就地刷新同一个句柄，从 `connected.Result` 读取本次回执。在并发任务结束后刷新。[连接实例](#sandboxconnect) |
+| `endpoint, err := sb.AllocateL4Endpoint(ctx, 8080, nil)` | `*sandbox.L4EndpointInfo`，从 `endpoint.Host` 和 `endpoint.Port` 读取私网地址。[分配 TCP 端点](#sandboxallocatel4endpoint) |
+| `result, err := sb.Kill(ctx)` | `*sandbox.OperationSuccessResult`，从 `result.ResponseMetadata` 读取释放请求的响应信息。[释放实例](#sandboxkill) |
 
 ### Sandbox.List
 
@@ -289,43 +339,21 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 
 ```go
 page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(10),
+    TeamID: teamID, State: []string{"running"}, MaxResults: sandbox.Ptr(100),
 })
+if err != nil { return err }
+for _, item := range page.Sandboxes {
+    if item.State != nil && item.CPU != nil {
+        fmt.Println(*item.State, *item.CPU)
+    }
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.SandboxPage`
-
-```json
-{
-  "requestId": "<redacted>",
-  "sandboxes": [
-    {
-      "cpu": 2,
-      "endAt": "<redacted>",
-      "metadata": {
-        "go-sdk-test": "<redacted>"
-      },
-      "sandboxId": "<redacted>",
-      "startedAt": "<redacted>",
-      "state": "running",
-      "templateId": "<redacted>"
-    },
-    {
-      "cpu": 2,
-      "endAt": "<redacted>",
-      "metadata": {
-        "go-sdk-test": "<redacted>"
-      },
-      "sandboxId": "<redacted>",
-      "startedAt": "<redacted>",
-      "state": "running",
-      "templateId": "<redacted>"
-    }
-  ]
-}
+```text
+running 2
+running 2
 ```
 
 ### Sandbox.GetInfo
@@ -376,34 +404,17 @@ TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的�
 **调用**
 
 ```go
-result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-})
+result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
+if err != nil { return err }
+if result.State != nil && result.OnTimeout != nil && result.CPU != nil {
+    fmt.Println(*result.State, *result.OnTimeout, *result.CPU)
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.SandboxInfo`
-
-```json
-{
-  "autoResume": false,
-  "cpu": 2,
-  "endAt": "<redacted>",
-  "metadata": {
-    "go-sdk-test": "<redacted>"
-  },
-  "network": {
-    "allowInternetAccess": true,
-    "allowPublicTraffic": false
-  },
-  "onTimeout": "kill",
-  "sandboxId": "<redacted>",
-  "startedAt": "<redacted>",
-  "state": "running",
-  "templateId": "<redacted>"
-}
+```text
+running kill 2
 ```
 
 ### Sandbox.Update
@@ -437,24 +448,22 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 
 返回 `*sandbox.SandboxInfo`。
 
-读取本次调用的响应信息用 `result.ResponseMetadata`。
+按实例 ID 修改超时时间时，服务可返回 HTTP 204。实例字段可能为 `nil`。所有可读业务字段与 [Sandbox.GetInfo](#sandboxgetinfo) 相同，公共响应信息在 `result.ResponseMetadata`。
 
 **调用**
 
 ```go
 result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-    Timeout: sandbox.Ptr(900),
+    TeamID: teamID, SandboxID: sandboxID, Timeout: sandbox.Ptr(1200),
 })
+if err != nil { return err }
+fmt.Println(result.ResponseMetadata.StatusCode, result.Timeout == nil)
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.SandboxInfo`
-
-```json
-{}
+```text
+204 true
 ```
 
 ### Sandbox.Pause
@@ -471,7 +480,7 @@ result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
 
 返回 `*sandbox.OperationSuccessResult`。
 
-服务返回空正文时，`Code` 和 `Message` 为 nil。请求 ID 也可来自响应头。空正文用 `json.Marshal(result)` 序列化为 `{}`。
+服务返回空正文时，`Code` 和 `Message` 为 nil。请求 ID 也可来自响应头。可通过 `result.ResponseMetadata.StatusCode` 读取 HTTP 状态码。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -482,18 +491,15 @@ result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
 **调用**
 
 ```go
-result, err := client.Sandbox.Pause(ctx, sandbox.PauseSandboxRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-})
+result, err := client.Sandbox.Pause(ctx, sandbox.PauseSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
+if err != nil { return err }
+fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.OperationSuccessResult`
-
-```json
-{}
+```text
+204 true
 ```
 
 ### Sandbox.Connect
@@ -553,28 +559,15 @@ result, err := client.Sandbox.Pause(ctx, sandbox.PauseSandboxRequest{
 **调用**
 
 ```go
-sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-    Timeout: sandbox.Ptr(180),
-})
+sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
+if err != nil { return err }
+fmt.Println(sb.SandboxID == sandboxID, sb.Result.ResponseMetadata.StatusCode)
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.Sandbox`
-
-```json
-{
-  "requestId": "<redacted>",
-  "sandbox": {
-    "accessToken": "<redacted>",
-    "domain": "<redacted>",
-    "sandboxId": "<redacted>",
-    "templateId": "<redacted>",
-    "trafficAccessToken": "<redacted>"
-  }
-}
+```text
+true 200
 ```
 
 ### Sandbox.Kill
@@ -590,7 +583,7 @@ sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
 
 返回 `*sandbox.OperationSuccessResult`。
 
-服务返回空正文时，`Code` 和 `Message` 为 nil。请求 ID 也可来自响应头。空正文用 `json.Marshal(result)` 序列化为 `{}`。
+服务返回空正文时，`Code` 和 `Message` 为 nil。请求 ID 也可来自响应头。可通过 `result.ResponseMetadata.StatusCode` 读取 HTTP 状态码。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -601,18 +594,15 @@ sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
 **调用**
 
 ```go
-result, err := client.Sandbox.Kill(ctx, sandbox.DeleteSandboxRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-})
+result, err := client.Sandbox.Kill(ctx, sandbox.DeleteSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
+if err != nil { return err }
+fmt.Println(result.ResponseMetadata.StatusCode, result.Message == nil)
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.OperationSuccessResult`
-
-```json
-{}
+```text
+204 true
 ```
 
 ### Sandbox.AllocateL4Endpoint
@@ -645,12 +635,20 @@ result, err := client.Sandbox.Kill(ctx, sandbox.DeleteSandboxRequest{
 endpoint, err := client.Sandbox.AllocateL4Endpoint(ctx, sandbox.AllocateSandboxL4EndpointRequest{
     TeamID: teamID, SandboxID: sandboxID, InternalPort: 8080,
 })
+if err != nil {
+    var apiErr *sandbox.APIError
+    if errors.As(err, &apiErr) {
+        fmt.Println(apiErr.StatusCode)
+    }
+    return err
+}
+fmt.Println(endpoint.Host, endpoint.Port)
 ```
 
-**实际错误（实例未配置入站 VPC）**
+**实例未配置入站 VPC 时的输出**
 
 ```text
-*sandbox.APIError StatusCode=503
+503
 ```
 
 ## Template
@@ -727,40 +725,43 @@ endpoint, err := client.Sandbox.AllocateL4Endpoint(ctx, sandbox.AllocateSandboxL
 
 **调用**
 
+本例将 `AGENT_SANDBOX_TEMPLATE_PROFILES` 设为 `[{"cpu":4,"memory_size":12288},{"cpu":2,"memory_size":4096}]`。`templateName` 是新模板名称，`image` 是该地域可拉取的镜像。默认档为 2 核、4096 MB。
+
 ```go
 result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
-    TeamID: teamID,
-    Name: "report-template",
-    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{CPU: sandbox.Ptr(float32(2)), MemorySize: sandbox.Ptr(int32(4096))}),
-    BuildConfig: sandbox.TemplateBuildConfig{Image: image},
+    TeamID: teamID, Name: templateName, BuildConfig: sandbox.TemplateBuildConfig{Image: image},
+    ResourceTags: []sandbox.CreateTemplateResourceTagsItem{{TagKey: &tagKey, TagValue: &tagValue}},
+    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{
+        CPU: sandbox.Ptr(float32(2)), MemorySize: sandbox.Ptr(int32(4096)), AllowInternetAccess: sandbox.Ptr(true),
+    }),
 })
+if err != nil { return err }
+fmt.Println(result.Template.TemplateID)
+for _, size := range result.Template.Profiles {
+    fmt.Println(size.CPU, size.MemorySize, size.TemplateID)
+}
 ```
 
-**实际输出**
+**输出**
 
-以下为杭州同一模板的七次 SDK 调用。示例用 `<T1>`、`<T2>`、`<T3>` 代替模板 ID，`<S1>` 代替实例 ID。创建时指定 2 核、4096 MB，生成三档。各方法的完整输入和返回类型见对应方法条目。
+```text
+<T1>
+2 4096 <T1>
+4 12288 <T2>
+```
 
-| Go 调用和输入 | 实际返回字段 |
-| --- | --- |
-| `client.Template.Create(ctx, req)`，`req.RuntimeConfig` 中 CPU 为 2、MemorySize 为 4096 | `result.Template.TemplateID` 为 `"<T1>"`。按 `CPU, MemorySize, TemplateID` 读取 `result.Template.Profiles`，依次为 `2, 4096, "<T1>"`、`4, 8192, "<T2>"`、`8, 16384, "<T3>"` |
-| `client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: id})`，`id` 为 `<T2>` | `result.Template.TemplateID` 为 `"<T1>"`，各档的 `Status.State` 均为 `"ready"` |
-| `client.Template.List(ctx, req)`，按本次创建时设置的资源标签筛选 | `len(page.Templates)` 为 `1`，`page.Templates[0].TemplateID` 为 `"<T1>"` |
-| `client.Sandbox.Create(ctx, req)`，`TemplateName` 为创建时的公开名称，CPU 为 4、MemorySize 为 8192 | `sb.SandboxID` 为 `"<S1>"`，`*sb.Result.Sandbox.TemplateID` 为 `"<T1>"`。运行 `printf ready` 得到 `Stdout == "ready"`、`ExitCode == 0` |
-| `client.Sandbox.List(ctx, req)`，`TemplateID` 为 `<T2>`，`State` 为 `[]string{"running"}` | 匹配项的 `SandboxID`、`TemplateID`、`State` 分别指向 `"<S1>"`、`"<T1>"`、`"running"` |
-| `client.Template.Update(ctx, req)`，以 `<T2>` 为模板 ID，将 `AllowInternetAccess` 设为 `false` | `result.Template.TemplateID` 为 `"<T1>"`，`*result.Code` 为 `"200"`。按三个原 ID 读取的出网设置均为 `false` |
-| `client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: id})`，`id` 为 `<T1>` | `*result.Code` 为 `"200"`，返回请求 ID。按三个原 ID 分别查询均返回 404 |
-
-[创建模板与启动实例的完整示例](template-profiles.md#创建模板)
+每档开始构建后可以查询状态。用完实例后按模板 ID 删除本次创建的模板。[多规格模板](template-profiles.md#创建模板)
 
 ### Template.List
 
 **入参**
 
-列表读到默认档时显示该多规格模板一次。MaxResults 限制服务本页返回的物理模板数，不是合并后的模板数；本页可能变短或为空，只要 NextToken 有值就继续翻页。ResourceTags 筛选各档共有的标签。
+`Prefix` 匹配普通模板和多规格模板的公开名称。`ResourceTags` 筛选各档共有的标签。列表读到默认档时显示一次多规格模板。`MaxResults` 限制服务本页读取的物理模板数，筛选并合并后页中可能只剩少量条目或为空。有 `NextToken` 时请继续翻页，沿用原来的前缀和其他筛选条件。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 要查询普通模板和 Layer 的 Team ID。需要 `sandbox:ListTemplates` 权限 |
+| `Prefix` | `*string` | 非必填 | 按模板公开名称前缀筛选，区分大小写。省略或传入空字符串时返回符合其他条件的全部模板。手动续页时保留相同前缀 |
 | `MaxResults` | `*int32` | 非必填 | 每页 1 至 100 个模板，默认 20 |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记 |
 | `ResourceTags` | `[]ListTemplatesResourceTagsItem` | 非必填 | 标签筛选。每一项中的 TagKey 和 TagValue 均非必填 |
@@ -811,7 +812,7 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 | `Templates[].BuildConfig.InstallStorageClients` | `*bool` | 可缺 | 是否安装存储客户端 |
 | `Templates[].CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `Templates[].Status` | `*PublicTemplateStatusInfo` | 可缺 | 状态 |
-| `Templates[].Status.State` | `string` | 必返 | 实例状态 |
+| `Templates[].Status.State` | `string` | 必返 | 模板构建状态 |
 | `Templates[].Status.Reason` | `*PublicTemplateStatusReasonInfo` | 可缺 | 失败原因 |
 | `Templates[].Status.Reason.Message` | `*string` | 可缺 | 结果说明 |
 | `Templates[].Status.Reason.Step` | `*string` | 可缺 | 出错的步骤 |
@@ -825,56 +826,20 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 
 **调用**
 
+本例依次打印 HTTP 状态码、本页模板数、是否收到了请求 ID。把前缀从 `e2` 改为 `E2` 后没有匹配项。
+
 ```go
 page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(int32(10)),
+    TeamID: teamID, Prefix: sandbox.Ptr("e2"), MaxResults: sandbox.Ptr(int32(1)),
 })
+if err != nil { return err }
+fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.ResponseMetadata.RequestID != "")
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.TemplatePage`
-
-```json
-{
-  "code": "200",
-  "maxResults": 100,
-  "message": "success",
-  "requestId": "<redacted>",
-  "templates": [
-    {
-      "buildConfig": {
-        "image": "<redacted>",
-        "installStorageClients": false,
-        "osType": "<redacted>"
-      },
-      "createdTime": "<redacted>",
-      "name": "<redacted>",
-      "resourceGroupId": "<redacted>",
-      "resourceTags": [
-        {
-          "tagKey": "<redacted>",
-          "tagValue": "<redacted>"
-        }
-      ],
-      "runtimeConfig": {
-        "allowInternetAccess": true,
-        "cpu": 1,
-        "diskSize": 15360,
-        "memorySize": 2048
-      },
-      "status": {
-        "finishedAt": "<redacted>",
-        "state": "ready"
-      },
-      "teamId": "<redacted>",
-      "teamName": "<redacted>",
-      "templateId": "<redacted>",
-      "templateType": "default"
-    }
-  ]
-}
+```text
+200 1 true
 ```
 
 ### Template.GetInfo
@@ -932,7 +897,7 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
 | `Template.BuildConfig.InstallStorageClients` | `*bool` | 可缺 | 是否安装存储客户端 |
 | `Template.CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `Template.Status` | `*PublicTemplateStatusInfo` | 可缺 | 状态 |
-| `Template.Status.State` | `string` | 必返 | 实例状态 |
+| `Template.Status.State` | `string` | 必返 | 模板构建状态 |
 | `Template.Status.Reason` | `*PublicTemplateStatusReasonInfo` | 可缺 | 失败原因 |
 | `Template.Status.Reason.Message` | `*string` | 可缺 | 结果说明 |
 | `Template.Status.Reason.Step` | `*string` | 可缺 | 出错的步骤 |
@@ -954,50 +919,25 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
 
 **调用**
 
+本例用上面 4 核、12288 MB 档的 ID（`<T2>`）查询已就绪的模板。返回的主 ID 是默认档 ID（`<T1>`）。
+
 ```go
-result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-})
+result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: templateID})
+if err != nil { return err }
+fmt.Println(result.Template.TemplateID)
+for _, size := range result.Template.Profiles {
+    if size.Status != nil {
+        fmt.Println(size.TemplateID, size.CPU, size.MemorySize, size.Status.State)
+    }
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.TemplateGetResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>",
-  "template": {
-    "buildConfig": {
-      "image": "<redacted>",
-      "installStorageClients": false
-    },
-    "createdTime": "<redacted>",
-    "name": "<redacted>",
-    "resourceGroupId": "<redacted>",
-    "resourceTags": [
-      {
-        "tagKey": "<redacted>",
-        "tagValue": "<redacted>"
-      }
-    ],
-    "runtimeConfig": {
-      "cpu": 1,
-      "diskSize": 15360,
-      "memorySize": 2048
-    },
-    "status": {
-      "state": "building"
-    },
-    "teamId": "<redacted>",
-    "teamName": "<redacted>",
-    "templateId": "<redacted>",
-    "templateType": "default"
-  }
-}
+```text
+<T1>
+<T1> 2 4096 ready
+<T2> 4 12288 ready
 ```
 
 ### Template.Update
@@ -1059,27 +999,21 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 
 **调用**
 
+本例将单规格模板的内存改为 3072 MB。
+
 ```go
 result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeUpdateConfig{DiskSize: sandbox.Some(int32(4096))}),
+    TeamID: teamID, TemplateID: templateID,
+    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeUpdateConfig{MemorySize: sandbox.Some(int32(3072))}),
 })
+if err != nil { return err }
+fmt.Println(result.Template.TemplateID, result.ResponseMetadata.StatusCode)
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.TemplateUpdateResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>",
-  "template": {
-    "templateId": "<redacted>"
-  }
-}
+```text
+<模板 ID> 200
 ```
 
 ### Template.Delete
@@ -1103,28 +1037,23 @@ result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 
-## Team
-
 **调用**
 
 ```go
-result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-})
-```
-
-**实际输出**
-
-返回 `*sandbox.OperationSuccessResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>"
+result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: templateID})
+if err != nil { return err }
+if result.Message != nil {
+    fmt.Println(result.ResponseMetadata.StatusCode, *result.Message)
 }
 ```
+
+**输出**
+
+```text
+200 success
+```
+
+## Team
 
 ### Team.Create
 
@@ -1161,34 +1090,17 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
 **调用**
 
 ```go
-result, err := client.Team.Create(ctx, sandbox.CreateTeamRequest{
-    Name: sandbox.Ptr("acceptance"),
-    Description: sandbox.Ptr("test group"),
-    QoS: sandbox.Ptr("economy"),
-})
+result, err := client.Team.Create(ctx, sandbox.CreateTeamRequest{Name: &teamName, Description: &description})
+if err != nil { return err }
+if result.Team.TeamID != nil && result.Team.Status != nil {
+    fmt.Println(*result.Team.TeamID, *result.Team.Status)
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.TeamCreateResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>",
-  "team": {
-    "allowUpdateTeamName": true,
-    "createdTime": "<redacted>",
-    "description": "<redacted>",
-    "name": "<redacted>",
-    "readOnly": false,
-    "resourceGroupId": "<redacted>",
-    "status": "active",
-    "teamId": "<redacted>",
-    "userId": "<redacted>"
-  }
-}
+```text
+<Team ID> active
 ```
 
 ### Team.List
@@ -1230,37 +1142,21 @@ result, err := client.Team.Create(ctx, sandbox.CreateTeamRequest{
 **调用**
 
 ```go
-page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{
-    MaxResults: sandbox.Ptr(int32(10)),
-})
+page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{MaxResults: sandbox.Ptr(int32(1))})
+if err != nil { return err }
+for _, team := range page.Teams {
+    if team.Name != nil && team.Status != nil {
+        fmt.Println(*team.Name, *team.Status)
+    }
+}
+fmt.Println(page.NextToken != nil && *page.NextToken != "")
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.TeamPage`
-
-```json
-{
-  "code": "200",
-  "maxResults": 1,
-  "message": "success",
-  "nextToken": "<redacted>",
-  "requestId": "<redacted>",
-  "teams": [
-    {
-      "allowUpdateTeamName": true,
-      "createdTime": "<redacted>",
-      "description": "",
-      "name": "<redacted>",
-      "readOnly": false,
-      "resourceGroupId": "<redacted>",
-      "status": "active",
-      "teamId": "<redacted>",
-      "userId": "<redacted>"
-    }
-  ],
-  "total": 2
-}
+```text
+<Team 名称> active
+true
 ```
 
 ### Team.GetInfo
@@ -1295,32 +1191,17 @@ page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{
 **调用**
 
 ```go
-result, err := client.Team.GetInfo(ctx, sandbox.GetTeamRequest{
-    TeamID: teamID,
-})
+result, err := client.Team.GetInfo(ctx, sandbox.GetTeamRequest{TeamID: teamID})
+if err != nil { return err }
+if result.Team.Name != nil && result.Team.ReadOnly != nil {
+    fmt.Println(*result.Team.Name, *result.Team.ReadOnly)
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.TeamGetResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>",
-  "team": {
-    "allowUpdateTeamName": true,
-    "createdTime": "<redacted>",
-    "description": "<redacted>",
-    "name": "<redacted>",
-    "readOnly": false,
-    "resourceGroupId": "<redacted>",
-    "status": "active",
-    "teamId": "<redacted>",
-    "userId": "<redacted>"
-  }
-}
+```text
+<Team 名称> false
 ```
 
 ### Team.Update
@@ -1359,35 +1240,17 @@ result, err := client.Team.GetInfo(ctx, sandbox.GetTeamRequest{
 **调用**
 
 ```go
-result, err := client.Team.Update(ctx, sandbox.UpdateTeamRequest{
-    TeamID: teamID,
-    Description: sandbox.Ptr("updated group"),
-    Name: sandbox.Ptr("updated"),
-    QoS: sandbox.Ptr("default"),
-})
+result, err := client.Team.Update(ctx, sandbox.UpdateTeamRequest{TeamID: teamID, Description: &description})
+if err != nil { return err }
+if result.Team.Description != nil {
+    fmt.Println(*result.Team.Description)
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.TeamUpdateResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>",
-  "team": {
-    "allowUpdateTeamName": true,
-    "createdTime": "<redacted>",
-    "description": "<redacted>",
-    "name": "<redacted>",
-    "readOnly": false,
-    "resourceGroupId": "<redacted>",
-    "status": "active",
-    "teamId": "<redacted>",
-    "userId": "<redacted>"
-  }
-}
+```text
+<Team 说明>
 ```
 
 ### Team.Delete
@@ -1410,27 +1273,23 @@ result, err := client.Team.Update(ctx, sandbox.UpdateTeamRequest{
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 
-## APIKey
-
 **调用**
 
 ```go
-result, err := client.Team.Delete(ctx, sandbox.DeleteTeamRequest{
-    TeamID: teamID,
-})
-```
-
-**实际输出**
-
-返回 `*sandbox.OperationSuccessResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>"
+result, err := client.Team.Delete(ctx, sandbox.DeleteTeamRequest{TeamID: teamID})
+if err != nil { return err }
+if result.Message != nil {
+    fmt.Println(result.ResponseMetadata.StatusCode, *result.Message)
 }
 ```
+
+**输出**
+
+```text
+200 success
+```
+
+## APIKey
 
 ### APIKey.Create
 
@@ -1458,7 +1317,7 @@ result, err := client.Team.Delete(ctx, sandbox.DeleteTeamRequest{
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
-| `APIKey` | `APIKeyInfo` | 必返 | Team API Key信息 |
+| `APIKey` | `APIKeyInfo` | 必返 | Team API Key 信息 |
 | `APIKey.APIKeyID` | `*string` | 必返 | API Key ID |
 | `APIKey.APIKeyValue` | `*string` | 可缺 | 凭据明文，请妥善保管 |
 | `APIKey.APIKeyMask` | `*string` | 可缺 | 用于显示的掩码，无法用它鉴权 |
@@ -1469,7 +1328,7 @@ result, err := client.Team.Delete(ctx, sandbox.DeleteTeamRequest{
 | `APIKey.ExpireTime` | `*string` | 可缺 | 到期时间 |
 | `APIKey.LastUsedTime` | `*string` | 可缺 | 最近使用时间 |
 | `APIKey.TeamID` | `*string` | 必返 | Team ID |
-| `APIKey.TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
+| `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
 | `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。可识别的值为 `economy`、`default`、`performance` |
@@ -1485,11 +1344,22 @@ result, err := client.Team.Delete(ctx, sandbox.DeleteTeamRequest{
 **调用**
 
 ```go
-result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{
-    TeamID: teamID,
-    Name: sandbox.Ptr("demo"),
-    IPWhitelist: []sandbox.IPConfig{sandbox.IPConfig{IPAddress: sandbox.Ptr("192.0.2.4/32"), Description: sandbox.Ptr("office")}},
-})
+result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{TeamID: teamID, Name: &keyName})
+if err != nil { return err }
+if result.APIKey.APIKeyID != nil {
+    fmt.Println(*result.APIKey.APIKeyID)
+}
+```
+
+**未填写 Team ID 时的输出**
+
+```go
+_, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{Name: sandbox.Ptr("reports")})
+fmt.Println(err)
+```
+
+```text
+CreateApiKey: request does not match the contract at $.path.teamId
 ```
 
 ### APIKey.List
@@ -1526,7 +1396,7 @@ result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{
 | `APIKeys[].ExpireTime` | `*string` | 可缺 | 到期时间 |
 | `APIKeys[].LastUsedTime` | `*string` | 可缺 | 最近使用时间 |
 | `APIKeys[].TeamID` | `*string` | 可缺 | Team ID |
-| `APIKeys[].TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
+| `APIKeys[].TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKeys[].ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKeys[].Status` | `*string` | 可缺 | 状态 |
 | `APIKeys[].TeamQoS` | `*string` | 可缺 | 所属团队的套餐。可识别的值为 `economy`、`default`、`performance` |
@@ -1544,41 +1414,19 @@ result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{
 **调用**
 
 ```go
-page, err := client.APIKey.List(ctx, sandbox.ListAPIKeysRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(int32(10)),
-})
+page, err := client.APIKey.List(ctx, sandbox.ListAPIKeysRequest{TeamID: teamID, MaxResults: sandbox.Ptr(int32(1))})
+if err != nil { return err }
+for _, key := range page.APIKeys {
+    if key.Status != nil {
+        fmt.Println(*key.Status, len(key.IPWhitelist), len(key.IPBlacklist))
+    }
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.APIKeyPage`
-
-```json
-{
-  "apiKeys": [
-    {
-      "apiKeyId": "<redacted>",
-      "apiKeyMask": "<redacted>",
-      "createdTime": "<redacted>",
-      "ipBlacklist": [],
-      "ipWhitelist": [],
-      "lastUsedTime": "<redacted>",
-      "name": "<redacted>",
-      "resourceGroupId": "<redacted>",
-      "source": "<redacted>",
-      "status": "active",
-      "teamId": "<redacted>",
-      "teamName": "<redacted>",
-      "userId": "<redacted>",
-      "username": ""
-    }
-  ],
-  "code": "200",
-  "maxResults": 1,
-  "message": "success",
-  "requestId": "<redacted>"
-}
+```text
+active 0 0
 ```
 
 ### APIKey.GetInfo
@@ -1599,7 +1447,7 @@ page, err := client.APIKey.List(ctx, sandbox.ListAPIKeysRequest{
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
-| `APIKey` | `APIKeyInfo` | 必返 | Team API Key信息 |
+| `APIKey` | `APIKeyInfo` | 必返 | Team API Key 信息 |
 | `APIKey.APIKeyID` | `*string` | 必返 | API Key ID |
 | `APIKey.APIKeyValue` | `*string` | 可缺 | 凭据明文，请妥善保管 |
 | `APIKey.APIKeyMask` | `*string` | 可缺 | 用于显示的掩码，无法用它鉴权 |
@@ -1610,7 +1458,7 @@ page, err := client.APIKey.List(ctx, sandbox.ListAPIKeysRequest{
 | `APIKey.ExpireTime` | `*string` | 可缺 | 到期时间 |
 | `APIKey.LastUsedTime` | `*string` | 可缺 | 最近使用时间 |
 | `APIKey.TeamID` | `*string` | 必返 | Team ID |
-| `APIKey.TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
+| `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
 | `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。可识别的值为 `economy`、`default`、`performance` |
@@ -1626,39 +1474,17 @@ page, err := client.APIKey.List(ctx, sandbox.ListAPIKeysRequest{
 **调用**
 
 ```go
-result, err := client.APIKey.GetInfo(ctx, sandbox.DescribeAPIKeyRequest{
-    TeamID: teamID,
-    APIKeyID: apiKeyID,
-})
+result, err := client.APIKey.GetInfo(ctx, sandbox.DescribeAPIKeyRequest{TeamID: teamID, APIKeyID: apiKeyID})
+if err != nil { return err }
+if result.APIKey.Status != nil {
+    fmt.Println(*result.APIKey.Status, result.APIKey.APIKeyValue != nil)
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.APIKeyGetResult`
-
-```json
-{
-  "apiKey": {
-    "apiKeyId": "<redacted>",
-    "apiKeyMask": "<redacted>",
-    "apiKeyValue": "<redacted>",
-    "createdTime": "<redacted>",
-    "ipBlacklist": [],
-    "ipWhitelist": [],
-    "lastUsedTime": "<redacted>",
-    "name": "<redacted>",
-    "resourceGroupId": "<redacted>",
-    "source": "<redacted>",
-    "status": "active",
-    "teamId": "<redacted>",
-    "teamName": "<redacted>",
-    "userId": "<redacted>",
-    "username": ""
-  },
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>"
-}
+```text
+active true
 ```
 
 ### APIKey.Update
@@ -1690,7 +1516,7 @@ result, err := client.APIKey.GetInfo(ctx, sandbox.DescribeAPIKeyRequest{
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
-| `APIKey` | `APIKeyInfo` | 必返 | Team API Key信息 |
+| `APIKey` | `APIKeyInfo` | 必返 | Team API Key 信息 |
 | `APIKey.APIKeyID` | `*string` | 必返 | API Key ID |
 | `APIKey.APIKeyValue` | `*string` | 可缺 | 凭据明文，请妥善保管 |
 | `APIKey.APIKeyMask` | `*string` | 可缺 | 用于显示的掩码，无法用它鉴权 |
@@ -1701,7 +1527,7 @@ result, err := client.APIKey.GetInfo(ctx, sandbox.DescribeAPIKeyRequest{
 | `APIKey.ExpireTime` | `*string` | 可缺 | 到期时间 |
 | `APIKey.LastUsedTime` | `*string` | 可缺 | 最近使用时间 |
 | `APIKey.TeamID` | `*string` | 必返 | Team ID |
-| `APIKey.TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
+| `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
 | `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。可识别的值为 `economy`、`default`、`performance` |
@@ -1717,11 +1543,22 @@ result, err := client.APIKey.GetInfo(ctx, sandbox.DescribeAPIKeyRequest{
 **调用**
 
 ```go
-result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{
-    TeamID: teamID,
-    APIKeyID: apiKeyID,
-    Name: sandbox.Ptr("reports-reader"),
-})
+result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{TeamID: teamID, APIKeyID: apiKeyID, Status: sandbox.Ptr("inactive")})
+if err != nil { return err }
+if result.APIKey.Status != nil {
+    fmt.Println(*result.APIKey.Status)
+}
+```
+
+**未填写 Key ID 时的输出**
+
+```go
+_, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{TeamID: teamID, Status: sandbox.Ptr("inactive")})
+fmt.Println(err)
+```
+
+```text
+UpdateApiKey: request does not match the contract at $.path.apiKeyId
 ```
 
 ### APIKey.Reset
@@ -1742,7 +1579,7 @@ result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
-| `APIKey` | `APIKeyInfo` | 必返 | Team API Key信息 |
+| `APIKey` | `APIKeyInfo` | 必返 | Team API Key 信息 |
 | `APIKey.APIKeyID` | `*string` | 必返 | API Key ID |
 | `APIKey.APIKeyValue` | `*string` | 可缺 | 凭据明文，请妥善保管 |
 | `APIKey.APIKeyMask` | `*string` | 可缺 | 用于显示的掩码，无法用它鉴权 |
@@ -1753,7 +1590,7 @@ result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{
 | `APIKey.ExpireTime` | `*string` | 可缺 | 到期时间 |
 | `APIKey.LastUsedTime` | `*string` | 可缺 | 最近使用时间 |
 | `APIKey.TeamID` | `*string` | 必返 | Team ID |
-| `APIKey.TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
+| `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
 | `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。可识别的值为 `economy`、`default`、`performance` |
@@ -1769,10 +1606,22 @@ result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{
 **调用**
 
 ```go
-result, err := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{
-    TeamID: teamID,
-    APIKeyID: apiKeyID,
-})
+result, err := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{TeamID: teamID, APIKeyID: apiKeyID})
+if err != nil { return err }
+if result.APIKey.APIKeyID != nil {
+    fmt.Println(*result.APIKey.APIKeyID, result.APIKey.APIKeyValue != nil)
+}
+```
+
+**未填写 Key ID 时的输出**
+
+```go
+_, err := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{TeamID: teamID})
+fmt.Println(err)
+```
+
+```text
+ResetApiKey: request does not match the contract at $.path.apiKeyId
 ```
 
 ### APIKey.Delete
@@ -1796,16 +1645,26 @@ result, err := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 
-## Quota
-
 **调用**
 
 ```go
-result, err := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{
-    TeamID: teamID,
-    APIKeyID: apiKeyID,
-})
+result, err := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{TeamID: teamID, APIKeyID: apiKeyID})
+if err != nil { return err }
+fmt.Println(result.ResponseMetadata.StatusCode)
 ```
+
+**未填写 Key ID 时的输出**
+
+```go
+_, err := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{TeamID: teamID})
+fmt.Println(err)
+```
+
+```text
+DeleteApiKey: request does not match the contract at $.path.apiKeyId
+```
+
+## Quota
 
 ### Quota.List
 
@@ -1841,23 +1700,15 @@ result, err := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{
 **调用**
 
 ```go
-page, err := client.Quota.List(ctx, sandbox.ListQuotaRequest{
-    MaxResults: sandbox.Ptr(int32(10)),
-})
+page, err := client.Quota.List(ctx, sandbox.ListQuotaRequest{MaxResults: sandbox.Ptr(int32(100))})
+if err != nil { return err }
+fmt.Println(len(page.Quotas))
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.QuotaPage`
-
-```json
-{
-  "code": "200",
-  "maxResults": 100,
-  "message": "success",
-  "quotas": [],
-  "requestId": "<redacted>"
-}
+```text
+0
 ```
 
 ### Quota.GetInfo
@@ -1900,34 +1751,17 @@ page, err := client.Quota.List(ctx, sandbox.ListQuotaRequest{
 **调用**
 
 ```go
-result, err := client.Quota.GetInfo(ctx, sandbox.GetTeamQuotaRequest{
-    TeamID: teamID,
-})
+result, err := client.Quota.GetInfo(ctx, sandbox.GetTeamQuotaRequest{TeamID: teamID})
+if err != nil { return err }
+if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
+    fmt.Println(*result.Quota.InstanceCount, *result.Usage.InstanceCount)
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.QuotaGetResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "quota": {
-    "instanceCount": 1,
-    "tagValue": "<redacted>"
-  },
-  "requestId": "<redacted>",
-  "usage": {
-    "cpu": 0,
-    "createSandboxConcurrency": 0,
-    "createSnapshotConcurrency": 0,
-    "instanceCount": 0,
-    "memorySize": 0,
-    "pauseConcurrency": 0,
-    "resumeConcurrency": 0
-  }
-}
+```text
+1 0
 ```
 
 ### Quota.Update
@@ -1980,28 +1814,17 @@ result, err := client.Quota.GetInfo(ctx, sandbox.GetTeamQuotaRequest{
 **调用**
 
 ```go
-result, err := client.Quota.Update(ctx, sandbox.UpdateTeamQuotaRequest{
-    TeamID: teamID,
-    CPU: sandbox.Ptr(float32(2)),
-    MemorySize: sandbox.Ptr(int32(4096)),
-    InstanceCount: sandbox.Ptr(int32(0)),
-})
+result, err := client.Quota.Update(ctx, sandbox.UpdateTeamQuotaRequest{TeamID: teamID, InstanceCount: sandbox.Ptr(int32(1))})
+if err != nil { return err }
+if result.Quota.InstanceCount != nil {
+    fmt.Println(*result.Quota.InstanceCount)
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.QuotaUpdateResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "quota": {
-    "instanceCount": 1,
-    "tagValue": "<redacted>"
-  },
-  "requestId": "<redacted>"
-}
+```text
+1
 ```
 
 ### Quota.Delete
@@ -2022,27 +1845,23 @@ result, err := client.Quota.Update(ctx, sandbox.UpdateTeamQuotaRequest{
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 
-## Volume
-
 **调用**
 
 ```go
-result, err := client.Quota.Delete(ctx, sandbox.DeleteTeamQuotaRequest{
-    TeamID: teamID,
-})
-```
-
-**实际输出**
-
-返回 `*sandbox.OperationSuccessResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>"
+result, err := client.Quota.Delete(ctx, sandbox.DeleteTeamQuotaRequest{TeamID: teamID})
+if err != nil { return err }
+if result.Message != nil {
+    fmt.Println(result.ResponseMetadata.StatusCode, *result.Message)
 }
 ```
+
+**输出**
+
+```text
+200 success
+```
+
+## Volume
 
 ### Volume.Create
 
@@ -2129,13 +1948,27 @@ result, err := client.Quota.Delete(ctx, sandbox.DeleteTeamQuotaRequest{
 
 **调用**
 
+本例把已有 OSS Bucket 下的目录挂载为只读卷。
+
 ```go
 result, err := client.Volume.Create(ctx, sandbox.CreateVolumeRequest{
-    TeamID: teamID,
-    Name: "work",
-    OSSVolumeConfig: &sandbox.OSSVolumeConfig{BucketName: bucketName, Endpoint: ossEndpoint},
-    Role: sandbox.Ptr(roleARN),
+    TeamID: teamID, Name: volumeName,
+    OSSVolumeConfig: &sandbox.OSSVolumeConfig{
+        BucketName: bucketName, Endpoint: ossEndpoint,
+        BucketPath: sandbox.Ptr("/" + marker + "/input/"), ReadOnly: sandbox.Ptr(true),
+    },
 })
+if err != nil { return err }
+v := result.Volume
+if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
+    fmt.Println(result.ResponseMetadata.StatusCode, *v.VolumeID, *v.StorageClass, *v.Status)
+}
+```
+
+**输出**
+
+```text
+201 <卷 ID> OSS AVAILABLE
 ```
 
 ### Volume.List
@@ -2206,24 +2039,19 @@ result, err := client.Volume.Create(ctx, sandbox.CreateVolumeRequest{
 **调用**
 
 ```go
-page, err := client.Volume.List(ctx, sandbox.ListVolumesRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(int32(10)),
-})
+page, err := client.Volume.List(ctx, sandbox.ListVolumesRequest{TeamID: teamID, Name: &volumeName})
+if err != nil { return err }
+for _, v := range page.Volumes {
+    if v.Name != nil && v.StorageClass != nil && v.Status != nil {
+        fmt.Println(*v.Name, *v.StorageClass, *v.Status)
+    }
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.VolumePage`
-
-```json
-{
-  "code": "200",
-  "maxResults": 1,
-  "message": "success",
-  "requestId": "<redacted>",
-  "volumes": []
-}
+```text
+<卷名称> OSS AVAILABLE
 ```
 
 ### Volume.GetInfo
@@ -2286,10 +2114,18 @@ page, err := client.Volume.List(ctx, sandbox.ListVolumesRequest{
 **调用**
 
 ```go
-result, err := client.Volume.GetInfo(ctx, sandbox.GetVolumeRequest{
-    TeamID: teamID,
-    VolumeID: volumeID,
-})
+result, err := client.Volume.GetInfo(ctx, sandbox.GetVolumeRequest{TeamID: teamID, VolumeID: volumeID})
+if err != nil { return err }
+v := result.Volume
+if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != nil {
+    fmt.Println(result.ResponseMetadata.StatusCode, *v.Status, *v.OSSVolumeConfig.ReadOnly)
+}
+```
+
+**输出**
+
+```text
+200 AVAILABLE true
 ```
 
 ### Volume.Update
@@ -2381,11 +2217,23 @@ result, err := client.Volume.GetInfo(ctx, sandbox.GetVolumeRequest{
 
 ```go
 result, err := client.Volume.Update(ctx, sandbox.UpdateVolumeRequest{
-    TeamID: teamID,
-    VolumeID: volumeID,
-    OSSVolumeConfig: &sandbox.OSSVolumeConfig{BucketName: bucketName, Endpoint: ossEndpoint},
-    Role: sandbox.Some(roleARN),
+    TeamID: teamID, VolumeID: volumeID,
+    OSSVolumeConfig: &sandbox.OSSVolumeConfig{
+        BucketName: bucketName, Endpoint: ossEndpoint,
+        BucketPath: sandbox.Ptr("/" + marker + "/output/"), ReadOnly: sandbox.Ptr(true),
+    },
 })
+if err != nil { return err }
+mount := result.Volume.OSSVolumeConfig
+if mount != nil && mount.BucketPath != nil && mount.ReadOnly != nil {
+    fmt.Println(result.ResponseMetadata.StatusCode, *mount.BucketPath, *mount.ReadOnly)
+}
+```
+
+**输出**
+
+```text
+200 /<目录名>/output/ true
 ```
 
 ### Volume.Delete
@@ -2407,16 +2255,23 @@ result, err := client.Volume.Update(ctx, sandbox.UpdateVolumeRequest{
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 
-## Snapshot
-
 **调用**
 
 ```go
-result, err := client.Volume.Delete(ctx, sandbox.DeleteVolumeRequest{
-    TeamID: teamID,
-    VolumeID: volumeID,
-})
+result, err := client.Volume.Delete(ctx, sandbox.DeleteVolumeRequest{TeamID: teamID, VolumeID: volumeID})
+if err != nil { return err }
+if result.Message != nil {
+    fmt.Println(result.ResponseMetadata.StatusCode, *result.Message)
+}
 ```
+
+**输出**
+
+```text
+200 success
+```
+
+## Snapshot
 
 ### Snapshot.Create
 
@@ -2447,7 +2302,7 @@ result, err := client.Volume.Delete(ctx, sandbox.DeleteVolumeRequest{
 | `Snapshot.Name` | `*string` | 可缺 | 名称 |
 | `Snapshot.Tag` | `*string` | 可缺 | 快照的版本标签 |
 | `Snapshot.TeamID` | `*string` | 可缺 | Team ID |
-| `Snapshot.TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
+| `Snapshot.TeamName` | `*string` | 可缺 | 快照所属的 Team 名称 |
 | `Snapshot.UserID` | `*string` | 可缺 | 团队所属用户 ID |
 | `Snapshot.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshot.Status` | `*string` | 可缺 | 状态 |
@@ -2463,41 +2318,17 @@ result, err := client.Volume.Delete(ctx, sandbox.DeleteVolumeRequest{
 **调用**
 
 ```go
-result, err := client.Snapshot.Create(ctx, sandbox.CreateSnapshotRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-    SnapshotRetention: sandbox.Ptr(int64(86400)),
-    Name: sandbox.Ptr("daily"),
-    ResourceTags: []sandbox.CreateSnapshotResourceTagsItem{sandbox.CreateSnapshotResourceTagsItem{TagKey: sandbox.Ptr("env"), TagValue: sandbox.Ptr("blue & green")}},
-})
+result, err := client.Snapshot.Create(ctx, sandbox.CreateSnapshotRequest{TeamID: teamID, SandboxID: sandboxID, Name: &snapshotName})
+if err != nil { return err }
+if result.Snapshot.Status != nil {
+    fmt.Println(result.Snapshot.SnapshotID, *result.Snapshot.Status)
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.SnapshotCreateResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>",
-  "snapshot": {
-    "cpuCount": 2,
-    "createdTime": "<redacted>",
-    "expiredTime": "<redacted>",
-    "memoryMB": 2048,
-    "name": "<redacted>",
-    "resourceGroupId": "<redacted>",
-    "resourceTags": [],
-    "snapshotId": "<redacted>",
-    "sourceSandboxId": "<redacted>",
-    "status": "Available",
-    "tag": "<redacted>",
-    "teamId": "<redacted>",
-    "teamName": "<redacted>",
-    "userId": "<redacted>"
-  }
-}
+```text
+<快照 ID> Available
 ```
 
 ### Snapshot.List
@@ -2527,7 +2358,7 @@ result, err := client.Snapshot.Create(ctx, sandbox.CreateSnapshotRequest{
 | `Snapshots[].Name` | `*string` | 可缺 | 名称 |
 | `Snapshots[].Tag` | `*string` | 可缺 | 快照的版本标签 |
 | `Snapshots[].TeamID` | `*string` | 可缺 | Team ID |
-| `Snapshots[].TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
+| `Snapshots[].TeamName` | `*string` | 可缺 | 快照所属的 Team 名称 |
 | `Snapshots[].UserID` | `*string` | 可缺 | 团队所属用户 ID |
 | `Snapshots[].ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshots[].Status` | `*string` | 可缺 | 状态 |
@@ -2545,39 +2376,19 @@ result, err := client.Snapshot.Create(ctx, sandbox.CreateSnapshotRequest{
 **调用**
 
 ```go
-page, err := client.Snapshot.List(ctx, sandbox.ListSnapshotsRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(int32(10)),
-})
+page, err := client.Snapshot.List(ctx, sandbox.ListSnapshotsRequest{TeamID: teamID, SandboxID: &sandboxID, Name: &snapshotName})
+if err != nil { return err }
+for _, item := range page.Snapshots {
+    if item.Status != nil {
+        fmt.Println(item.SnapshotID, *item.Status)
+    }
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.SnapshotPage`
-
-```json
-{
-  "maxResults": 20,
-  "nextToken": "",
-  "snapshots": [
-    {
-      "cpuCount": 2,
-      "createdTime": "<redacted>",
-      "expiredTime": "<redacted>",
-      "memoryMB": 2048,
-      "name": "<redacted>",
-      "resourceGroupId": "<redacted>",
-      "resourceTags": [],
-      "snapshotId": "<redacted>",
-      "sourceSandboxId": "<redacted>",
-      "status": "Available",
-      "tag": "<redacted>",
-      "teamId": "<redacted>",
-      "teamName": "<redacted>",
-      "userId": "<redacted>"
-    }
-  ]
-}
+```text
+<快照 ID> Available
 ```
 
 ### Snapshot.GetInfo
@@ -2603,7 +2414,7 @@ page, err := client.Snapshot.List(ctx, sandbox.ListSnapshotsRequest{
 | `Snapshot.Name` | `*string` | 可缺 | 名称 |
 | `Snapshot.Tag` | `*string` | 可缺 | 快照的版本标签 |
 | `Snapshot.TeamID` | `*string` | 可缺 | Team ID |
-| `Snapshot.TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
+| `Snapshot.TeamName` | `*string` | 可缺 | 快照所属的 Team 名称 |
 | `Snapshot.UserID` | `*string` | 可缺 | 团队所属用户 ID |
 | `Snapshot.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshot.Status` | `*string` | 可缺 | 状态 |
@@ -2619,38 +2430,17 @@ page, err := client.Snapshot.List(ctx, sandbox.ListSnapshotsRequest{
 **调用**
 
 ```go
-result, err := client.Snapshot.GetInfo(ctx, sandbox.GetSnapshotRequest{
-    TeamID: teamID,
-    SnapshotID: snapshotID,
-})
+result, err := client.Snapshot.GetInfo(ctx, sandbox.GetSnapshotRequest{TeamID: teamID, SnapshotID: snapshotID})
+if err != nil { return err }
+if result.Snapshot.CPUCount != nil && result.Snapshot.MemoryMB != nil {
+    fmt.Println(result.Snapshot.SnapshotID, *result.Snapshot.CPUCount, *result.Snapshot.MemoryMB)
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.SnapshotGetResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>",
-  "snapshot": {
-    "cpuCount": 2,
-    "createdTime": "<redacted>",
-    "expiredTime": "<redacted>",
-    "memoryMB": 2048,
-    "name": "<redacted>",
-    "resourceGroupId": "<redacted>",
-    "resourceTags": [],
-    "snapshotId": "<redacted>",
-    "sourceSandboxId": "<redacted>",
-    "status": "Available",
-    "tag": "<redacted>",
-    "teamId": "<redacted>",
-    "teamName": "<redacted>",
-    "userId": "<redacted>"
-  }
-}
+```text
+<快照 ID> 2 2048
 ```
 
 ### Snapshot.Delete
@@ -2675,39 +2465,148 @@ result, err := client.Snapshot.GetInfo(ctx, sandbox.GetSnapshotRequest{
 **调用**
 
 ```go
-result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
-    TeamID: teamID,
-    SnapshotID: snapshotID,
-})
+result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{TeamID: teamID, SnapshotID: snapshotID})
+if err != nil { return err }
+if result.Message != nil {
+    fmt.Println(result.ResponseMetadata.StatusCode, *result.Message)
+}
 ```
 
-**实际输出**
+**输出**
 
-返回 `*sandbox.OperationSuccessResult`
-
-```json
-{
-  "code": "200",
-  "message": "success",
-  "requestId": "<redacted>"
-}
+```text
+200 success
 ```
 
 ## Sandbox 数据方法
 
-下列示例中的 `sb` 由 `client.Sandbox.Create` 或 `Connect` 返回，`ctx` 是 `context.Context`。使用标准地域端点时，SDK 从实例连接信息取得 envd 地址、版本和凭据。`GetHost`、`DownloadURL`、`UploadURL` 返回 `(string, error)`。实例操作的输出来自杭州的 Linux 实例（envd 0.6.1），PID、时间及文件事件顺序可能不同，临时目录名和实例 ID 中的随机部分已隐去。
+下列示例中的 `sb` 由 `client.Sandbox.Create` 或 `Connect` 返回，`ctx` 是 `context.Context`。使用标准地域端点时，SDK 从实例连接信息取得 envd 地址、版本和凭据。示例中 `dir` 是实例内的临时目录，`file := dir + "/payload"`。`GetHost`、`DownloadURL`、`UploadURL` 返回 `(string, error)`。这里的 Linux 实例使用 envd 0.6.1，PID 和事件顺序随实例变化。
 
 ### 命令
 
-| 方法 | 入参 | 返回值 |
-| --- | --- | --- |
-| `sb.Commands.Run` | `ctx context.Context, cmd string, opts *CommandOptions` | `(CommandResult, error)`，等待命令结束。 |
-| `sb.Commands.Start` | `ctx context.Context, cmd string, opts *CommandOptions` | `(*CommandHandle, error)`，取得后台进程的 PID 后返回。 |
-| `sb.Commands.List` | `ctx` | `([]ProcessInfo, error)`。每项有 `PID uint32`、`Cmd string`、`Args []string`、`Envs map[string]string`、`Cwd *string`、`Tag *string`。 |
-| `sb.Commands.Connect` | `ctx context.Context, pid uint32, opts *ConnectOptions` | `(*CommandHandle, error)`，连接已有进程的输出。 |
-| `sb.Commands.SendStdin` | `ctx context.Context, pid uint32, data`（`string` 或 `[]byte`） | `error`，向启用了标准输入的进程写入数据。 |
-| `sb.Commands.CloseStdin` | `ctx context.Context, pid uint32` | `error`，发送 EOF。要求 envd 0.5.2 或更高。 |
-| `sb.Commands.Kill` | `ctx context.Context, pid uint32` | `(bool, error)`，发送 SIGKILL。进程不存在时返回 `false, nil`。 |
+#### Commands.Run
+
+入参 `ctx context.Context, cmd string, opts *CommandOptions`。返回 `(CommandResult, error)`，等待命令结束。
+
+```go
+result, err := sb.Commands.Run(ctx, "printf go-stdout; printf go-stderr >&2; exit 7", nil)
+var exitErr *sandbox.CommandExitError
+if err != nil && !errors.As(err, &exitErr) { return err }
+fmt.Println(result.ExitCode, result.Stdout, result.Stderr)
+if result.Error != nil { fmt.Println(*result.Error) }
+```
+
+输出
+
+```text
+7 go-stdout go-stderr
+exit status 7
+```
+
+#### Commands.Start
+
+入参 `ctx context.Context, cmd string, opts *CommandOptions`。返回 `(*CommandHandle, error)`，取得后台进程的 PID 后返回。
+
+```go
+h, err := sb.Commands.Start(ctx, "cat", &sandbox.CommandOptions{Stdin: sandbox.Ptr(true)})
+if err != nil { return err }
+fmt.Println(h.PID)
+```
+
+输出
+
+```text
+559
+```
+
+#### Commands.List
+
+入参 `ctx context.Context`。返回 `([]ProcessInfo, error)`。每项有 `PID uint32`、`Cmd string`、`Args []string`、`Envs map[string]string`、`Cwd *string`、`Tag *string`。
+
+这里的 `h` 是上一步启动的 `cat` 进程。
+
+```go
+items, err := sb.Commands.List(ctx)
+if err != nil { return err }
+for _, item := range items {
+    if item.PID == h.PID { fmt.Println(item.PID, item.Cmd, item.Args) }
+}
+```
+
+输出
+
+```text
+559 /bin/bash [-l -c cat]
+```
+
+#### Commands.Connect
+
+入参 `ctx context.Context, pid uint32, opts *ConnectOptions`。返回 `(*CommandHandle, error)`，连接已有进程的输出。
+
+```go
+connected, err := sb.Commands.Connect(ctx, h.PID, nil)
+if err != nil { return err }
+defer connected.Disconnect()
+fmt.Println(connected.PID)
+```
+
+输出
+
+```text
+559
+```
+
+#### Commands.SendStdin
+
+入参 `ctx context.Context, pid uint32, data any`（`string` 或 `[]byte`）。返回 `error`，向启用了标准输入的进程写入数据。
+
+```go
+err := sb.Commands.SendStdin(ctx, h.PID, []byte("go-stdin"))
+fmt.Println(err)
+if err != nil { return err }
+```
+
+输出
+
+```text
+<nil>
+```
+
+#### Commands.CloseStdin
+
+入参 `ctx context.Context, pid uint32`。返回 `error`，发送 EOF。要求 envd 0.5.2 或更高。
+
+调用后 `h.Wait(ctx)` 得到 `Stdout == "go-stdin"`、`ExitCode == 0`。
+
+```go
+err := sb.Commands.CloseStdin(ctx, h.PID)
+fmt.Println(err)
+if err != nil { return err }
+```
+
+输出
+
+```text
+<nil>
+```
+
+#### Commands.Kill
+
+入参 `ctx context.Context, pid uint32`。返回 `(bool, error)`，发送 SIGKILL。进程不存在时返回 `false, nil`。
+
+这里的 `process` 是另一个正在运行的 `sleep 60` 命令。
+
+```go
+killed, err := sb.Commands.Kill(ctx, process.PID)
+if err != nil { return err }
+fmt.Println(killed)
+```
+
+输出
+
+```text
+true
+```
 
 `CommandOptions` 可为 `nil`。
 
@@ -2724,13 +2623,91 @@ result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
 
 ### 交互终端
 
-| 方法 | 入参 | 返回值 |
-| --- | --- | --- |
-| `sb.PTY.Create` | `ctx context.Context, size PTYSize, opts *PTYOptions` | `(*CommandHandle, error)`，启动交互 shell。`size.Rows`、`size.Cols` 是正的 `uint32`，单位为字符格。 |
-| `sb.PTY.Connect` | `ctx context.Context, pid uint32, opts *ConnectOptions` | `(*CommandHandle, error)`。`opts.Output.PTY` 接收终端原始字节。 |
-| `sb.PTY.Resize` | `ctx context.Context, pid uint32, size PTYSize` | `error`。 |
-| `sb.PTY.SendStdin` | `ctx context.Context, pid uint32, data []byte` | `error`。可以发送回车和终端控制字符。 |
-| `sb.PTY.Kill` | `ctx context.Context, pid uint32` | `(bool, error)`。进程不存在时返回 `false, nil`。 |
+#### PTY.Create
+
+入参 `ctx context.Context, size PTYSize, opts *PTYOptions`。返回 `(*CommandHandle, error)`，启动交互 shell。`size.Rows`、`size.Cols` 是正的 `uint32`，单位为字符格。
+
+```go
+var terminalOutput bytes.Buffer
+term, err := sb.PTY.Create(ctx, sandbox.PTYSize{Rows: 24, Cols: 80}, &sandbox.PTYOptions{Output: &terminalOutput})
+if err != nil { return err }
+fmt.Println(term.PID)
+```
+
+输出
+
+```text
+567
+```
+
+#### PTY.Connect
+
+入参 `ctx context.Context, pid uint32, opts *ConnectOptions`。返回 `(*CommandHandle, error)`。`opts.Output.PTY` 接收终端原始字节。
+
+```go
+connected, err := sb.PTY.Connect(ctx, term.PID, nil)
+if err != nil { return err }
+defer connected.Disconnect()
+fmt.Println(connected.PID)
+```
+
+输出
+
+```text
+567
+```
+
+#### PTY.Resize
+
+入参 `ctx context.Context, pid uint32, size PTYSize`。返回 `error`。
+
+```go
+err := sb.PTY.Resize(ctx, term.PID, sandbox.PTYSize{Rows: 28, Cols: 90})
+fmt.Println(err)
+if err != nil { return err }
+```
+
+输出
+
+```text
+<nil>
+```
+
+#### PTY.SendStdin
+
+入参 `ctx context.Context, pid uint32, data []byte`。返回 `error`。可以发送回车和终端控制字符。
+
+终端退出后，`sb.Files.Read(ctx, dir+"/pty", nil)` 读到 `"terminal-result"`。
+
+```go
+err := sb.PTY.SendStdin(ctx, term.PID, []byte("printf '%s' terminal-result > " + dir + "/pty; exit\r"))
+fmt.Println(err)
+if err != nil { return err }
+```
+
+输出
+
+```text
+<nil>
+```
+
+#### PTY.Kill
+
+入参 `ctx context.Context, pid uint32`。返回 `(bool, error)`。进程不存在时返回 `false, nil`。
+
+这里的 `otherTerm` 是另一个正在运行的终端。
+
+```go
+killed, err := sb.PTY.Kill(ctx, otherTerm.PID)
+if err != nil { return err }
+fmt.Println(killed)
+```
+
+输出
+
+```text
+true
+```
 
 `PTYOptions` 可设置 `User`、`Cwd`、`Envs`、`Timeout`、`RequestTimeout`，类型与 `CommandOptions` 相同。`Output io.Writer` 接收 `Wait` 读取的终端原始字节。终端句柄不支持 `SendStdin`、`CloseStdin`，调用返回错误；向终端写入使用 `sb.PTY.SendStdin`。
 
@@ -2738,21 +2715,232 @@ result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
 
 `path` 是实例里的路径。`Write` 和 `WriteEntry.Data` 接受文本 `string`、二进制 `[]byte`、已打开的 `io.Reader`。字符串按内容写入。上传本地文件时，通过 `os.Open` 打开文件，在上传完成后关闭它。Base64 数据先用 `sandbox.DecodeBase64` 解码，再将返回的 `[]byte` 传给 `Write`。
 
-| 方法 | 入参 | 返回值 |
-| --- | --- | --- |
-| `sb.Files.Read` | `ctx context.Context, path string, opts *ReadOptions` | `(string, error)`。读取文本，按服务声明的字符集解码，默认 UTF-8。 |
-| `sb.Files.ReadBytes` | 同 `Read` | `([]byte, error)`，完整的原始文件内容。 |
-| `sb.Files.ReadStream` | 同 `Read` | `(io.ReadCloser, error)`。调用方关闭流。 |
-| `sb.Files.Write` | `ctx context.Context, path string, data, opts *WriteOptions` | `(WriteInfo, error)`，创建或覆盖文件。 |
-| `sb.Files.WriteFiles` | `ctx context.Context, files []WriteEntry, opts *WriteOptions` | `([]WriteInfo, error)`。每项填写 `Path` 和 `Data`。逐文件上传时会返回失败前已收到的回执，请核对各目标路径。 |
-| `sb.Files.List` | `ctx context.Context, path string, opts *ListOptions` | `([]EntryInfo, error)`。省略 `Depth` 查询一层。`Depth: sandbox.Some(uint32(n))` 查询正数 `n` 层，`Depth: sandbox.Null[uint32]()` 查询全部层级。 |
-| `sb.Files.GetInfo` | `ctx context.Context, path string, opts *FileOptions` | `(EntryInfo, error)`。 |
-| `sb.Files.Exists` | `ctx context.Context, path string, opts *FileOptions` | `(bool, error)`。找不到路径时返回 `false, nil`。 |
-| `sb.Files.MakeDir` | `ctx context.Context, path string, opts *FileOptions` | `(bool, error)`。成功为 `true`。服务报告目录已存在时为 `false`；envd 0.5.2 对已存在目录可能仍返回 `true`。 |
-| `sb.Files.Rename` | `ctx context.Context, oldPath, newPath string, opts *FileOptions` | `(EntryInfo, error)`，包含新路径。 |
-| `sb.Files.Remove` | `ctx context.Context, path string, opts *FileOptions` | `error`，删除文件或目录。 |
-| `sb.Files.WatchDirStream` | `ctx context.Context, path string, opts *WatchStreamOptions` | `(*WatchStream, error)`，收到服务的监听确认后返回。通过 `Next()` 接收推送事件，用 `Close()` 释放流。 |
-| `sb.Files.WatchDir` | `ctx context.Context, path string, opts *WatchOptions` | `(*WatchHandle, error)`，开始监听目录。 |
+#### Files.Read
+
+入参 `ctx context.Context, path string, opts *ReadOptions`。返回 `(string, error)`。读取文本，按服务声明的字符集解码，默认 UTF-8。
+
+```go
+value, err := sb.Files.Read(ctx, dir+"/a", nil)
+if err != nil { return err }
+fmt.Println(value)
+```
+
+输出
+
+```text
+a
+```
+
+#### Files.ReadBytes
+
+入参 `ctx context.Context, path string, opts *ReadOptions`。返回 `([]byte, error)`，完整的原始文件内容。
+
+```go
+value, err := sb.Files.ReadBytes(ctx, file, nil)
+if err != nil { return err }
+fmt.Printf("% x\n", value)
+```
+
+输出
+
+```text
+47 6f 00 ff 0d 0a
+```
+
+#### Files.ReadStream
+
+入参 `ctx context.Context, path string, opts *ReadOptions`。返回 `(io.ReadCloser, error)`。调用方关闭流。
+
+```go
+r, err := sb.Files.ReadStream(ctx, file, &sandbox.ReadOptions{Gzip: true})
+if err != nil { return err }
+defer r.Close()
+data, err := io.ReadAll(r)
+if err != nil { return err }
+fmt.Printf("% x\n", data)
+```
+
+输出
+
+```text
+47 6f 00 ff 0d 0a
+```
+
+#### Files.Write
+
+入参 `ctx context.Context, path string, data any, opts *WriteOptions`。返回 `(WriteInfo, error)`，创建或覆盖文件。
+
+```go
+entry, err := sb.Files.Write(ctx, file, bytes.NewReader([]byte{'G', 'o', 0, 255, '\r', '\n'}), nil)
+if err != nil { return err }
+if entry.Type != nil { fmt.Println(entry.Name, entry.Path, *entry.Type) }
+```
+
+输出
+
+```text
+payload /tmp/<目录名>/payload file
+```
+
+#### Files.WriteFiles
+
+入参 `ctx context.Context, files []WriteEntry, opts *WriteOptions`。返回 `([]WriteInfo, error)`。每项填写 `Path` 和 `Data`。逐文件上传时会返回失败前已收到的回执，请核对各目标路径。
+
+```go
+entries, err := sb.Files.WriteFiles(ctx, []sandbox.WriteEntry{{Path: dir+"/a", Data: strings.NewReader("a")}, {Path: dir+"/b", Data: strings.NewReader("b")}}, nil)
+if err != nil { return err }
+for _, entry := range entries {
+    if entry.Type != nil { fmt.Println(entry.Name, entry.Path, *entry.Type) }
+}
+```
+
+输出
+
+```text
+a /tmp/<目录名>/a file
+b /tmp/<目录名>/b file
+```
+
+#### Files.List
+
+入参 `ctx context.Context, path string, opts *ListOptions`。返回 `([]EntryInfo, error)`。省略 `Depth` 查询一层。`Depth: sandbox.Some(uint32(n))` 查询正数 `n` 层，`Depth: sandbox.Null[uint32]()` 查询全部层级。
+
+```go
+entries, err := sb.Files.List(ctx, dir, nil)
+if err != nil { return err }
+for _, entry := range entries { fmt.Println(entry.Name, entry.Size) }
+```
+
+输出
+
+```text
+a 1
+b 1
+payload 6
+```
+
+#### Files.GetInfo
+
+入参 `ctx context.Context, path string, opts *FileOptions`。返回 `(EntryInfo, error)`。
+
+```go
+entry, err := sb.Files.GetInfo(ctx, file, nil)
+if err != nil { return err }
+fmt.Printf("%s %d %04o %s\n", entry.Name, entry.Size, entry.Mode, entry.Permissions)
+```
+
+输出
+
+```text
+payload 6 0644 -rw-r--r--
+```
+
+#### Files.Exists
+
+入参 `ctx context.Context, path string, opts *FileOptions`。返回 `(bool, error)`。找不到路径时返回 `false, nil`。
+
+```go
+value, err := sb.Files.Exists(ctx, file, nil)
+if err != nil { return err }
+fmt.Println(value)
+```
+
+输出
+
+```text
+true
+```
+
+#### Files.MakeDir
+
+入参 `ctx context.Context, path string, opts *FileOptions`。返回 `(bool, error)`。成功为 `true`。服务报告目录已存在时为 `false`；envd 0.5.2 对已存在目录可能仍返回 `true`。
+
+```go
+value, err := sb.Files.MakeDir(ctx, dir, nil)
+if err != nil { return err }
+fmt.Println(value)
+```
+
+输出
+
+```text
+true
+```
+
+#### Files.Rename
+
+入参 `ctx context.Context, oldPath, newPath string, opts *FileOptions`。返回 `(EntryInfo, error)`，包含新路径。
+
+```go
+entry, err := sb.Files.Rename(ctx, file, dir+"/moved", nil)
+if err != nil { return err }
+fmt.Println(entry.Name, entry.Path, entry.Size)
+```
+
+输出
+
+```text
+moved /tmp/<目录名>/moved 6
+```
+
+#### Files.Remove
+
+入参 `ctx context.Context, path string, opts *FileOptions`。返回 `error`，删除文件或目录。
+
+随后 `sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。
+
+```go
+err := sb.Files.Remove(ctx, dir+"/moved", nil)
+fmt.Println(err)
+if err != nil { return err }
+```
+
+输出
+
+```text
+<nil>
+```
+
+#### Files.WatchDirStream
+
+入参 `ctx context.Context, path string, opts *WatchStreamOptions`。返回 `(*WatchStream, error)`，收到服务的监听确认后返回。通过 `Next()` 接收推送事件，用 `Close()` 释放流。
+
+另一个协程在监听就绪后在该目录创建了文件 `push`。
+
+```go
+life, open := 40*time.Second, 10*time.Second
+watch, err := sb.Files.WatchDirStream(ctx, dir, &sandbox.WatchStreamOptions{Timeout: &life, RequestTimeout: &open})
+if err != nil { return err }
+defer watch.Close()
+event, err := watch.Next()
+if err != nil { return err }
+fmt.Println(event.Name, event.Type, event.Entry == nil)
+```
+
+输出
+
+```text
+push create true
+```
+
+#### Files.WatchDir
+
+入参 `ctx context.Context, path string, opts *WatchOptions`。返回 `(*WatchHandle, error)`，开始监听目录。
+
+写入文件后，通过 `w.GetNewEvents(ctx)` 读取新事件。
+
+```go
+w, err := sb.Files.WatchDir(ctx, dir, nil)
+if err != nil { return err }
+defer w.Stop(ctx)
+fmt.Printf("%T\n", w)
+```
+
+输出
+
+```text
+*sandbox.WatchHandle
+```
 
 所有文件操作的 `opts` 均可传 `nil`。`User string` 可指定实例内用户。`ReadOptions.Gzip` 表示接受 gzip 下载，服务仍可能返回未压缩内容。`ReadStream` 的 `StreamIdleTimeout *time.Duration` 限制等待响应头以及每次读取的时间，默认 60 秒，传指向 `0` 的指针可关闭；`ctx` 的期限限制整个下载。`WriteOptions` 的其他字段如下。
 
@@ -2776,67 +2964,110 @@ result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
 
 ### 健康检查、端口和文件链接
 
-| 方法 | 入参 | 返回值 |
-| --- | --- | --- |
-| `sb.IsRunning` | `ctx` | `(bool, error)`。实例内 envd 健康检查成功为 `true`，网关返回 502 为 `false`；认证失败或请求超时返回错误。 |
-| `sb.GetHost` | `port int` | `(string, error)`，业务端口的主机名。需要已确认的实例端口域名。 |
-| `sb.DownloadURL` | `path string, opts *FileURLOptions` | `(string, error)`，文件下载 URL。 |
-| `sb.UploadURL` | `path string, opts *FileURLOptions` | `(string, error)`，文件上传 URL。 |
+#### IsRunning
+
+入参 `ctx context.Context`。返回 `(bool, error)`。实例内 envd 健康检查成功为 `true`，网关返回 502 为 `false`；认证失败或请求超时返回错误。
+
+```go
+value, err := sb.IsRunning(ctx)
+if err != nil { return err }
+fmt.Println(value)
+```
+
+输出
+
+```text
+true
+```
+
+#### GetHost
+
+入参 `port int`。返回 `(string, error)`，业务端口的主机名。需要已确认的实例端口域名。
+
+```go
+host, err := sb.GetHost(8080)
+if err != nil { return err }
+fmt.Println(host)
+```
+
+输出
+
+```text
+8080-<实例 ID>.cn-hangzhou.e2b.fc.aliyuncs.com
+```
+
+#### DownloadURL
+
+入参 `path string, opts *FileURLOptions`。返回 `(string, error)`，文件下载 URL。
+
+本次 GET 携带实例令牌后，下载内容为 `47 6f 00 ff 0d 0a`。
+
+```go
+link, err := sb.DownloadURL(file, nil)
+if err != nil { return err }
+parsed, err := url.Parse(link)
+if err != nil { return err }
+fmt.Println(parsed.Path, parsed.Query().Get("signature") != "")
+```
+
+输出
+
+```text
+/files true
+```
+
+#### UploadURL
+
+入参 `path string, opts *FileURLOptions`。返回 `(string, error)`，文件上传 URL。
+
+本次 multipart POST 后，从 `dir+"/signed"` 读回 `47 6f 00 ff 0d 0a`。
+
+```go
+link, err := sb.UploadURL(dir+"/signed", nil)
+if err != nil { return err }
+parsed, err := url.Parse(link)
+if err != nil { return err }
+fmt.Println(parsed.Path, parsed.Query().Get("signature") != "")
+```
+
+输出
+
+```text
+/files true
+```
 
 访问受保护实例时，外部程序使用签名 URL 还要在请求头 `X-Access-Token` 中传实例令牌；使用 `sb.Files` 时 SDK 自动填写。`FileURLOptions.SignatureExpirationSeconds` 是签名有效秒数，`User` 指定实例内用户。连接信息不足时返回 `sandbox.ErrDataUnavailable`。
 
-### 调用和返回示例
-
-下面的值来自一次杭州实例调用。`dir` 是该次使用的临时目录，`file := dir + "/payload"`。示例用 `<test-dir>` 和 `<instance>` 代替临时目录名和实例 ID。表中写 `nil` 的方法只返回 `error`。
-
-| 调用 | 实际返回或读取的字段 |
-| --- | --- |
-| `sb.IsRunning(ctx)` | `true, nil` |
-| `sb.GetHost(8080)` | `"8080-<instance>.cn-hangzhou.e2b.fc.aliyuncs.com", nil` |
-| `sb.Commands.Run(ctx, "printf go-stdout; printf go-stderr >&2; exit 7", nil)` | `Stdout="go-stdout"`，`Stderr="go-stderr"`，`ExitCode=7`，`*Error="exit status 7"`。错误类型为 `*sandbox.CommandExitError`。 |
-| `h, err := sb.Commands.Start(ctx, "cat", &sandbox.CommandOptions{Stdin: sandbox.Ptr(true)})` | `h.PID == 559`，`err == nil`。下面四次命令调用使用这个 PID。 |
-| `sb.Commands.List(ctx)` | 在 `[]sandbox.ProcessInfo` 中读到 `PID=559`、`Cmd="/bin/bash"`、`Args=[]string{"-l", "-c", "cat"}`。 |
-| `sb.Commands.Connect(ctx, 559, nil)` | 返回的 `*sandbox.CommandHandle` 的 `PID` 为 `559`。 |
-| `sb.Commands.SendStdin(ctx, 559, []byte("go-stdin"))` | `nil` |
-| `sb.Commands.CloseStdin(ctx, 559)` | `nil`。随后 `h.Wait(ctx)` 返回 `Stdout="go-stdin"`、`Stderr=""`、`ExitCode=0`、`Error=nil`。 |
-| `sb.Commands.Kill(ctx, process.PID)` | 对另一个运行中的 `sleep 60` 进程返回 `true, nil`。 |
-| `term, err := sb.PTY.Create(ctx, sandbox.PTYSize{Rows: 24, Cols: 80}, opts)` | `term.PID == 567`，`err == nil`。`opts.Output` 接收终端字节。 |
-| `sb.PTY.Resize(ctx, 567, sandbox.PTYSize{Rows: 28, Cols: 90})` | `nil` |
-| `sb.PTY.Connect(ctx, 567, nil)` | 返回的终端句柄 `PID` 为 `567`。 |
-| `sb.PTY.SendStdin(ctx, 567, []byte("printf '%s' terminal-result > " + dir + "/pty; exit\r"))` | `nil`。等待退出后，`sb.Files.Read(ctx, dir+"/pty", nil)` 读到 `"terminal-result"`。 |
-| `sb.PTY.Kill(ctx, otherTerm.PID)` | 对另一个仍在运行的终端返回 `true, nil`。 |
-
-| 文件调用 | 实际返回或读取的字段 |
-| --- | --- |
-| `sb.Files.MakeDir(ctx, dir, nil)` | `true, nil` |
-| `watch, err := sb.Files.WatchDirStream(ctx, dir, opts)` | 返回 `*sandbox.WatchStream`。创建文件 `push` 后 `watch.Next()` 返回 `Name="push"`、`Type="create"`、`Entry=nil`；`watch.Close()` 返回 `nil`。 |
-| `w, err := sb.Files.WatchDir(ctx, dir, nil)` | 返回 `*sandbox.WatchHandle`。写文件后调用 `w.GetNewEvents(ctx)`，其中一项为 `Name="payload"`、`Type="write"`、`Entry=nil`。`w.Stop(ctx)` 返回 `nil`。 |
-| `sb.Files.Write(ctx, file, bytes.NewReader([]byte{'G', 'o', 0, 255, '\r', '\n'}), nil)` | `Name="payload"`、`Path="/tmp/<test-dir>/payload"`、`*Type="file"`。 |
-| `sb.Files.WriteFiles(ctx, []sandbox.WriteEntry{{Path: dir+"/a", Data: strings.NewReader("a")}, {Path: dir+"/b", Data: strings.NewReader("b")}}, nil)` | 返回两个 `WriteInfo`。`Name` 依次为 `"a"`、`"b"`，`Path` 为 `dir+"/a"`、`dir+"/b"`，`*Type` 均为 `"file"`。 |
-| `sb.Files.Read(ctx, dir+"/a", nil)` | `"a", nil` |
-| `sb.Files.ReadBytes(ctx, file, nil)` | `[]byte{0x47, 0x6f, 0x00, 0xff, 0x0d, 0x0a}, nil` |
-| `r, err := sb.Files.ReadStream(ctx, file, &sandbox.ReadOptions{Gzip: true})` | `io.ReadAll(r)` 读出 `[]byte{0x47, 0x6f, 0x00, 0xff, 0x0d, 0x0a}`。 |
-| `sb.Files.GetInfo(ctx, file, nil)` | `Name="payload"`、`Size=6`、`Mode=420`（八进制 `0644`）、`Permissions="-rw-r--r--"`、`Owner="user"`、`Group="user"`、`ModifiedTime=2026-12-08T09:08:36.841652327Z`、`SymlinkTarget=nil`。 |
-| `sb.Files.Exists(ctx, file, nil)` | `true, nil` |
-| `sb.Files.List(ctx, dir, nil)` | 本次三个 `EntryInfo` 的名称和字节数依次为 `("a", 1)`、`("b", 1)`、`("payload", 6)`。 |
-| `sb.DownloadURL(file, nil)` | 返回签名 URL。该次 GET 携带实例令牌后下载的内容为 `47 6f 00 ff 0d 0a`（十六进制）。 |
-| `sb.UploadURL(dir+"/signed", nil)` | 返回签名 URL。该次 multipart POST 后，从 `dir+"/signed"` 读回 `47 6f 00 ff 0d 0a`（十六进制）。 |
-| `sb.Files.Rename(ctx, file, dir+"/moved", nil)` | `Name="moved"`、`Path="/tmp/<test-dir>/moved"`、`Size=6`。 |
-| `sb.Files.Remove(ctx, dir+"/moved", nil)` | `nil`。随后 `sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。 |
-
 ## 数据对象、分页与本地辅助方法
+
+### 已有实例的连接信息
+
+在标准地域端点上，`Create` 和 `Connect` 已经准备好实例句柄。通过自定义网关访问同一实例时，可以使用以下本地方法。示例中的 `receipt` 是已有的 `*sandbox.SandboxConnectionResult`，例如 `sb.Result`。`conn` 是服务提供方给出的 `sandbox.DataConnection{URL: envdURL, DirectURL: fileOrigin, Version: envdVersion}`。本例已有访问令牌、业务流量令牌及杭州实例域名。
+
+| 调用（先检查返回的 `err`） | 结果 |
+| --- | --- |
+| `handle, err := client.Sandbox.FromConnection(receipt, conn)` | 返回 `*sandbox.Sandbox`。`handle.SandboxID == receipt.Sandbox.SandboxID` 为 `true` |
+| `bound, err := handle.BindData(conn)` | 返回指向同一实例、使用指定数据地址的新句柄。`bound.SandboxID == handle.SandboxID` 为 `true` |
+| `domain := bound.SandboxDomain()` | 读取控制回执中的域名，本例为 `cn-hangzhou.e2b.fc.aliyuncs.com` |
+| `addr, err := bound.EnvdAPIURL()` | 返回用于文件和进程服务的地址。本例 `addr == conn.URL` 为 `true` |
+| `direct, err := bound.EnvdDirectURL()` | 返回生成文件链接使用的地址。本例 `direct == conn.DirectURL` 为 `true` |
+| `token := bound.TrafficAccessToken()` | 本例 `token != ""` 为 `true`。请求受保护的业务端口时，将其作为 `e2b-traffic-access-token` 请求头的值 |
+
+`URL` 与 `Version` 必填。`DirectURL` 可选。手动绑定使用可信的实例地址和匹配的 envd 版本。[手动指定实例地址](data.md#手动指定实例地址)
 
 ### CommandHandle
 
 `Commands.Start`、`Commands.Connect`、`PTY.Create`、`PTY.Connect` 返回 `*sandbox.CommandHandle`。
 
-| 方法或字段 | 返回值和用途 |
-| --- | --- |
-| `h.PID` | `uint32`，实例内的进程 ID。 |
-| `h.Wait(ctx)` | `(CommandResult, error)`，读取输出直到进程退出。 |
-| `h.Disconnect()` | `error`，释放本地输出连接。远端进程可以继续运行。 |
-| `h.Kill(ctx)` | `(bool, error)`，终止这个 PID。 |
-| `h.SendStdin(ctx, data)`、`h.CloseStdin(ctx)` | `error`，写入 `string` 或 `[]byte`，或关闭命令标准输入。终端句柄调用这两项返回错误，向终端写入使用 `sb.PTY.SendStdin`。 |
+| 调用 | 返回类型与用途 | 示例结果 |
+| --- | --- | --- |
+| `result, err := h.Wait(ctx)` | `(CommandResult, error)`，读取输出直到进程退出 | 对上例的 `cat` 写入 `"go-stdin"` 并关闭标准输入后，`result.Stdout == "go-stdin"`、`result.ExitCode == 0` |
+| `err := h.SendStdin(ctx, []byte("handle-input"))` | `error`，向启用了标准输入的命令发送文本或字节 | `nil` |
+| `err := h.CloseStdin(ctx)` | `error`，向命令发送 EOF | `nil`。随后 `h.Wait(ctx)` 得到 `Stdout == "handle-input"`、`ExitCode == 0` |
+| `err := h.Disconnect()` | `error`，释放本地输出连接 | `nil`。随后还能通过 `sb.Commands.List(ctx)` 查到该 `sleep 60` 进程的 `h.PID` |
+| `killed, err := h.Kill(ctx)` | `(bool, error)`，终止该 PID 的进程 | 对上一步断开输出的进程返回 `true, nil` |
+
+`h.PID` 是 `uint32`。向 PTY 发送字节请使用 `sb.PTY.SendStdin(ctx, h.PID, data)`。
 
 `ConnectOptions` 的 `Timeout` 和 `RequestTimeout` 与 `CommandOptions` 含义相同。`Output` 的类型为 `sandbox.ProcessOutput`，`Output.Stdout`、`Output.Stderr` 和 `Output.PTY` 都接受 `io.Writer`。创建或连接时传入的 `ctx` 需要在整个输出连接期间保持有效，取消该 `ctx` 会停止接收输出，需要结束进程时调用 `Kill`。通过 `Config.HTTPClient` 自行设置 `Transport` 时，该传输也用于命令流。默认配置为长连接使用 HTTP/1.1，使输出打开时可同时发送输入或查询 PID。
 
@@ -2846,8 +3077,8 @@ result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
 
 | 方法 | 返回值 |
 | --- | --- |
-| `watch.GetNewEvents(ctx)` | `([]FilesystemEvent, error)`。每项有 `Name string`、`Type string` 和 `Entry *EntryInfo`。事件类型为 `create`、`write`、`remove`、`rename`、`chmod`。 |
-| `watch.Stop(ctx)` | `error`，释放实例内的监听器。 |
+| `events, err := watch.GetNewEvents(ctx)` | `([]FilesystemEvent, error)`。上例写文件后，读到一项 `Name="payload"`、`Type="write"`、`Entry=nil`。每项有 `Name string`、`Type string` 和 `Entry *EntryInfo`。事件类型为 `create`、`write`、`remove`、`rename`、`chmod`。 |
+| `err := watch.Stop(ctx)` | `error`。上例释放监听器后返回 `nil`。 |
 
 ### WatchStream
 
@@ -2855,12 +3086,12 @@ result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
 
 | 方法 | 返回值 |
 | --- | --- |
-| `watch.Next()` | `(FilesystemEvent, error)`，阻塞等待下一个事件；流结束返回 `io.EOF`。 |
-| `watch.Close()` | `error`，释放流。 |
+| `event, err := watch.Next()` | `(FilesystemEvent, error)`，阻塞等待下一个事件。上例创建文件后读到 `event.Name == "push"`、`event.Type == "create"`。流结束返回 `io.EOF`。 |
+| `err := watch.Close()` | `error`。上例关闭事件流后返回 `nil`。 |
 
 ### FileStreamReader
 
-`Files.ReadStream` 返回 `io.ReadCloser`。读取完成后调用 `Close()` 释放连接。`ctx` 的期限限制整个下载，`ReadOptions.StreamIdleTimeout` 限制等待响应头和每次读取的时间。
+`Files.ReadStream` 返回 `io.ReadCloser`。对于 [Files.ReadStream](#filesreadstream) 示例中的六字节文件，`data, err := io.ReadAll(r)` 得到 `47 6f 00 ff 0d 0a` 和 `nil`。读取完成后调用 `err = r.Close()` 释放连接，正常关闭返回 `nil`。`ctx` 的期限限制整个下载，`ReadOptions.StreamIdleTimeout` 限制等待响应头和每次读取的时间。
 
 ### Pager
 
@@ -2876,27 +3107,18 @@ result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
 
 `sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 都须非空，原样传递。各方法在配置的副本上追加一步并返回 `(TemplateBuildConfig, error)`，不修改原配置。
 
-| 方法 | 入参 | 说明 |
-| --- | --- | --- |
-| `FromImage` | `image string, auth ...CreateTemplateRegistryAuthConfig` | 起始镜像。至多一个凭据。 |
-| `RunCmd` | `command string, user ...string` | 追加一个 RUN 步。可选一个用户名或 UID，不能含冒号。 |
-| `RunCmds` | `commands []string, user ...string` | 用 `" && "` 连接多条命令为一个 RUN 步。 |
-| `SetWorkdir` | `path string` | 追加 WORKDIR 步。 |
-| `SetUser` | `user string` | 追加 USER 步。用 `name:name` 或 `uid:gid` 指定组。 |
-| `SetEnvs` | `values map[string]string` | 追加 ENV 步。键须符合环境变量名规则，值不能含换行或 NUL。空映射不追加。 |
-| `SetStartCmd` | `start, ready string` | 同时设置启动命令和就绪检查命令。 |
-| `SetReadyCmd` | `ready string` | 设置就绪检查命令。 |
+| 调用示例（每一步先检查 `err`） | 结果对象中的值 |
+| --- | --- |
+| `cfg, err := sandbox.FromImage("registry.example.com/reports:1")` | `cfg.Image == "registry.example.com/reports:1"` |
+| `cfg, err = cfg.RunCmd("pip install pandas")` | 新步骤的 `Type` 为 `"RUN"`，`Args` 为 `[]string{"pip install pandas"}` |
+| `cfg, err = cfg.RunCmds([]string{"mkdir -p /work", "chmod 755 /work"})` | 新增一个 `"RUN"` 步骤，`Args` 为 `[]string{"mkdir -p /work && chmod 755 /work"}` |
+| `cfg, err = cfg.SetWorkdir("/work")` | 新增 `"WORKDIR"` 步骤，`Args` 为 `[]string{"/work"}` |
+| `cfg, err = cfg.SetUser("user:user")` | 新增 `"USER"` 步骤，`Args` 为 `[]string{"user:user"}` |
+| `cfg, err = cfg.SetEnvs(map[string]string{"MODE": "report"})` | 新增 `"ENV"` 步骤，`Args` 为 `[]string{"MODE", "report"}` |
+| `cfg, err = cfg.SetStartCmd("python -m http.server 8080", "curl -fsS localhost:8080")` | `*cfg.StartCommand` 和 `*cfg.ReadyCommand` 分别为这两条命令 |
+| `cfg, err = cfg.SetReadyCmd("curl -fsS localhost:8080/health")` | `*cfg.ReadyCommand == "curl -fsS localhost:8080/health"` |
 
-命令和文本须非空且不含 NUL；启动和就绪命令不超过 16 KiB。得到的 `TemplateBuildConfig` 传给 `Template.Create` 的 `BuildConfig`。
-
-```go
-cfg, err := sandbox.FromImage("registry.cn-hangzhou.aliyuncs.com/team/image:tag")
-if err != nil { return err }
-cfg, err = cfg.RunCmd("pip install requests")
-if err != nil { return err }
-cfg, err = cfg.SetStartCmd("python -m http.server 8080", "curl -fsS localhost:8080")
-if err != nil { return err }
-```
+`RunCmd`、`RunCmds` 可以再传一个用户名或 UID。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetUser` 同时指定组时用 `name:name` 或 `uid:gid`。`SetEnvs` 接受环境变量名到值的映射，空映射保留已有步骤。命令和文本须非空且不含 NUL，启动和就绪命令不超过 16 KiB。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
 
 ### 从本地路径或 Base64 取得内容
 
@@ -2905,6 +3127,13 @@ if err != nil { return err }
 ```go
 content, err := sandbox.DecodeBase64("aGVsbG8K")
 if err != nil { return err }
+fmt.Printf("%q\n", content)
 _, err = sb.Files.Write(ctx, "/tmp/hello.txt", content, nil)
 return err
+```
+
+解码得到的内容
+
+```text
+"hello\n"
 ```

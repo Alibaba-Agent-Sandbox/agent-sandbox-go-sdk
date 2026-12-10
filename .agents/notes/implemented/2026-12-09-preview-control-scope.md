@@ -24,7 +24,7 @@ Keep the pinned service definitions as source material. The preview generators s
 
 ## Verification
 
-Check the packaged public surface, the retained control contracts, generated code and the current examples. [Executed checks](../../evidence/verify/2026-12-09-preview-control-scope.md)
+Check the packaged public surface, the retained control contracts, generated code and the current examples. [Executed checks](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/blob/e48abe8ce418b9c7360beee68dea7f33d1ab6acb/.agents/evidence/verify/2026-12-09-preview-control-scope.md)
 
 ## Acceptance criteria
 

@@ -104,7 +104,7 @@ def flatten(shape):
 
 used = {}
 ops = {}
-for public_action, _, method, _, _, _, _, _, responses in public_operations():
+for public_action, _, method, _, _, fields, _, _, responses in public_operations():
     action = {'GetTeamQuota': 'DescribeQuota', 'UpdateTeamQuota': 'UpdateQuota',
               'DeleteTeamQuota': 'DeleteQuota'}.get(public_action, public_action)
     if action not in native_ops:
@@ -114,6 +114,8 @@ for public_action, _, method, _, _, _, _, _, responses in public_operations():
           'locations': {name: loc for loc, name, schema, req in current['parameters'].values()},
           'statuses': sorted(current['responses']),
           'receiptCode': current.get('success_code', '')}
+    if action == 'ListTemplates':
+        op['locations']['prefix'] = fields['prefix'][0]
     envelope = next(iter(current['responses'].values()))[1].get('properties', {})
     for field in ['success', 'httpStatusCode']:
         if field in envelope:

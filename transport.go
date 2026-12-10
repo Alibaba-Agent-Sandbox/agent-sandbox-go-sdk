@@ -254,27 +254,34 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		if code == "" {
 			code = stringField(m, "Code")
 		}
-		msg := stringField(m, "message")
-		if msg == "" {
-			msg = stringField(m, "Message")
-		}
-		if msg == "" {
-			msg = http.StatusText(resp.StatusCode)
-		}
-		denied := m["accessDeniedDetail"]
-		if denied == nil {
-			denied = m["AccessDeniedDetail"]
-		}
-		details := m["details"]
-		if details == nil {
-			details = m["Details"]
-		}
-		return r, nil, &APIError{StatusCode: resp.StatusCode, Code: code, Message: msg, RequestID: r.Metadata.RequestID, Headers: r.Metadata.Headers, Details: details, AccessDeniedDetail: denied}
+		return r, nil, newAPIError(r.Metadata, m, code, http.StatusText(resp.StatusCode))
 	}
 	if err != nil {
 		return r, nil, &ContractError{Action: req.Method, Field: "JSON response"}
 	}
 	return r, data, nil
+}
+
+func newAPIError(meta ResponseMetadata, body map[string]any, code, fallbackMessage string) *APIError {
+	message := stringField(body, "message")
+	if message == "" {
+		message = stringField(body, "Message")
+	}
+	if message == "" {
+		message = fallbackMessage
+	}
+	details := body["details"]
+	if details == nil {
+		details = body["Details"]
+	}
+	denied := body["accessDeniedDetail"]
+	if denied == nil {
+		denied = body["AccessDeniedDetail"]
+	}
+	return &APIError{
+		StatusCode: meta.StatusCode, Code: code, Message: message, RequestID: meta.RequestID,
+		Headers: meta.Headers, Details: details, AccessDeniedDetail: denied,
+	}
 }
 
 // Only store fields actually sent by the service, including explicit empty strings.
