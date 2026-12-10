@@ -22,7 +22,7 @@ The example creates one instance, writes a short Python file, runs it, and relea
 Hello from the sandbox!
 ```
 
-Both `client.Sandbox.Create` and `client.Sandbox.Connect` return a `*sandbox.Sandbox`. Use `sb.Files`, `sb.Commands` and `sb.PTY` directly. Each network operation takes a Go context. [Runnable example](examples/quickstart/main.go) · [Control methods](docs/control.md) · [Actual Go responses](docs/control-results.md) · [Working inside an instance](docs/data.md)
+Both `client.Sandbox.Create` and `client.Sandbox.Connect` return a `*sandbox.Sandbox`. Use `sb.Files`, `sb.Commands` and `sb.PTY` directly. Each network operation takes a Go context. [Usage guide](docs/README.md) · [Runnable example](examples/quickstart/main.go) · [Control methods](docs/control.md) · [Working inside an instance](docs/data.md) · [Sandbox states](docs/sandbox-states.md)
 
 Create several sizes of one template and select vCPUs and memory when launching an instance. [Multi-size templates](docs/template-profiles.md) · [Go example](examples/template-profiles/main.go)
 

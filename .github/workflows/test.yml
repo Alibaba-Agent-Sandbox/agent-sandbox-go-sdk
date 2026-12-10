@@ -16,6 +16,7 @@ jobs:
       - run: go mod verify
       - run: python3 scripts/generate_controls.py --check
       - run: python3 internal/native/generate.py --check
+      - run: python3 scripts/check_docs.py
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...

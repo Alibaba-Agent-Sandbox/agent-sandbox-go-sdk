@@ -8,8 +8,6 @@ from pathlib import Path
 import re
 import subprocess
 
-from render_control_reference import render
-
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = json.loads((ROOT / "contracts/control-2026-12-15.json").read_text())
 SCHEMAS = SPEC["components"]["schemas"]
@@ -576,21 +574,8 @@ def generate():
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--check", action="store_true")
-    p.add_argument(
-        "--target-docs",
-        action="store_true",
-        help="generate the 0.0.1 target method reference",
-    )
     args = p.parse_args()
-    files, index, w, doc_schemas = generate()
-    files["docs/control.md"] = render(
-        ROOT,
-        w,
-        index,
-        "target" if args.target_docs else "preview",
-        doc_schemas,
-        go_name,
-    )
+    files, index, _, _ = generate()
     for name, value in files.items():
         if name.endswith(".go"):
             value = subprocess.run(

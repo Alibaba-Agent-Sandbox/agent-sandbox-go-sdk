@@ -1,4 +1,4 @@
-# 客户端配置与权限
+# 访问阿里云 Agent Sandbox 极速版
 
 `Endpoint` 必填，填写资源所在地域，例如 `sandbox.cn-hangzhou.aliyuncs.com`。同一个客户端可以供多个 goroutine 使用。
 
@@ -12,24 +12,7 @@
 | `RequestTimeout` | `*time.Duration` | 控制请求的网络超时。默认传输建连期限为 5 秒，等待响应头及每次读取为 10 秒。指向 0 时关闭 SDK 的这些期限。 |
 | `HTTPClient` | `*http.Client` | 可指定 HTTP 传输、代理及 CA 等。自定义 Transport 决定其建连和响应头期限。调用方传入的 Context 可限定整次调用。 |
 
-## Team API Key
-
-实例的创建、查询、更新、暂停、重连、释放和 TCP 端点分配使用 Team API Key。在控制台或已有 Key 的创建回执中取得明文。它只用于所属 Team。
-
-```go
-client, err := sandbox.NewClient(sandbox.Config{
-    Endpoint: "sandbox.cn-hangzhou.aliyuncs.com",
-    APIKey: os.Getenv("SANDBOX_API_KEY"), APIKeyTeamID: os.Getenv("SANDBOX_TEAM_ID"),
-})
-```
-
-只配置 RAM 凭据时，SDK 会查找目标 Team 唯一已启用、未过期并能读取完整值的 Key。Team 内有多把有效 Key，或查询只返回掩码时，传入要使用的明文及 Team ID。自动签发需要显式启用；已有明文和自动签发选项互斥。同一个客户端再次使用自己创建的 Key 时，按 ID 查询详情，只需要 `sandbox:DescribeApiKey` 权限。新客户端会重新查找。停用、重置或删除 Key 会影响使用它的客户端。
-
-仅有 Team Key 时，可传真实模板 ID 并省略 `CPU`、`MemorySize`，直接启动该档。传 ID 和两项规格时，单规格模板需要 `sandbox:GetTemplate`，多规格模板还需要 `sandbox:ListTemplates`。按模板名称启动需要 `sandbox:ListTemplates`，列表中缺少所选规格的字段时还需 `sandbox:GetTemplate`。[多规格模板与权限](template-profiles.md)
-
-实例内的命令、文件和 PTY 使用创建或重连回执中的实例令牌。通过受保护的业务端口发送 HTTP 请求时使用 `sb.TrafficAccessToken()`，请求头为 `e2b-traffic-access-token`。请将返回的令牌保存在需要访问实例的一方。
-
-## RAM 身份
+## 配置 RAM 凭据
 
 为实际运行 Go 程序的 RAM 用户或角色授予所需的操作。使用临时 STS 时，配置 `ALIBABA_CLOUD_ACCESS_KEY_ID`、`ALIBABA_CLOUD_ACCESS_KEY_SECRET`、`ALIBABA_CLOUD_SECURITY_TOKEN`；使用支持的角色凭据链时可省略这些环境变量。[官方 Go 凭据配置](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-go-access-credentials) · [RAM 授权](https://help.aliyun.com/zh/ram/user-guide/grant-permissions-to-a-ram-role)
 
@@ -82,14 +65,66 @@ client, err := sandbox.NewClient(sandbox.Config{
 
 将 ARN 中的地域和账号替换为实际值。需要多项操作时，逐项授权。[阿里云 Sandbox 操作授权定义](https://api.aliyun.com/product/Sandbox)
 
-## 从已有连接回执构造实例
+## 配置 Team API Key
 
-已有 `*sandbox.SandboxConnectionResult` 和服务方提供的实例地址时，可以在本地构造句柄。正常的 `Create` 或 `Connect` 已经返回实例，无需这一步。
+实例的创建、查询、更新、暂停、重连、释放和 TCP 端点分配使用 Team API Key。在控制台或已有 Key 的创建回执中取得明文。它只用于所属 Team。
 
 ```go
-sb, err := client.Sandbox.FromConnection(receipt, sandbox.DataConnection{
-    URL: envdURL, Version: envdVersion, DirectURL: fileOrigin,
+client, err := sandbox.NewClient(sandbox.Config{
+    Endpoint: "sandbox.cn-hangzhou.aliyuncs.com",
+    APIKey: os.Getenv("SANDBOX_API_KEY"), APIKeyTeamID: os.Getenv("SANDBOX_TEAM_ID"),
 })
 ```
 
-`URL` 和 `Version` 必填。回执含实例 ID 和访问令牌时，即使省略 `Domain`，也可以检查健康状态、运行命令、操作终端和读写文件。`GetHost(port)` 需要已确认的实例端口域名。生成文件签名链接时，可以通过 `DirectURL` 指定实例专属的文件地址。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。
+只配置 RAM 凭据时，SDK 会查找目标 Team 唯一已启用、未过期并能读取完整值的 Key。Team 内有多把有效 Key，或查询只返回掩码时，传入要使用的明文及 Team ID。自动签发需要显式启用；已有明文和自动签发选项互斥。同一个客户端再次使用自己创建的 Key 时，按 ID 查询详情，只需要 `sandbox:DescribeApiKey` 权限。新客户端会重新查找。停用、重置或删除 Key 会影响使用它的客户端。
+
+仅有 Team Key 时，可传真实模板 ID 并省略 `CPU`、`MemorySize`，直接启动该档。传 ID 和两项规格时，单规格模板需要 `sandbox:GetTemplate`，多规格模板还需要 `sandbox:ListTemplates`。按模板名称启动需要 `sandbox:ListTemplates`，列表中缺少所选规格的字段时还需 `sandbox:GetTemplate`。[多规格模板与权限](template-profiles.md)
+
+实例内的命令、文件和 PTY 使用创建或重连回执中的实例令牌。通过受保护的业务端口发送 HTTP 请求时使用 `sb.TrafficAccessToken()`，请求头为 `e2b-traffic-access-token`。请将返回的令牌保存在需要访问实例的一方。
+
+## 配置多规格模板
+
+创建普通模板时同时填写 CPU 和内存，就能在启动实例时选规格。使用现有的 SDK 客户端和目标 Team 的模板权限即可。[多规格模板用法和 RAM 权限](template-profiles.md)
+
+## 连接实例
+
+使用标准地域地址时，只需设置 `Endpoint`。使用自定义地址时，另用 `SandboxEndpoint` 指定该地域的 Sandbox 服务地址。杭州的 Sandbox 服务地址是 `https://api.cn-hangzhou.e2b.fc.aliyuncs.com`。
+
+通过标准地域地址创建或连接实例后，可直接使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。访问实例内受保护的 Web 服务时，把 `sb.TrafficAccessToken()` 放到请求头 `e2b-traffic-access-token` 中。
+
+对已有实例调用 `client.Sandbox.Connect` 后，从返回的实例重新获取 `Commands`、`Files` 或 `PTY`。之前保存的子对象仍使用旧连接。若使用自定义入口，并已从服务提供方取得实例的确切地址和版本，可用已有的回执构造句柄。[手动指定实例地址](data.md#手动指定实例地址)
+
+更新实例的 `Network` 会替换整组网络规则，请同时传入需要保留的配置。[Sandbox 参数与返回](control.md#sandbox)
+
+## 使用出口 VPC
+
+要让实例访问私网资源，在 `EgressVPCConfig` 中填写同地域的 VPC、交换机和安全组 ID。
+
+```go
+sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
+    TeamID: teamID, TemplateID: sandbox.Ptr(templateID),
+    EgressVPCConfig: &sandbox.VPCConfig{
+        VPCID: sandbox.Ptr(vpcID), VSwitchIDs: []string{vSwitchID},
+        SecurityGroupID: sandbox.Ptr(securityGroupID),
+    },
+    Network: &sandbox.SandboxNetworkCreate{AllowPublicTraffic: sandbox.Ptr(false)},
+})
+if err != nil { return err }
+defer sb.Kill(context.Background())
+```
+
+实例创建后即可访问该 VPC 内的私网资源。从 VPC 内连接沙箱的 TCP 服务时，另需在创建时指定 `IngressVPCConfig` 并申请端口。
+
+## 原生 POP 操作
+
+以下任务直接使用阿里云 POP API。
+
+| 任务 | 服务与操作 |
+| --- | --- |
+| 管理自定义域名和证书 | Sandbox 的 `CreateCustomDomain`、`GetCustomDomain`、`ListCustomDomains`、`UpdateCustomDomain` 和 `DeleteCustomDomain`。[Sandbox API](https://api.aliyun.com/product/Sandbox) |
+| 查询指标 | [GetMetricData](https://api.aliyun.com/api/Sandbox/2026-08-20/GetMetricData) |
+| 按时间统计资源用量 | [GetResourceUsage](https://api.aliyun.com/api/Sandbox/2026-08-20/GetResourceUsage) |
+| 将已有 Team 移入资源组 | 使用 Sandbox 的 `ChangeResourceGroup`，传入 `resourceType="Team"`、Team ID（`resourceId`）和目标资源组 ID（`newResourceGroupId`）。[ChangeResourceGroup](https://api.aliyun.com/api/Sandbox/2026-08-20/ChangeResourceGroup) |
+| 管理资源组或独立管理资源标签 | [资源管理 API](https://api.aliyun.com/product/ResourceManager) · [标签 API](https://api.aliyun.com/product/Tag) |
+
+SDK 也支持资源自身的相关字段。`Team.List` 传 `ResourceGroupID` 按资源组筛选团队，`Snapshot.Create` 传 `ResourceTags` 为新快照附上标签，`Quota.GetInfo` 返回该 Team 的配额和服务提供的当前用量。
