@@ -18,7 +18,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'scripts'))
 from generate_controls import SCHEMAS as public_defs, deref, ops as public_operations
 
-REVISION = 'e88cedb8aef49f66cf444c38732d7c4c494ef46b'
+REVISION = 'c364e68f2a4be771b45fee1394a3db00ff23f55c'
 HASHES = {
     '_native_schema.py': 'f86ea7cbf703e0939ea2970506cbbc15754e9b0b3d32f3631c2e2475529f90d4',
     '_native_template_schema.py': 'e9fead5c15171849fa04bfa5c253ac548cd660a2c93943965788577a250d4e1e',
