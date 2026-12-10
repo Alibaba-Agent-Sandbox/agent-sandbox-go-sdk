@@ -17,6 +17,9 @@ import (
 )
 
 // CredentialProvider is implemented by the Alibaba Cloud Go credentials SDK.
+// When the same provider is passed to separate NewClient calls, the provider
+// must support concurrent use across those clients and return stable results.
+// With one client and its header views, a result may be reused on the next lookup.
 type CredentialProvider interface {
 	GetCredential() (*credentials.CredentialModel, error)
 }
@@ -188,7 +191,6 @@ type wireResponse struct {
 	Metadata    ResponseMetadata
 	EnvdVersion string
 	profiles    []TemplateProfile
-	errorFields map[string]string
 	nextToken   string
 }
 

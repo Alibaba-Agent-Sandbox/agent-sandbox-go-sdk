@@ -904,3 +904,25 @@ func TestFixedTemplateConflictingCreateReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGatewayAliasRequiresVerifiedTemplateWhenSelectingSize(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	alias := "gateway-alias"
+
+	sandbox, err := c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "scope", TemplateID: &alias})
+	if err != nil || sandbox.SandboxID != "instance-1" || !slices.Equal(f.selected, []string{alias}) {
+		t.Fatalf("launch without a selector: %v, %v, gateway calls %v", sandbox, err, f.selected)
+	}
+
+	_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{
+		TeamID: "scope", TemplateID: &alias, CPU: Ptr(float32(2)), MemorySize: Ptr(int32(4096)),
+	})
+	var api *APIError
+	if !errors.As(err, &api) || api.Code != "TemplateNotFound" || api.StatusCode != 404 || api.RequestID != "rejection" {
+		t.Fatalf("sized launch lost the template service error: %v", err)
+	}
+	if !slices.Equal(f.templateReads, []string{alias, alias}) || !slices.Equal(f.selected, []string{alias}) {
+		t.Fatalf("template reads %v, gateway calls %v", f.templateReads, f.selected)
+	}
+}
