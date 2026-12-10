@@ -1,0 +1,3 @@
+# Concurrent credential resolution
+
+The default Alibaba Cloud credential chain caches its selected provider on first use. Concurrent signed requests through a client and its header views must synchronize this lookup because WithAPIHeaders reuses the credential provider. The client now shares a lock with its views for GetCredential and for copying the four values used to sign a request. A custom provider may reuse its model at the next lookup. Signing and HTTP requests can still proceed concurrently. A caller supplying the same custom provider to multiple independent clients remains responsible for that provider's concurrent use across those clients.

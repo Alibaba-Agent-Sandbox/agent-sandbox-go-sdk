@@ -10,12 +10,16 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aliyun/credentials-go/credentials"
 )
 
 // CredentialProvider is implemented by the Alibaba Cloud Go credentials SDK.
+// When the same provider is passed to separate NewClient calls, the provider
+// must support concurrent use across those clients and return stable results.
+// With one client and its header views, a result may be reused on the next lookup.
 type CredentialProvider interface {
 	GetCredential() (*credentials.CredentialModel, error)
 }
@@ -28,6 +32,7 @@ type Client struct {
 	controlHTTP      *http.Client
 	readTimeout      time.Duration
 	credential       CredentialProvider
+	credentialMu     *sync.Mutex // shared with views returned by WithAPIHeaders
 	headers          http.Header
 }
 
@@ -65,7 +70,7 @@ func NewClient(config Config) (*Client, error) {
 	}
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	hc.Jar = nil
-	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential}
+	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, credentialMu: new(sync.Mutex)}
 	c.controlHTTP, c.readTimeout, err = controlHTTPClient(&hc, config.RequestTimeout)
 	if err != nil {
 		return nil, err

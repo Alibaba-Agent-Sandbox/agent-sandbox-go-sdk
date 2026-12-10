@@ -65,7 +65,7 @@ fmt.Print(result.Stdout)
 
 | 方法 | 入参 | 返回值 |
 | --- | --- | --- |
-| `sb.PTY.Create` | `ctx context.Context, size PTYSize, opts *PTYOptions` | `(*CommandHandle, error)`，启动交互 shell。`size.Rows`、`size.Cols` 是正的 `uint32`，单位为字符格。 |
+| `sb.PTY.Create` | `ctx context.Context, size PTYSize, opts *PTYOptions` | `(*CommandHandle, error)`，启动交互 shell。`size.Rows`、`size.Cols` 的类型为 `uint32`，单位为字符格。创建和调整终端时，SDK 会将零值传给 envd，由服务决定是否接受。 |
 | `sb.PTY.Connect` | `ctx context.Context, pid uint32, opts *ConnectOptions` | `(*CommandHandle, error)`。`opts.Output.PTY` 接收终端原始字节。 |
 | `sb.PTY.Resize` | `ctx context.Context, pid uint32, size PTYSize` | `error`。 |
 | `sb.PTY.SendStdin` | `ctx context.Context, pid uint32, data []byte` | `error`。可以发送回车和终端控制字符。 |
