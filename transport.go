@@ -23,24 +23,42 @@ import (
 
 func stringField(m map[string]any, key string) string { s, _ := m[key].(string); return s }
 
+type signingCredential struct {
+	accessKeyID, accessKeySecret, securityToken, providerName string
+}
+
+func (c *Client) credentialForSigning() (signingCredential, error) {
+	// The default credential chain selects and caches a provider on first use.
+	c.credentialMu.Lock()
+	defer c.credentialMu.Unlock()
+	cm, err := c.credential.GetCredential()
+	if err != nil {
+		return signingCredential{}, fmt.Errorf("sandbox: obtain RAM credential: %w", err)
+	}
+	if cm == nil || cm.AccessKeyId == nil || cm.AccessKeySecret == nil || *cm.AccessKeyId == "" || *cm.AccessKeySecret == "" {
+		return signingCredential{}, errors.New("sandbox: a signed request requires RAM credentials")
+	}
+	return signingCredential{
+		accessKeyID: *cm.AccessKeyId, accessKeySecret: *cm.AccessKeySecret,
+		securityToken: pointerValue(cm.SecurityToken), providerName: pointerValue(cm.ProviderName),
+	}, nil
+}
+
 func (c *Client) pop(ctx context.Context, action, version, method, path string, query url.Values, body map[string]any) (wireResponse, error) {
 	req, raw, err := c.request(ctx, method, c.endpoint+path, query, body)
 	if err != nil {
 		return wireResponse{}, err
 	}
-	cm, err := c.credential.GetCredential()
+	cred, err := c.credentialForSigning()
 	if err != nil {
-		return wireResponse{}, fmt.Errorf("sandbox: obtain RAM credential: %w", err)
-	}
-	if cm == nil || cm.AccessKeyId == nil || cm.AccessKeySecret == nil || *cm.AccessKeyId == "" || *cm.AccessKeySecret == "" {
-		return wireResponse{}, errors.New("sandbox: a signed request requires RAM credentials")
+		return wireResponse{}, err
 	}
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
 		return wireResponse{}, err
 	}
-	if cm.ProviderName != nil && *cm.ProviderName != "" {
-		req.Header.Set("x-acs-credentials-provider", *cm.ProviderName)
+	if cred.providerName != "" {
+		req.Header.Set("x-acs-credentials-provider", cred.providerName)
 	}
 	req.Header.Set("x-acs-signature-nonce", hex.EncodeToString(nonce))
 	req.Header.Set("x-acs-action", action)
@@ -49,11 +67,11 @@ func (c *Client) pop(ctx context.Context, action, version, method, path string, 
 	sum := sha256.Sum256(raw)
 	payload := hex.EncodeToString(sum[:])
 	req.Header.Set("x-acs-content-sha256", payload)
-	if cm.SecurityToken != nil && *cm.SecurityToken != "" {
-		req.Header.Set("x-acs-security-token", *cm.SecurityToken)
-		req.Header.Set("x-acs-accesskey-id", *cm.AccessKeyId)
+	if cred.securityToken != "" {
+		req.Header.Set("x-acs-security-token", cred.securityToken)
+		req.Header.Set("x-acs-accesskey-id", cred.accessKeyID)
 	}
-	req.Header.Set("Authorization", authorization(req, payload, *cm.AccessKeyId, *cm.AccessKeySecret))
+	req.Header.Set("Authorization", authorization(req, payload, cred.accessKeyID, cred.accessKeySecret))
 	r, data, err := c.do(req)
 	if err != nil {
 		return r, err
