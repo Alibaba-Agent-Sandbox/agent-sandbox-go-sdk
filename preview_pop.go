@@ -72,6 +72,9 @@ func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action 
 			}
 		}
 	}
+	if action == "CreateSnapshot" || action == "GetSnapshot" {
+		r.Metadata.EnvelopeFields = previewSubset(r.Body, "success", "httpStatusCode")
+	}
 	if req.cursorPrefix != "" {
 		if err := req.completeNumberedPage(&r, data); err != nil {
 			return r, err

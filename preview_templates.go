@@ -13,7 +13,7 @@ import (
 )
 
 var previewRuntimeNames = map[string]string{"cpu": "cpu", "memorySize": "memorySize", "diskSize": "diskSize", "allowInternetAccess": "internetAccess", "egressVpcConfig": "vpcConfig", "allowedVpcs": "vpcBindings", "logConfig": "logConfig"}
-var previewBuildFields = []string{"image", "osType", "steps", "startCommand", "readyCommand"}
+var previewBuildFields = []string{"image", "acrInstanceId", "osType", "steps", "startCommand", "readyCommand"}
 
 func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Operation, path map[string]string, query url.Values, body map[string]any, memberVerified bool) (wireResponse, error) {
 	team := path["teamId"]
@@ -108,7 +108,7 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	if !create && hasPreviewNull(public) {
 		return nil, &UnsupportedError{Action: action, Reason: "the current template service cannot clear overrides with null"}
 	}
-	req := map[string]any{}
+	req := previewSubset(public, "plan")
 	if create {
 		req["name"], req["teamID"] = public["name"], team
 	}
@@ -135,6 +135,12 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	}
 	build, _ := public["buildConfig"].(map[string]any)
 	sandbox := previewSubset(build, previewBuildFields...)
+	if registryType, ok := build["registryType"]; ok {
+		sandbox["registryType"] = registryType
+		if create && registryType == "acree" && strings.TrimSpace(stringField(sandbox, "acrInstanceId")) == "" {
+			return nil, fmt.Errorf("source RegistryType acree requires ACRInstanceID")
+		}
+	}
 	if create && !layer {
 		sandbox["generation"] = 2
 	}
@@ -159,8 +165,8 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	if values != nil || len(runtime) > 0 {
 		req["runtimeConfig"] = runtime
 	}
-	if v, ok := build["installStorageClients"]; ok {
-		req["buildConfig"] = map[string]any{"installStorageClients": v}
+	if actions := previewSubset(build, "copy", "installStorageClients"); len(actions) > 0 {
+		req["buildConfig"] = actions
 	}
 	return req, nil
 }
@@ -296,6 +302,9 @@ func previewTemplatePage(ctx context.Context, send nativePOPCall, req previewPOP
 	}
 	out := previewReceipt(r.Body)
 	out["templates"], out["maxResults"] = items, limit
+	if size, ok := r.Body["maxResults"]; ok {
+		out["maxResults"] = size
+	}
 	if raw := r.Body["nextToken"]; raw != nil {
 		next, ok := raw.(string)
 		if !ok {

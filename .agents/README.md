@@ -4,6 +4,7 @@ The Go SDK maintainers keep designs under `design/` and API decisions under `not
 
 - [Terminal dimensions](notes/implemented/2026-12-10-terminal-dimensions.md)
 - [Template failures and concurrent credential resolution](notes/implemented/2026-12-10-profile-errors-and-credential-snapshots.md)
+- [Regional control fields and client error handling](notes/implemented/2026-12-10-regional-contract-and-client-errors.md)
 - [Template name prefix and SDK result examples](notes/implemented/2026-12-10-template-prefix-and-method-examples.md)
 - [Documentation structure alignment](notes/implemented/2026-12-10-doc-structure-alignment.md)
 - [Profile final review](notes/implemented/2026-12-10-profile-final-review.md)

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -262,5 +263,191 @@ func TestPreviewRefusesLossyInputBeforeHTTP(t *testing.T) {
 				t.Fatalf("want UnsupportedError, got %v", err)
 			}
 		})
+	}
+}
+
+func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
+	ctx := context.Background()
+	var actions []string
+	var bodies []map[string]any
+	var queries []url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := r.Header.Get("x-acs-action")
+		var body map[string]any
+		if r.ContentLength > 0 {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+		}
+		actions = append(actions, action)
+		bodies = append(bodies, body)
+		queries = append(queries, r.URL.Query())
+		w.Header().Set("Content-Type", "application/json")
+		switch action {
+		case "CreateTeam", "UpdateTeam":
+			io.WriteString(w, `{"team":{"teamID":"team","plan":"ent"}}`)
+		case "ListTeams":
+			fmt.Fprintf(w, `{"teams":[{"teamID":"team","plan":"pro"}],"total":2,"pageSize":1,"pageNumber":%s}`, r.URL.Query().Get("pageNumber"))
+		case "CreateTemplate", "UpdateTemplate":
+			io.WriteString(w, `{"templateID":"tpl"}`)
+		case "GetTemplate":
+			io.WriteString(w, `{"templateID":"tpl","teamID":"team","name":"demo","runtimeConfig":{"sandboxConfig":{"generation":2,"image":"source/image","acrInstanceId":"source-acr","registryConfig":{"authConfig":{"password":"source-secret"}}}},"buildConfig":{"copy":{"registryConfig":{"authConfig":{"password":"target-secret"}}}}}`)
+		case "DescribeApiKey":
+			io.WriteString(w, `{"apiKey":{"apiKeyID":"k","teamID":"team","teamPlan":"pro"}}`)
+		case "GetVolume":
+			io.WriteString(w, `{"volume":{"volumeID":"v","teamID":"team","userID":"owner"}}`)
+		default:
+			t.Error("unexpected request", action)
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := c.Team.Create(ctx, CreateTeamRequest{Name: Ptr("demo"), Plan: Ptr("ent")})
+	if err != nil || created.Team.Plan == nil || *created.Team.Plan != "ent" {
+		t.Fatal("create plan missing", err)
+	}
+	if _, err := c.Team.Update(ctx, UpdateTeamRequest{TeamID: "team", Plan: Ptr("std")}); err != nil {
+		t.Fatal(err)
+	}
+	pager, err := c.Team.Pages(ListTeamsRequest{Plan: Ptr("pro"), MaxResults: Ptr(int32(1))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		page, err := pager.NextPage(ctx)
+		if err != nil || len(page.Teams) != 1 || page.Teams[0].Plan == nil || *page.Teams[0].Plan != "pro" {
+			t.Fatal("list plan missing", err)
+		}
+		if queries[2+i].Get("plan") != "pro" || queries[2+i].Get("pageNumber") != strconv.Itoa(i+1) {
+			t.Fatal("filter changed while paging")
+		}
+	}
+	if bodies[0]["plan"] != "ent" || bodies[1]["plan"] != "std" {
+		t.Fatal("missing plan in signed Team request")
+	}
+	dest := &TemplateCopyRegistryConfig{
+		AuthConfig:    &CreateTemplateRegistryAuthConfig{Password: Ptr("target-secret")},
+		CertConfig:    &CreateTemplateRegistryCertConfig{Insecure: Ptr(false)},
+		NetworkConfig: &CreateTemplateBuildNetworkConfig{VPCID: Ptr("dest-vpc")},
+	}
+	source := TemplateBuildConfig{
+		Image: "source/image", RegistryType: Ptr("acree"), ACRInstanceID: Ptr("source-acr"),
+		VPCConfig:      &CreateTemplateBuildNetworkConfig{VPCID: Ptr("source-vpc")},
+		RegistryConfig: &CreateTemplateRegistryConfig{AuthConfig: &CreateTemplateRegistryAuthConfig{Password: Ptr("source-secret")}},
+		Copy:           &TemplateImageCopyConfig{Enabled: false, Image: Ptr("target/image"), RegistryType: Ptr("acree"), ACRInstanceID: Ptr("target-acr"), RegistryConfig: dest},
+	}
+	if _, err := c.Template.Create(ctx, CreateTemplateRequest{TeamID: "team", Name: "demo", BuildConfig: source}); err != nil {
+		t.Fatal(err)
+	}
+	patch := TemplateBuildUpdateConfig{Image: Some("source/image"), ACRInstanceID: source.ACRInstanceID, RegistryType: source.RegistryType, OSType: Ptr("linux-amd64"),
+		Copy: &TemplateImageCopyUpdateConfig{Enabled: Ptr(false), Image: source.Copy.Image, RegistryType: source.Copy.RegistryType, ACRInstanceID: source.Copy.ACRInstanceID, RegistryConfig: dest}}
+	if _, err := c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "team", TemplateID: "tpl", Plan: Ptr("std"), BuildConfig: Some(patch)}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := c.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "team", TemplateID: "tpl"})
+	if err != nil || stored.Template.BuildConfig == nil || stored.Template.BuildConfig.ACRInstanceID == nil || *stored.Template.BuildConfig.ACRInstanceID != "source-acr" {
+		t.Fatal("source registry missing from receipt", err)
+	}
+	encoded, err := json.Marshal(stored)
+	if err != nil || strings.Contains(string(encoded), "secret") || strings.Contains(string(encoded), `"copy"`) {
+		t.Fatal("unexpected write configuration in receipt", err)
+	}
+	createBody, updateBody := bodies[4], bodies[6]
+	for _, body := range []map[string]any{createBody, updateBody} {
+		s := obj(obj(body["runtimeConfig"])["sandboxConfig"])
+		d := obj(obj(body["buildConfig"])["copy"])
+		if s["image"] != "source/image" || s["acrInstanceId"] != "source-acr" || s["registryType"] != "acree" ||
+			d["image"] != "target/image" || d["acrInstanceId"] != "target-acr" || d["registryType"] != "acree" || d["enabled"] != false ||
+			obj(obj(d["registryConfig"])["authConfig"])["password"] != "target-secret" || obj(obj(d["registryConfig"])["certConfig"])["insecure"] != false ||
+			obj(obj(d["registryConfig"])["networkConfig"])["vpcId"] != "dest-vpc" {
+			t.Fatal("source and destination fields differ from caller configuration")
+		}
+	}
+	srcReg := obj(obj(obj(createBody["runtimeConfig"])["sandboxConfig"])["registryConfig"])
+	if obj(srcReg["authConfig"])["password"] != "source-secret" || obj(srcReg["networkConfig"])["vpcId"] != "source-vpc" ||
+		updateBody["plan"] != "std" || obj(obj(updateBody["runtimeConfig"])["sandboxConfig"])["osType"] != "linux-amd64" {
+		t.Fatal("wrong source configuration or template plan")
+	}
+	key, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: "team", APIKeyID: "k"})
+	if err != nil || key.APIKey.TeamPlan == nil || *key.APIKey.TeamPlan != "pro" {
+		t.Fatal("key TeamPlan missing", err)
+	}
+	volume, err := c.Volume.GetInfo(ctx, GetVolumeRequest{TeamID: "team", VolumeID: "v"})
+	if err != nil || volume.Volume.UserID == nil || *volume.Volume.UserID != "owner" {
+		t.Fatal("volume creator missing", err)
+	}
+	before := len(actions)
+	_, err = c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "team", TemplateID: "tpl", BuildConfig: Some(TemplateBuildUpdateConfig{Copy: &TemplateImageCopyUpdateConfig{}})})
+	if err == nil {
+		t.Fatal("accepted empty copy update")
+	}
+	_, err = c.Template.Create(ctx, CreateTemplateRequest{TeamID: "team", Name: "demo", BuildConfig: TemplateBuildConfig{Image: "img", RegistryType: Ptr("acree")}})
+	if err == nil {
+		t.Fatal("accepted enterprise source without its instance ID")
+	}
+	_, err = c.Quota.Update(ctx, UpdateTeamQuotaRequest{TeamID: "team", CPU: Ptr(float32(1 << 32))})
+	if err == nil || len(actions) != before {
+		t.Fatal("invalid input reached the service", err)
+	}
+}
+
+func TestPreviewSnapshotReceiptFieldsAndTemplatePageLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Header.Get("x-acs-action") {
+		case "CreateSnapshot", "GetSnapshot":
+			if r.Method == http.MethodPost {
+				w.WriteHeader(http.StatusCreated)
+			}
+			io.WriteString(w, `{"snapshot":{"teamID":"team","snapshotID":"snap"},"success":true,"httpStatusCode":200}`)
+		case "ListSnapshots":
+			if r.URL.Query().Has("name") {
+				io.WriteString(w, `{"snapshots":[]}`)
+			} else {
+				io.WriteString(w, `{"snapshots":[],"totalCount":9007199254740993,"code":"200","message":"","requestId":"page-id"}`)
+			}
+		case "ListTemplates":
+			io.WriteString(w, `{"templates":[],"maxResults":1}`)
+		default:
+			t.Error("unexpected POP action", r.Header.Get("x-acs-action"))
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	made, err := client.Snapshot.Create(ctx, CreateSnapshotRequest{TeamID: "team", SandboxID: "source"})
+	if err != nil || made.ResponseMetadata.StatusCode != 201 {
+		t.Fatal(made, err)
+	}
+	read, err := client.Snapshot.GetInfo(ctx, GetSnapshotRequest{TeamID: "team", SnapshotID: "snap"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, meta := range []ResponseMetadata{made.ResponseMetadata, read.ResponseMetadata} {
+		if meta.EnvelopeFields["success"] != true || meta.EnvelopeFields["httpStatusCode"] != json.Number("200") {
+			t.Fatal(meta.EnvelopeFields)
+		}
+	}
+	page, err := client.Snapshot.List(ctx, ListSnapshotsRequest{TeamID: "team"})
+	if err != nil || page.TotalCount == nil || *page.TotalCount != 9_007_199_254_740_993 ||
+		page.Code == nil || *page.Code != "200" || page.Message == nil || *page.Message != "" ||
+		page.RequestID == nil || *page.RequestID != "page-id" {
+		t.Fatal(page, err)
+	}
+	named, err := client.Snapshot.List(ctx, ListSnapshotsRequest{TeamID: "team", Name: Ptr("named")})
+	if err != nil || named.TotalCount != nil {
+		t.Fatal(named, err)
+	}
+	templates, err := client.Template.List(ctx, ListTemplatesRequest{TeamID: "team", MaxResults: Ptr(int32(3))})
+	if err != nil || templates.MaxResults == nil || *templates.MaxResults != 1 {
+		t.Fatal(templates, err)
 	}
 }

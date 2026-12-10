@@ -56,15 +56,43 @@ def check(checkout):
     counters = Counter()
     visited = set()
 
-    def check_type(shape, typ, direction, path):
+    def check_input_field(shape, typ, required, path):
+        # Python publishes normalized OpenAPI shapes. Optional[T] has three
+        # states; *T has two. Slices and maps use nil to represent omission.
+        def permits_null(node):
+            if node.get("type") == "null" or None in node.get("enum", []):
+                return True
+            if "$ref" in node:
+                return permits_null(schemas[node["$ref"].rsplit("/", 1)[1]])
+            return any(permits_null(part) for part in node.get("anyOf", []) + node.get("allOf", []))
+
+        if permits_null(shape):
+            if not typ.startswith("Optional["):
+                raise ValueError(f"{path}: {typ} cannot distinguish omitted, null and a value")
+        elif typ.startswith("Optional[") or (required and typ.startswith("*")):
+            raise ValueError(f"{path}: {typ} differs from the required/nullable contract")
+        elif not required and not typ.startswith(("*", "[]", "map[")):
+            raise ValueError(f"{path}: {typ} cannot represent an omitted field")
+        check_type(shape, typ, "request", path)
+
+    def check_type(shape, typ, direction, path, allow_superset=False):
         if not shape:
             return
         base = typ.removeprefix("*")
         if base.startswith("Optional["):
             base = base[9:-1]
+        if "anyOf" in shape:
+            nonnull = [branch for branch in shape["anyOf"]
+                       if branch.get("type") != "null" and branch.get("enum") != [None]]
+            for branch in nonnull:
+                # Both branches use the ordinary Go build struct. Layer accepts
+                # a subset of its fields, enforced by the request validator.
+                layer = branch.get("$ref", "").endswith("/CreateLayerTemplateBuildConfig")
+                check_type(branch, base, direction, path, allow_superset=layer)
+            return
         if "$ref" in shape:
             key = shape["$ref"].split("/")[-1]
-            check_type(schemas[key], base, direction, path)
+            check_type(schemas[key], base, direction, path, allow_superset)
             return
         if "oneOf" in shape and "properties" not in shape:
             # The ordinary/Layer alternatives are represented by a typed superset.
@@ -86,7 +114,7 @@ def check(checkout):
                 for k, v in shape["properties"].items()
                 if not v.get("writeOnly" if direction == "response" else "readOnly")
             }
-            if fields.keys() != expected:
+            if expected - fields.keys() or (not allow_superset and fields.keys() != expected):
                 raise ValueError(
                     f"{path}/{base}: missing or extra {fields.keys() ^ expected}"
                 )
@@ -94,7 +122,11 @@ def check(checkout):
                 return
             visited.add((base, direction))
             for k in expected:
-                check_type(shape["properties"][k], fields[k], direction, path + "." + k)
+                if direction == "request":
+                    check_input_field(shape["properties"][k], fields[k],
+                                      k in shape.get("required", ()), path + "." + k)
+                else:
+                    check_type(shape["properties"][k], fields[k], direction, path + "." + k)
         elif t == "object" and "additionalProperties" in shape:
             if not base.startswith("map[string]"):
                 raise ValueError(path + ":" + typ)
@@ -108,8 +140,11 @@ def check(checkout):
                 "boolean": {"bool"},
                 "string": {"string"},
             }[t]
+            fmt = shape.get("format")
+            if direction == "request" and fmt in ("int32", "int64", "float", "double"):
+                expected = {{"float": "float32", "double": "float64"}.get(fmt, fmt)}
             if base not in expected:
-                raise ValueError(f"{path}: {typ} does not represent {t}")
+                raise ValueError(f"{path}: {typ} does not represent {fmt or t}")
 
     for resource, method, request, returned, action in go:
         record = operations[action]
@@ -150,7 +185,7 @@ def check(checkout):
             raise ValueError(f"{action}: field names or positions differ: {sorted(locations ^ expected)}")
         for py, (loc, k, shape, required) in business.items():
             counters[loc] += 1
-            check_type(shape, models[request][k], "request", action + "." + k)
+            check_input_field(shape, models[request][k], required, action + "." + k)
         result, shape = next(iter(record["responses"].values()))
         result = {"Self": "SandboxConnectionResult"}.get(result, result)
         if action in ("CreateSandbox", "ConnectSandbox"):

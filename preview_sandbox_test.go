@@ -17,6 +17,7 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	const id = "test-instance"
 	const key = "test-fixture"
 	base := map[string]any{"sandboxID": id, "teamID": team, "domain": "cn-test.e2b.fc.aliyuncs.com", "envdVersion": "0.6.1", "envdAccessToken": "fixture-envd", "state": "running", "templateID": "tmpl", "metadata": map[string]string{"userKey": "ok", "fc.sandbox.private": "hidden"}}
+	base["volumeMounts"] = []any{map[string]any{"name": "reports", "path": "/mnt/reports", "unusedToken": "hidden"}}
 	var calls atomic.Int32
 	serve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -82,6 +83,11 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	if err != nil || info.Metadata["userKey"] != "ok" || len(info.Metadata) != 1 {
 		t.Fatal(info, err)
 	}
+	for _, mounts := range [][]SandboxVolumeMountInfo{info.VolumeMounts, page.Sandboxes[0].VolumeMounts} {
+		if len(mounts) != 1 || mounts[0].Name != "reports" || mounts[0].Path != "/mnt/reports" || len(mounts[0].ExtraFields) != 0 {
+			t.Fatal("missing or unfiltered named volume mount")
+		}
+	}
 	if _, err = sb.Update(ctx, UpdateSandboxRequest{Timeout: Ptr(25)}); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +143,7 @@ func TestPreviewKeyExpiry(t *testing.T) {
 	}
 }
 func TestSandboxMetadataAndContractError(t *testing.T) {
-	for _, field := range []string{"metadata", "network", "lifecycle", "templateID"} {
+	for _, field := range []string{"metadata", "network", "lifecycle", "templateID", "volumeMounts"} {
 		_, err := sandboxRecord(map[string]any{"sandboxID": "test", "state": "running", field: true}, "test", "team", false)
 		var ce *ContractError
 		if !errors.As(err, &ce) || ce.Field != field {

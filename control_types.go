@@ -238,7 +238,7 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (wireResponse, e
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
 	}
-	if err := ctx.Err(); err != nil {
+	if err := beforeSendCancellation(ctx, p.action); err != nil {
 		return wireResponse{}, err
 	}
 	if r, handled, err := c.nativeProfileControl(ctx, p); handled {

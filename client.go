@@ -32,7 +32,7 @@ type Client struct {
 	controlHTTP                       *http.Client
 	readTimeout                       time.Duration
 	credential                        CredentialProvider
-	credentialMu                      *sync.Mutex // shared with clients returned by WithAPIHeaders
+	credentialGate                    chan struct{} // shared with clients returned by WithAPIHeaders
 	apiKey, keyTeam                   string
 	createKey                         bool
 	keyState                          *keyState
@@ -81,7 +81,7 @@ func NewClient(config Config) (*Client, error) {
 	}
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	hc.Jar = nil
-	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, credentialMu: new(sync.Mutex), apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing, keyState: &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}}
+	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, credentialGate: make(chan struct{}, 1), apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing, keyState: &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}}
 	c.controlHTTP, c.readTimeout, err = controlHTTPClient(&hc, config.RequestTimeout)
 	if err != nil {
 		return nil, err
@@ -156,6 +156,7 @@ func (c *Client) WithAPIHeaders(headers http.Header) (*Client, error) {
 		switch lower {
 		case "authorization", "proxy-authorization", "host", "cookie", "content-type", "content-length",
 			"transfer-encoding", "connection", "x-api-key", "x-access-token", "e2b-traffic-access-token",
+			"e2b-sandbox-id", "e2b-sandbox-port",
 			"x-acs-action", "x-acs-version", "x-acs-date", "x-acs-security-token", "x-acs-accesskey-id",
 			"x-acs-bearer-token", "x-acs-credentials-provider", "x-acs-zero-trust-idtoken", "x-acs-ram-auth-context":
 			return nil, errors.New("sandbox: reserved control header")
@@ -224,7 +225,7 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
 	}
-	if err := ctx.Err(); err != nil {
+	if err := beforeSendCancellation(ctx, action); err != nil {
 		return wireResponse{}, err
 	}
 	switch action {

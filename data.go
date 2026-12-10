@@ -97,7 +97,7 @@ func (r *Runtime) String() string   { return "Runtime(" + r.instanceID + ")" }
 func (r *Runtime) GoString() string { return r.String() }
 
 func (r *Runtime) available() error {
-	if r == nil || r.origin == "" || r.token == "" || r.version == "" {
+	if r == nil || r.origin == "" || !printableToken(r.token) || r.version == "" {
 		return ErrDataUnavailable
 	}
 	if _, _, ok := envdVersionParts(r.version); !ok {

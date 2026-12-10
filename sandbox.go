@@ -56,10 +56,9 @@ func (service SandboxService) FromConnection(connection *SandboxConnectionResult
 		return nil, errors.New("sandbox: an existing connection with a valid SandboxID is required")
 	}
 	info := connection.Sandbox
-	version, _ := info.ExtraFields["envdVersion"].(string)
 	handle := &Sandbox{
 		SandboxID: info.SandboxID, TeamID: val(info.TeamID), Result: connection, client: service.c, reconnectMu: new(sync.Mutex),
-		Runtime: &Runtime{instanceID: info.SandboxID, version: version},
+		Runtime: &Runtime{instanceID: info.SandboxID},
 	}
 	return handle.BindData(data)
 }
@@ -70,10 +69,16 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 	if _, _, ok := envdVersionParts(connection.Version); !ok {
 		return nil, errors.New("sandbox: invalid envd version")
 	}
-	if s.Runtime.version != "" && s.Runtime.version != connection.Version {
-		return nil, errors.New("sandbox: version differs from the instance receipt")
+	if s.Result == nil || s.Result.Sandbox.SandboxID != s.Runtime.instanceID || s.SandboxID != s.Runtime.instanceID {
+		return nil, errors.New("sandbox: connection receipt and instance handle identify different instances")
 	}
 	info := s.Result.Sandbox
+	if info.TeamID != nil && *info.TeamID != s.TeamID {
+		return nil, errors.New("sandbox: connection receipt and instance handle identify different Teams")
+	}
+	if issued, _ := info.ExtraFields["envdVersion"].(string); issued != "" && issued != connection.Version {
+		return nil, errors.New("sandbox: version differs from the instance receipt")
+	}
 	domain := strings.TrimSuffix(strings.ToLower(val(info.Domain)), ".")
 	region := ""
 	if issued := instanceDomain.FindStringSubmatch(domain); issued != nil {
@@ -119,10 +124,6 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 	knownDomain := s.Runtime.domain
 	if matched {
 		knownDomain = domain
-	}
-	// A sparse receipt still identifies the control resource and may expose a port host.
-	if !printableToken(val(info.AccessToken)) {
-		addr = ""
 	}
 	clone := *s
 	clone.Runtime = newRuntime(s.client.httpClient, s.SandboxID, knownDomain, connection.Version, addr, val(info.AccessToken), val(info.TrafficAccessToken))

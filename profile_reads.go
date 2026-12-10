@@ -97,7 +97,6 @@ func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wir
 		r.Body["nextToken"] = managedTemplateCursor
 	}
 	r.Body["templates"] = visible
-	r.Body["maxResults"] = limit
 	return r, nil
 }
 
