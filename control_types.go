@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
+	"maps"
 	"net/url"
 	"path"
 	"reflect"
@@ -88,10 +90,11 @@ func targetRoute(action string) (string, string, bool) {
 }
 
 type controlRequest struct {
-	action string
-	path   map[string]string
-	query  url.Values
-	body   map[string]any
+	templatePrefix string
+	action         string
+	path           map[string]string
+	query          url.Values
+	body           map[string]any
 }
 
 //go:embed internal/contract/schemas.json
@@ -167,6 +170,9 @@ func validateControl(action, direction string, value any) error {
 func prepareControl(action string, request any, explicitEmpty bool) (controlRequest, error) {
 	op := controlRoutes[action]
 	p := controlRequest{action: action, path: make(map[string]string), query: make(url.Values)}
+	if tpl, ok := request.(ListTemplatesRequest); ok && tpl.Prefix != nil {
+		p.templatePrefix = *tpl.Prefix
+	}
 	wire, err := json.Marshal(request)
 	if err != nil {
 		return p, fmt.Errorf("%s: encode parameters: %w", action, err)
@@ -240,7 +246,28 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	return p, nil
 }
 
-func (p controlRequest) execute(ctx context.Context, c *Client) (wireResponse, error) {
+func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireResponse, failure error) {
+	if ctx != nil {
+		if limit := envd.Timeout(ctx, nil); limit != nil {
+			view, err := c.connectionView(&DataConnection{RequestTimeout: limit}, nil)
+			if err != nil {
+				return wireResponse{}, err
+			}
+			c = view
+			if *limit > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, *limit)
+				defer cancel()
+			}
+		}
+	}
+	defer func() {
+		var contract *ContractError
+		if errors.As(failure, &contract) && contract.RequestID == "" {
+			contract.RequestID = receipt.Metadata.RequestID
+			contract.StatusCode = receipt.Metadata.StatusCode
+		}
+	}()
 	r, err := c.call(ctx, p.action, p.path, p.query, p.body)
 	if err != nil {
 		return r, err
@@ -250,7 +277,26 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (wireResponse, e
 		return r, &ContractError{Action: p.action, Field: "$.status"}
 	}
 	canonical := r.Body
-	if err := validateControl(p.action, "response", canonical); err != nil {
+	if canonical != nil && r.Metadata.RequestID != "" {
+		canonical["requestId"] = r.Metadata.RequestID
+	}
+	var validation map[string]any
+	for _, key := range []string{"success", "httpStatusCode", "ipWhitelist", "ipBlacklist"} {
+		if value, ok := canonical[key]; ok {
+			if validation == nil {
+				validation = maps.Clone(canonical)
+			}
+			if r.Metadata.EnvelopeFields == nil {
+				r.Metadata.EnvelopeFields = map[string]any{}
+			}
+			r.Metadata.EnvelopeFields[key] = value
+			delete(validation, key)
+		}
+	}
+	if validation == nil {
+		validation = canonical
+	}
+	if err := validateControl(p.action, "response", validation); err != nil {
 		if p.action == "CreateSandbox" || p.action == "ConnectSandbox" {
 			// Recover a trustworthy ID when another part of a successful receipt is
 			// malformed. Never attribute a receipt from a different Team or requested ID.

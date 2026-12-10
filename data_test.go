@@ -74,7 +74,7 @@ func TestDataRoutesAndSignatures(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	code.Store(307)
-	if _, err := rt.Files.ReadBytes(t.Context(), "/tmp/f", nil); err == nil || hits.Load() != 0 {
+	if _, err := rt.Files.Read(t.Context(), "/tmp/f", &ReadOptions{Format: ReadBinary}); err == nil || hits.Load() != 0 {
 		t.Fatalf("redirect followed or accepted")
 	}
 	if host, err := rt.GetHost(8080); host != "8080-instance.unit.test" || err != nil {
@@ -230,11 +230,13 @@ func TestFileContentsEncodingsAndPartialWrite(t *testing.T) {
 	if _, err := rt.Files.Write(t.Context(), "/x", 42, nil); err == nil {
 		t.Fatal("invalid file input accepted")
 	}
-	text, err := rt.Files.Read(t.Context(), "/t", nil)
+	textOutput, err := rt.Files.Read(t.Context(), "/t", nil)
+	text := textOutput.Text
 	if err != nil || text != "é" {
 		t.Fatal(text, err)
 	}
-	raw, err := rt.Files.ReadBytes(t.Context(), "/t", &ReadOptions{Gzip: true})
+	rawOutput, err := rt.Files.Read(t.Context(), "/t", &ReadOptions{Format: ReadBinary, Gzip: true})
+	raw := rawOutput.Bytes
 	if err != nil || !bytes.Equal(raw, []byte{0xe9}) {
 		t.Fatal(raw, err)
 	}

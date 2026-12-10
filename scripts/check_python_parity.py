@@ -44,25 +44,74 @@ def check(checkout):
             r"^type (\w+) struct \{(.*?)^\}", modelSrc, re.M | re.S
         )
     }
-    go = GO_METHOD.findall((ROOT / "control_gen.go").read_text())
+    generated = (ROOT / "control_gen.go").read_text()
+    go = GO_METHOD.findall(generated)
+    routes = dict(re.findall(r'^\s*"([^"]+)":\s*\{([^\n]*)\},$', generated, re.M))
     ids = {row[-1] for row in go}
-    if ids != set(operations):
+    if len(ids) != len(go) or ids != set(operations):
         raise ValueError(
             f"Missing or extra operations: {sorted(ids ^ set(operations))}"
         )
+    # Include methods that do not use the canonical generator signature.
+    # A second List alias would otherwise escape the cross-language comparison.
+    expected_methods = {(resource, method) for resource, method, *_ in go}
+    expected_methods.add(("Sandbox", "FromConnection"))
+    exported_methods = set()
+    for file in ROOT.glob("*.go"):
+        if not file.name.endswith("_test.go"):
+            exported_methods.update(re.findall(
+                r"^func \(\w+ \*?(\w+)Service\) ([A-Z]\w*)\(", file.read_text(), re.M
+            ))
+    if exported_methods != expected_methods:
+        raise ValueError(f"Missing or extra public resource methods: {sorted(exported_methods ^ expected_methods)}")
     schemas = meta["SCHEMAS"]["Target"]
+    input_schemas = {**schemas, **meta.get("TARGET_INPUT_OVERRIDES", {})}
+    output_schemas = {**schemas, **meta.get("TARGET_OUTPUT_OVERRIDES", {})}
+    config_sources = (ROOT / "config.go").read_text()
+    binding_file = ROOT / "connection_options.go"
+    if binding_file.exists():
+        config_sources += binding_file.read_text()
     counters = Counter()
     visited = set()
 
-    def check_type(shape, typ, direction, path):
+    def check_input_field(shape, typ, required, path):
+        # Python publishes normalized OpenAPI shapes. Optional[T] has three
+        # states; *T has two. Slices and maps use nil to represent omission.
+        def permits_null(node):
+            if node.get("type") == "null" or None in node.get("enum", []):
+                return True
+            if "$ref" in node:
+                return permits_null(input_schemas[node["$ref"].rsplit("/", 1)[1]])
+            return any(permits_null(part) for part in node.get("anyOf", []) + node.get("allOf", []))
+
+        if permits_null(shape):
+            if not typ.startswith("Optional["):
+                raise ValueError(f"{path}: {typ} cannot distinguish omitted, null and a value")
+        elif typ.startswith("Optional[") or (required and typ.startswith("*")):
+            raise ValueError(f"{path}: {typ} differs from the required/nullable contract")
+        elif not required and not typ.startswith(("*", "[]", "map[")):
+            raise ValueError(f"{path}: {typ} cannot represent an omitted field")
+        check_type(shape, typ, "request", path)
+
+    def check_type(shape, typ, direction, path, allow_superset=False):
         if not shape:
             return
         base = typ.removeprefix("*")
         if base.startswith("Optional["):
             base = base[9:-1]
+        if "anyOf" in shape:
+            nonnull = [branch for branch in shape["anyOf"]
+                       if branch.get("type") != "null" and branch.get("enum") != [None]]
+            for branch in nonnull:
+                # Both branches use the ordinary Go build struct. Layer accepts
+                # a subset of its fields, enforced by the request validator.
+                layer = branch.get("$ref", "").endswith("/CreateLayerTemplateBuildConfig")
+                check_type(branch, base, direction, path, allow_superset=layer)
+            return
         if "$ref" in shape:
             key = shape["$ref"].split("/")[-1]
-            check_type(schemas[key], base, direction, path)
+            definitions = input_schemas if direction == "request" else output_schemas
+            check_type(definitions[key], base, direction, path, allow_superset)
             return
         if "oneOf" in shape and "properties" not in shape:
             # The ordinary/Layer alternatives are represented by a typed superset.
@@ -84,7 +133,7 @@ def check(checkout):
                 for k, v in shape["properties"].items()
                 if not v.get("writeOnly" if direction == "response" else "readOnly")
             }
-            if fields.keys() != expected:
+            if expected - fields.keys() or (not allow_superset and fields.keys() != expected):
                 raise ValueError(
                     f"{path}/{base}: missing or extra {fields.keys() ^ expected}"
                 )
@@ -92,7 +141,11 @@ def check(checkout):
                 return
             visited.add((base, direction))
             for k in expected:
-                check_type(shape["properties"][k], fields[k], direction, path + "." + k)
+                if direction == "request":
+                    check_input_field(shape["properties"][k], fields[k],
+                                      k in shape.get("required", ()), path + "." + k)
+                else:
+                    check_type(shape["properties"][k], fields[k], direction, path + "." + k)
         elif t == "object" and "additionalProperties" in shape:
             if not base.startswith("map[string]"):
                 raise ValueError(path + ":" + typ)
@@ -106,14 +159,43 @@ def check(checkout):
                 "boolean": {"bool"},
                 "string": {"string"},
             }[t]
+            fmt = shape.get("format")
+            if fmt in ("int32", "int64", "float", "double"):
+                expected = {{"float": "float32", "double": "float64"}.get(fmt, fmt)}
             if base not in expected:
-                raise ValueError(f"{path}: {typ} does not represent {t}")
+                raise ValueError(f"{path}: {typ} does not represent {fmt or t}")
 
     for resource, method, request, returned, action in go:
         record = operations[action]
         signature = {snake(k) for k in models[request]}
         if action == "UpdateApiKey":
             signature.add("empty_body")
+        if action == "CreateSandbox" and (checkout / "VERSION").read_text().strip().endswith("-preview"):
+            block = re.search(r"^type CreateSandboxRequest struct \{(.*?)^\}", modelSrc, re.M | re.S).group(1)
+            sdk_inputs = dict(re.findall(r'^\s*(CPU|MemorySize)\s+(\S+)\s+`json:"-"`', block, re.M))
+            if sdk_inputs != {"CPU": "*float32", "MemorySize": "*int32"}:
+                raise ValueError(f"{action}: expected the two typed, SDK-only size selectors")
+            signature.update(snake(name) for name in sdk_inputs)
+        block = re.search(r"^type " + request + r" struct \{(.*?)^\}", modelSrc, re.M | re.S).group(1)
+        local = dict(re.findall(r'^\s*(\w+)\s+(\S+)\s+`json:"-"`', block, re.M))
+        if "PhysicalOnly" in local:
+            assert local["PhysicalOnly"] == "bool"
+            signature.add("physical_only")
+        if "Prefix" in local:
+            assert local["Prefix"] == "*string"
+            signature.add("prefix")
+        if "Connection" in local:
+            if local["Connection"] != "*DataConnection":
+                raise ValueError(f"{action}: untyped connection options")
+            settings = re.search(r"type DataConnection struct \{([^}]*)\}", config_sources, re.S)
+            for field, option in (("URL","envd_url"), ("DirectURL","envd_direct_url"), ("Version","envd_version"),
+                                  ("Logger","logger"), ("Proxy","proxy")):
+                if not settings or not re.search(r"\b" + field + r"\b", settings[1]):
+                    raise ValueError(f"{action}: missing Go connection option {field}")
+                signature.add(option)
+        if "Retries" in local:
+            assert local["Retries"] == "*int"
+            signature.add("retries")
         for prefix in ("", "Async"):
             c = pyclasses[prefix + ("ApiKey" if resource == "APIKey" else resource)]
             f = next(
@@ -130,9 +212,19 @@ def check(checkout):
                     f"{action}/{c.name}: different parameters: {names ^ signature}"
                 )
         business = record["parameters"]
+        route = routes[action]
+        path = re.search(r'path: \[\]string\{([^}]*)\}', route)
+        query = re.search(r'query: map\[string\]string\{([^}]*)\}', route)
+        path_names = set(re.findall(r'"([^"]+)"', path[1])) if path else set()
+        query_names = set(re.findall(r'"([^"]+)":', query[1])) if query else set()
+        locations = {(key, "path") for key in path_names} | {(key, "query") for key in query_names}
+        locations.update((key, "body") for key in models[request].keys() - path_names - query_names)
+        expected = {(key, loc) for loc, key, _, _ in business.values()}
+        if locations != expected:
+            raise ValueError(f"{action}: field names or positions differ: {sorted(locations ^ expected)}")
         for py, (loc, k, shape, required) in business.items():
             counters[loc] += 1
-            check_type(shape, models[request][k], "request", action + "." + k)
+            check_input_field(shape, models[request][k], required, action + "." + k)
         result, shape = next(iter(record["responses"].values()))
         result = {"Self": "SandboxConnectionResult"}.get(result, result)
         if action in ("CreateSandbox", "ConnectSandbox"):
@@ -140,16 +232,14 @@ def check(checkout):
                 raise ValueError(f"{action}: expected an instance")
             go_result = "SandboxConnectionResult"
         elif "project" in record:
-            full = schemas[shape["$ref"].split("/")[-1]]
+            full = output_schemas[shape["$ref"].split("/")[-1]]
             shape = full["properties"][record["project"]]
             go_result = returned
         else:
             go_result = returned
         check_type(shape, go_result, "response", action + ".result")
-    if counters != {"path": 66, "query": 40, "body": 88}:
-        raise ValueError(counters)
     print(
-        f"{checkout.name}: {len(go)} methods, 92 Python signatures, {sum(counters.values())} fields, {len(visited)} nested/request/response types"
+        f"{checkout.name}: {len(go)} methods, {2 * len(go)} Python signatures, {sum(counters.values())} fields, {len(visited)} nested/request/response types"
     )
 
 

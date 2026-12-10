@@ -12,7 +12,11 @@ client, err := sandbox.NewClient(sandbox.Config{
 | --- | --- | --- |
 | `Endpoint` | `string`，必填 | 资源所在地域的服务端点。 |
 | `Credential` | `CredentialProvider`，选填 | 阿里云 RAM 凭据提供者。省略时使用官方 Go SDK 默认凭据链。 |
-| `RequestTimeout` | `*time.Duration`，选填 | 默认建连 5 秒，等待响应头以及每次读取 10 秒。设为正值使用该期限，指向 0 关闭 SDK 设置的控制请求期限。一次调用的总时长可用 context 限定。 |
+| `RequestTimeout` | `*time.Duration` | 控制和实例请求的默认期限。指向 0 关闭设置的期限。可用 `sandbox.WithRequestTimeout(ctx, d)` 逐次覆盖。 |
+| `APIHeaders` | `http.Header` | 附加控制请求头，实例 HTTP 使用其中的 User-Agent。 |
+| `Proxy` | `string` | 控制和实例请求的 HTTP 或 SOCKS5 代理 URL。 |
+| `Logger` | `*slog.Logger` | 接收请求日志。 |
+| `Retries` | `int` | 同一实例限流重连的重试次数，默认 0。 |
 | `HTTPClient` | `*http.Client`，选填 | 配置代理、CA 或传输。自定义 Transport 决定建连和响应头期限。 |
 
 ## 按方法授予权限
@@ -66,20 +70,11 @@ client, err := sandbox.NewClient(sandbox.Config{
 | `Template.GetInfo` | `sandbox:GetTemplate` | `teams/{teamId}/templates/{templateId}` |
 | `Template.List` | `sandbox:ListTemplates` | `teams/{teamId}/templates/*` |
 | `Template.Update` | `sandbox:UpdateTemplate` | `teams/{teamId}/templates/{templateId}` |
-| `TemplateCache.Create` | `sandbox:CreateTemplateCache` | `teams/{teamId}/template-caches/*` |
-| `TemplateCache.Delete` | `sandbox:DeleteTemplateCache` | `teams/{teamId}/template-caches/{templateId}` |
-| `TemplateCache.GetInfo` | `sandbox:DescribeTemplateCache` | `teams/{teamId}/template-caches/{templateId}` |
-| `TemplateCache.List` | `sandbox:ListTemplateCache` | `teams/{teamId}/template-caches/*` |
 | `Volume.Create` | `sandbox:CreateVolume` | `acs:*:<region>:<account-id>:*`、`teams/{teamId}/volumes/*` |
 | `Volume.Delete` | `sandbox:DeleteVolume` | `teams/{teamId}/volumes/{volumeId}`、`acs:*:<region>:<account-id>:*` |
 | `Volume.GetInfo` | `sandbox:GetVolume` | `teams/{teamId}/volumes/{volumeId}`、`acs:*:<region>:<account-id>:*` |
 | `Volume.List` | `sandbox:ListVolumes` | `acs:*:<region>:<account-id>:*`、`teams/{teamId}/volumes/*` |
 | `Volume.Update` | `sandbox:UpdateVolume` | `acs:*:<region>:<account-id>:*`、`teams/{teamId}/volumes/{volumeId}` |
-| `WarmPool.Create` | `sandbox:CreateWarmPool` | `teams/{teamId}/warm-pools/*` |
-| `WarmPool.Delete` | `sandbox:DeleteWarmPool` | `teams/{teamId}/warm-pools/{templateId}` |
-| `WarmPool.GetInfo` | `sandbox:DescribeWarmPool` | `teams/{teamId}/warm-pools/{templateId}` |
-| `WarmPool.List` | `sandbox:ListWarmPools` | `teams/{teamId}/warm-pools/*` |
-| `WarmPool.Update` | `sandbox:UpdateWarmPool` | `teams/{teamId}/warm-pools/{templateId}` |
 
 Sandbox 实例的八个控制方法均使用 RAM。为这些操作授权时，以目标地域在 RAM 中列出的 Action 和资源格式为准。[阿里云 Sandbox API](https://api.aliyun.com/product/Sandbox)
 

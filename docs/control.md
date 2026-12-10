@@ -11,12 +11,10 @@
 | `client.Quota` | 团队配额 | `List`, `GetInfo`, `Update`, `Delete` |
 | `client.Volume` | 挂载卷 | `Create`, `List`, `GetInfo`, `Update`, `Delete` |
 | `client.Snapshot` | 实例快照 | `Create`, `List`, `GetInfo`, `Delete` |
-| `client.TemplateCache` | 模板缓存 | `Create`, `List`, `GetInfo`, `Delete` |
-| `client.WarmPool` | 预热池 | `Create`, `List`, `GetInfo`, `Update`, `Delete` |
 
 可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。
 
-查询一页用 `List(ctx, req)`。连续翻页用 `Pages(req)` 和 `NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每次调用可通过 context 设置期限，自定义控制请求头使用 `client.WithAPIHeaders(headers)`。
+`page, err := resource.List(ctx, req)` 返回首页。继续读取请调用 `page.NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每一页可用 context 设置期限。用 `client.WithAPIHeaders(headers)` 设置控制请求头，或用 `page.NextPage(ctx, headers)` 单独覆盖下一页。
 
 调用失败时检查返回的 error。每个结果对象的 `ResponseMetadata` 包含 `StatusCode int`、`RequestID string`、`Headers http.Header` 和 `EnvelopeFields map[string]any`。服务返回的其他允许字段保存在 `ExtraFields map[string]any`。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。
 
@@ -94,7 +92,7 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `EgressVPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
 | `EgressVPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
 | `EgressVPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |
-| `VolumeMounts` | `[]SandboxVolumeMount` | 非必填 | — |
+| `VolumeMounts` | `[]SandboxVolumeMount` | 非必填 | 服务返回的卷挂载列表 |
 | `VolumeMounts[].Name` | `string` | 必填 | 名称 |
 | `VolumeMounts[].Path` | `string` | 必填 | 挂载位置的绝对路径 |
 | `SandboxID` | `*string` | 非必填 | 自定义实例 ID。最少字符 `1` |
@@ -102,6 +100,7 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `LayerTemplateMounts[].MountDir` | `string` | 必填 | — |
 | `LayerTemplateMounts[].LayerTemplates` | `[]LayerTemplateRef` | 必填 | — |
 | `LayerTemplateMounts[].LayerTemplates[].LayerTemplateID` | `string` | 必填 | — |
+| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
 
 返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
 
@@ -128,6 +127,7 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 以目标主机为键的规则列表 |
 | `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 可缺 | 资源标签 |
 | `Sandbox.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Sandbox.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
@@ -143,6 +143,18 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `Sandbox.Domain` | `*string` | 必返 | 实例端口的基础域名 |
 | `Sandbox.AccessToken` | `*string` | 必返 | 访问实例 envd 的令牌 |
 | `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
+| `Sandbox.Alias` | `Optional[string]` | 可缺 | 模板别名 |
+| `Sandbox.ClientID` | `Optional[string]` | 可缺 | 客户端 ID |
+| `Sandbox.EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
+| `Sandbox.AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
+| `Sandbox.UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
+| `Sandbox.MemoryMB` | `Optional[int]` | 可缺 | 内存容量（MB） |
+| `Sandbox.DiskSizeMB` | `Optional[int]` | 可缺 | 磁盘容量（MB） |
+| `Sandbox.SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
+| `Sandbox.Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
+| `Sandbox.VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
+| `Sandbox.VolumeMounts[].Name` | `string` | 必返 | 名称 |
+| `Sandbox.VolumeMounts[].Path` | `string` | 必返 | 挂载位置的绝对路径 |
 
 ### Sandbox.List
 
@@ -189,6 +201,7 @@ page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
 | `Sandboxes[].Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
 | `Sandboxes[].Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandboxes[].Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Sandboxes[].Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 以目标主机为键的规则列表 |
 | `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 可缺 | 资源标签 |
 | `Sandboxes[].ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Sandboxes[].ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
@@ -201,6 +214,19 @@ page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
 | `Sandboxes[].AutoResume` | `*bool` | 必返 | 是否允许访问流量自动恢复已完整暂停的实例 |
 | `Sandboxes[].IdleTimeout` | `*int64` | 可缺 | 空闲时限（秒） |
 | `Sandboxes[].PausedRetention` | `*int64` | 可缺 | 暂停保留时长（秒） |
+| `Sandboxes[].Alias` | `Optional[string]` | 可缺 | 模板别名 |
+| `Sandboxes[].ClientID` | `Optional[string]` | 可缺 | 客户端 ID |
+| `Sandboxes[].EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
+| `Sandboxes[].AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
+| `Sandboxes[].UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
+| `Sandboxes[].MemoryMB` | `Optional[int]` | 可缺 | 内存容量（MB） |
+| `Sandboxes[].DiskSizeMB` | `Optional[int]` | 可缺 | 磁盘容量（MB） |
+| `Sandboxes[].SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
+| `Sandboxes[].Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
+| `Sandboxes[].VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
+| `Sandboxes[].VolumeMounts[].Name` | `string` | 必返 | 名称 |
+| `Sandboxes[].VolumeMounts[].Path` | `string` | 必返 | 挂载位置的绝对路径 |
+| `Sandboxes[].EnvdAccessToken` | `Optional[string]` | 可缺 | 访问实例 envd 的令牌 |
 | `MaxResults` | `*int32` | 必返 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 
@@ -239,6 +265,7 @@ result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{
 | `Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
 | `Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 以目标主机为键的规则列表 |
 | `ResourceTags` | `[]ResourceTagInfo` | 可缺 | 资源标签 |
 | `ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
@@ -251,6 +278,19 @@ result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{
 | `AutoResume` | `*bool` | 必返 | 是否允许访问流量自动恢复已完整暂停的实例 |
 | `IdleTimeout` | `*int64` | 可缺 | 空闲时限（秒） |
 | `PausedRetention` | `*int64` | 可缺 | 暂停保留时长（秒） |
+| `Alias` | `Optional[string]` | 可缺 | 模板别名 |
+| `ClientID` | `Optional[string]` | 可缺 | 客户端 ID |
+| `EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
+| `AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
+| `UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
+| `MemoryMB` | `Optional[int]` | 可缺 | 内存容量（MB） |
+| `DiskSizeMB` | `Optional[int]` | 可缺 | 磁盘容量（MB） |
+| `SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
+| `Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
+| `VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
+| `VolumeMounts[].Name` | `string` | 必返 | 名称 |
+| `VolumeMounts[].Path` | `string` | 必返 | 挂载位置的绝对路径 |
+| `EnvdAccessToken` | `Optional[string]` | 可缺 | 访问实例 envd 的令牌 |
 
 ### Sandbox.Update
 
@@ -305,6 +345,7 @@ result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
 | `Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
 | `Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 以目标主机为键的规则列表 |
 | `ResourceTags` | `[]ResourceTagInfo` | 可缺 | 资源标签 |
 | `ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
@@ -317,6 +358,19 @@ result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
 | `AutoResume` | `*bool` | 必返 | 是否允许访问流量自动恢复已完整暂停的实例 |
 | `IdleTimeout` | `*int64` | 可缺 | 空闲时限（秒） |
 | `PausedRetention` | `*int64` | 可缺 | 暂停保留时长（秒） |
+| `Alias` | `Optional[string]` | 可缺 | 模板别名 |
+| `ClientID` | `Optional[string]` | 可缺 | 客户端 ID |
+| `EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
+| `AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
+| `UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
+| `MemoryMB` | `Optional[int]` | 可缺 | 内存容量（MB） |
+| `DiskSizeMB` | `Optional[int]` | 可缺 | 磁盘容量（MB） |
+| `SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
+| `Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
+| `VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
+| `VolumeMounts[].Name` | `string` | 必返 | 名称 |
+| `VolumeMounts[].Path` | `string` | 必返 | 挂载位置的绝对路径 |
+| `EnvdAccessToken` | `Optional[string]` | 可缺 | 访问实例 envd 的令牌 |
 
 ### Sandbox.Pause
 
@@ -359,6 +413,8 @@ sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
 | `SandboxID` | `string` | 必填 | 最少字符 `1` |
 | `Timeout` | `*int` | 非必填 | 运行秒数，仅延长剩余运行时间。服务默认 `300`，≥ `1`，≤ `604740` |
 | `Memory` | `*bool` | 非必填 | 从仅保留文件系统的暂停状态恢复时传 false。服务默认 `true` |
+| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
+| `Retries` | `*int` | 非必填 | 同一实例连接的 429 重试次数，要求有效 Retry-After 且在截止时间内。默认 0 |
 
 返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
 
@@ -385,6 +441,7 @@ sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
 | `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 以目标主机为键的规则列表 |
 | `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 可缺 | 资源标签 |
 | `Sandbox.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Sandbox.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
@@ -400,6 +457,18 @@ sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
 | `Sandbox.Domain` | `*string` | 必返 | 实例端口的基础域名 |
 | `Sandbox.AccessToken` | `*string` | 必返 | 访问实例 envd 的令牌 |
 | `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
+| `Sandbox.Alias` | `Optional[string]` | 可缺 | 模板别名 |
+| `Sandbox.ClientID` | `Optional[string]` | 可缺 | 客户端 ID |
+| `Sandbox.EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
+| `Sandbox.AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
+| `Sandbox.UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
+| `Sandbox.MemoryMB` | `Optional[int]` | 可缺 | 内存容量（MB） |
+| `Sandbox.DiskSizeMB` | `Optional[int]` | 可缺 | 磁盘容量（MB） |
+| `Sandbox.SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
+| `Sandbox.Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
+| `Sandbox.VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
+| `Sandbox.VolumeMounts[].Name` | `string` | 必返 | 名称 |
+| `Sandbox.VolumeMounts[].Path` | `string` | 必返 | 挂载位置的绝对路径 |
 
 ### Sandbox.Kill
 
@@ -535,6 +604,8 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 | `Template.RuntimeConfig.LogConfig` | `*PublicTemplateLogConfigInfo` | 可缺 | 日志投递位置 |
 | `Template.RuntimeConfig.LogConfig.Project` | `*string` | 可缺 | 日志服务 Project 名称 |
 | `Template.RuntimeConfig.LogConfig.Logstore` | `*string` | 可缺 | 日志服务 Logstore 名称 |
+| `Template.RuntimeConfig.SandboxConfig` | `*PublicTemplateRuntimeConfigInfoSandboxConfig` | 可缺 | 实例配置 |
+| `Template.RuntimeConfig.SandboxConfig.Generation` | `*int32` | 可缺 | 实例代际 |
 | `Template.BuildConfig` | `*PublicTemplateBuildConfigInfo` | 可缺 | 镜像及构建配置 |
 | `Template.BuildConfig.Image` | `*string` | 可缺 | 镜像地址 |
 | `Template.BuildConfig.NetworkConfig` | `*PublicTemplateBuildNetworkConfigInfo` | 可缺 | 构建时使用的网络 |
@@ -548,6 +619,14 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 | `Template.BuildConfig.Steps[].Type` | `*string` | 可缺 | 类型 |
 | `Template.BuildConfig.Steps[].Args` | `[]string` | 可缺 | 参数列表 |
 | `Template.BuildConfig.InstallStorageClients` | `*bool` | 可缺 | 是否安装存储客户端 |
+| `Template.BuildConfig.ACRInstanceID` | `*string` | 可缺 | ACR 企业版实例 ID |
+| `Template.BuildConfig.Copy` | `*PublicTemplateBuildConfigInfoCopy` | 可缺 | 镜像复制目标 |
+| `Template.BuildConfig.Copy.Enabled` | `*bool` | 可缺 | 是否启用 |
+| `Template.BuildConfig.Copy.Image` | `*string` | 可缺 | 镜像地址 |
+| `Template.BuildConfig.Copy.RegistryType` | `*string` | 可缺 | 镜像仓库类型 |
+| `Template.BuildConfig.Copy.ACRInstanceID` | `*string` | 可缺 | ACR 企业版实例 ID |
+| `Template.BuildConfig.EnvdInject` | `*PublicTemplateBuildConfigInfoEnvdInject` | 可缺 | envd 注入设置 |
+| `Template.BuildConfig.EnvdInject.Enabled` | `*bool` | 可缺 | 是否启用 |
 | `Template.CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `Template.Status` | `*PublicTemplateStatusInfo` | 必返 | 状态 |
 | `Template.Status.State` | `string` | 必返 | 实例状态 |
@@ -577,6 +656,7 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
 | `ResourceTags` | `[]ListTemplatesResourceTagsItem` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
+| `Prefix` | `*string` | 非必填 | 按服务返回的模板名区分大小写筛选。省略或空字符串保留全部匹配项，空页仍可有下一页 |
 
 返回 `*sandbox.TemplatePage`。
 
@@ -606,6 +686,8 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
 | `Templates[].RuntimeConfig.LogConfig` | `*PublicTemplateLogConfigInfo` | 可缺 | 日志投递位置 |
 | `Templates[].RuntimeConfig.LogConfig.Project` | `*string` | 可缺 | 日志服务 Project 名称 |
 | `Templates[].RuntimeConfig.LogConfig.Logstore` | `*string` | 可缺 | 日志服务 Logstore 名称 |
+| `Templates[].RuntimeConfig.SandboxConfig` | `*PublicTemplateRuntimeConfigInfoSandboxConfig` | 可缺 | 实例配置 |
+| `Templates[].RuntimeConfig.SandboxConfig.Generation` | `*int32` | 可缺 | 实例代际 |
 | `Templates[].BuildConfig` | `*PublicTemplateBuildConfigInfo` | 可缺 | 镜像及构建配置 |
 | `Templates[].BuildConfig.Image` | `*string` | 可缺 | 镜像地址 |
 | `Templates[].BuildConfig.NetworkConfig` | `*PublicTemplateBuildNetworkConfigInfo` | 可缺 | 构建时使用的网络 |
@@ -619,6 +701,14 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
 | `Templates[].BuildConfig.Steps[].Type` | `*string` | 可缺 | 类型 |
 | `Templates[].BuildConfig.Steps[].Args` | `[]string` | 可缺 | 参数列表 |
 | `Templates[].BuildConfig.InstallStorageClients` | `*bool` | 可缺 | 是否安装存储客户端 |
+| `Templates[].BuildConfig.ACRInstanceID` | `*string` | 可缺 | ACR 企业版实例 ID |
+| `Templates[].BuildConfig.Copy` | `*PublicTemplateBuildConfigInfoCopy` | 可缺 | 镜像复制目标 |
+| `Templates[].BuildConfig.Copy.Enabled` | `*bool` | 可缺 | 是否启用 |
+| `Templates[].BuildConfig.Copy.Image` | `*string` | 可缺 | 镜像地址 |
+| `Templates[].BuildConfig.Copy.RegistryType` | `*string` | 可缺 | 镜像仓库类型 |
+| `Templates[].BuildConfig.Copy.ACRInstanceID` | `*string` | 可缺 | ACR 企业版实例 ID |
+| `Templates[].BuildConfig.EnvdInject` | `*PublicTemplateBuildConfigInfoEnvdInject` | 可缺 | envd 注入设置 |
+| `Templates[].BuildConfig.EnvdInject.Enabled` | `*bool` | 可缺 | 是否启用 |
 | `Templates[].CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `Templates[].Status` | `*PublicTemplateStatusInfo` | 必返 | 状态 |
 | `Templates[].Status.State` | `string` | 必返 | 实例状态 |
@@ -675,6 +765,8 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 | `Template.RuntimeConfig.LogConfig` | `*PublicTemplateLogConfigInfo` | 可缺 | 日志投递位置 |
 | `Template.RuntimeConfig.LogConfig.Project` | `*string` | 可缺 | 日志服务 Project 名称 |
 | `Template.RuntimeConfig.LogConfig.Logstore` | `*string` | 可缺 | 日志服务 Logstore 名称 |
+| `Template.RuntimeConfig.SandboxConfig` | `*PublicTemplateRuntimeConfigInfoSandboxConfig` | 可缺 | 实例配置 |
+| `Template.RuntimeConfig.SandboxConfig.Generation` | `*int32` | 可缺 | 实例代际 |
 | `Template.BuildConfig` | `*PublicTemplateBuildConfigInfo` | 可缺 | 镜像及构建配置 |
 | `Template.BuildConfig.Image` | `*string` | 可缺 | 镜像地址 |
 | `Template.BuildConfig.NetworkConfig` | `*PublicTemplateBuildNetworkConfigInfo` | 可缺 | 构建时使用的网络 |
@@ -688,6 +780,14 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 | `Template.BuildConfig.Steps[].Type` | `*string` | 可缺 | 类型 |
 | `Template.BuildConfig.Steps[].Args` | `[]string` | 可缺 | 参数列表 |
 | `Template.BuildConfig.InstallStorageClients` | `*bool` | 可缺 | 是否安装存储客户端 |
+| `Template.BuildConfig.ACRInstanceID` | `*string` | 可缺 | ACR 企业版实例 ID |
+| `Template.BuildConfig.Copy` | `*PublicTemplateBuildConfigInfoCopy` | 可缺 | 镜像复制目标 |
+| `Template.BuildConfig.Copy.Enabled` | `*bool` | 可缺 | 是否启用 |
+| `Template.BuildConfig.Copy.Image` | `*string` | 可缺 | 镜像地址 |
+| `Template.BuildConfig.Copy.RegistryType` | `*string` | 可缺 | 镜像仓库类型 |
+| `Template.BuildConfig.Copy.ACRInstanceID` | `*string` | 可缺 | ACR 企业版实例 ID |
+| `Template.BuildConfig.EnvdInject` | `*PublicTemplateBuildConfigInfoEnvdInject` | 可缺 | envd 注入设置 |
+| `Template.BuildConfig.EnvdInject.Enabled` | `*bool` | 可缺 | 是否启用 |
 | `Template.CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `Template.Status` | `*PublicTemplateStatusInfo` | 必返 | 状态 |
 | `Template.Status.State` | `string` | 必返 | 实例状态 |
@@ -778,6 +878,8 @@ result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
 | `Template.RuntimeConfig.LogConfig` | `*PublicTemplateLogConfigInfo` | 可缺 | 日志投递位置 |
 | `Template.RuntimeConfig.LogConfig.Project` | `*string` | 可缺 | 日志服务 Project 名称 |
 | `Template.RuntimeConfig.LogConfig.Logstore` | `*string` | 可缺 | 日志服务 Logstore 名称 |
+| `Template.RuntimeConfig.SandboxConfig` | `*PublicTemplateRuntimeConfigInfoSandboxConfig` | 可缺 | 实例配置 |
+| `Template.RuntimeConfig.SandboxConfig.Generation` | `*int32` | 可缺 | 实例代际 |
 | `Template.BuildConfig` | `*PublicTemplateBuildConfigInfo` | 可缺 | 镜像及构建配置 |
 | `Template.BuildConfig.Image` | `*string` | 可缺 | 镜像地址 |
 | `Template.BuildConfig.NetworkConfig` | `*PublicTemplateBuildNetworkConfigInfo` | 可缺 | 构建时使用的网络 |
@@ -791,6 +893,14 @@ result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
 | `Template.BuildConfig.Steps[].Type` | `*string` | 可缺 | 类型 |
 | `Template.BuildConfig.Steps[].Args` | `[]string` | 可缺 | 参数列表 |
 | `Template.BuildConfig.InstallStorageClients` | `*bool` | 可缺 | 是否安装存储客户端 |
+| `Template.BuildConfig.ACRInstanceID` | `*string` | 可缺 | ACR 企业版实例 ID |
+| `Template.BuildConfig.Copy` | `*PublicTemplateBuildConfigInfoCopy` | 可缺 | 镜像复制目标 |
+| `Template.BuildConfig.Copy.Enabled` | `*bool` | 可缺 | 是否启用 |
+| `Template.BuildConfig.Copy.Image` | `*string` | 可缺 | 镜像地址 |
+| `Template.BuildConfig.Copy.RegistryType` | `*string` | 可缺 | 镜像仓库类型 |
+| `Template.BuildConfig.Copy.ACRInstanceID` | `*string` | 可缺 | ACR 企业版实例 ID |
+| `Template.BuildConfig.EnvdInject` | `*PublicTemplateBuildConfigInfoEnvdInject` | 可缺 | envd 注入设置 |
+| `Template.BuildConfig.EnvdInject.Enabled` | `*bool` | 可缺 | 是否启用 |
 | `Template.CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `Template.Status` | `*PublicTemplateStatusInfo` | 必返 | 状态 |
 | `Template.Status.State` | `string` | 必返 | 实例状态 |
@@ -862,6 +972,8 @@ result, err := client.Team.Create(ctx, sandbox.CreateTeamRequest{
 | `Team.Status` | `*string` | 可缺 | 状态 |
 | `Team.QoS` | `*string` | 可缺 | 服务套餐 |
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Team.Plan` | `*string` | 可缺 | 套餐 |
+| `Team.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
 
 ### Team.List
 
@@ -897,6 +1009,8 @@ page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{
 | `Teams[].Status` | `*string` | 可缺 | 状态 |
 | `Teams[].QoS` | `*string` | 可缺 | 服务套餐 |
 | `Teams[].ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Teams[].Plan` | `*string` | 可缺 | 套餐 |
+| `Teams[].LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `Total` | `*int32` | 可缺 | 匹配查询的团队总数 |
@@ -931,6 +1045,8 @@ result, err := client.Team.GetInfo(ctx, sandbox.GetTeamRequest{
 | `Team.Status` | `*string` | 可缺 | 状态 |
 | `Team.QoS` | `*string` | 可缺 | 服务套餐 |
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Team.Plan` | `*string` | 可缺 | 套餐 |
+| `Team.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
 
 ### Team.Update
 
@@ -969,6 +1085,8 @@ result, err := client.Team.Update(ctx, sandbox.UpdateTeamRequest{
 | `Team.Status` | `*string` | 可缺 | 状态 |
 | `Team.QoS` | `*string` | 可缺 | 服务套餐 |
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Team.Plan` | `*string` | 可缺 | 套餐 |
+| `Team.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
 
 ### Team.Delete
 
@@ -1045,6 +1163,8 @@ result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{
 | `APIKey.IPBlacklist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
 | `APIKey.IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
+| `APIKey.TeamPlan` | `*string` | 可缺 | 所属 Team 的套餐 |
+| `APIKey.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
 
 ### APIKey.List
 
@@ -1095,6 +1215,8 @@ page, err := client.APIKey.List(ctx, sandbox.ListAPIKeysRequest{
 | `APIKeys[].IPBlacklist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
 | `APIKeys[].IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKeys[].AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
+| `APIKeys[].TeamPlan` | `*string` | 可缺 | 所属 Team 的套餐 |
+| `APIKeys[].LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 
@@ -1142,6 +1264,8 @@ result, err := client.APIKey.GetInfo(ctx, sandbox.DescribeAPIKeyRequest{
 | `APIKey.IPBlacklist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
 | `APIKey.IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
+| `APIKey.TeamPlan` | `*string` | 可缺 | 所属 Team 的套餐 |
+| `APIKey.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
 
 ### APIKey.Update
 
@@ -1199,6 +1323,8 @@ result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{
 | `APIKey.IPBlacklist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
 | `APIKey.IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
+| `APIKey.TeamPlan` | `*string` | 可缺 | 所属 Team 的套餐 |
+| `APIKey.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
 
 ### APIKey.Reset
 
@@ -1244,6 +1370,8 @@ result, err := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{
 | `APIKey.IPBlacklist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
 | `APIKey.IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
+| `APIKey.TeamPlan` | `*string` | 可缺 | 所属 Team 的套餐 |
+| `APIKey.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
 
 ### APIKey.Delete
 
@@ -1378,7 +1506,7 @@ result, err := client.Quota.Update(ctx, sandbox.UpdateTeamQuotaRequest{
 | `Quota.PauseConcurrency` | `*int32` | 可缺 | 暂停实例的并发数上限 |
 | `Quota.ResumeConcurrency` | `*int32` | 可缺 | 恢复实例的并发数上限 |
 | `Quota.CreateSandboxConcurrency` | `*int32` | 可缺 | 从快照创建实例的并发数上限 |
-| `Usage` | `*QuotaUsageInfo` | 必返 | 当前已占用的额度 |
+| `Usage` | `*QuotaUsageInfo` | 可缺 | 当前已占用的额度 |
 | `Usage.CPU` | `*float32` | 可缺 | vCPU 核数 |
 | `Usage.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Usage.InstanceCount` | `*int64` | 可缺 | 实例数配额 |
@@ -1500,6 +1628,7 @@ result, err := client.Volume.Create(ctx, sandbox.CreateVolumeRequest{
 | `Volume.JuiceFSVolumeConfig.BaseURL` | `*string` | 必返 | 服务地址 |
 | `Volume.JuiceFSVolumeConfig.RemoteDir` | `*string` | 可缺 | 卷对应的远端目录 |
 | `Volume.JuiceFSVolumeConfig.Args` | `[]string` | 可缺 | 参数列表 |
+| `Volume.UserID` | `*string` | 可缺 | 团队所属用户 ID |
 
 ### Volume.List
 
@@ -1566,6 +1695,7 @@ page, err := client.Volume.List(ctx, sandbox.ListVolumesRequest{
 | `Volumes[].JuiceFSVolumeConfig.BaseURL` | `*string` | 必返 | 服务地址 |
 | `Volumes[].JuiceFSVolumeConfig.RemoteDir` | `*string` | 可缺 | 卷对应的远端目录 |
 | `Volumes[].JuiceFSVolumeConfig.Args` | `[]string` | 可缺 | 参数列表 |
+| `Volumes[].UserID` | `*string` | 可缺 | 团队所属用户 ID |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 
@@ -1628,6 +1758,7 @@ result, err := client.Volume.GetInfo(ctx, sandbox.GetVolumeRequest{
 | `Volume.JuiceFSVolumeConfig.BaseURL` | `*string` | 必返 | 服务地址 |
 | `Volume.JuiceFSVolumeConfig.RemoteDir` | `*string` | 可缺 | 卷对应的远端目录 |
 | `Volume.JuiceFSVolumeConfig.Args` | `[]string` | 可缺 | 参数列表 |
+| `Volume.UserID` | `*string` | 可缺 | 团队所属用户 ID |
 
 ### Volume.Update
 
@@ -1716,6 +1847,7 @@ result, err := client.Volume.Update(ctx, sandbox.UpdateVolumeRequest{
 | `Volume.JuiceFSVolumeConfig.BaseURL` | `*string` | 必返 | 服务地址 |
 | `Volume.JuiceFSVolumeConfig.RemoteDir` | `*string` | 可缺 | 卷对应的远端目录 |
 | `Volume.JuiceFSVolumeConfig.Args` | `[]string` | 可缺 | 参数列表 |
+| `Volume.UserID` | `*string` | 可缺 | 团队所属用户 ID |
 
 ### Volume.Delete
 
@@ -1833,6 +1965,10 @@ page, err := client.Snapshot.List(ctx, sandbox.ListSnapshotsRequest{
 | `Snapshots[].ResourceTags[].TagValue` | `*string` | 可缺 | 标签值 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
+| `Code` | `*string` | 可缺 | 业务结果码 |
+| `Message` | `*string` | 可缺 | 结果说明 |
+| `RequestID` | `*string` | 可缺 | 请求 ID |
+| `TotalCount` | `*int64` | 可缺 | 匹配记录总数 |
 
 ### Snapshot.GetInfo
 
@@ -1886,339 +2022,6 @@ result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `SnapshotID` | `string` | 必填 | 快照 ID |
-
-返回 `*sandbox.OperationSuccessResult`。
-
-| 出参字段 | Go 类型 | 返回情况 | 含义 |
-| --- | --- | --- | --- |
-| `Code` | `*string` | 必返 | 业务结果码 |
-| `Message` | `*string` | 必返 | 结果说明 |
-| `RequestID` | `*string` | 必返 | 请求 ID |
-
-## TemplateCache
-
-### TemplateCache.Create
-
-```go
-result, err := client.TemplateCache.Create(ctx, sandbox.CreateTemplateCacheRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-})
-```
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 模板 ID |
-
-返回 `*sandbox.TemplateCacheCreateResult`。
-
-| 出参字段 | Go 类型 | 返回情况 | 含义 |
-| --- | --- | --- | --- |
-| `Code` | `*string` | 必返 | 业务结果码 |
-| `Message` | `*string` | 必返 | 结果说明 |
-| `RequestID` | `*string` | 必返 | 请求 ID |
-| `TemplateCache` | `TemplateCacheInfo` | 必返 | 模板缓存信息 |
-| `TemplateCache.TeamID` | `*string` | 必返 | Team ID |
-| `TemplateCache.TemplateID` | `*string` | 必返 | 模板 ID |
-| `TemplateCache.Status` | `*string` | 可缺 | 状态 |
-| `TemplateCache.StatusReason` | `*string` | 可缺 | 缓存状态的原因 |
-| `TemplateCache.Progress` | `*int32` | 可缺 | 预热进度，以百分比表示 |
-| `TemplateCache.CreatedTime` | `*string` | 可缺 | 创建时间 |
-| `TemplateCache.ImageDigest` | `*string` | 可缺 | 缓存所用镜像的摘要 |
-| `TemplateCache.ImageSizeMB` | `*int32` | 可缺 | 镜像大小（MB） |
-| `TemplateCache.ReadyTime` | `*string` | 可缺 | 缓存就绪时间 |
-
-### TemplateCache.List
-
-```go
-page, err := client.TemplateCache.List(ctx, sandbox.ListTemplateCacheRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(int32(10)),
-})
-```
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `*string` | 非必填 | 模板 ID |
-| `Status` | `*string` | 非必填 | 状态 |
-| `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，格式 `int32` |
-| `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
-
-返回 `*sandbox.TemplateCachePage`。
-
-| 出参字段 | Go 类型 | 返回情况 | 含义 |
-| --- | --- | --- | --- |
-| `RequestID` | `*string` | 可缺 | 请求 ID |
-| `Code` | `*string` | 可缺 | 业务结果码 |
-| `Message` | `*string` | 可缺 | 结果说明 |
-| `TemplateCaches` | `[]TemplateCacheInfo` | 必返 | 本页条目列表，可以为空 |
-| `TemplateCaches[].TeamID` | `*string` | 可缺 | Team ID |
-| `TemplateCaches[].TemplateID` | `*string` | 可缺 | 模板 ID |
-| `TemplateCaches[].Status` | `*string` | 可缺 | 状态 |
-| `TemplateCaches[].StatusReason` | `*string` | 可缺 | 缓存状态的原因 |
-| `TemplateCaches[].Progress` | `*int32` | 可缺 | 预热进度，以百分比表示 |
-| `TemplateCaches[].CreatedTime` | `*string` | 可缺 | 创建时间 |
-| `TemplateCaches[].ImageDigest` | `*string` | 可缺 | 缓存所用镜像的摘要 |
-| `TemplateCaches[].ImageSizeMB` | `*int32` | 可缺 | 镜像大小（MB） |
-| `TemplateCaches[].ReadyTime` | `*string` | 可缺 | 缓存就绪时间 |
-| `NextToken` | `*string` | 可缺 | 下一页游标 |
-| `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
-
-### TemplateCache.GetInfo
-
-```go
-result, err := client.TemplateCache.GetInfo(ctx, sandbox.DescribeTemplateCacheRequest{
-    TemplateID: templateID,
-    TeamID: teamID,
-})
-```
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `TemplateID` | `string` | 必填 | 模板 ID |
-| `TeamID` | `string` | 必填 | Team ID |
-
-返回 `*sandbox.TemplateCacheGetResult`。
-
-| 出参字段 | Go 类型 | 返回情况 | 含义 |
-| --- | --- | --- | --- |
-| `Code` | `*string` | 必返 | 业务结果码 |
-| `Message` | `*string` | 必返 | 结果说明 |
-| `RequestID` | `*string` | 必返 | 请求 ID |
-| `TemplateCache` | `TemplateCacheInfo` | 必返 | 模板缓存信息 |
-| `TemplateCache.TeamID` | `*string` | 必返 | Team ID |
-| `TemplateCache.TemplateID` | `*string` | 必返 | 模板 ID |
-| `TemplateCache.Status` | `*string` | 可缺 | 状态 |
-| `TemplateCache.StatusReason` | `*string` | 可缺 | 缓存状态的原因 |
-| `TemplateCache.Progress` | `*int32` | 可缺 | 预热进度，以百分比表示 |
-| `TemplateCache.CreatedTime` | `*string` | 可缺 | 创建时间 |
-| `TemplateCache.ImageDigest` | `*string` | 可缺 | 缓存所用镜像的摘要 |
-| `TemplateCache.ImageSizeMB` | `*int32` | 可缺 | 镜像大小（MB） |
-| `TemplateCache.ReadyTime` | `*string` | 可缺 | 缓存就绪时间 |
-
-### TemplateCache.Delete
-
-```go
-result, err := client.TemplateCache.Delete(ctx, sandbox.DeleteTemplateCacheRequest{
-    TemplateID: templateID,
-    TeamID: teamID,
-})
-```
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `TemplateID` | `string` | 必填 | 模板 ID |
-| `TeamID` | `string` | 必填 | Team ID |
-
-返回 `*sandbox.OperationSuccessResult`。
-
-| 出参字段 | Go 类型 | 返回情况 | 含义 |
-| --- | --- | --- | --- |
-| `Code` | `*string` | 必返 | 业务结果码 |
-| `Message` | `*string` | 必返 | 结果说明 |
-| `RequestID` | `*string` | 必返 | 请求 ID |
-
-## WarmPool
-
-### WarmPool.Create
-
-```go
-result, err := client.WarmPool.Create(ctx, sandbox.CreateWarmPoolRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-    CapacityPolicy: sandbox.WarmPoolCapacityPolicyInput{MinReadySandboxes: int64(2)},
-})
-```
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 模板 ID |
-| `CapacityPolicy` | `WarmPoolCapacityPolicyInput` | 必填 | 预热容量设置 |
-| `CapacityPolicy.MinReadySandboxes` | `int64` | 必填 | 预热的实例数 |
-| `CapacityPolicy.ScheduledPolicies` | `[]WarmPoolScheduledPolicyInput` | 非必填 | 定时调整目标容量的规则列表 |
-| `CapacityPolicy.ScheduledPolicies[].Name` | `string` | 必填 | 名称 |
-| `CapacityPolicy.ScheduledPolicies[].ScheduleExpression` | `string` | 必填 | 生效时间的 Cron 表达式 |
-| `CapacityPolicy.ScheduledPolicies[].StartTime` | `*string` | 非必填 | 规则开始时间 |
-| `CapacityPolicy.ScheduledPolicies[].EndTime` | `*string` | 非必填 | 规则结束时间 |
-| `CapacityPolicy.ScheduledPolicies[].TimeZone` | `*string` | 非必填 | 规则执行时使用的时区 |
-| `CapacityPolicy.ScheduledPolicies[].Target` | `int64` | 必填 | 触发后所需的就绪实例数 |
-
-返回 `*sandbox.WarmPoolCreateResult`。
-
-| 出参字段 | Go 类型 | 返回情况 | 含义 |
-| --- | --- | --- | --- |
-| `Code` | `*string` | 必返 | 业务结果码 |
-| `Message` | `*string` | 必返 | 结果说明 |
-| `RequestID` | `*string` | 必返 | 请求 ID |
-| `WarmPool` | `WarmPoolInfo` | 必返 | 预热池信息 |
-| `WarmPool.TeamID` | `*string` | 必返 | Team ID |
-| `WarmPool.TemplateID` | `*string` | 必返 | 模板 ID |
-| `WarmPool.CapacityPolicy` | `*WarmPoolCapacityPolicyInfo` | 可缺 | 预热容量设置 |
-| `WarmPool.CapacityPolicy.MinReadySandboxes` | `*int64` | 可缺 | 预热的实例数 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies` | `[]WarmPoolScheduledPolicyInfo` | 可缺 | 定时调整目标容量的规则列表 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].Name` | `*string` | 可缺 | 名称 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].ScheduleExpression` | `*string` | 可缺 | 生效时间的 Cron 表达式 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].StartTime` | `*string` | 可缺 | 规则开始时间 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].EndTime` | `*string` | 可缺 | 规则结束时间 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].TimeZone` | `*string` | 可缺 | 规则执行时使用的时区 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].Target` | `*int64` | 可缺 | 触发后所需的就绪实例数 |
-| `WarmPool.Deleting` | `*bool` | 可缺 | 是否正在删除预热池 |
-| `WarmPool.SourceUnavailable` | `*bool` | 可缺 | 关联模板的来源是否不可用 |
-| `WarmPool.TargetCapacity` | `*int64` | 可缺 | 当前目标容量，单位为实例数 |
-| `WarmPool.Ready` | `Optional[int64]` | 可缺 | 已就绪的实例数 |
-| `WarmPool.Preparing` | `Optional[int64]` | 可缺 | 正在准备的实例数 |
-| `WarmPool.Releasing` | `Optional[int64]` | 可缺 | 正在释放的实例数 |
-| `WarmPool.CapacityObservedTime` | `Optional[string]` | 可缺 | 最近一次获取上述容量数据的时间 |
-| `WarmPool.CurrentError` | `Optional[string]` | 可缺 | 当前错误信息 |
-
-### WarmPool.List
-
-```go
-page, err := client.WarmPool.List(ctx, sandbox.ListWarmPoolsRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(int32(10)),
-})
-```
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | Team ID |
-| `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，格式 `int32` |
-| `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
-
-返回 `*sandbox.WarmPoolPage`。
-
-| 出参字段 | Go 类型 | 返回情况 | 含义 |
-| --- | --- | --- | --- |
-| `RequestID` | `*string` | 可缺 | 请求 ID |
-| `Code` | `*string` | 可缺 | 业务结果码 |
-| `Message` | `*string` | 可缺 | 结果说明 |
-| `WarmPools` | `[]WarmPoolConfigInfo` | 必返 | 本页条目列表，可以为空 |
-| `WarmPools[].TeamID` | `*string` | 可缺 | Team ID |
-| `WarmPools[].TemplateID` | `*string` | 可缺 | 模板 ID |
-| `WarmPools[].CapacityPolicy` | `*WarmPoolCapacityPolicyInfo` | 可缺 | 预热容量设置 |
-| `WarmPools[].CapacityPolicy.MinReadySandboxes` | `*int64` | 可缺 | 预热的实例数 |
-| `WarmPools[].CapacityPolicy.ScheduledPolicies` | `[]WarmPoolScheduledPolicyInfo` | 可缺 | 定时调整目标容量的规则列表 |
-| `WarmPools[].CapacityPolicy.ScheduledPolicies[].Name` | `*string` | 可缺 | 名称 |
-| `WarmPools[].CapacityPolicy.ScheduledPolicies[].ScheduleExpression` | `*string` | 可缺 | 生效时间的 Cron 表达式 |
-| `WarmPools[].CapacityPolicy.ScheduledPolicies[].StartTime` | `*string` | 可缺 | 规则开始时间 |
-| `WarmPools[].CapacityPolicy.ScheduledPolicies[].EndTime` | `*string` | 可缺 | 规则结束时间 |
-| `WarmPools[].CapacityPolicy.ScheduledPolicies[].TimeZone` | `*string` | 可缺 | 规则执行时使用的时区 |
-| `WarmPools[].CapacityPolicy.ScheduledPolicies[].Target` | `*int64` | 可缺 | 触发后所需的就绪实例数 |
-| `WarmPools[].Deleting` | `*bool` | 可缺 | 是否正在删除预热池 |
-| `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
-| `NextToken` | `Optional[string]` | 必返 | 下一页游标 |
-
-### WarmPool.GetInfo
-
-```go
-result, err := client.WarmPool.GetInfo(ctx, sandbox.DescribeWarmPoolRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-})
-```
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 模板 ID |
-
-返回 `*sandbox.WarmPoolGetResult`。
-
-| 出参字段 | Go 类型 | 返回情况 | 含义 |
-| --- | --- | --- | --- |
-| `Code` | `*string` | 必返 | 业务结果码 |
-| `Message` | `*string` | 必返 | 结果说明 |
-| `RequestID` | `*string` | 必返 | 请求 ID |
-| `WarmPool` | `WarmPoolInfo` | 必返 | 预热池信息 |
-| `WarmPool.TeamID` | `*string` | 必返 | Team ID |
-| `WarmPool.TemplateID` | `*string` | 必返 | 模板 ID |
-| `WarmPool.CapacityPolicy` | `*WarmPoolCapacityPolicyInfo` | 可缺 | 预热容量设置 |
-| `WarmPool.CapacityPolicy.MinReadySandboxes` | `*int64` | 可缺 | 预热的实例数 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies` | `[]WarmPoolScheduledPolicyInfo` | 可缺 | 定时调整目标容量的规则列表 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].Name` | `*string` | 可缺 | 名称 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].ScheduleExpression` | `*string` | 可缺 | 生效时间的 Cron 表达式 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].StartTime` | `*string` | 可缺 | 规则开始时间 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].EndTime` | `*string` | 可缺 | 规则结束时间 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].TimeZone` | `*string` | 可缺 | 规则执行时使用的时区 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].Target` | `*int64` | 可缺 | 触发后所需的就绪实例数 |
-| `WarmPool.Deleting` | `*bool` | 可缺 | 是否正在删除预热池 |
-| `WarmPool.SourceUnavailable` | `*bool` | 可缺 | 关联模板的来源是否不可用 |
-| `WarmPool.TargetCapacity` | `*int64` | 可缺 | 当前目标容量，单位为实例数 |
-| `WarmPool.Ready` | `Optional[int64]` | 可缺 | 已就绪的实例数 |
-| `WarmPool.Preparing` | `Optional[int64]` | 可缺 | 正在准备的实例数 |
-| `WarmPool.Releasing` | `Optional[int64]` | 可缺 | 正在释放的实例数 |
-| `WarmPool.CapacityObservedTime` | `Optional[string]` | 可缺 | 最近一次获取上述容量数据的时间 |
-| `WarmPool.CurrentError` | `Optional[string]` | 可缺 | 当前错误信息 |
-
-### WarmPool.Update
-
-```go
-result, err := client.WarmPool.Update(ctx, sandbox.UpdateWarmPoolRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-    CapacityPolicy: sandbox.WarmPoolCapacityPolicyInput{MinReadySandboxes: int64(0)},
-})
-```
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 模板 ID |
-| `CapacityPolicy` | `WarmPoolCapacityPolicyInput` | 必填 | 预热容量设置 |
-| `CapacityPolicy.MinReadySandboxes` | `int64` | 必填 | 预热的实例数 |
-| `CapacityPolicy.ScheduledPolicies` | `[]WarmPoolScheduledPolicyInput` | 非必填 | 定时调整目标容量的规则列表 |
-| `CapacityPolicy.ScheduledPolicies[].Name` | `string` | 必填 | 名称 |
-| `CapacityPolicy.ScheduledPolicies[].ScheduleExpression` | `string` | 必填 | 生效时间的 Cron 表达式 |
-| `CapacityPolicy.ScheduledPolicies[].StartTime` | `*string` | 非必填 | 规则开始时间 |
-| `CapacityPolicy.ScheduledPolicies[].EndTime` | `*string` | 非必填 | 规则结束时间 |
-| `CapacityPolicy.ScheduledPolicies[].TimeZone` | `*string` | 非必填 | 规则执行时使用的时区 |
-| `CapacityPolicy.ScheduledPolicies[].Target` | `int64` | 必填 | 触发后所需的就绪实例数 |
-
-返回 `*sandbox.WarmPoolUpdateResult`。
-
-| 出参字段 | Go 类型 | 返回情况 | 含义 |
-| --- | --- | --- | --- |
-| `Code` | `*string` | 必返 | 业务结果码 |
-| `Message` | `*string` | 必返 | 结果说明 |
-| `RequestID` | `*string` | 必返 | 请求 ID |
-| `WarmPool` | `WarmPoolInfo` | 必返 | 预热池信息 |
-| `WarmPool.TeamID` | `*string` | 必返 | Team ID |
-| `WarmPool.TemplateID` | `*string` | 必返 | 模板 ID |
-| `WarmPool.CapacityPolicy` | `*WarmPoolCapacityPolicyInfo` | 可缺 | 预热容量设置 |
-| `WarmPool.CapacityPolicy.MinReadySandboxes` | `*int64` | 可缺 | 预热的实例数 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies` | `[]WarmPoolScheduledPolicyInfo` | 可缺 | 定时调整目标容量的规则列表 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].Name` | `*string` | 可缺 | 名称 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].ScheduleExpression` | `*string` | 可缺 | 生效时间的 Cron 表达式 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].StartTime` | `*string` | 可缺 | 规则开始时间 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].EndTime` | `*string` | 可缺 | 规则结束时间 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].TimeZone` | `*string` | 可缺 | 规则执行时使用的时区 |
-| `WarmPool.CapacityPolicy.ScheduledPolicies[].Target` | `*int64` | 可缺 | 触发后所需的就绪实例数 |
-| `WarmPool.Deleting` | `*bool` | 可缺 | 是否正在删除预热池 |
-| `WarmPool.SourceUnavailable` | `*bool` | 可缺 | 关联模板的来源是否不可用 |
-| `WarmPool.TargetCapacity` | `*int64` | 可缺 | 当前目标容量，单位为实例数 |
-| `WarmPool.Ready` | `Optional[int64]` | 可缺 | 已就绪的实例数 |
-| `WarmPool.Preparing` | `Optional[int64]` | 可缺 | 正在准备的实例数 |
-| `WarmPool.Releasing` | `Optional[int64]` | 可缺 | 正在释放的实例数 |
-| `WarmPool.CapacityObservedTime` | `Optional[string]` | 可缺 | 最近一次获取上述容量数据的时间 |
-| `WarmPool.CurrentError` | `Optional[string]` | 可缺 | 当前错误信息 |
-
-### WarmPool.Delete
-
-```go
-result, err := client.WarmPool.Delete(ctx, sandbox.DeleteWarmPoolRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-})
-```
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 模板 ID |
 
 返回 `*sandbox.OperationSuccessResult`。
 

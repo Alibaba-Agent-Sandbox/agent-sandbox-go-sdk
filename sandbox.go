@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
 	"net/http"
 	"regexp"
 	"strings"
@@ -39,30 +40,66 @@ func (c *Client) bindSandbox(ctx context.Context, r wireResponse, team, expected
 	token := stringField(raw, "accessToken")
 	traffic := stringField(raw, "trafficAccessToken")
 	verifiedDomain, envdURL := "", ""
-	if m := instanceDomain.FindStringSubmatch(domain); len(m) > 0 && m[1] == c.region {
+	sameDomain := false
+	if m := instanceDomain.FindStringSubmatch(domain); len(m) > 0 && strings.TrimSuffix(m[1], "-vpc") == c.region {
+		sameDomain = true
+	}
+	if u, err := origin(c.endpoint); err == nil && u.Scheme == "https" && u.Host == "api."+domain {
+		sameDomain = true
+	}
+	if sameDomain {
 		verifiedDomain = domain
 		envdURL = "https://49983-" + id + "." + domain
 	}
-	version := ""
-	if envdURL != "" && printableToken(token) {
-		version = c.healthVersion(ctx, envdURL, token)
+	version := stringField(raw, "envdVersion")
+	data := c.connection
+	if data.URL == "" {
+		data.URL = envdURL
 	}
-	return &Sandbox{Runtime: newRuntime(c.httpClient, id, verifiedDomain, version, envdURL, token, traffic), SandboxID: id, TeamID: team, Result: result, client: c, reconnectMu: new(sync.Mutex)}, nil
+	if data.DirectURL == "" {
+		data.DirectURL = envdURL
+	}
+	if issued := version; issued != "" {
+		if data.Version != "" && data.Version != issued {
+			return nil, &ContractError{Action: "connect", Field: "envdVersion", SandboxID: id}
+		}
+		data.Version = issued
+	}
+	runtime := newRuntime(c.httpClient, id, verifiedDomain, data.Version, "", token, traffic)
+	runtime.authDisabled = false
+	handle := &Sandbox{Runtime: runtime, SandboxID: id, TeamID: team, Result: result, client: c, reconnectMu: new(sync.Mutex)}
+	if data.URL == "" {
+		return handle, nil
+	}
+	handle, err = handle.bindData(data, true)
+	if err != nil {
+		return nil, err
+	}
+	if data.Version == "" && printableToken(token) {
+		if discovered := c.healthVersion(ctx, handle.Runtime); discovered != "" {
+			data.Version = discovered
+			return handle.bindData(data, true)
+		}
+	}
+	return handle, nil
 }
 
-func (c *Client) healthVersion(ctx context.Context, addr, token string) string {
+func (c *Client) healthVersion(ctx context.Context, runtime *Runtime) string {
 	limit := 5 * time.Second
 	if c.readTimeout > 0 && c.readTimeout < limit {
 		limit = c.readTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", addr+"/health", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", runtime.origin+"/health", nil)
 	if err != nil {
 		return ""
 	}
-	req.Header.Set("X-Access-Token", token)
-	resp, err := c.httpClient.Do(req)
+	req.Header.Set("X-Access-Token", runtime.token)
+	if runtime.userAgent != "" {
+		req.Header.Set("User-Agent", runtime.userAgent)
+	}
+	resp, err := runtime.http.Do(req)
 	if err != nil {
 		return ""
 	}
@@ -82,10 +119,6 @@ func (c *Client) healthVersion(ctx context.Context, addr, token string) string {
 	return v
 }
 
-// DataConnection supplies the trusted envd addresses for an existing instance.
-// DirectURL is the optional instance-specific origin used in signed file URLs.
-type DataConnection struct{ URL, Version, DirectURL string }
-
 // FromConnection builds a handle from an existing service receipt and explicit
 // envd connection information without making a network request. TeamID for
 // bound control calls is taken only from the receipt.
@@ -98,20 +131,33 @@ func (service SandboxService) FromConnection(connection *SandboxConnectionResult
 		SandboxID: info.SandboxID, TeamID: pointerValue(info.TeamID), Result: connection, client: service.c, reconnectMu: new(sync.Mutex),
 		Runtime: &Runtime{instanceID: info.SandboxID},
 	}
-	return handle.BindData(data)
+	view, err := service.c.connectionView(&data, nil)
+	if err != nil {
+		return nil, err
+	}
+	handle.client = view
+	return handle.bindData(data, false)
 }
 
-// BindData attaches an explicit data connection to the same cloud instance.
-// It performs no network request.
-func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
-	if _, _, ok := envdVersionParts(connection.Version); !ok {
+func (s *Sandbox) bindData(connection DataConnection, allowUnversioned bool) (*Sandbox, error) {
+	if _, _, ok := envdVersionParts(connection.Version); !ok && !(allowUnversioned && connection.Version == "") {
 		return nil, errors.New("sandbox: invalid envd version")
+	}
+	if s.Result == nil || s.Result.Sandbox.SandboxID != s.Runtime.instanceID || s.SandboxID != s.Runtime.instanceID {
+		return nil, errors.New("sandbox: connection receipt and instance handle identify different instances")
+	}
+	info := s.Result.Sandbox
+	if info.TeamID != nil && *info.TeamID != s.TeamID {
+		return nil, errors.New("sandbox: connection receipt and instance handle identify different Teams")
 	}
 	if s.Runtime.version != "" && s.Runtime.version != connection.Version {
 		return nil, errors.New("sandbox: version differs from the instance receipt")
 	}
-	info := s.Result.Sandbox
 	domain := strings.TrimSuffix(strings.ToLower(pointerValue(info.Domain)), ".")
+	region := ""
+	if issued := instanceDomain.FindStringSubmatch(domain); issued != nil {
+		region = issued[1]
+	}
 
 	matched := false
 	checked := func(raw string, direct bool) (string, error) {
@@ -120,10 +166,18 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 			return "", err
 		}
 		host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-		if label, yes := strings.CutSuffix(host, "."+domain); domain != "" && yes {
+		label, suffix, hasSuffix := strings.Cut(host, ".")
+		regional := instanceDomain.FindStringSubmatch(suffix)
+		if regional != nil {
+			if region != "" && region != regional[1] {
+				return "", errors.New("sandbox: data origin identifies a different region")
+			}
+			region = regional[1]
+		}
+		if hasSuffix && (suffix == domain || regional != nil) {
 			switch {
 			case label == "49983-"+strings.ToLower(s.SandboxID):
-				matched = true
+				matched = matched || suffix == domain
 			case routedPort.MatchString(label), direct && label == "sandbox":
 				return "", errors.New("sandbox: data origin identifies a different instance or port")
 			}
@@ -142,7 +196,7 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 		}
 	}
 	knownDomain := s.Runtime.domain
-	if matched {
+	if matched || instanceDomain.MatchString(domain) {
 		knownDomain = domain
 	}
 	// A sparse receipt still identifies the control resource and may expose a port host.
@@ -150,7 +204,8 @@ func (s *Sandbox) BindData(connection DataConnection) (*Sandbox, error) {
 		addr = ""
 	}
 	clone := *s
-	clone.Runtime = newRuntime(s.client.httpClient, s.SandboxID, knownDomain, connection.Version, addr, pointerValue(info.AccessToken), pointerValue(info.TrafficAccessToken))
+	clone.Runtime = newRuntime(s.client.httpClient, s.SandboxID, knownDomain, connection.Version, addr, pointerValue(info.AccessToken), pointerValue(info.TrafficAccessToken), s.client)
+	clone.Runtime.authDisabled = s.Runtime.authDisabled
 	if direct != "" {
 		clone.Runtime.directOrigin = direct
 	}
@@ -193,17 +248,34 @@ func (s *Sandbox) Update(ctx context.Context, req UpdateSandboxRequest) (*Sandbo
 // A previously saved Commands, Files or PTY value keeps its original connection.
 // Client.Sandbox.Connect is available when an independent handle is needed.
 func (s *Sandbox) Connect(ctx context.Context, req ConnectSandboxRequest) (*Sandbox, error) {
+	if ctx == nil {
+		return nil, errors.New("sandbox: nil context")
+	}
 	if err := s.checkIDs(req.TeamID, req.SandboxID); err != nil {
 		return nil, err
 	}
 	req.TeamID, req.SandboxID = s.TeamID, s.SandboxID
+	ctx = context.WithValue(ctx, boundReconnectKey{}, true)
 	s.reconnectMu.Lock()
 	defer s.reconnectMu.Unlock()
-	next, err := s.client.Sandbox.Connect(ctx, req)
+	if req.Connection != nil && req.Connection.RequestTimeout != nil {
+		timeout := *req.Connection.RequestTimeout
+		if timeout < 0 {
+			return nil, errors.New("sandbox: RequestTimeout cannot be negative")
+		}
+		ctx = envd.WithRequestTimeout(ctx, timeout)
+		opts := *req.Connection
+		opts.RequestTimeout = nil
+		req.Connection = &opts
+	}
+	view := *s.client
+	view.envdAuthDisabled = s.Runtime.authDisabled
+	view.Resources = newResources(&view)
+	next, err := view.Sandbox.Connect(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	s.Runtime, s.Result = next.Runtime, next.Result
+	s.Runtime, s.Result, s.client = next.Runtime, next.Result, next.client
 	return s, nil
 }
 func (s *Sandbox) checkIDs(team, id string) error {

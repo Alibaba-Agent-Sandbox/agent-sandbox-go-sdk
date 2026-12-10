@@ -10,8 +10,6 @@ ORDER = [
     "Quota",
     "Volume",
     "Snapshot",
-    "TemplateCache",
-    "WarmPool",
 ]
 METHODS = [
     "Create",
@@ -33,8 +31,6 @@ RESOURCE = {
     "Quota": "团队配额",
     "Volume": "挂载卷",
     "Snapshot": "实例快照",
-    "TemplateCache": "模板缓存",
-    "WarmPool": "预热池",
 }
 NOTES = {
     "preview": {
@@ -105,8 +101,6 @@ def example_call(models, resource, method, action, req, args, mode, allowed):
         values.pop("memory", None)
     elif action == "UpdateApiKey":
         values = {"teamId": "t", "apiKeyId": "key", "name": "reports-reader"}
-    elif action == "UpdateWarmPool":
-        values["capacityPolicy"] = {"minReadySandboxes": 0}
     if action in ("CreateVolume", "UpdateVolume"):
         values["ossVolumeConfig"] = {
             "endpoint": "ossEndpoint",
@@ -210,7 +204,7 @@ def render(root, models, ops, mode, schemas, go_name):
         "",
         "可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。",
         "",
-        "查询一页用 `List(ctx, req)`。连续翻页用 `Pages(req)` 和 `NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每次调用可通过 context 设置期限，自定义控制请求头使用 `client.WithAPIHeaders(headers)`。",
+        "`page, err := resource.List(ctx, req)` 返回首页。继续读取请调用 `page.NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每一页可用 context 设置期限。用 `client.WithAPIHeaders(headers)` 设置控制请求头，或用 `page.NextPage(ctx, headers)` 单独覆盖下一页。",
         "",
         "调用失败时检查返回的 error。每个结果对象的 `ResponseMetadata` 包含 `StatusCode int`、`RequestID string`、`Headers http.Header` 和 `EnvelopeFields map[string]any`。服务返回的其他允许字段保存在 `ExtraFields map[string]any`。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。",
         "",
@@ -283,8 +277,6 @@ def render(root, models, ops, mode, schemas, go_name):
                 "Quota": "Quotas",
                 "Volume": "Volumes",
                 "Snapshot": "Snapshots",
-                "TemplateCache": "TemplateCaches",
-                "WarmPool": "WarmPools",
             }
             guaranteed.add(arrays[resource])
 
@@ -321,8 +313,6 @@ def render(root, models, ops, mode, schemas, go_name):
                 desc = (
                     params[action].get(wire, "") if root_input else ""
                 ) or labels.get(go, "")
-                if go == "StatusReason" and resource == "TemplateCache":
-                    desc = "缓存状态的原因"
                 if go == "EmptyBody":
                     desc = "设为 true 并省略更新字段，显式提交空对象。"
                     if mode == "preview":
@@ -370,6 +360,12 @@ def render(root, models, ops, mode, schemas, go_name):
                     collect(inner, pos + array + ".", output=output)
 
         collect(req, root_input=True)
+        if mode == "target" and action == "ListTemplates":
+            lines.append("| `Prefix` | `*string` | 非必填 | 按服务返回的模板名区分大小写筛选。省略或空字符串保留全部匹配项，空页仍可有下一页 |")
+        if bound:
+            lines.append("| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |")
+            if action == "ConnectSandbox":
+                lines.append("| `Retries` | `*int` | 非必填 | 同一实例连接的 429 重试次数，要求有效 Retry-After 且在截止时间内。默认 0 |")
         if bound:
             lines += [
                 "",

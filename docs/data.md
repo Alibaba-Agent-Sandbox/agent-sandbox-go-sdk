@@ -1,5 +1,7 @@
 # 使用 Sandbox 的命令、终端和文件
 
+客户端的 `Config.RequestTimeout` 同时设置控制和实例请求的默认期限。`ctx, err := sandbox.WithRequestTimeout(ctx, limit)` 可覆盖一笔请求，传 0 关闭 SDK 的该期限。创建或连接时使用 `Connection.RequestTimeout` 可为新句柄设置默认值；对已有句柄调用 `sb.Connect` 时的超时仅限制本次控制请求。`DataConnection.URL`、`DirectURL` 分别用于 envd 请求与外部文件链接。`Proxy` 和 `Logger` 可在客户端或单次绑定时设置。实例 HTTP 使用 `APIHeaders` 中的 `User-Agent`，RPC 使用协议客户端的标识。
+
 `client.Sandbox.Create` 和 `client.Sandbox.Connect` 返回的 `*sandbox.Sandbox` 都有 `Commands`、`Files` 和 `PTY`。使用标准地域端点时，SDK 使用实例返回的凭据读取 envd 版本。暂时读不到版本时，仍可操作实例生命周期，实例内的方法会返回 `ErrDataUnavailable`。以下示例中的 `sb` 是创建或连接成功的实例，`ctx` 是 `context.Context`。
 
 ```go
@@ -16,8 +18,7 @@ fmt.Println(result.Stdout)
 
 | 方法 | 入参 | 返回值 |
 | --- | --- | --- |
-| `sb.Commands.Run` | `ctx context.Context, cmd string, opts *CommandOptions` | `(CommandResult, error)`，等待命令结束。 |
-| `sb.Commands.Start` | `ctx context.Context, cmd string, opts *CommandOptions` | `(*CommandHandle, error)`，取得后台进程的 PID 后返回。 |
+| `sb.Commands.Run` | `ctx context.Context, cmd string, opts *CommandOptions` | `(RunResult, error)`。前台读取退出码与输出，后台读取 Handle。 |
 | `sb.Commands.List` | `ctx` | `([]ProcessInfo, error)`。每项有 `PID uint32`、`Cmd string`、`Args []string`、`Envs map[string]string`、`Cwd *string`、`Tag *string`。 |
 | `sb.Commands.Connect` | `ctx context.Context, pid uint32, opts *ConnectOptions` | `(*CommandHandle, error)`，连接已有进程的输出。 |
 | `sb.Commands.SendStdin` | `ctx context.Context, pid uint32, data`（`string` 或 `[]byte`） | `error`，向启用了标准输入的进程写入数据。 |
@@ -33,13 +34,14 @@ fmt.Println(result.Stdout)
 | `Stdin` | `*bool` | 默认为关闭。显式关闭要求 envd 0.3.0 或更高。 |
 | `Timeout` | `*time.Duration` | 输出连接默认 60 秒。传入指向 `0` 的指针可关闭这一时限。`ctx` 的期限仍然有效。 |
 | `RequestTimeout` | `*time.Duration` | 等待服务确认 PID 的时限，默认 60 秒，指向 `0` 时仅受 `ctx` 和 `Timeout` 限制。 |
-| `Stdout`, `Stderr` | `io.Writer` | 在 `Run` 或 `handle.Wait(ctx)` 读取输出时，分别写入 UTF-8 文本。 |
+| `Stdout`, `Stderr` | `io.Writer` | 创建或连接时提供写入器会立即接收 UTF-8 输出。也可在等待时向 `handle.Wait` 提供写入器。 |
 
 `CommandResult` 有 `Stdout string`、`Stderr string`、`ExitCode int`、`Error *string`。进程正常退出时 `err == nil`。进程以非零状态退出时仍会返回结果，可用 `errors.As(err, &exitErr)` 识别 `var exitErr *sandbox.CommandExitError`。`exitErr.Result` 含同一份输出和退出码。
 
 ```go
 stdin := true
-h, err := sb.Commands.Start(ctx, "cat", &sandbox.CommandOptions{Stdin: &stdin})
+run, err := sb.Commands.Run(ctx, "cat", &sandbox.CommandOptions{Background: true, Stdin: &stdin})
+h := run.Handle
 if err != nil { return err }
 defer h.Disconnect()
 if err := h.SendStdin(ctx, []byte("hello\n")); err != nil { return err }
@@ -60,6 +62,10 @@ fmt.Print(result.Stdout)
 | `h.SendStdin(ctx, data)`、`h.CloseStdin(ctx)` | `error`，写入 `string` 或 `[]byte`，或关闭命令标准输入。交互终端写入使用 `sb.PTY.SendStdin`。 |
 
 `ConnectOptions` 的 `Timeout` 和 `RequestTimeout` 与 `CommandOptions` 含义相同。`Output` 的类型为 `sandbox.ProcessOutput`。`Output.Stdout`、`Output.Stderr` 和 `Output.PTY` 都接受 `io.Writer`。创建或连接时传入的 `ctx` 需要在整个输出连接期间保持有效。取消该 `ctx` 会停止接收输出，需要结束进程时调用 `Kill`。通过 `Config.HTTPClient` 自行设置 `Transport` 时，该传输也用于命令流。默认配置为长连接使用 HTTP/1.1，使输出打开时可同时发送输入或查询 PID。
+
+`Commands.Run` 返回 `RunResult`。前台读取 `Stdout`、`Stderr` 和 `ExitCode`，后台设置 `CommandOptions.Background: true` 并读取 `Handle`。`Handle.Wait(ctx, sandbox.ProcessOutput{Stdout: writer})` 可在等待时接收输出。
+
+`Files.Read` 返回 `ReadResult`。省略 `ReadOptions.Format` 或选择 `sandbox.ReadText` 取 `Text`，选择 `sandbox.ReadBinary` 取 `Bytes`，选择 `sandbox.ReadStreaming` 取 `Stream`。
 
 ## 交互终端
 
@@ -92,8 +98,9 @@ if err != nil { return err }
 defer f.Close()
 info, err := sb.Files.Write(ctx, "/tmp/report.pdf", f, nil)
 if err != nil { return err }
-stream, err := sb.Files.ReadStream(ctx, info.Path, nil)
+result, err := sb.Files.Read(ctx, info.Path, &sandbox.ReadOptions{Format: sandbox.ReadStreaming})
 if err != nil { return err }
+stream := result.Stream
 defer stream.Close()
 _, err = io.Copy(dst, stream) // dst 是调用方的 io.Writer。
 return err
@@ -101,9 +108,7 @@ return err
 
 | 方法 | 入参 | 返回值 |
 | --- | --- | --- |
-| `sb.Files.Read` | `ctx context.Context, path string, opts *ReadOptions` | `(string, error)`。读取文本，按服务声明的字符集解码，默认 UTF-8。 |
-| `sb.Files.ReadBytes` | 同 `Read` | `([]byte, error)`，完整的原始文件内容。 |
-| `sb.Files.ReadStream` | 同 `Read` | `(io.ReadCloser, error)`。调用方关闭流。 |
+| `sb.Files.Read` | `ctx context.Context, path string, opts *ReadOptions` | `(ReadResult, error)`。按 Format 读取 Text、Bytes 或 Stream。 |
 | `sb.Files.Write` | `ctx context.Context, path string, data, opts *WriteOptions` | `(WriteInfo, error)`，创建或覆盖文件。 |
 | `sb.Files.WriteFiles` | `ctx context.Context, files []WriteEntry, opts *WriteOptions` | `([]WriteInfo, error)`。每项填写 `Path` 和 `Data`。逐文件上传时会返回失败前已收到的回执。 |
 | `sb.Files.List` | `ctx context.Context, path string, opts *ListOptions` | `([]EntryInfo, error)`。省略 `Depth` 查询一层。`Depth: sandbox.Some(uint32(n))` 查询正数 `n` 层，`Depth: sandbox.Null[uint32]()` 查询全部层级。 |
@@ -112,10 +117,9 @@ return err
 | `sb.Files.MakeDir` | `ctx context.Context, path string, opts *FileOptions` | `(bool, error)`。成功为 `true`。服务报告目录已存在时为 `false`。 |
 | `sb.Files.Rename` | `ctx context.Context, oldPath, newPath string, opts *FileOptions` | `(EntryInfo, error)`，包含新路径。 |
 | `sb.Files.Remove` | `ctx context.Context, path string, opts *FileOptions` | `error`，删除文件或目录。 |
-| `sb.Files.WatchDirStream` | `ctx context.Context, path string, opts *WatchStreamOptions` | `(*WatchStream, error)`，收到服务的监听确认后返回。通过 `Next()` 接收推送事件，用 `Close()` 释放流。 |
 | `sb.Files.WatchDir` | `ctx context.Context, path string, opts *WatchOptions` | `(*WatchHandle, error)`，开始监听目录。 |
 
-所有文件操作的 `opts` 均可传 `nil`。`User string` 可指定实例内用户。`ReadOptions.Gzip` 表示接受 gzip 下载。`ReadStream` 的 `StreamIdleTimeout *time.Duration` 限制等待响应头以及每次读取的时间，默认 60 秒，传指向 `0` 的指针可关闭；`ctx` 的期限限制整个下载。`WriteOptions` 的其他字段如下。
+所有文件操作的 `opts` 均可传 `nil`。`User string` 可指定实例内用户。`ReadOptions.Gzip` 表示接受 gzip 下载。流式读取的 `StreamIdleTimeout *time.Duration` 限制等待响应头以及每次读取的时间，默认 60 秒，传指向 `0` 的指针可关闭；`ctx` 的期限限制整个下载。`WriteOptions` 的其他字段如下。
 
 | 字段 | 类型 | 用途 |
 | --- | --- | --- |
@@ -132,18 +136,21 @@ return err
 | `watch.GetNewEvents(ctx)` | `([]FilesystemEvent, error)`。每项有 `Name string`、`Type string` 和 `Entry *EntryInfo`。事件类型为 `create`、`write`、`remove`、`rename`、`chmod`。 |
 | `watch.Stop(ctx)` | `error`，释放实例内的监听器。 |
 
-监听持续推送时，`WatchStreamOptions.WatchOptions` 接受相同的筛选条件。`Timeout *time.Duration` 控制流的时长，`RequestTimeout *time.Duration` 控制等候首次确认的时长，两者均默认为 60 秒。给其中一项传指向 `0` 的指针即可关闭该项时限。
+监听持续推送时，`WatchOptions.OnEvent` 接收事件，可以同时设置相同的筛选条件。`Timeout *time.Duration` 控制流的时长，`RequestTimeout *time.Duration` 控制等候首次确认的时长，两者均默认为 60 秒。给其中一项传指向 `0` 的指针即可关闭该项时限。
 
 ```go
-watch, err := sb.Files.WatchDirStream(ctx, dir, nil)
+events := make(chan sandbox.FilesystemEvent, 1)
+watch, err := sb.Files.WatchDir(ctx, dir, &sandbox.WatchOptions{
+    OnEvent: func(e sandbox.FilesystemEvent) error {
+        select { case events <- e: return nil; case <-ctx.Done(): return ctx.Err() }
+    },
+})
 if err != nil { return err }
-defer watch.Close()
-// 文件变化可来自同一实例上的另一个 goroutine，也可来自正在运行的程序。
+defer watch.Stop(ctx)
 if _, err := sb.Files.Write(ctx, dir+"/push", "push", nil); err != nil { return err }
-for {
-    event, err := watch.Next()
-    if err != nil { return err } // 服务正常结束时为 io.EOF。
-    if event.Name == "push" { fmt.Println(event.Name, event.Type); break }
+select {
+case e := <-events: fmt.Println(e.Name, e.Type)
+case <-ctx.Done(): return ctx.Err()
 }
 ```
 
@@ -165,10 +172,10 @@ for {
 
 ### 从本地路径或 Base64 取得内容
 
-`Files.Write` 的字符串参数表示文件正文。上传本地文件时，用 `os.Open` 得到流，传给 `Files.Write` 并在上传结束后关闭。已知内容是标准 Base64 时可用 `sandbox.DecodeBase64` 得到原始字节，再传给 `Files.Write`。此函数要求正确的填充，拒绝空白和换行。
+`Files.Write` 的字符串参数表示文件正文。上传本地文件时，用 `os.Open` 得到流，传给 `Files.Write` 并在上传结束后关闭。已知内容是标准 Base64 时可用 `sandbox.FileContent.FromBase64` 得到原始字节，再传给 `Files.Write`。此函数要求正确的填充，拒绝空白和换行。
 
 ```go
-content, err := sandbox.DecodeBase64("aGVsbG8K")
+content, err := sandbox.FileContent.FromBase64("aGVsbG8K")
 if err != nil { return err }
 _, err = sb.Files.Write(ctx, "/tmp/hello.txt", content, nil)
 return err
@@ -185,7 +192,7 @@ return err
 | `sb.IsRunning(ctx)` | `true, nil` |
 | `sb.GetHost(8080)` | `"8080-<instance>.cn-hangzhou.e2b.fc.aliyuncs.com", nil` |
 | `sb.Commands.Run(ctx, "printf go-stdout; printf go-stderr >&2; exit 7", nil)` | `Stdout="go-stdout"`，`Stderr="go-stderr"`，`ExitCode=7`，`*Error="exit status 7"`。错误类型为 `*sandbox.CommandExitError`。 |
-| `h, err := sb.Commands.Start(ctx, "cat", &sandbox.CommandOptions{Stdin: sandbox.Ptr(true)})` | `h.PID == 559`，`err == nil`。下面四次命令调用使用这个 PID。 |
+| `run, err := sb.Commands.Run(ctx, "cat", &sandbox.CommandOptions{Background: true, Stdin: sandbox.Ptr(true)})` | `run.Handle.PID == 559`，`err == nil`。下面四次命令调用使用这个 PID。 |
 | `sb.Commands.List(ctx)` | 在 `[]sandbox.ProcessInfo` 中读到 `PID=559`、`Cmd="/bin/bash"`、`Args=[]string{"-l", "-c", "cat"}`。 |
 | `sb.Commands.Connect(ctx, 559, nil)` | 返回的 `*sandbox.CommandHandle` 的 `PID` 为 `559`。 |
 | `sb.Commands.SendStdin(ctx, 559, []byte("go-stdin"))` | `nil` |
@@ -196,17 +203,16 @@ return err
 | `sb.PTY.Connect(ctx, 567, nil)` | 返回的终端句柄 `PID` 为 `567`。 |
 | `sb.PTY.SendStdin(ctx, 567, []byte("printf '%s' terminal-result > " + dir + "/pty; exit\r"))` | `nil`。等待退出后，`sb.Files.Read(ctx, dir+"/pty", nil)` 读到 `"terminal-result"`。 |
 | `sb.PTY.Kill(ctx, otherTerm.PID)` | 对另一个仍在运行的终端返回 `true, nil`。 |
-
 | 文件调用 | 实际返回或读取的字段 |
 | --- | --- |
 | `sb.Files.MakeDir(ctx, dir, nil)` | `true, nil` |
-| `watch, err := sb.Files.WatchDirStream(ctx, dir, opts)` | 返回 `*sandbox.WatchStream`。创建文件 `push` 后 `watch.Next()` 返回 `Name="push"`、`Type="create"`、`Entry=nil`；`watch.Close()` 返回 `nil`。 |
+| `sb.Files.WatchDir(ctx, dir, opts)` | 提供 `opts.OnEvent` 后，回调收到相应文件的事件。`watch.Stop(ctx)` 结束监听。 |
 | `w, err := sb.Files.WatchDir(ctx, dir, nil)` | 返回 `*sandbox.WatchHandle`。写文件后调用 `w.GetNewEvents(ctx)`，其中一项为 `Name="payload"`、`Type="write"`、`Entry=nil`。`w.Stop(ctx)` 返回 `nil`。 |
 | `sb.Files.Write(ctx, file, bytes.NewReader([]byte{'G', 'o', 0, 255, '\r', '\n'}), nil)` | `Name="payload"`、`Path="/tmp/<test-dir>/payload"`、`*Type="file"`。 |
 | `sb.Files.WriteFiles(ctx, []sandbox.WriteEntry{{Path: dir+"/a", Data: strings.NewReader("a")}, {Path: dir+"/b", Data: strings.NewReader("b")}}, nil)` | 返回两个 `WriteInfo`。`Name` 依次为 `"a"`、`"b"`，`Path` 为 `dir+"/a"`、`dir+"/b"`，`*Type` 均为 `"file"`。 |
-| `sb.Files.Read(ctx, dir+"/a", nil)` | `"a", nil` |
-| `sb.Files.ReadBytes(ctx, file, nil)` | `[]byte{0x47, 0x6f, 0x00, 0xff, 0x0d, 0x0a}, nil` |
-| `r, err := sb.Files.ReadStream(ctx, file, &sandbox.ReadOptions{Gzip: true})` | `io.ReadAll(r)` 读出 `[]byte{0x47, 0x6f, 0x00, 0xff, 0x0d, 0x0a}`。 |
+| `sb.Files.Read(ctx, dir+"/a", nil)` | `result.Text == "a"` |
+| `sb.Files.Read(ctx, file, &sandbox.ReadOptions{Format: sandbox.ReadBinary})` | `result.Bytes == []byte{0x47, 0x6f, 0x00, 0xff, 0x0d, 0x0a}` |
+| `result, err := sb.Files.Read(ctx, file, &sandbox.ReadOptions{Format: sandbox.ReadStreaming, Gzip: true})` | `io.ReadAll(result.Stream)` 读出 `[]byte{0x47, 0x6f, 0x00, 0xff, 0x0d, 0x0a}`。 |
 | `sb.Files.GetInfo(ctx, file, nil)` | `Name="payload"`、`Size=6`、`Mode=420`（八进制 `0644`）、`Permissions="-rw-r--r--"`、`Owner="user"`、`Group="user"`、`ModifiedTime=2026-12-08T09:08:36.841652327Z`、`SymlinkTarget=nil`。 |
 | `sb.Files.Exists(ctx, file, nil)` | `true, nil` |
 | `sb.Files.List(ctx, dir, nil)` | 本次三个 `EntryInfo` 的名称和字节数依次为 `("a", 1)`、`("b", 1)`、`("payload", 6)`。 |
@@ -214,3 +220,6 @@ return err
 | `sb.UploadURL(dir+"/signed", nil)` | 返回签名 URL。该次 multipart POST 后，从 `dir+"/signed"` 读回 `47 6f 00 ff 0d 0a`（十六进制）。 |
 | `sb.Files.Rename(ctx, file, dir+"/moved", nil)` | `Name="moved"`、`Path="/tmp/<test-dir>/moved"`、`Size=6`。 |
 | `sb.Files.Remove(ctx, dir+"/moved", nil)` | `nil`。随后 `sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。 |
+
+
+`sandbox.FileContent.FromPath(path)` 和 `FromBase64(value)` 以 `[]byte` 返回原字节。第二个参数可给文本编码名，如 `"utf-8"`、`"latin-1"`，也可以传入实现 `golang.org/x/text/encoding.Encoding` 的解码器，结果为 `string`。`sandbox.FileContent.Open(path)` 返回由调用方关闭的文件流。

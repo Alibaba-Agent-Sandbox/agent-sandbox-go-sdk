@@ -26,6 +26,10 @@ type CredentialProvider interface {
 
 // Client is safe for concurrent use. Resource methods take a context per call.
 type Client struct {
+	baseHTTP         *http.Client
+	connection       DataConnection
+	retries          int
+	envdAuthDisabled bool
 	Resources
 	endpoint, region string
 	httpClient       *http.Client
@@ -71,7 +75,9 @@ func NewClient(config Config) (*Client, error) {
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	hc.Jar = nil
 	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, credentialMu: new(sync.Mutex)}
-	c.controlHTTP, c.readTimeout, err = controlHTTPClient(&hc, config.RequestTimeout)
+	c.baseHTTP = &hc
+	c.connection = DataConnection{Proxy: config.Proxy, Logger: config.Logger}
+	c, err = c.connectionView(&DataConnection{APIHeaders: config.APIHeaders, RequestTimeout: config.RequestTimeout}, &config.Retries)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +176,11 @@ func (e *APIError) Error() string {
 
 // ContractError reports an invalid service response. A confirmed SandboxID may
 // be used to look up a creation whose response could not be fully decoded.
-type ContractError struct{ Action, Field, SandboxID string }
+type ContractError struct {
+	Action, Field, SandboxID string
+	RequestID                string
+	StatusCode               int
+}
 
 func (e *ContractError) Error() string {
 	return fmt.Sprintf("sandbox: invalid %s response at %s", e.Action, e.Field)
@@ -192,6 +202,11 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 			return wireResponse{}, fmt.Errorf("sandbox: empty path field %s", name)
 		}
 		pattern = strings.ReplaceAll(pattern, "{"+name+"}", escapeID(id))
+	}
+	if action == "ConnectSandbox" && c.retries > 0 {
+		return c.connectAttempts(ctx, func(current context.Context) (wireResponse, error) {
+			return c.pop(current, action, "2026-12-15", method, pattern, query, body)
+		})
 	}
 	return c.pop(ctx, action, "2026-12-15", method, pattern, query, body)
 

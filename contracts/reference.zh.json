@@ -1,5 +1,25 @@
 {
   "labels": {
+    "ACRInstanceID": "ACR 企业版实例 ID",
+    "Copy": "镜像复制目标",
+    "EnvdInject": "envd 注入设置",
+    "Enabled": "是否启用",
+    "Generation": "实例代际",
+    "RegistryType": "镜像仓库类型",
+    "SandboxConfig": "实例配置",
+    "AccountID": "云账号 ID",
+    "Alias": "模板别名",
+    "ClientID": "客户端 ID",
+    "DiskSizeMB": "磁盘容量（MB）",
+    "EnvdAccessToken": "访问实例 envd 的令牌",
+    "EnvdVersion": "实例服务的 envd 版本",
+    "LastModifiedTime": "最后修改时间",
+    "Plan": "套餐",
+    "SandboxIdleTimeoutInSeconds": "实例空闲超时（秒）",
+    "Secure": "实例是否启用安全模式",
+    "TeamPlan": "所属 Team 的套餐",
+    "TotalCount": "匹配记录总数",
+    "VolumeMounts": "服务返回的卷挂载列表",
     "SandboxID": "实例 ID",
     "TeamID": "Team ID",
     "SandboxDomain": "实例流量入口使用的基础域名",
@@ -148,15 +168,11 @@
     "SourceSandboxID": "源实例 ID",
     "ExpiredTime": "快照到期时间",
     "Snapshots": "本页条目列表，可以为空",
-    "TemplateCache": "模板缓存信息",
     "Progress": "预热进度，以百分比表示",
     "ImageDigest": "缓存所用镜像的摘要",
     "ImageSizeMB": "镜像大小（MB）",
     "ReadyTime": "缓存就绪时间",
-    "TemplateCaches": "本页条目列表，可以为空",
-    "WarmPool": "预热池信息",
     "CapacityPolicy": "预热容量设置",
-    "Deleting": "是否正在删除预热池",
     "SourceUnavailable": "关联模板的来源是否不可用",
     "TargetCapacity": "当前目标容量，单位为实例数",
     "Ready": "已就绪的实例数",
@@ -170,7 +186,6 @@
     "EndTime": "规则结束时间",
     "TimeZone": "规则执行时使用的时区",
     "Target": "触发后所需的就绪实例数",
-    "WarmPools": "本页条目列表，可以为空",
     "CurrentError": "当前错误信息",
     "Rules": "以目标主机为键的规则列表",
     "ManagedIdentity": "托管身份配置",
@@ -428,48 +443,6 @@
       "DeleteSnapshot": {
         "teamId": "Team ID",
         "snapshotId": "快照 ID"
-      },
-      "CreateTemplateCache": {
-        "teamId": "Team ID",
-        "templateId": "支持模板缓存的模板 ID，适用于开通此功能的模板"
-      },
-      "ListTemplateCache": {
-        "teamId": "Team ID",
-        "templateId": "模板 ID",
-        "status": "状态",
-        "maxResults": "每页条数，默认 20，最多 100",
-        "nextToken": "上一页的续页标记，查第一页时省略"
-      },
-      "DescribeTemplateCache": {
-        "templateId": "模板 ID",
-        "teamId": "Team ID"
-      },
-      "DeleteTemplateCache": {
-        "templateId": "模板 ID",
-        "teamId": "Team ID"
-      },
-      "CreateWarmPool": {
-        "teamId": "Team ID",
-        "templateId": "已开通预热池的模板 ID",
-        "capacityPolicy": "`MinReadySandboxes` 指定要预热的实例数"
-      },
-      "ListWarmPools": {
-        "teamId": "Team ID",
-        "maxResults": "每页条数，默认 20",
-        "nextToken": "上一页的续页标记，查第一页时省略"
-      },
-      "DescribeWarmPool": {
-        "teamId": "Team ID",
-        "templateId": "模板 ID"
-      },
-      "UpdateWarmPool": {
-        "teamId": "Team ID",
-        "templateId": "模板 ID",
-        "capacityPolicy": "`MinReadySandboxes` 指定要预热的实例数"
-      },
-      "DeleteWarmPool": {
-        "teamId": "Team ID",
-        "templateId": "模板 ID"
       }
     },
     "target": {
@@ -716,48 +689,6 @@
       "DeleteVolume": {
         "teamId": "最少字符 `1`",
         "volumeId": ""
-      },
-      "CreateTemplateCache": {
-        "teamId": "",
-        "templateId": ""
-      },
-      "ListTemplateCache": {
-        "teamId": "",
-        "templateId": "",
-        "status": "",
-        "maxResults": "服务默认 `20`，格式 `int32`",
-        "nextToken": "服务默认 `null`"
-      },
-      "DescribeTemplateCache": {
-        "templateId": "",
-        "teamId": ""
-      },
-      "DeleteTemplateCache": {
-        "templateId": "",
-        "teamId": ""
-      },
-      "CreateWarmPool": {
-        "teamId": "",
-        "templateId": "",
-        "capacityPolicy": ""
-      },
-      "ListWarmPools": {
-        "teamId": "",
-        "maxResults": "服务默认 `20`，格式 `int32`",
-        "nextToken": "服务默认 `null`"
-      },
-      "DescribeWarmPool": {
-        "teamId": "",
-        "templateId": ""
-      },
-      "UpdateWarmPool": {
-        "teamId": "",
-        "templateId": "",
-        "capacityPolicy": ""
-      },
-      "DeleteWarmPool": {
-        "teamId": "",
-        "templateId": ""
       }
     }
   },

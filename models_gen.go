@@ -38,16 +38,19 @@ type APIKeyInfo struct {
 	IPWhitelist         []IPConfigInfo `json:"ipWhitelist,omitzero"`
 	IPBlacklist         []IPConfigInfo `json:"ipBlacklist,omitzero"`
 	AllowedVPCs         []string       `json:"allowedVpcs,omitzero"`
+	TeamPlan            *string        `json:"teamPlan,omitzero"`
+	LastModifiedTime    *string        `json:"lastModifiedTime,omitzero"`
 }
 
 type APIKeyPage struct {
-	controlResultFields `json:"-"`
-	RequestID           *string      `json:"requestId,omitzero"`
-	Code                *string      `json:"code,omitzero"`
-	Message             *string      `json:"message,omitzero"`
-	APIKeys             []APIKeyInfo `json:"apiKeys,omitzero"`
-	MaxResults          *int32       `json:"maxResults,omitzero"`
-	NextToken           *string      `json:"nextToken,omitzero"`
+	controlResultFields          `json:"-"`
+	pageContinuation[APIKeyPage] `json:"-"`
+	RequestID                    *string      `json:"requestId,omitzero"`
+	Code                         *string      `json:"code,omitzero"`
+	Message                      *string      `json:"message,omitzero"`
+	APIKeys                      []APIKeyInfo `json:"apiKeys,omitzero"`
+	MaxResults                   *int32       `json:"maxResults,omitzero"`
+	NextToken                    *string      `json:"nextToken,omitzero"`
 }
 
 type APIKeyResetResult struct {
@@ -103,10 +106,12 @@ type AllocateSandboxL4EndpointRequest struct {
 
 // ConnectSandboxRequest supplies the parameters to ConnectSandbox.
 type ConnectSandboxRequest struct {
-	TeamID    string `json:"teamId"`
-	SandboxID string `json:"sandboxId"`
-	Timeout   *int   `json:"timeout,omitzero"`
-	Memory    *bool  `json:"memory,omitzero"`
+	TeamID     string          `json:"teamId"`
+	SandboxID  string          `json:"sandboxId"`
+	Timeout    *int            `json:"timeout,omitzero"`
+	Memory     *bool           `json:"memory,omitzero"`
+	Connection *DataConnection `json:"-"`
+	Retries    *int            `json:"-"`
 }
 
 // CreateAPIKeyRequest supplies the parameters to CreateAPIKey.
@@ -142,6 +147,7 @@ type CreateSandboxRequest struct {
 	VolumeMounts        []SandboxVolumeMount  `json:"volumeMounts,omitzero"`
 	SandboxID           *string               `json:"sandboxId,omitzero"`
 	LayerTemplateMounts []LayerTemplateMount  `json:"layerTemplateMounts,omitzero"`
+	Connection          *DataConnection       `json:"-"`
 }
 
 // CreateSnapshotRequest supplies the parameters to CreateSnapshot.
@@ -171,12 +177,6 @@ type CreateTemplateBuildNetworkConfig struct {
 	VPCID           *string `json:"vpcId,omitzero"`
 	VSwitchID       *string `json:"vSwitchId,omitzero"`
 	SecurityGroupID *string `json:"securityGroupId,omitzero"`
-}
-
-// CreateTemplateCacheRequest supplies the parameters to CreateTemplateCache.
-type CreateTemplateCacheRequest struct {
-	TeamID     string `json:"teamId"`
-	TemplateID string `json:"templateId"`
 }
 
 type CreateTemplateLogConfig struct {
@@ -246,13 +246,6 @@ type CreateVolumeVPCConfig struct {
 	VSwitchIDs      []string `json:"vSwitchIds"`
 }
 
-// CreateWarmPoolRequest supplies the parameters to CreateWarmPool.
-type CreateWarmPoolRequest struct {
-	TeamID         string                      `json:"teamId"`
-	TemplateID     string                      `json:"templateId"`
-	CapacityPolicy WarmPoolCapacityPolicyInput `json:"capacityPolicy"`
-}
-
 // DeleteAPIKeyRequest supplies the parameters to DeleteAPIKey.
 type DeleteAPIKeyRequest struct {
 	TeamID   string `json:"teamId"`
@@ -281,12 +274,6 @@ type DeleteTeamRequest struct {
 	TeamID string `json:"teamId"`
 }
 
-// DeleteTemplateCacheRequest supplies the parameters to DeleteTemplateCache.
-type DeleteTemplateCacheRequest struct {
-	TemplateID string `json:"templateId"`
-	TeamID     string `json:"teamId"`
-}
-
 // DeleteTemplateRequest supplies the parameters to DeleteTemplate.
 type DeleteTemplateRequest struct {
 	TeamID     string `json:"teamId"`
@@ -299,28 +286,10 @@ type DeleteVolumeRequest struct {
 	VolumeID string `json:"volumeId"`
 }
 
-// DeleteWarmPoolRequest supplies the parameters to DeleteWarmPool.
-type DeleteWarmPoolRequest struct {
-	TeamID     string `json:"teamId"`
-	TemplateID string `json:"templateId"`
-}
-
 // DescribeAPIKeyRequest supplies the parameters to DescribeAPIKey.
 type DescribeAPIKeyRequest struct {
 	TeamID   string `json:"teamId"`
 	APIKeyID string `json:"apiKeyId"`
-}
-
-// DescribeTemplateCacheRequest supplies the parameters to DescribeTemplateCache.
-type DescribeTemplateCacheRequest struct {
-	TemplateID string `json:"templateId"`
-	TeamID     string `json:"teamId"`
-}
-
-// DescribeWarmPoolRequest supplies the parameters to DescribeWarmPool.
-type DescribeWarmPoolRequest struct {
-	TeamID     string `json:"teamId"`
-	TemplateID string `json:"templateId"`
 }
 
 // GetSandboxRequest supplies the parameters to GetSandbox.
@@ -476,21 +445,13 @@ type ListTeamsRequest struct {
 	QoS             *string          `json:"qos,omitzero"`
 }
 
-// ListTemplateCacheRequest supplies the parameters to ListTemplateCache.
-type ListTemplateCacheRequest struct {
-	TeamID     string           `json:"teamId"`
-	TemplateID *string          `json:"templateId,omitzero"`
-	Status     *string          `json:"status,omitzero"`
-	MaxResults *int32           `json:"maxResults,omitzero"`
-	NextToken  Optional[string] `json:"nextToken,omitzero"`
-}
-
 // ListTemplatesRequest supplies the parameters to ListTemplates.
 type ListTemplatesRequest struct {
 	TeamID       string                          `json:"teamId"`
 	MaxResults   *int32                          `json:"maxResults,omitzero"`
 	NextToken    Optional[string]                `json:"nextToken,omitzero"`
 	ResourceTags []ListTemplatesResourceTagsItem `json:"resourceTags,omitzero"`
+	Prefix       *string                         `json:"-"`
 }
 
 type ListTemplatesResourceTagsItem struct {
@@ -508,13 +469,6 @@ type ListVolumesRequest struct {
 	MaxResults      *int32           `json:"maxResults,omitzero"`
 	NextToken       Optional[string] `json:"nextToken,omitzero"`
 	StorageClass    *string          `json:"storageClass,omitzero"`
-}
-
-// ListWarmPoolsRequest supplies the parameters to ListWarmPools.
-type ListWarmPoolsRequest struct {
-	TeamID     string           `json:"teamId"`
-	MaxResults *int32           `json:"maxResults,omitzero"`
-	NextToken  Optional[string] `json:"nextToken,omitzero"`
 }
 
 type ManagedIdentity struct {
@@ -572,13 +526,29 @@ type PauseSandboxRequest struct {
 
 type PublicTemplateBuildConfigInfo struct {
 	controlResultFields   `json:"-"`
-	Image                 *string                               `json:"image,omitzero"`
-	NetworkConfig         *PublicTemplateBuildNetworkConfigInfo `json:"networkConfig,omitzero"`
-	OSType                *string                               `json:"osType,omitzero"`
-	StartCommand          *string                               `json:"startCommand,omitzero"`
-	ReadyCommand          *string                               `json:"readyCommand,omitzero"`
-	Steps                 []PublicTemplateStepInfo              `json:"steps,omitzero"`
-	InstallStorageClients *bool                                 `json:"installStorageClients,omitzero"`
+	Image                 *string                                  `json:"image,omitzero"`
+	NetworkConfig         *PublicTemplateBuildNetworkConfigInfo    `json:"networkConfig,omitzero"`
+	OSType                *string                                  `json:"osType,omitzero"`
+	StartCommand          *string                                  `json:"startCommand,omitzero"`
+	ReadyCommand          *string                                  `json:"readyCommand,omitzero"`
+	Steps                 []PublicTemplateStepInfo                 `json:"steps,omitzero"`
+	InstallStorageClients *bool                                    `json:"installStorageClients,omitzero"`
+	ACRInstanceID         *string                                  `json:"acrInstanceId,omitzero"`
+	Copy                  *PublicTemplateBuildConfigInfoCopy       `json:"copy,omitzero"`
+	EnvdInject            *PublicTemplateBuildConfigInfoEnvdInject `json:"envdInject,omitzero"`
+}
+
+type PublicTemplateBuildConfigInfoCopy struct {
+	controlResultFields `json:"-"`
+	Enabled             *bool   `json:"enabled,omitzero"`
+	Image               *string `json:"image,omitzero"`
+	RegistryType        *string `json:"registryType,omitzero"`
+	ACRInstanceID       *string `json:"acrInstanceId,omitzero"`
+}
+
+type PublicTemplateBuildConfigInfoEnvdInject struct {
+	controlResultFields `json:"-"`
+	Enabled             *bool `json:"enabled,omitzero"`
 }
 
 type PublicTemplateBuildNetworkConfigInfo struct {
@@ -596,13 +566,19 @@ type PublicTemplateLogConfigInfo struct {
 
 type PublicTemplateRuntimeConfigInfo struct {
 	controlResultFields `json:"-"`
-	CPU                 *float32                     `json:"cpu,omitzero"`
-	MemorySize          *int32                       `json:"memorySize,omitzero"`
-	DiskSize            *int32                       `json:"diskSize,omitzero"`
-	AllowInternetAccess *bool                        `json:"allowInternetAccess,omitzero"`
-	EgressVPCConfig     *PublicTemplateVPCConfigInfo `json:"egressVpcConfig,omitzero"`
-	AllowedVPCs         []string                     `json:"allowedVpcs,omitzero"`
-	LogConfig           *PublicTemplateLogConfigInfo `json:"logConfig,omitzero"`
+	CPU                 *float32                                      `json:"cpu,omitzero"`
+	MemorySize          *int32                                        `json:"memorySize,omitzero"`
+	DiskSize            *int32                                        `json:"diskSize,omitzero"`
+	AllowInternetAccess *bool                                         `json:"allowInternetAccess,omitzero"`
+	EgressVPCConfig     *PublicTemplateVPCConfigInfo                  `json:"egressVpcConfig,omitzero"`
+	AllowedVPCs         []string                                      `json:"allowedVpcs,omitzero"`
+	LogConfig           *PublicTemplateLogConfigInfo                  `json:"logConfig,omitzero"`
+	SandboxConfig       *PublicTemplateRuntimeConfigInfoSandboxConfig `json:"sandboxConfig,omitzero"`
+}
+
+type PublicTemplateRuntimeConfigInfoSandboxConfig struct {
+	controlResultFields `json:"-"`
+	Generation          *int32 `json:"generation,omitzero"`
 }
 
 type PublicTemplateStatusInfo struct {
@@ -687,13 +663,14 @@ type QuotaInfo struct {
 }
 
 type QuotaPage struct {
-	controlResultFields `json:"-"`
-	Quotas              []QuotaInfo `json:"quotas,omitzero"`
-	NextToken           *string     `json:"nextToken,omitzero"`
-	RequestID           *string     `json:"requestId,omitzero"`
-	Code                *string     `json:"code,omitzero"`
-	Message             *string     `json:"message,omitzero"`
-	MaxResults          *int32      `json:"maxResults,omitzero"`
+	controlResultFields         `json:"-"`
+	pageContinuation[QuotaPage] `json:"-"`
+	Quotas                      []QuotaInfo `json:"quotas,omitzero"`
+	NextToken                   *string     `json:"nextToken,omitzero"`
+	RequestID                   *string     `json:"requestId,omitzero"`
+	Code                        *string     `json:"code,omitzero"`
+	Message                     *string     `json:"message,omitzero"`
+	MaxResults                  *int32      `json:"maxResults,omitzero"`
 }
 
 type QuotaUpdateResult struct {
@@ -735,32 +712,42 @@ type ResourceTagInfo struct {
 }
 
 type SandboxConnectionInfo struct {
-	controlResultFields `json:"-"`
-	SandboxID           string              `json:"sandboxId"`
-	TeamID              *string             `json:"teamId,omitzero"`
-	State               *string             `json:"state,omitzero"`
-	PauseMode           *string             `json:"pauseMode,omitzero"`
-	CreatedAt           *string             `json:"createdAt,omitzero"`
-	UpdatedAt           *string             `json:"updatedAt,omitzero"`
-	StartedAt           *string             `json:"startedAt,omitzero"`
-	Metadata            map[string]string   `json:"metadata,omitzero"`
-	CPU                 *float64            `json:"cpu,omitzero"`
-	MemorySize          *int32              `json:"memorySize,omitzero"`
-	DiskSize            *int32              `json:"diskSize,omitzero"`
-	Network             *SandboxNetworkInfo `json:"network,omitzero"`
-	ResourceTags        []ResourceTagInfo   `json:"resourceTags,omitzero"`
-	TemplateID          *string             `json:"templateId,omitzero"`
-	TemplateName        *string             `json:"templateName,omitzero"`
-	SnapshotID          *string             `json:"snapshotId,omitzero"`
-	EndAt               *string             `json:"endAt,omitzero"`
-	Timeout             *int64              `json:"timeout,omitzero"`
-	OnTimeout           *string             `json:"onTimeout,omitzero"`
-	AutoResume          *bool               `json:"autoResume,omitzero"`
-	IdleTimeout         *int64              `json:"idleTimeout,omitzero"`
-	PausedRetention     *int64              `json:"pausedRetention,omitzero"`
-	Domain              *string             `json:"domain,omitzero"`
-	AccessToken         *string             `json:"accessToken,omitzero"`
-	TrafficAccessToken  *string             `json:"trafficAccessToken,omitzero"`
+	controlResultFields         `json:"-"`
+	SandboxID                   string                   `json:"sandboxId"`
+	TeamID                      *string                  `json:"teamId,omitzero"`
+	State                       *string                  `json:"state,omitzero"`
+	PauseMode                   *string                  `json:"pauseMode,omitzero"`
+	CreatedAt                   *string                  `json:"createdAt,omitzero"`
+	UpdatedAt                   *string                  `json:"updatedAt,omitzero"`
+	StartedAt                   *string                  `json:"startedAt,omitzero"`
+	Metadata                    map[string]string        `json:"metadata,omitzero"`
+	CPU                         *float64                 `json:"cpu,omitzero"`
+	MemorySize                  *int32                   `json:"memorySize,omitzero"`
+	DiskSize                    *int32                   `json:"diskSize,omitzero"`
+	Network                     *SandboxNetworkInfo      `json:"network,omitzero"`
+	ResourceTags                []ResourceTagInfo        `json:"resourceTags,omitzero"`
+	TemplateID                  *string                  `json:"templateId,omitzero"`
+	TemplateName                *string                  `json:"templateName,omitzero"`
+	SnapshotID                  *string                  `json:"snapshotId,omitzero"`
+	EndAt                       *string                  `json:"endAt,omitzero"`
+	Timeout                     *int64                   `json:"timeout,omitzero"`
+	OnTimeout                   *string                  `json:"onTimeout,omitzero"`
+	AutoResume                  *bool                    `json:"autoResume,omitzero"`
+	IdleTimeout                 *int64                   `json:"idleTimeout,omitzero"`
+	PausedRetention             *int64                   `json:"pausedRetention,omitzero"`
+	Domain                      *string                  `json:"domain,omitzero"`
+	AccessToken                 *string                  `json:"accessToken,omitzero"`
+	TrafficAccessToken          *string                  `json:"trafficAccessToken,omitzero"`
+	Alias                       Optional[string]         `json:"alias,omitzero"`
+	ClientID                    Optional[string]         `json:"clientID,omitzero"`
+	EnvdVersion                 Optional[string]         `json:"envdVersion,omitzero"`
+	AccountID                   Optional[string]         `json:"accountID,omitzero"`
+	UserID                      Optional[string]         `json:"userID,omitzero"`
+	MemoryMB                    Optional[int]            `json:"memoryMB,omitzero"`
+	DiskSizeMB                  Optional[int]            `json:"diskSizeMB,omitzero"`
+	SandboxIdleTimeoutInSeconds Optional[int]            `json:"sandboxIdleTimeoutInSeconds,omitzero"`
+	Secure                      Optional[bool]           `json:"secure,omitzero"`
+	VolumeMounts                []SandboxVolumeMountInfo `json:"volumeMounts,omitzero"`
 }
 
 type SandboxConnectionResult struct {
@@ -776,29 +763,40 @@ type SandboxIdentity struct {
 }
 
 type SandboxInfo struct {
-	controlResultFields `json:"-"`
-	SandboxID           *string             `json:"sandboxId,omitzero"`
-	TeamID              *string             `json:"teamId,omitzero"`
-	State               *string             `json:"state,omitzero"`
-	PauseMode           *string             `json:"pauseMode,omitzero"`
-	CreatedAt           *string             `json:"createdAt,omitzero"`
-	UpdatedAt           *string             `json:"updatedAt,omitzero"`
-	StartedAt           *string             `json:"startedAt,omitzero"`
-	Metadata            map[string]string   `json:"metadata,omitzero"`
-	CPU                 *float64            `json:"cpu,omitzero"`
-	MemorySize          *int32              `json:"memorySize,omitzero"`
-	DiskSize            *int32              `json:"diskSize,omitzero"`
-	Network             *SandboxNetworkInfo `json:"network,omitzero"`
-	ResourceTags        []ResourceTagInfo   `json:"resourceTags,omitzero"`
-	TemplateID          *string             `json:"templateId,omitzero"`
-	TemplateName        *string             `json:"templateName,omitzero"`
-	SnapshotID          *string             `json:"snapshotId,omitzero"`
-	EndAt               *string             `json:"endAt,omitzero"`
-	Timeout             *int64              `json:"timeout,omitzero"`
-	OnTimeout           *string             `json:"onTimeout,omitzero"`
-	AutoResume          *bool               `json:"autoResume,omitzero"`
-	IdleTimeout         *int64              `json:"idleTimeout,omitzero"`
-	PausedRetention     *int64              `json:"pausedRetention,omitzero"`
+	controlResultFields         `json:"-"`
+	SandboxID                   *string                  `json:"sandboxId,omitzero"`
+	TeamID                      *string                  `json:"teamId,omitzero"`
+	State                       *string                  `json:"state,omitzero"`
+	PauseMode                   *string                  `json:"pauseMode,omitzero"`
+	CreatedAt                   *string                  `json:"createdAt,omitzero"`
+	UpdatedAt                   *string                  `json:"updatedAt,omitzero"`
+	StartedAt                   *string                  `json:"startedAt,omitzero"`
+	Metadata                    map[string]string        `json:"metadata,omitzero"`
+	CPU                         *float64                 `json:"cpu,omitzero"`
+	MemorySize                  *int32                   `json:"memorySize,omitzero"`
+	DiskSize                    *int32                   `json:"diskSize,omitzero"`
+	Network                     *SandboxNetworkInfo      `json:"network,omitzero"`
+	ResourceTags                []ResourceTagInfo        `json:"resourceTags,omitzero"`
+	TemplateID                  *string                  `json:"templateId,omitzero"`
+	TemplateName                *string                  `json:"templateName,omitzero"`
+	SnapshotID                  *string                  `json:"snapshotId,omitzero"`
+	EndAt                       *string                  `json:"endAt,omitzero"`
+	Timeout                     *int64                   `json:"timeout,omitzero"`
+	OnTimeout                   *string                  `json:"onTimeout,omitzero"`
+	AutoResume                  *bool                    `json:"autoResume,omitzero"`
+	IdleTimeout                 *int64                   `json:"idleTimeout,omitzero"`
+	PausedRetention             *int64                   `json:"pausedRetention,omitzero"`
+	Alias                       Optional[string]         `json:"alias,omitzero"`
+	ClientID                    Optional[string]         `json:"clientID,omitzero"`
+	EnvdVersion                 Optional[string]         `json:"envdVersion,omitzero"`
+	AccountID                   Optional[string]         `json:"accountID,omitzero"`
+	UserID                      Optional[string]         `json:"userID,omitzero"`
+	MemoryMB                    Optional[int]            `json:"memoryMB,omitzero"`
+	DiskSizeMB                  Optional[int]            `json:"diskSizeMB,omitzero"`
+	SandboxIdleTimeoutInSeconds Optional[int]            `json:"sandboxIdleTimeoutInSeconds,omitzero"`
+	Secure                      Optional[bool]           `json:"secure,omitzero"`
+	VolumeMounts                []SandboxVolumeMountInfo `json:"volumeMounts,omitzero"`
+	EnvdAccessToken             Optional[string]         `json:"envdAccessToken,omitzero"`
 }
 
 type SandboxNetworkCreate struct {
@@ -812,11 +810,12 @@ type SandboxNetworkCreate struct {
 
 type SandboxNetworkInfo struct {
 	controlResultFields `json:"-"`
-	AllowPublicTraffic  *bool    `json:"allowPublicTraffic,omitzero"`
-	MaskRequestHost     *string  `json:"maskRequestHost,omitzero"`
-	AllowInternetAccess *bool    `json:"allowInternetAccess,omitzero"`
-	AllowOut            []string `json:"allowOut,omitzero"`
-	DenyOut             []string `json:"denyOut,omitzero"`
+	AllowPublicTraffic  *bool                                 `json:"allowPublicTraffic,omitzero"`
+	MaskRequestHost     *string                               `json:"maskRequestHost,omitzero"`
+	AllowInternetAccess *bool                                 `json:"allowInternetAccess,omitzero"`
+	AllowOut            []string                              `json:"allowOut,omitzero"`
+	DenyOut             []string                              `json:"denyOut,omitzero"`
+	Rules               Optional[map[string][]map[string]any] `json:"rules,omitzero"`
 }
 
 type SandboxNetworkUpdate struct {
@@ -827,13 +826,14 @@ type SandboxNetworkUpdate struct {
 }
 
 type SandboxPage struct {
-	controlResultFields `json:"-"`
-	Code                *string       `json:"code,omitzero"`
-	Message             *string       `json:"message,omitzero"`
-	RequestID           *string       `json:"requestId,omitzero"`
-	Sandboxes           []SandboxInfo `json:"sandboxes"`
-	MaxResults          *int32        `json:"maxResults,omitzero"`
-	NextToken           *string       `json:"nextToken,omitzero"`
+	controlResultFields           `json:"-"`
+	pageContinuation[SandboxPage] `json:"-"`
+	Code                          *string       `json:"code,omitzero"`
+	Message                       *string       `json:"message,omitzero"`
+	RequestID                     *string       `json:"requestId,omitzero"`
+	Sandboxes                     []SandboxInfo `json:"sandboxes"`
+	MaxResults                    *int32        `json:"maxResults,omitzero"`
+	NextToken                     *string       `json:"nextToken,omitzero"`
 }
 
 type SandboxResult struct {
@@ -847,6 +847,12 @@ type SandboxResult struct {
 type SandboxVolumeMount struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
+}
+
+type SandboxVolumeMountInfo struct {
+	controlResultFields `json:"-"`
+	Name                string `json:"name"`
+	Path                string `json:"path"`
 }
 
 type SnapshotCreateResult struct {
@@ -890,10 +896,15 @@ type SnapshotInfoResourceTagsItem struct {
 }
 
 type SnapshotPage struct {
-	controlResultFields `json:"-"`
-	Snapshots           []SnapshotInfo `json:"snapshots"`
-	NextToken           *string        `json:"nextToken,omitzero"`
-	MaxResults          *int32         `json:"maxResults,omitzero"`
+	controlResultFields            `json:"-"`
+	pageContinuation[SnapshotPage] `json:"-"`
+	Snapshots                      []SnapshotInfo `json:"snapshots"`
+	NextToken                      *string        `json:"nextToken,omitzero"`
+	MaxResults                     *int32         `json:"maxResults,omitzero"`
+	Code                           *string        `json:"code,omitzero"`
+	Message                        *string        `json:"message,omitzero"`
+	RequestID                      *string        `json:"requestId,omitzero"`
+	TotalCount                     *int64         `json:"totalCount,omitzero"`
 }
 
 type TeamCreateResult struct {
@@ -924,17 +935,20 @@ type TeamInfo struct {
 	Status              *string `json:"status,omitzero"`
 	QoS                 *string `json:"qos,omitzero"`
 	ReadOnly            *bool   `json:"readOnly,omitzero"`
+	Plan                *string `json:"plan,omitzero"`
+	LastModifiedTime    *string `json:"lastModifiedTime,omitzero"`
 }
 
 type TeamPage struct {
-	controlResultFields `json:"-"`
-	RequestID           *string    `json:"requestId,omitzero"`
-	Code                *string    `json:"code,omitzero"`
-	Message             *string    `json:"message,omitzero"`
-	Teams               []TeamInfo `json:"teams,omitzero"`
-	MaxResults          *int32     `json:"maxResults,omitzero"`
-	NextToken           *string    `json:"nextToken,omitzero"`
-	Total               *int32     `json:"total,omitzero"`
+	controlResultFields        `json:"-"`
+	pageContinuation[TeamPage] `json:"-"`
+	RequestID                  *string    `json:"requestId,omitzero"`
+	Code                       *string    `json:"code,omitzero"`
+	Message                    *string    `json:"message,omitzero"`
+	Teams                      []TeamInfo `json:"teams,omitzero"`
+	MaxResults                 *int32     `json:"maxResults,omitzero"`
+	NextToken                  *string    `json:"nextToken,omitzero"`
+	Total                      *int32     `json:"total,omitzero"`
 }
 
 type TeamUpdateResult struct {
@@ -969,45 +983,6 @@ type TemplateBuildUpdateConfig struct {
 	ReadyCommand          Optional[string]                                 `json:"readyCommand,omitzero"`
 	Steps                 Optional[[]TemplateBuildStep]                    `json:"steps,omitzero"`
 	InstallStorageClients Optional[bool]                                   `json:"installStorageClients,omitzero"`
-}
-
-type TemplateCacheCreateResult struct {
-	controlResultFields `json:"-"`
-	Code                *string           `json:"code,omitzero"`
-	Message             *string           `json:"message,omitzero"`
-	RequestID           *string           `json:"requestId,omitzero"`
-	TemplateCache       TemplateCacheInfo `json:"templateCache"`
-}
-
-type TemplateCacheGetResult struct {
-	controlResultFields `json:"-"`
-	Code                *string           `json:"code,omitzero"`
-	Message             *string           `json:"message,omitzero"`
-	RequestID           *string           `json:"requestId,omitzero"`
-	TemplateCache       TemplateCacheInfo `json:"templateCache"`
-}
-
-type TemplateCacheInfo struct {
-	controlResultFields `json:"-"`
-	TeamID              *string `json:"teamId,omitzero"`
-	TemplateID          *string `json:"templateId,omitzero"`
-	Status              *string `json:"status,omitzero"`
-	StatusReason        *string `json:"statusReason,omitzero"`
-	Progress            *int32  `json:"progress,omitzero"`
-	CreatedTime         *string `json:"createdTime,omitzero"`
-	ImageDigest         *string `json:"imageDigest,omitzero"`
-	ImageSizeMB         *int32  `json:"imageSizeMB,omitzero"`
-	ReadyTime           *string `json:"readyTime,omitzero"`
-}
-
-type TemplateCachePage struct {
-	controlResultFields `json:"-"`
-	RequestID           *string             `json:"requestId,omitzero"`
-	Code                *string             `json:"code,omitzero"`
-	Message             *string             `json:"message,omitzero"`
-	TemplateCaches      []TemplateCacheInfo `json:"templateCaches,omitzero"`
-	NextToken           *string             `json:"nextToken,omitzero"`
-	MaxResults          *int32              `json:"maxResults,omitzero"`
 }
 
 type TemplateCreateResult struct {
@@ -1049,13 +1024,14 @@ type TemplateInfoResourceTagsItem struct {
 }
 
 type TemplatePage struct {
-	controlResultFields `json:"-"`
-	RequestID           *string        `json:"requestId,omitzero"`
-	Code                *string        `json:"code,omitzero"`
-	Message             *string        `json:"message,omitzero"`
-	Templates           []TemplateInfo `json:"templates"`
-	NextToken           *string        `json:"nextToken,omitzero"`
-	MaxResults          *int32         `json:"maxResults,omitzero"`
+	controlResultFields            `json:"-"`
+	pageContinuation[TemplatePage] `json:"-"`
+	RequestID                      *string        `json:"requestId,omitzero"`
+	Code                           *string        `json:"code,omitzero"`
+	Message                        *string        `json:"message,omitzero"`
+	Templates                      []TemplateInfo `json:"templates"`
+	NextToken                      *string        `json:"nextToken,omitzero"`
+	MaxResults                     *int32         `json:"maxResults,omitzero"`
 }
 
 type TemplateRuntimeConfig struct {
@@ -1165,13 +1141,6 @@ type UpdateVolumeVPCConfig struct {
 	VSwitchIDs      []string `json:"vSwitchIds"`
 }
 
-// UpdateWarmPoolRequest supplies the parameters to UpdateWarmPool.
-type UpdateWarmPoolRequest struct {
-	TeamID         string                      `json:"teamId"`
-	TemplateID     string                      `json:"templateId"`
-	CapacityPolicy WarmPoolCapacityPolicyInput `json:"capacityPolicy"`
-}
-
 type VPCConfig struct {
 	VPCID           *string  `json:"vpcId,omitzero"`
 	SecurityGroupID *string  `json:"securityGroupId,omitzero"`
@@ -1211,6 +1180,7 @@ type VolumeInfo struct {
 	VPCConfig                 *VolumeInfoVPCConfig           `json:"vpcConfig,omitzero"`
 	AgenticBucketVolumeConfig *AgenticBucketVolumeConfigInfo `json:"agenticBucketVolumeConfig,omitzero"`
 	JuiceFSVolumeConfig       *JuiceFSVolumeConfigInfo       `json:"juiceFsVolumeConfig,omitzero"`
+	UserID                    *string                        `json:"userId,omitzero"`
 }
 
 type VolumeInfoVPCConfig struct {
@@ -1221,13 +1191,14 @@ type VolumeInfoVPCConfig struct {
 }
 
 type VolumePage struct {
-	controlResultFields `json:"-"`
-	RequestID           *string      `json:"requestId,omitzero"`
-	Code                *string      `json:"code,omitzero"`
-	Message             *string      `json:"message,omitzero"`
-	Volumes             []VolumeInfo `json:"volumes,omitzero"`
-	MaxResults          *int32       `json:"maxResults,omitzero"`
-	NextToken           *string      `json:"nextToken,omitzero"`
+	controlResultFields          `json:"-"`
+	pageContinuation[VolumePage] `json:"-"`
+	RequestID                    *string      `json:"requestId,omitzero"`
+	Code                         *string      `json:"code,omitzero"`
+	Message                      *string      `json:"message,omitzero"`
+	Volumes                      []VolumeInfo `json:"volumes,omitzero"`
+	MaxResults                   *int32       `json:"maxResults,omitzero"`
+	NextToken                    *string      `json:"nextToken,omitzero"`
 }
 
 type VolumeUpdateResult struct {
@@ -1236,91 +1207,4 @@ type VolumeUpdateResult struct {
 	Message             *string    `json:"message,omitzero"`
 	RequestID           *string    `json:"requestId,omitzero"`
 	Volume              VolumeInfo `json:"volume"`
-}
-
-type WarmPoolCapacityPolicyInfo struct {
-	controlResultFields `json:"-"`
-	MinReadySandboxes   *int64                        `json:"minReadySandboxes,omitzero"`
-	ScheduledPolicies   []WarmPoolScheduledPolicyInfo `json:"scheduledPolicies,omitzero"`
-}
-
-type WarmPoolCapacityPolicyInput struct {
-	MinReadySandboxes int64                          `json:"minReadySandboxes"`
-	ScheduledPolicies []WarmPoolScheduledPolicyInput `json:"scheduledPolicies,omitzero"`
-}
-
-type WarmPoolConfigInfo struct {
-	controlResultFields `json:"-"`
-	TeamID              *string                     `json:"teamId,omitzero"`
-	TemplateID          *string                     `json:"templateId,omitzero"`
-	CapacityPolicy      *WarmPoolCapacityPolicyInfo `json:"capacityPolicy,omitzero"`
-	Deleting            *bool                       `json:"deleting,omitzero"`
-}
-
-type WarmPoolCreateResult struct {
-	controlResultFields `json:"-"`
-	Code                *string      `json:"code,omitzero"`
-	Message             *string      `json:"message,omitzero"`
-	RequestID           *string      `json:"requestId,omitzero"`
-	WarmPool            WarmPoolInfo `json:"warmPool"`
-}
-
-type WarmPoolGetResult struct {
-	controlResultFields `json:"-"`
-	Code                *string      `json:"code,omitzero"`
-	Message             *string      `json:"message,omitzero"`
-	RequestID           *string      `json:"requestId,omitzero"`
-	WarmPool            WarmPoolInfo `json:"warmPool"`
-}
-
-type WarmPoolInfo struct {
-	controlResultFields  `json:"-"`
-	TeamID               *string                     `json:"teamId,omitzero"`
-	TemplateID           *string                     `json:"templateId,omitzero"`
-	CapacityPolicy       *WarmPoolCapacityPolicyInfo `json:"capacityPolicy,omitzero"`
-	Deleting             *bool                       `json:"deleting,omitzero"`
-	SourceUnavailable    *bool                       `json:"sourceUnavailable,omitzero"`
-	TargetCapacity       *int64                      `json:"targetCapacity,omitzero"`
-	Ready                Optional[int64]             `json:"ready,omitzero"`
-	Preparing            Optional[int64]             `json:"preparing,omitzero"`
-	Releasing            Optional[int64]             `json:"releasing,omitzero"`
-	CapacityObservedTime Optional[string]            `json:"capacityObservedTime,omitzero"`
-	CurrentError         Optional[string]            `json:"currentError,omitzero"`
-}
-
-type WarmPoolPage struct {
-	controlResultFields `json:"-"`
-	RequestID           *string              `json:"requestId,omitzero"`
-	Code                *string              `json:"code,omitzero"`
-	Message             *string              `json:"message,omitzero"`
-	WarmPools           []WarmPoolConfigInfo `json:"warmPools,omitzero"`
-	MaxResults          *int32               `json:"maxResults,omitzero"`
-	NextToken           Optional[string]     `json:"nextToken,omitzero"`
-}
-
-type WarmPoolScheduledPolicyInfo struct {
-	controlResultFields `json:"-"`
-	Name                *string `json:"name,omitzero"`
-	ScheduleExpression  *string `json:"scheduleExpression,omitzero"`
-	StartTime           *string `json:"startTime,omitzero"`
-	EndTime             *string `json:"endTime,omitzero"`
-	TimeZone            *string `json:"timeZone,omitzero"`
-	Target              *int64  `json:"target,omitzero"`
-}
-
-type WarmPoolScheduledPolicyInput struct {
-	Name               string  `json:"name"`
-	ScheduleExpression string  `json:"scheduleExpression"`
-	StartTime          *string `json:"startTime,omitzero"`
-	EndTime            *string `json:"endTime,omitzero"`
-	TimeZone           *string `json:"timeZone,omitzero"`
-	Target             int64   `json:"target"`
-}
-
-type WarmPoolUpdateResult struct {
-	controlResultFields `json:"-"`
-	Code                *string      `json:"code,omitzero"`
-	Message             *string      `json:"message,omitzero"`
-	RequestID           *string      `json:"requestId,omitzero"`
-	WarmPool            WarmPoolInfo `json:"warmPool"`
 }

@@ -209,7 +209,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 	}
 	defer resp.Body.Close()
 	meta := ResponseMetadata{StatusCode: resp.StatusCode, RequestID: resp.Header.Get("x-acs-request-id"), Headers: http.Header{}}
-	if meta.RequestID == "" {
+	if strings.TrimSpace(meta.RequestID) == "" {
 		meta.RequestID = resp.Header.Get("x-request-id")
 	}
 	for k, values := range resp.Header {
@@ -247,7 +247,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 	}
 	m := obj(data)
 	for _, key := range []string{"requestId", "RequestId"} {
-		if id, found := m[key].(string); found {
+		if id, found := m[key].(string); found && strings.TrimSpace(id) != "" {
 			r.Metadata.RequestID = id
 			break
 		}

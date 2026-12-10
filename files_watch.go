@@ -5,58 +5,41 @@ import (
 	"errors"
 	"io"
 	"sync"
-	"time"
 
 	"connectrpc.com/connect"
 	fs "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd/filesystem"
 )
 
-// WatchStreamOptions selects directory events and waiting times. Timeout bounds
-// the stream; RequestTimeout bounds the wait for the first start event.
-type WatchStreamOptions struct {
-	WatchOptions
-	Timeout, RequestTimeout *time.Duration
-}
-
-// WatchStream receives events pushed by the remote watcher. One goroutine may
-// read from Next while another cancels the context or calls Close.
-type WatchStream struct {
+type watchStream struct {
 	stream   *connect.ServerStreamForClient[fs.WatchDirResponse]
 	cancel   context.CancelFunc
 	once     sync.Once
 	closeErr error
+	ctx      context.Context
 }
 
-// WatchDirStream opens a pushed event stream and waits for the remote start
-// confirmation. Keep ctx active until all desired events have been received.
-func (f *Files) WatchDirStream(ctx context.Context, path string, opts *WatchStreamOptions) (*WatchStream, error) {
-	if opts == nil {
-		opts = &WatchStreamOptions{}
-	}
-	if err := f.watchOptions(&opts.WatchOptions); err != nil {
-		return nil, err
-	}
+func (f *Files) watchStream(ctx context.Context, path string, opts *WatchOptions) (*watchStream, error) {
 	streamCtx, cancel, err := streamContext(ctx, opts.Timeout)
 	if err != nil {
 		return nil, err
 	}
-	watch, err := waitForIO(opts.RequestTimeout, cancel, func() (*WatchStream, error) {
+	watch, err := waitForIO(f.r.streamTimeout(ctx, opts.RequestTimeout), cancel, func() (*watchStream, error) {
 		req := &fs.WatchDirRequest{Path: path, Recursive: opts.Recursive, IncludeEntry: opts.IncludeEntry, AllowNetworkMounts: opts.AllowNetworkMounts}
 		stream, err := f.rpc.WatchDir(streamCtx, dataRequest(f.r, req, opts.User, true, true))
 		if err != nil {
 			return nil, err
 		}
-		watch := &WatchStream{stream: stream, cancel: cancel}
+		watch := &watchStream{stream: stream, cancel: cancel, ctx: streamCtx}
 		if !stream.Receive() {
 			e := stream.Err()
-			_ = watch.Close()
+			_ = watch.close()
 			if e == nil {
 				e = io.ErrUnexpectedEOF
 			}
 			return nil, e
 		}
 		if stream.Msg().GetStart() == nil {
-			_ = watch.Close()
+			_ = watch.close()
 			return nil, errors.New("envd directory watch did not confirm its start")
 		}
 		return watch, nil
@@ -64,22 +47,42 @@ func (f *Files) WatchDirStream(ctx context.Context, path string, opts *WatchStre
 	if err != nil {
 		cancel()
 		if watch != nil {
-			_ = watch.Close()
+			_ = watch.close()
 		}
 		return nil, err
 	}
+	go watch.consume(opts.OnEvent, opts.OnExit)
 	return watch, nil
 }
 
-// Next blocks until the next filesystem event and returns io.EOF on a clean end.
-func (s *WatchStream) Next() (FilesystemEvent, error) {
+func (s *watchStream) consume(onEvent func(FilesystemEvent) error, onExit func(error)) {
+	var err error
+	for {
+		var event FilesystemEvent
+		event, err = s.nextEvent()
+		if err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) || s.ctx.Err() != nil && connect.CodeOf(err) == connect.CodeCanceled {
+				err = nil
+			}
+			break
+		}
+		if err = onEvent(event); err != nil {
+			break
+		}
+	}
+	_ = s.close()
+	if onExit != nil {
+		onExit(err)
+	}
+}
+
+func (s *watchStream) nextEvent() (FilesystemEvent, error) {
 	for s.stream.Receive() {
 		if event, ok := watchEvent(s.stream.Msg().GetFilesystem()); ok {
 			return event, nil
 		}
 	}
 	err := s.stream.Err()
-	_ = s.Close()
 	if err == nil {
 		err = io.EOF
 	}
@@ -87,7 +90,7 @@ func (s *WatchStream) Next() (FilesystemEvent, error) {
 }
 
 // Close ends the local stream and releases the associated remote watch.
-func (s *WatchStream) Close() error {
+func (s *watchStream) close() error {
 	s.once.Do(func() { s.cancel(); s.closeErr = s.stream.Close() })
 	return s.closeErr
 }

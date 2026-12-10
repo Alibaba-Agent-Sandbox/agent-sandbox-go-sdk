@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +15,18 @@ import (
 	"connectrpc.com/connect"
 	proc "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd/process"
 )
+
+type notifiedWriter chan bool
+
+func (n notifiedWriter) Write(data []byte) (int, error) {
+	if len(data) > 0 {
+		select {
+		case n <- true:
+		default:
+		}
+	}
+	return len(data), nil
+}
 
 func startEvent(pid uint32) *proc.ProcessEvent {
 	return &proc.ProcessEvent{Event: &proc.ProcessEvent_Start{Start: &proc.ProcessEvent_StartEvent{Pid: pid}}}
@@ -127,7 +140,8 @@ func TestCommandsAndPTY(t *testing.T) {
 	if !errors.As(err, &ex) || v.ExitCode != 7 || v.Stdout != "é" || v.Stderr != "e�" || std.String() != v.Stdout || errOut.String() != v.Stderr {
 		t.Fatal(v, err)
 	}
-	h, err := rt.Commands.Start(ctx, "block", nil)
+	hOutput, err := rt.Commands.Run(ctx, "block", &CommandOptions{Background: true})
+	h := hOutput.Handle
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,13 +171,14 @@ func TestCommandsAndPTY(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err = connected.Wait(ctx)
+	firstResult, err := connected.Wait(ctx)
 	again, err2 := connected.Wait(ctx)
-	if err != nil || err2 != nil || v != again {
-		t.Fatal(v, again, err, err2)
+	if err != nil || err2 != nil || firstResult != again {
+		t.Fatal(firstResult, again, err, err2)
 	}
 	var terminal bytes.Buffer
-	h, err = rt.PTY.Create(ctx, PTYSize{Rows: 24, Cols: 80}, &PTYOptions{Output: &terminal})
+	notified := make(notifiedWriter, 1)
+	h, err = rt.PTY.Create(ctx, PTYSize{Rows: 24, Cols: 80}, &PTYOptions{Output: io.MultiWriter(&terminal, notified)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +194,11 @@ func TestCommandsAndPTY(t *testing.T) {
 	if err := rt.PTY.Resize(ctx, h.PID, PTYSize{Rows: 35, Cols: 90}); err != nil {
 		t.Fatal(err)
 	}
+	select {
+	case <-notified:
+	case <-time.After(time.Second):
+		t.Fatal("output writer did not receive data before Wait")
+	}
 	if _, err = h.Wait(ctx); err != nil || !bytes.Equal(terminal.Bytes(), []byte{0, 255}) {
 		t.Fatal(terminal.Bytes(), err)
 	}
@@ -186,7 +206,8 @@ func TestCommandsAndPTY(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = h.Wait(ctx); err != nil {
+	var waited bytes.Buffer
+	if _, err = h.Wait(ctx, ProcessOutput{PTY: &waited}); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := rt.PTY.Kill(ctx, 17); err != nil || !ok {
@@ -195,7 +216,8 @@ func TestCommandsAndPTY(t *testing.T) {
 	if inputs.Load() != 1 || closes.Load() != 1 || ptys.Load() != 1 || signals.Load() != 2 {
 		t.Fatal("unexpected process input/close/kill counts")
 	}
-	h, err = rt.Commands.Start(ctx, "block", nil)
+	hOutput, err = rt.Commands.Run(ctx, "block", &CommandOptions{Background: true})
+	h = hOutput.Handle
 	if err != nil {
 		t.Fatal(err)
 	}
