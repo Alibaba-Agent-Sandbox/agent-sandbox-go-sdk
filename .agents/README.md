@@ -8,3 +8,4 @@ Keep API decisions under `notes/` and designs under `design/`. Report check summ
 - [Go implementation decisions](notes/implemented/2026-12-08-go-client.md)
 - [Preview-to-0.0.1 compatibility table](notes/implemented/2026-12-10-compat-final-review.md)
 - [Regional SDK fields when upgrading](notes/implemented/2026-12-10-regional-fields-migration.md)
+- [List filters in the Go upgrade guide](notes/implemented/2026-12-10-list-filter-upgrade-guide.md)
