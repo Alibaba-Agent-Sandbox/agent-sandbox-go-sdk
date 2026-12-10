@@ -2476,6 +2476,23 @@ for _, item := range page.Snapshots {
 <快照 ID> Available
 ```
 
+**读取这次列表响应的计数和请求 ID**
+
+```go
+page, err := client.Snapshot.List(ctx, sandbox.ListSnapshotsRequest{
+    TeamID: teamID, MaxResults: sandbox.Ptr(int32(1)),
+})
+if err != nil { return err }
+fmt.Println(page.ResponseMetadata.StatusCode, len(page.Snapshots),
+    page.TotalCount != nil, page.RequestID != nil && *page.RequestID != "")
+```
+
+**实际输出**
+
+```text
+200 0 true true
+```
+
 ### Snapshot.GetInfo
 
 **入参**
