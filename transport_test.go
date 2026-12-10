@@ -31,6 +31,33 @@ func TestServiceErrorKeepsRetryHeadersAndRedactsMessage(t *testing.T) {
 	}
 }
 
+func TestEmbeddedServiceErrorRetainsResponseMetadata(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Acs-Request-Id", "from-header")
+		w.Header().Set("Retry-After", "3")
+		w.Header().Set("X-Access-Token", "private-value")
+		fmt.Fprint(w, `{"code":"Denied","requestId":"from-body","Message":"service detail","details":["field"],"AccessDeniedDetail":{"policyType":"test"}}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Team.GetInfo(t.Context(), GetTeamRequest{TeamID: "scope"})
+	var api *APIError
+	if !errors.As(err, &api) || api.StatusCode != 200 || api.Code != "Denied" ||
+		api.RequestID != "from-body" || api.Message != "service detail" || api.Error() != "sandbox: cloud request failed (HTTP 200)" {
+		t.Fatalf("unexpected service error: %v", err)
+	}
+	if api.Headers.Get("Retry-After") != "3" || api.Headers.Get("X-Acs-Request-Id") != "from-header" || api.Headers.Get("X-Access-Token") != "" {
+		t.Fatal("response headers do not match the public metadata")
+	}
+	details, ok := api.Details.([]any)
+	if !ok || len(details) != 1 || details[0] != "field" || stringField(obj(api.AccessDeniedDetail), "policyType") != "test" {
+		t.Fatal("missing structured error details")
+	}
+}
+
 func TestConfiguredControlTimeoutAndBase64(t *testing.T) {
 	if _, err := NewClient(Config{Endpoint: "sandbox.cn-hangzhou.aliyuncs.com", RequestTimeout: Ptr(-time.Millisecond)}); err == nil {
 		t.Fatal("negative timeout")

@@ -464,7 +464,7 @@ var controlRoutes = map[string]controlOperation{
 	"ConnectSandbox":            {path: []string{"teamId", "sandboxId"}},
 	"AllocateSandboxL4Endpoint": {path: []string{"teamId", "sandboxId"}, bodyRequired: true},
 	"CreateTemplate":            {path: []string{"teamId"}, bodyRequired: true},
-	"ListTemplates":             {path: []string{"teamId"}, query: map[string]string{"maxResults": "", "nextToken": "", "resourceTags": "json"}, items: "templates"},
+	"ListTemplates":             {path: []string{"teamId"}, query: map[string]string{"maxResults": "", "nextToken": "", "resourceTags": "json", "prefix": ""}, items: "templates"},
 	"DeleteTemplate":            {path: []string{"teamId", "templateId"}},
 	"GetTemplate":               {path: []string{"teamId", "templateId"}},
 	"UpdateTemplate":            {path: []string{"teamId", "templateId"}, bodyRequired: true},

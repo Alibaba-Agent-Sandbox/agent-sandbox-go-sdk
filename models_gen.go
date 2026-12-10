@@ -447,6 +447,7 @@ type ListTemplatesRequest struct {
 	MaxResults   *int32                          `json:"maxResults,omitzero"`
 	NextToken    Optional[string]                `json:"nextToken,omitzero"`
 	ResourceTags []ListTemplatesResourceTagsItem `json:"resourceTags,omitzero"`
+	Prefix       *string                         `json:"prefix,omitzero"`
 }
 
 type ListTemplatesResourceTagsItem struct {

@@ -1,6 +1,6 @@
 # Preview 逐项修复
 
-针对预发布 Python、Go 客户端的 F01–F25 审查，本记录只列本仓库的决定。项目 Issue 为 [#17](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/issues/17)。[验证范围和实测输出](../../evidence/verify/2026-12-09-preview-review-fixes.md)
+针对预发布 Python、Go 客户端的 F01–F25 审查，本记录只列本仓库的决定。项目 Issue 为 [#17](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/issues/17)。[验证范围和实测输出](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/blob/e48abe8ce418b9c7360beee68dea7f33d1ab6acb/.agents/evidence/verify/2026-12-09-preview-review-fixes.md)
 
 | 编号 | 决定 |
 | --- | --- |
