@@ -6,17 +6,17 @@
 
 ## 自定义规格
 
-创建模板前可设置 `AGENT_SANDBOX_TEMPLATE_PROFILES`，用自定义清单替换内置三档。
+要用自己的清单替换内置三档，在运行创建模板的程序前设置这个环境变量。
 
 ```sh
 export AGENT_SANDBOX_TEMPLATE_PROFILES='[{"cpu":4,"memory_size":12288}]'
 ```
 
-每项填写 `cpu`（正整数，单位核）和 `memory_size`（正整数，单位 MB）。下面的示例用 1 核、2048 MB 创建模板，最终得到 1 核、2048 MB（默认）和 4 核、12288 MB 两档。设为 `[]` 只创建填写的默认档。未设置或空字符串时使用内置的 2 核、4096 MB，4 核、8192 MB 和 8 核、16384 MB。相同规格只创建一次。更改变量只影响之后新建的模板。
+变量值是 JSON 数组，每项填写 `cpu`（正整数，单位核）和 `memory_size`（正整数，单位 MB）。下面的示例用 1 核、2048 MB 创建模板，最终只有 1 核、2048 MB（默认）和 4 核、12288 MB 两档。设为 `[]` 只创建填写的默认档。未设置或空字符串时使用内置三档。更改变量只影响以后创建的模板。
 
 ## 创建模板
 
-配置有权限的阿里云 RAM 凭据。`teamID` 是目标 Team 的 ID，`image` 是该地域可拉取的 Linux 镜像。[凭据配置](configuration.md)
+配置阿里云 RAM 凭据，`teamID` 填目标 Team 的 ID，`image` 填该地域可拉取的 Linux 镜像。示例中的 `ctx` 是调用方传入的 `context.Context`。[凭据配置](configuration.md)
 
 ```go
 client, err := sandbox.NewClient(sandbox.Config{
@@ -33,35 +33,26 @@ created, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 })
 if err != nil { return err }
 id := created.Template.TemplateID
+for _, p := range created.Template.Profiles {
+    fmt.Println(p.CPU, p.MemorySize, p.TemplateID)
+}
 ```
 
-`id` 是创建时填写的 CPU 和内存对应的真实模板 ID。`created.Template.Profiles[i].TemplateID` 是第 i 档自己的真实 ID，默认档排第一。如果去重后一共有 10 档，SDK 先创建默认档，取得它的 ID 后并发提交其余 9 档。若另配 10 个不同的附加档，就会提交全部 10 个附加请求。每档各占一个云模板配额，分别构建。
+`created.Template.TemplateID` 是默认档的 ID。`Profiles` 中每项的 `TemplateID` 属于该项 CPU 和内存对应的规格。创建成功时各档都有 ID，构建状态要另用 `Template.GetInfo` 查询。
 
-同一 Team 已有同名模板时创建会报错。要用原名称更换规格，先按现有模板 ID 删除，确认成功后再创建。新模板会获得新的 ID。
+同一 Team 中已有同名模板时，再用这个名称创建多规格模板会报错。要用原名称更换规格，先按现有模板 ID 删除，确认删除成功后再创建。新模板会获得新的 ID。
+
+未配置自定义规格时，本例会创建四档。默认档为 1 核、2048 MB，内置三档为 2 核、4096 MB，4 核、8192 MB 和 8 核、16384 MB。相同规格只创建一次。如果去重后一共有 10 档，SDK 先创建默认档，取得它的真实 ID 后并发提交其余 9 档。若另外配置 10 个不同的附加档，SDK 就在同一次调用中提交全部 10 个附加请求。每档各占一个云模板配额，分别构建。
 
 只填 CPU、只填内存或都不填时，SDK 只提交一次普通模板创建请求，只发送已填的规格字段。服务拒绝时返回原错误。要明确只建指定的一档，填齐 CPU 和内存，并将 `AGENT_SANDBOX_TEMPLATE_PROFILES` 设为 `[]`。Layer 模板单独创建。
 
-使用上面的自定义清单时，控制台显示 `abx_reports_1_2048_d`（默认档）和 `abx_reports_4_12288`。各云模板名最长 36 个字符。SDK 写入两个资源标签，`abx-profile-set` 标记同一次创建，`abx-profile-sizes` 记录创建时的规格清单。还可以填写 18 个自己的标签。规格以 `CPUx内存MB` 用点号连接，最长 128 个字符。
+使用上面的自定义清单时，控制台显示 `abx_reports_1_2048_d`（默认档）和 `abx_reports_4_12288`。公开名称以英文字母或数字开头，可包含英文字母、数字、连字符和下划线。控制台中每档的完整名称最长 36 个字符。SDK 自动写入两个资源标签。`abx-profile-set` 标识同一次创建的模板，`abx-profile-sizes` 记录创建时的规格。你还可以填写 18 个自己的标签。规格按 `1x2048.4x12288` 的格式写入标签，最长 128 个字符。
 
 <a id="查询和启动"></a>
 
 ## 选择规格
 
-用任一档的 ID 调用 `Template.GetInfo`，返回默认档详情和各档自己的规格、真实 ID 和构建状态。`info.Template.TemplateID` 始终指向创建时指定的默认档，包括还有更小规格的情况。`info.Template.Profiles[i].TemplateID` 指向第 i 档的云模板。先确认所选档的状态为 `ready`。
-
-```go
-info, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
-    TeamID: teamID, TemplateID: id,
-})
-if err != nil { return err }
-for _, p := range info.Template.Profiles {
-    if p.Status != nil {
-        fmt.Println(p.TemplateID, p.CPU, p.MemorySize, p.Status.State)
-    }
-}
-```
-
-下面用默认档 ID 启动前例配置的 4 核、12288 MB 档。使用内置清单时，可改为 4 核、8192 MB。
+等 4 核、12288 MB 档的构建状态为 `ready` 后，传默认档的 ID 和所需规格。SDK 会查到这档的真实 ID，用它启动实例。
 
 ```go
 sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
@@ -79,52 +70,70 @@ if err != nil { return err }
 fmt.Println(out.Stdout)
 ```
 
-| 启动参数 | 结果 |
+| 输入 | 结果 |
 | --- | --- |
 | 省略 `CPU` 和 `MemorySize` | 能读取多规格模板时使用默认档；仅有 Team Key 并直传真实 ID 时使用该 ID 对应的规格。 |
 | 同时传两项 | 按 ID 或名称查询云模板，选择 CPU 和内存都匹配的一档，启动一台实例。单规格模板也须匹配。没有匹配档时返回错误，列出可选规格。 |
 | 只传一项 | 返回参数错误，不发送云请求。 |
 | 用 `SnapshotName` 恢复 | 使用快照规格，不能指定 CPU 或内存。 |
 
-SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档暂时查不到时返回 `*sandbox.TemplateOperationError`。其他档暂时不可见或规格发生变化，仍可启动已核实的所选档。`sb.SandboxID` 是新实例 ID，`*sb.Result.Sandbox.TemplateID` 是已核实的默认档 ID。仅用 Team Key 直接启动时使用服务返回的模板标识。
+SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档暂时不可见时返回 `*sandbox.TemplateOperationError`。其他档暂时缺失、构建失败或规格发生变化时，仍可启动已核实的目标档。若同一真实 ID 出现在不同规格且涉及目标档，SDK 会在创建实例前报错。
 
-按名称或按 ID 指定规格，需要该 Team 的模板读取权限。使用 Team Key 直接启动默认档时，传创建结果中的 `created.Template.TemplateID`。创建实例时，`Metadata` 的 `abx:profile-default`、`abx:profile-physical` 为保留键。
+如果 `TemplateID` 是实例服务支持的模板别名，POP 查询可能返回 `TemplateNotFound`。省略规格时，SDK 将传入的标识提交给实例服务一次，返回创建结果或服务错误。指定规格时，SDK 需要查到模板，查询失败会直接返回该错误。
 
-如果传入的 `TemplateID` 是实例服务支持的别名，模板查询可能返回 `TemplateNotFound`。省略规格时，SDK 将这个标识提交给实例服务一次，并返回创建结果或服务错误。指定规格时，SDK 直接返回模板查询错误。
+`sb.SandboxID` 是新实例 ID。已核实多规格模板时，`*sb.Result.Sandbox.TemplateID` 是默认档 ID，选择其他档仅影响本次启动。仅有 Team Key 且按真实 ID 直接启动时，`sb.Result.Sandbox.TemplateID` 取自服务回执，可能是云模板名，也可能为 `nil`。可用 Team 内唯一的 `TemplateName` 代替 `TemplateID`。按实例 ID 查询或重连只需要 Team Key，返回实例服务提供的模板标识。
+
+创建实例时，`Metadata` 的 `abx:profile-default`、`abx:profile-physical` 为保留键。
+
+## 查询、更新和删除模板
 
 | 操作 | 用法 |
 | --- | --- |
-| 查询各档 | 用 `client.Template.GetInfo(ctx, req)` 读取默认详情和 `info.Template.Profiles`。任一档缺失时返回操作失败。 |
-| 列出模板 | 用 `client.Template.List(ctx, req)` 取一页。读到默认档时显示该公开名称一次。`Prefix` 按公开名称区分大小写匹配，省略或传空字符串时沿用其他条件。按 `ResourceTags` 筛选时各档均须可见并包含指定标签。 |
-| 更新配置 | 用 `client.Template.Update(ctx, req)` 更新镜像等共用配置。各档保留原有的 CPU 和内存。用 `[]` 创建的模板也保留创建时的规格。 |
-| 筛选实例 | 用 `client.Sandbox.List(ctx, req)` 按固定模板 ID 或多规格任一档 ID 筛选直接启动的实例。每次筛选一页，空页仍可有游标。缺档或候选实例来源无法确认时返回错误。 |
-| 删除模板 | 用 `client.Template.Delete(ctx, req)` 删除模板。单规格只删传入的 ID，多规格删除同一次创建的各档，默认档最后删。传入的 ID 不可见时返回查询错误。 |
+| 查询各档 | 用任一档的 ID 调用 `client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: id})`。`result.Template.TemplateID` 是默认档的 ID。`result.Template.Profiles` 含各档自己的 ID、规格和构建状态。某档构建失败时返回该档的 `Status.State == "error"`。若某档暂时查不到，调用返回 `*sandbox.TemplateOperationError` |
+| 列出模板 | `client.Template.List(ctx, sandbox.ListTemplatesRequest{TeamID: teamID})` 读取一页。多规格模板按默认档显示一行。`Prefix` 按公开名称的前缀匹配，区分大小写。省略或传空字符串时保留符合其他筛选条件的所有模板。带用户标签筛选时，各档都须可见并匹配。`MaxResults` 限制服务每页读取的模板数。合并后，三页可能分别有 10、5、8 个模板，也可能出现空页。有 `NextToken` 时继续读取 |
+| 更新配置 | `client.Template.Update(ctx, req)` 更新各档的共同配置。按规格清单创建的模板保留各档原有的 CPU 和内存，包括用 `[]` 创建的默认档。普通单规格模板可以修改 CPU 和内存 |
+| 筛选实例 | `client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, TemplateID: &id})` 返回从该模板直接启动的实例。可传固定模板 ID 或多规格模板任一档的 ID。空页仍可有 `NextToken`。缺少某档的 ID 时返回 `*sandbox.TemplateOperationError`。服务返回的信息不足以判断某台实例是否匹配时返回 `*sandbox.UnsupportedError` |
+| 删除模板 | `client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: id})`。单规格只删传入的 ID，多规格可传其中任一档的 ID，默认档最后删除。ID 不存在或无权读取时，返回查询错误 |
 
-`MaxResults=10` 表示每个服务页最多 10 个物理模板。合并后，第一页可能显示 10 个公开模板，第二页 5 个，第三页 8 个，某页也可能为空。手动翻页时传回上一页的 `NextToken` 并保留 `Prefix` 和其他条件，也可用 `client.Template.Pages(req)` 生成分页器，调用 `NextPage(ctx)` 直到返回 `io.EOF`。
+例如，`Prefix="rep"` 可以匹配公开名称 `reports`，`"Rep"` 不匹配。SDK 先按 `rep` 查询普通云模板，再按 `abx_rep` 查询受管云模板并还原公开名称。阶段切换时也可能返回空页。手动翻页须沿用同一个前缀和其他筛选条件。
 
-配置 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID`、`SANDBOX_TEMPLATE_ID` 后，可运行 `go run ./examples/template-profiles` 查看各档的规格、ID 和状态。[可运行示例](../examples/template-profiles/main.go)
+要查看各档的构建状态，传入创建时返回的 ID。
+
+```go
+info, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
+    TeamID: teamID, TemplateID: id,
+})
+if err != nil { return err }
+for _, p := range info.Template.Profiles {
+    if p.Status != nil {
+        fmt.Println(p.TemplateID, p.CPU, p.MemorySize, p.Status.State)
+    }
+}
+```
+
+要逐页读取，可用 `client.Template.Pages(req)` 或 `client.Sandbox.Pages(req)` 创建分页器，调用 `pages.NextPage(ctx)`，直到返回 `io.EOF`。设置 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID` 和 `SANDBOX_TEMPLATE_ID` 后，可运行 `go run ./examples/template-profiles` 查看已有模板的规格。[可运行示例](../examples/template-profiles/main.go)
 
 ## 调用和实际返回
 
-杭州一次 Go 调用使用了内置规格，以 2 核、4096 MB 为默认档。下表摘录同次调用的入参和返回字段。`<T1>` 至 `<T3>` 分别替代三个真实模板 ID，`<S1>` 替代新实例 ID。
+以下调用来自杭州的同一个 Go 示例。创建模板时使用内置清单，默认规格为 2 核、4096 MB。`<T1>` 至 `<T3>` 代替模板 ID，`<S1>` 代替实例 ID。表中列出与选档有关的输入和实际返回字段。
 
-| Go 调用 | 读取的字段和实际值 |
+| Go 调用及输入 | 读取的字段和实际值 |
 | --- | --- |
-| `created, err := client.Template.Create(ctx, createReq)`，默认 2 核、4096 MB，传入镜像、公开名和标签 | `created.Template.TemplateID` 为 `<T1>`。各 `Template.Profiles` 的 CPU、MemorySize、TemplateID 分别为 `2 4096 <T1>`、`4 8192 <T2>`、`8 16384 <T3>` |
-| `info, err := client.Template.GetInfo(ctx, infoReq)`，查询本次创建的模板 | `info.Template.TemplateID` 为 `<T1>`，三个 `info.Template.Profiles[i].Status.State` 均为 `ready` |
-| `page, err := client.Template.List(ctx, listReq)`，按本次创建的用户标签查询 | `page.Templates` 有一项，`page.Templates[0].TemplateID` 为 `<T1>` |
-| `sb, err := client.Sandbox.Create(ctx, createSandboxReq)`，按公开模板名选 4 核、8192 MB | `sb.SandboxID` 为 `<S1>`，`*sb.Result.Sandbox.TemplateID` 为 `<T1>`。重连该实例执行 `printf ready` 得到 `out.Stdout == "ready"`、`out.ExitCode == 0` |
-| `page, err := pages.NextPage(ctx)`，`client.Sandbox.Pages` 按 `<T2>` 和 `running` 筛选 | 本页一项，`*item.SandboxID`、`*item.TemplateID`、`*item.State` 分别为 `<S1>`、`<T1>`、`running` |
-| `updated, err := client.Template.Update(ctx, updateReq)`，对 `<T2>` 传入 `AllowInternetAccess: sandbox.Some(false)` | `updated.Template.TemplateID` 为 `<T1>`，`*updated.Code` 为 `"200"`。三个原云模板的出网设置均读回 `false` |
-| `deleted, err := client.Template.Delete(ctx, deleteReq)`，释放实例后按 `<T1>` 删除模板 | `*deleted.Code` 为 `"200"`，`deleted.ResponseMetadata.RequestID` 有值。三个原 ID 的后续查询均返回 404 |
+| `r, err := client.Template.Create(ctx, req)`，`req.RuntimeConfig` 中 CPU 为 2，内存为 4096 MB | `r.Template.TemplateID` → `"<T1>"`。依次打印各项的 `p.CPU, p.MemorySize, p.TemplateID` 得到 `2 4096 <T1>`、`4 8192 <T2>`、`8 16384 <T3>` |
+| `r, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: "<T2>"})` | `r.Template.TemplateID` → `"<T1>"`。依次打印各项的 `p.TemplateID, p.Status.State` 得到 `<T1> ready`、`<T2> ready`、`<T3> ready` |
+| `page, err := client.Template.List(ctx, req)`，按本次创建的资源标签筛选，`MaxResults` 为 1 | `len(page.Templates)` → `1`，`page.Templates[0].TemplateID` → `"<T1>"` |
+| `sb, err := client.Sandbox.Create(ctx, req)`，传模板的公开名称，CPU 为 4，内存为 8192 MB | `sb.SandboxID` → `"<S1>"`，`*sb.Result.Sandbox.TemplateID` → `"<T1>"`。重连该实例后调用 `connected.Commands.Run(ctx, "printf ready", nil)`，`out.Stdout` 为 `"ready"`，`out.ExitCode` 为 `0` |
+| `pages, err := client.Sandbox.Pages(req)`，用 `"<T2>"` 和 `State: []string{"running"}` 筛选，再读 `pages.NextPage(ctx)` | 该页有 1 项。读取 `*item.SandboxID, *item.TemplateID, *item.State` 得到 `<S1> <T1> running` |
+| `r, err := client.Template.Update(ctx, req)`，传 `"<T2>"`，将 `AllowInternetAccess` 设为 `false` | `r.Template.TemplateID` → `"<T1>"`，`*r.Code` → `"200"`。三个原 ID 查得的出网设置均为 `false` |
+| `r, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: "<T1>"})` | `*r.Code` → `"200"`，`r.RequestID != nil && *r.RequestID != ""` → `true`。删除后按三个原 ID 分别查询均返回 404 |
 
-各请求的完整 Go 类型、可传字段和错误处理见[逐方法手册](control.md)。
+本例先用 `sb.Kill(ctx)` 释放实例，再删除模板。
 
 <a id="更新删除和重试"></a>
 
 ## 失败后怎么处理
 
-任一档的创建、更新或删除请求失败，整次调用就失败。服务直接拒绝默认档创建时，SDK 返回该服务错误。多个档的写入已开始后，应用会收到一个 `*sandbox.TemplateOperationError`。已受理的写入可能继续生效。
+任一档的创建、更新或删除请求失败，整次调用就失败。服务直接拒绝默认档创建时，SDK 返回该服务错误。创建请求已提交却缺少有效回执，或多档写入未完成时，应用会收到一个 `*sandbox.TemplateOperationError`。已受理的写入可能继续生效。
 
 创建返回 ID 后，各档分别构建。所有档的 `Status.State` 均为 `ready` 才表示整组就绪。首次构建中为 `building`，更新中为 `updating`。如果某档首次构建失败（`error`）或更新失败（`updateFailed`），可从详情读取该状态及服务返回的 `Status.Reason`。
 
@@ -147,23 +156,23 @@ SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档
 
 ## RAM 权限
 
-将所需 RAM Action 授予运行 Go 程序的身份。以下操作的 RAM 资源范围为 `*`。实例生命周期操作另需该 Team 的 API Key。若由 RAM 读取已有 Key，还需 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。[配置凭据和 RAM 权限](configuration.md)
+下表各项的 RAM 资源范围均为 `"*"`，请求中填写目标 `TeamID`。Sandbox 实例操作还需要所属 Team 的 API Key，可显式传入，也可用 RAM 凭据查询唯一有效且可读取完整值的既有 Key。[Sandbox API 授权元数据](https://api.aliyun.com/meta/v1/products/Sandbox/versions/2026-08-20/api-docs.json)
 
 | 功能 | RAM Action |
 | --- | --- |
 | 创建多规格模板 | `sandbox:ListTemplates`、`sandbox:CreateTemplate` |
 | 创建部分失败后清理已确认创建的档 | `sandbox:DeleteTemplate` |
-| 列出模板及按标签筛选 | `sandbox:ListTemplates` |
+| 列出模板、按共同标签筛选 | `sandbox:ListTemplates` |
+| 按模板名启动实例 | `sandbox:ListTemplates`。指定规格且列表缺少 CPU 或内存时，还需 `sandbox:GetTemplate` |
 | 按 ID 查询、选规格或筛选实例，模板只有一档（含用 `[]` 创建的默认档） | `sandbox:GetTemplate` |
-| 用默认档 ID 启动默认档 | `sandbox:GetTemplate` |
+| 用默认档 ID 并指定默认规格启动 | `sandbox:GetTemplate` |
+| 只用已配置的 Team API Key，直接传真实模板 ID 并省略规格 | 无须模板 RAM 权限，使用该 ID 对应的规格 |
 | 两档及以上，按 ID 查询所有档、从非默认档 ID 选档、从默认档 ID 启动另一档或筛选实例 | `sandbox:GetTemplate`、`sandbox:ListTemplates` |
-| 按公开模板名启动 | `sandbox:ListTemplates`。列表缺少所选规格的字段时还需 `sandbox:GetTemplate` |
-| 按 ID 修改模板 | `sandbox:GetTemplate`、`sandbox:UpdateTemplate`。两档及以上还需 `sandbox:ListTemplates` |
-| 按 ID 删除模板 | `sandbox:GetTemplate`、`sandbox:DeleteTemplate`。两档及以上还需 `sandbox:ListTemplates` |
+| 按 ID 更新或删除模板 | `sandbox:GetTemplate`，以及 `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate`。两档及以上还需 `sandbox:ListTemplates` |
+| 按实例 ID 查询、重连、更新、暂停或终止 | 使用所属 Team 的 API Key，无须模板权限 |
+| 通过 RAM 查找既有 Team API Key | `sandbox:ListApiKeys`、`sandbox:DescribeApiKey` |
 
-只有 Team Key 时，可以直接传目标物理模板 ID，省略 CPU 和内存，启动该档。要通过公开模板名称启动，或由 SDK 根据 CPU、内存选择物理档，请配置相应的模板读取权限。
-
-已配置 Team Key、仅需选档启动时，RAM 管理员可在「权限管理 → 权限策略」创建下列自定义策略，再授予实际运行 Go 程序的 RAM 用户或角色。
+已配置 Team Key、仅需选档启动时，RAM 管理员可在「权限管理 → 权限策略」创建下列自定义策略，再授予实际运行应用的 RAM 用户或角色。
 
 ```json
 {

@@ -1,22 +1,30 @@
 # 使用 Agent Sandbox Go SDK 预览版
 
-使用 Go 1.25 或更高版本。在模块目录运行 `go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main`，导入名为 `sandbox`。预览版模块版本为 `0.0.1-preview`。
+使用 Go 1.25 或更高版本。在模块目录运行 `go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main`，导入名为 `sandbox`。
 
-按方法查看参数和真实输出，或直接运行快速开始与多规格模板示例。[逐方法手册](control.md) · [请求 ID 和响应信息](control.md#读取请求-id-和公共响应信息) · [Go 示例](../examples/)
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 查一个方法的入参、出参和调用示例 | [逐方法手册](control.md) · [读取请求 ID 和响应信息](control.md#读取请求-id-和公共响应信息) |
+| 配置 RAM 凭据或已有的 Team API Key | [凭据与权限](configuration.md) |
+| 用一个模板创建不同 CPU 和内存的实例 | [多规格模板](template-profiles.md) |
+| 运行命令、读写文件或打开终端 | [命令、文件与终端](data.md) |
+| 查询暂停、恢复或终止状态 | [Sandbox 状态](sandbox-states.md) |
+| 运行完整示例 | [示例与运行命令](../examples/README.md) |
 
 ## 创建实例、运行命令与清理
 
 运行前，设置目标 Team 的 ID（`SANDBOX_TEAM_ID`）和该 Team 中已就绪的 Linux 模板 ID（`SANDBOX_TEMPLATE_ID`）。Team ID 可以向管理员获取，也可以用 `client.Team.List` 查询。已有这个 Team 的 API Key 时，通过运行环境设置 `SANDBOX_API_KEY`。
 
-首次用 RAM 凭据查找 Key 时，身份需要该 Team 的 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey` 权限。SDK 会尝试使用唯一有效且能读取完整值的 Key。找不到、找到多个或只能读到掩码时，请配置所选的 Key。[配置 Team API Key](configuration.md)
+此例仅配置 RAM 时，按模板 ID 读取模板需要 `sandbox:GetTemplate`，在 Team 中查找已有 Key 需要 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。SDK 会尝试使用唯一有效且能读取完整值的 Key。找不到、找到多个或只能读到掩码时，请配置所选的 Key。[配置 Team API Key](configuration.md)
 
 ```go
 teamID := os.Getenv("SANDBOX_TEAM_ID")
-client, err := sandbox.NewClient(sandbox.Config{
-    Endpoint:     "sandbox.cn-hangzhou.aliyuncs.com",
-    APIKey:       os.Getenv("SANDBOX_API_KEY"),
-    APIKeyTeamID: teamID,
-})
+config := sandbox.Config{Endpoint: "sandbox.cn-hangzhou.aliyuncs.com"}
+if key := os.Getenv("SANDBOX_API_KEY"); key != "" {
+    config.APIKey = key
+    config.APIKeyTeamID = teamID
+}
+client, err := sandbox.NewClient(config)
 if err != nil { return err }
 sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
     TeamID: teamID, TemplateID: sandbox.Ptr(os.Getenv("SANDBOX_TEMPLATE_ID")),
@@ -50,7 +58,17 @@ if err != nil { return err }
 snapshotID := snap.Snapshot.SnapshotID
 ```
 
-`client.Snapshot.GetInfo` 读到的 `Snapshot.Status` 为 `"Available"` 后，可以按快照全名创建另一个实例。
+用快照 ID 查询当前状态。
+
+```go
+info, err := client.Snapshot.GetInfo(ctx, sandbox.GetSnapshotRequest{
+    TeamID: teamID, SnapshotID: snapshotID,
+})
+if err != nil { return err }
+if info.Snapshot.Status != nil { fmt.Println(*info.Snapshot.Status) }
+```
+
+状态为 `Available` 后，可以用快照全名创建另一个实例。
 
 ```go
 copy, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
@@ -81,12 +99,14 @@ for {
     if err == io.EOF { break }
     if err != nil { return err }
     for _, team := range page.Teams {
-        fmt.Println(team.TeamID, team.Name)
+        if team.TeamID != nil && team.Name != nil {
+            fmt.Println(*team.TeamID, *team.Name)
+        }
     }
 }
 ```
 
-每行输出一个可见 Team 的 ID 和名称。当前页为空时没有记录输出。空页也可能带下一页游标，不能把空页当成全部为空。
+每行输出一个同时返回了 ID 和名称的 Team。当前页为空时没有记录输出。空页也可能带下一页游标，不能把空页当成全部为空。
 
 Team 和 API Key 最多可查询 10000 页。如果最后一页仍有未读记录，`NextPage` 返回该页和 `*sandbox.PaginationError`，可从 `LastResult` 读取该页记录。
 
@@ -98,7 +118,7 @@ Go 请求结构字段使用大驼峰。创建 Team 使用 `Name`，按模板 ID 
 
 参数表标明每个入参是否必填。可选标量用 `sandbox.Ptr(value)`；`sandbox.Optional[T]` 的零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。
 
-每次调用通过 `ctx` 设置期限，自定义控制请求头使用 `client.WithAPIHeaders(headers)`。一次 SDK 调用可能包含多个请求，实际等待时间可能更长。[实例内命令和文件的超时](data.md)
+传入的 `ctx` 可为整次调用设置截止时间，包括调用中的所有请求。需要附加控制请求头时，使用 `client.WithAPIHeaders(headers)` 返回的新客户端。[实例内命令和文件的超时](data.md)
 
 调用失败时，用 `errors.As` 识别 `*sandbox.APIError`，读取 `Code`、`RequestID`、`StatusCode` 和 `Headers`。只读查询遇到 `Retry-After` 时可按提示稍后重试。SDK 不会自动重试写操作。[错误类型](control.md#错误类型)
 

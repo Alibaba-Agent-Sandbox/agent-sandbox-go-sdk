@@ -7,11 +7,11 @@
 | 实例是否在运行 | `running` 包括正在恢复的实例。恢复期间也可能暂时显示 `paused`。 |
 | 实例是否已暂停 | `paused` 也可能表示正在暂停，或之前的暂停、恢复失败。 |
 | 实例是否正在拍快照 | `snapshotting` 表示正在创建快照，`snapshot_failed` 表示这次操作失败。要使用某个快照，请另查该快照自身的状态。 |
-| 实例是否已经终止 | 终止后的详情通常返回 404。列表仍可能包含 `State == "terminated"` 的记录。 |
+| 实例是否已经终止 | 终止后的详情通常返回 404。列表仍可能返回状态为 `terminated` 的记录。 |
 
 ## 停止跟踪一个实例
 
-对同一地域和 Team 中的实例，读到 `terminated` 表示已终止，收到 404 表示当前身份查不到该实例。下面的函数遇到这两种情况就停止轮询，其他错误会返回给调用方。
+此例使用已配置 Team API Key 的客户端（`APIKey` 和 `APIKeyTeamID`）。在该地域和 Team 中查询实例时，状态为 `terminated` 表示已终止，详情返回 404 表示当前无法查到该实例。下面的函数遇到这两种情况就停止轮询，其他错误会返回给调用方。
 
 ```go
 func shouldStopPolling(ctx context.Context, client *sandbox.Client, teamID, sandboxID string) (bool, error) {
@@ -39,7 +39,9 @@ for {
     if err == io.EOF { break }
     if err != nil { return err }
     for _, item := range page.Sandboxes {
-        fmt.Println(item.SandboxID, item.State)
+        if item.SandboxID != nil && item.State != nil {
+            fmt.Println(*item.SandboxID, *item.State)
+        }
     }
 }
 ```

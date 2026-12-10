@@ -31,6 +31,8 @@
 
 在 RAM 控制台打开“权限策略”，新建自定义策略并填入 JSON，再将策略授予程序使用的角色或用户。若配置的实际身份不同，应给该身份授权。只有需要自动签发时才额外授予 `sandbox:CreateApiKey`。配置私网入口或分配 L4 地址还取决于服务开通和 Team Key 的权限。
 
+云资源操作的权限如下。多规格模板还可能用到查找其他规格或清理已创建模板的权限。[多规格模板的 RAM 权限](template-profiles.md#ram-权限)
+
 | 用户操作 | RAM Action | 服务声明的资源范围 |
 | --- | --- | --- |
 | `APIKey.Create` | `sandbox:CreateApiKey` | `*` |
@@ -80,7 +82,7 @@ client, err := sandbox.NewClient(sandbox.Config{
 
 更新、重置或删除 Key 时，SDK 先调用一次 `DescribeApiKey` 核对 Key 所属的 Team，再提交写请求。这三种操作都需要 `sandbox:DescribeApiKey` 和对应写操作的权限。
 
-仅有 Team Key 时，可传真实模板 ID 并省略 `CPU`、`MemorySize`，直接启动该档。传 ID 和两项规格时，单规格模板需要 `sandbox:GetTemplate`，多规格模板还需要 `sandbox:ListTemplates`。按模板名称启动需要 `sandbox:ListTemplates`，列表中缺少所选规格的字段时还需 `sandbox:GetTemplate`。[多规格模板与权限](template-profiles.md)
+仅有 Team Key 时，可传真实模板 ID 并省略 `CPU`、`MemorySize`，直接启动该档。按 ID 选规格需要 `sandbox:GetTemplate`。如果要从其他档找到默认档，或从默认档找到另一档，还需 `sandbox:ListTemplates`。按模板名称启动需要 `sandbox:ListTemplates`，列表中缺少所选规格的字段时还需 `sandbox:GetTemplate`。[多规格模板与权限](template-profiles.md)
 
 实例内的命令、文件和 PTY 使用创建或重连回执中的实例令牌。通过受保护的业务端口发送 HTTP 请求时使用 `sb.TrafficAccessToken()`，请求头为 `e2b-traffic-access-token`。请将返回的令牌保存在需要访问实例的一方。
 
@@ -115,7 +117,7 @@ if err != nil { return err }
 defer sb.Kill(context.Background())
 ```
 
-实例创建后即可访问该 VPC 内的私网资源。从 VPC 内连接沙箱的 TCP 服务时，另需在创建时指定 `IngressVPCConfig` 并申请端口。
+实例访问私网资源时仍需目标服务和 VPC 网络规则允许该连接。从 VPC 内连接沙箱的 TCP 服务时，另需在创建时指定 `IngressVPCConfig` 并申请端口。
 
 ## 原生 POP 操作
 

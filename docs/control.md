@@ -44,6 +44,7 @@ Go 模块 `0.0.1-preview` 的云资源方法通过 `client.Sandbox`、`client.Te
 | 读取下一页云资源 | 资源 `Pages(req)` 返回的分页器 | [NextPage](#pager) |
 | 从镜像开始编写本地模板配方 | `sandbox.FromImage` | [RunCmd、RunCmds、SetUser、SetWorkdir、SetEnvs、SetStartCmd、SetReadyCmd](#templatebuildconfig) |
 | 读取本地文件或解码 Base64 | `os.Open`、`sandbox.DecodeBase64` | 见[从本地路径或 Base64 取得内容](#从本地路径或-base64-取得内容) |
+| 查询配置结构中的字段 | 资源请求、命令、文件和终端选项 | [嵌套输入字段](#嵌套输入字段) |
 
 ## 如何调用资源方法
 
@@ -60,7 +61,9 @@ if err != nil { return err }
 
 以下片段放在返回 `error` 的 Go 函数中，`ctx` 是调用者传入的 `context.Context`。资源 ID、名称、标签和镜像地址使用自己的值。自定义控制请求头可用 `client.WithAPIHeaders(headers)`。
 
-可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。出参表中的「可缺」表示服务可以省略字段。指针和切片缺省时为 `nil`。对 `Optional[T]`，用 `IsSet()` 判断服务是否返回该字段，用 `IsNull()` 判断是否返回了 JSON null。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。
+可选标量用 `sandbox.Ptr(value)`。对于 `sandbox.Optional[T]`，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 显式传 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。
+
+出参表中的「可缺」表示服务可以省略字段。指针、切片和映射缺省时为 `nil`。「始终为 nil」表示当前服务不返回该字段。对 `Optional[T]`，用 `IsSet()` 判断字段是否出现，用 `IsNull()` 判断是否为 JSON null。嵌套字段列在所属方法的表中，例如 `RuntimeConfig.CPU` 对应 `req.RuntimeConfig` 中的 CPU。嵌套项标为「必填」时，提供父对象才须填写。字段路径中的 `[]` 表示列表中的一项。
 
 ### 读取请求 ID 和公共响应信息
 
@@ -139,7 +142,7 @@ for {
 | `*sandbox.CommandExitError` | 命令以非零状态退出 | `Result`（同一份输出和退出码） |
 | `*sandbox.EnvdVersionError` | 实例 envd 不支持所请求功能 | `Option`、`Required`、`Actual` |
 
-多规格模板操作所需的详情、列表和按模板筛选实例的读请求遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。写请求只提交一次。权限、参数、证书错误和取消不重试。写入结果未知时，先用资源身份核对，再决定是否重试。
+多规格模板所需的模板详情、模板列表及按模板筛选实例的读请求遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。权限或参数错误、证书错误和取消会直接返回。SDK 只提交一次写请求。写入结果未知时，先按资源 ID 核实，再决定是否重试。
 
 ## Sandbox
 
@@ -156,7 +159,7 @@ TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 U
 | `TemplateName` | `*string` | 非必填 | 当前 Team 内唯一的普通模板名，需 sandbox:ListTemplates。列表缺少所选规格的字段时还需 sandbox:GetTemplate |
 | `SnapshotName` | `*string` | 非必填 | 使用 `TeamName/name[:tag]`。无法覆盖源实例的环境变量、挂载卷、VPC 或身份配置 |
 | `Timeout` | `*int32` | 非必填 | 实例运行时限，0 至 604800 秒。传 0 使用服务默认值，1 至 59 秒按 60 秒计算 |
-| `OnTimeout` | `*string` | 非必填 | 到期动作。默认 `"kill"`，终止实例。`"pause"` 保存内存和文件系统，要求模板支持完整暂停。当前 preview 不支持 `"pause_filesystem"`，传入返回 `*sandbox.UnsupportedError` |
+| `OnTimeout` | `*string` | 非必填 | 到期动作。默认 `"kill"`，终止实例。`"pause"` 保存内存和文件系统，要求模板支持完整暂停 |
 | `AutoResume` | `*bool` | 非必填 | 默认 false。设为 true 时，OnTimeout 必须为 "pause" |
 | `Metadata` | `map[string]string` | 非必填 | 自定义键值对。键不能以 `fc.sandbox.` 开头，也不能使用 `layerTemplateMounts`。按模板创建时还保留 `abx:profile-default`、`abx:profile-physical` |
 | `EnvVars` | `map[string]string` | 非必填 | 实例环境变量 |
@@ -166,10 +169,10 @@ TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 U
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.MaskRequestHost` | `*string` | 非必填 | 转发到实例时使用的 Host 模板 |
-| `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键的规则列表 |
+| `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键的规则列表，`@fc.sandbox.identity` 为保留名称 |
 | `Network.Rules[host][].Transform` | `HTTPHeaderTransform` | 必填 | 请求头转换设置 |
-| `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证 |
-| `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对 |
+| `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
+| `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对。头名称不能以 `fc.sandbox.` 开头 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements` | `[]HeaderValueReplacement` | 非必填 | 请求头值的替换规则 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Placeholder` | `string` | 必填 | 要替换的占位文本 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Value` | `string` | 必填 | 替换后的值 |
@@ -189,11 +192,10 @@ TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 U
 | `EgressVPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |
 | `VolumeMounts` | `[]SandboxVolumeMount` | 非必填 | 从模板创建时按卷名和绝对路径挂载 |
 | `VolumeMounts[].Name` | `string` | 必填 | 名称 |
-| `VolumeMounts[].Path` | `string` | 必填 | 挂载位置的绝对路径 |
+| `VolumeMounts[].Path` | `string` | 必填 | 实例内的绝对路径。规范化后各挂载位置必须不同，不能取 `/`、`/bin`、`/opt`、`/var`、`/dev`，也不能含以点开头的目录名 |
 | `SandboxID` | `*string` | 非必填 | 使用获准的自定义实例 ID |
 | `CPU` | `*float32` | 非必填 | 正整核，与 MemorySize 同时指定或同时省略，只填一项返回错误 |
 | `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB，1 至 2147483647，与 CPU 同时指定 |
-
 
 本版在提交请求前拒绝 `ClientToken`、`SnapshotID`、`IdleTimeout`、`PausedRetention`、`ResourceTags`、`IAM.ManagedIdentity.OAuth`、`LayerTemplateMounts`。
 
@@ -251,7 +253,7 @@ fmt.Println(sb.SandboxID)
 fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.RequestID)
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <实例 ID>
@@ -282,7 +284,6 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `TemplateID` | `*string` | 非必填 | 固定模板的 ID，或多规格模板其中任一档的 ID |
 | `MaxResults` | `*int` | 非必填 | 服务默认 `20`，范围 1 至 100 |
 | `State` | `[]string` | 非必填 | 省略时返回可见状态。可选 `running`、`paused`、`snapshotting`、`snapshot_failed`、`terminated` |
-
 
 本版在提交请求前拒绝 `ResourceTags`。
 
@@ -343,7 +344,7 @@ for _, item := range page.Sandboxes {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 running 2
@@ -408,7 +409,7 @@ if result.State != nil && result.OnTimeout != nil && result.CPU != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 running kill 2
@@ -429,14 +430,13 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
-| `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键的规则列表 |
+| `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键的规则列表，`@fc.sandbox.identity` 为保留名称 |
 | `Network.Rules[host][].Transform` | `HTTPHeaderTransform` | 必填 | 请求头转换设置 |
-| `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证 |
-| `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对 |
+| `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
+| `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对。头名称不能以 `fc.sandbox.` 开头 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements` | `[]HeaderValueReplacement` | 非必填 | 请求头值的替换规则 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Placeholder` | `string` | 必填 | 要替换的占位文本 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Value` | `string` | 必填 | 替换后的值 |
-
 
 传入 `IdleTimeout` 或 `VolumeMounts` 时，SDK 在发送请求前返回 `*sandbox.UnsupportedError`。要给运行中的实例追加已有卷，可使用同 Team 的 Key 调用服务的追加接口，只提交本次新增的卷名称和目录。[阿里云追加挂载 Volume 指南](https://help.aliyun.com/zh/agent-sandbox/append-mount-volume)
 
@@ -456,7 +456,7 @@ if err != nil { return err }
 fmt.Println(result.ResponseMetadata.StatusCode, result.Timeout == nil)
 ```
 
-**输出**
+**实际输出**
 
 ```text
 204 true
@@ -470,7 +470,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Timeout == nil)
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `SandboxID` | `string` | 必填 | 支持完整暂停的实例 ID |
-| `Memory` | `*bool` | 非必填 | 默认 true，保留内存和文件系统。暂不接受 false |
+| `Memory` | `*bool` | 非必填 | 可省略或传 `sandbox.Ptr(true)`，保留内存和文件系统 |
 
 **出参**
 
@@ -492,7 +492,7 @@ if err != nil { return err }
 fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 ```
 
-**输出**
+**实际输出**
 
 ```text
 204 true
@@ -509,7 +509,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `TeamID` | `string` | 必填 | Team ID |
 | `SandboxID` | `string` | 必填 | 实例 ID。连接已暂停的实例会恢复运行 |
 | `Timeout` | `*int` | 非必填 | 服务默认 `300`，1 至 604740 秒。1 至 59 秒按 60 秒计算 |
-| `Memory` | `*bool` | 非必填 | 默认 true。连接已暂停的实例会恢复其内存和文件系统，暂不接受 false |
+| `Memory` | `*bool` | 非必填 | 可省略或传 `sandbox.Ptr(true)`。连接已暂停的实例会恢复其内存和文件系统 |
 
 **出参**
 
@@ -560,7 +560,7 @@ if err != nil { return err }
 fmt.Println(sb.SandboxID == sandboxID, sb.Result.ResponseMetadata.StatusCode)
 ```
 
-**输出**
+**实际输出**
 
 ```text
 true 200
@@ -595,7 +595,7 @@ if err != nil { return err }
 fmt.Println(result.ResponseMetadata.StatusCode, result.Message == nil)
 ```
 
-**输出**
+**实际输出**
 
 ```text
 204 true
@@ -653,7 +653,9 @@ fmt.Println(endpoint.Host, endpoint.Port)
 
 **入参**
 
-普通模板在 RuntimeConfig 中同时指定 CPU 和 MemorySize 时，该组合作为默认档。result.Template.TemplateID 是默认档 ID，不是最小规格档的 ID。默认档先创建，其余各档同时提交，SDK 不设置额外并发档数上限。只要有一档失败，整次创建返回 `*sandbox.TemplateOperationError`。去重后共 10 档时，默认档取得 ID 后，SDK 提交其余 9 档。每档分别占用云模板配额。最多可添加 18 个自定义标签。可用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的三个可选规格，传 `[]` 只创建默认档。[自定义规格清单](template-profiles.md#自定义规格清单)
+普通模板同时填写 `RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize` 时，这组值就是默认规格。默认档先创建。去重后共 10 档时，默认档取得真实 ID 后，SDK 并发提交其余 9 档。SDK 不另设并发档数上限，每档分别占用云模板配额。
+
+服务明确拒绝默认档创建时，调用返回原服务错误。默认档的写入结果未知或任一附加档创建失败时，整次调用返回 `*sandbox.TemplateOperationError`。多规格模板最多可加 18 个自定义标签。用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的其余规格，传 `[]` 只创建默认档。[自定义规格](template-profiles.md#自定义规格)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -702,12 +704,12 @@ fmt.Println(endpoint.Host, endpoint.Port)
 | `BuildConfig.RegistryConfig.AuthConfig.Password` | `*string` | 非必填 | 镜像仓库密码 |
 | `BuildConfig.RegistryConfig.CertConfig` | `*CreateTemplateRegistryCertConfig` | 非必填 | 镜像仓库证书设置 |
 | `BuildConfig.RegistryConfig.CertConfig.Insecure` | `*bool` | 非必填 | 是否允许不安全的镜像仓库连接 |
-| `BuildConfig.OSType` | `*string` | 非必填 | 操作系统和架构 |
+| `BuildConfig.OSType` | `*string` | 非必填 | 普通模板的操作系统和架构。设置非空 `Steps` 或启用 `InstallStorageClients` 时，指定的架构须为 `linux-amd64` |
 | `BuildConfig.StartCommand` | `*string` | 非必填 | 启动命令 |
 | `BuildConfig.ReadyCommand` | `*string` | 非必填 | 就绪检查命令 |
 | `BuildConfig.Steps` | `[]TemplateBuildStep` | 非必填 | 按执行顺序排列的构建步骤 |
-| `BuildConfig.Steps[].Type` | `string` | 必填 | 类型 |
-| `BuildConfig.Steps[].Args` | `[]string` | 必填 | 参数列表 |
+| `BuildConfig.Steps[].Type` | `string` | 必填 | `USER`、`WORKDIR`、`ENV` 或 `RUN` |
+| `BuildConfig.Steps[].Args` | `[]string` | 必填 | 本步骤的参数，按执行顺序传入。[构建配方示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `*bool` | 非必填 | 是否安装存储客户端 |
 | `ResourceTags` | `[]CreateTemplateResourceTagsItem` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
@@ -717,9 +719,13 @@ fmt.Println(endpoint.Host, endpoint.Port)
 
 本版在发送创建请求前拒绝 `ClientToken`。
 
+创建 Layer 模板时，`BuildConfig` 必填 `Image`，可选 `RegistryConfig.AuthConfig` 和 `VPCConfig`。配置仓库账号时，用户名和密码一起填写。配置构建网络时，`VPCID`、`VSwitchID` 和 `SecurityGroupID` 一起填写。
+
 **出参**
 
-返回 `*sandbox.TemplateCreateResult`。
+返回 `*sandbox.TemplateCreateResult`。多规格模板的 `result.Template.TemplateID` 是创建时所填默认规格的模板 ID。
+
+默认档取得 ID 后，SDK 同时提交其余各档。全部取得 ID 后，创建成功。服务明确拒绝创建默认档时，返回原服务错误。默认档的创建结果无法确认，或其余任一档创建失败时，整次调用返回 `*sandbox.TemplateOperationError`。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -756,7 +762,7 @@ for _, size := range result.Template.Profiles {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <T1>
@@ -851,7 +857,7 @@ if err != nil { return err }
 fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.ResponseMetadata.RequestID != "")
 ```
 
-**输出**
+**实际输出**
 
 ```text
 200 1 true
@@ -863,7 +869,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 
 **入参**
 
-单规格模板返回自己的详情。多规格可传其中任一档的 ID，返回默认档详情和各档自己的 ID、规格、构建状态。默认档是创建时填写的规格，不是最小规格。创建时声明的某一档当前查不到时返回 `*sandbox.TemplateOperationError`；某档构建状态为 error 是返回数据，不会让查询本身失败。
+单规格模板返回自己的详情。多规格模板可用任一档的真实 ID 查询。创建时声明的某一档暂时查不到时，整次查询返回 `*sandbox.TemplateOperationError`。各档均可查、其中一档构建失败时，该档的 `Status.State` 为 `error`。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -950,7 +956,7 @@ for _, size := range result.Template.Profiles {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <T1>
@@ -962,7 +968,7 @@ for _, size := range result.Template.Profiles {
 
 **入参**
 
-多规格模板会更新各档的共同配置。`[]` 创建的模板也会保留创建时的 CPU 和内存。只要有一档失败，整次更新返回 `*sandbox.TemplateOperationError`，并停止提交后续档。
+多规格模板会更新各档的共同配置。使用 `[]` 只创建默认档时，CPU 和内存同样保留创建时的值。任一档更新失败，整次更新返回 `*sandbox.TemplateOperationError`，SDK 停止提交后续档。更新字段及其子字段均不能传 `null`。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1015,11 +1021,10 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.StartCommand` | `Optional[string]` | 非必填 | 启动命令 |
 | `BuildConfig.ReadyCommand` | `Optional[string]` | 非必填 | 就绪检查命令 |
 | `BuildConfig.Steps` | `Optional[[]TemplateBuildStep]` | 非必填 | 按执行顺序排列的构建步骤 |
-| `BuildConfig.Steps[].Type` | `string` | 必填 | 类型 |
-| `BuildConfig.Steps[].Args` | `[]string` | 必填 | 参数列表 |
+| `BuildConfig.Steps[].Type` | `string` | 必填 | `USER`、`WORKDIR`、`ENV` 或 `RUN` |
+| `BuildConfig.Steps[].Args` | `[]string` | 必填 | 本步骤的参数，按执行顺序传入。[构建配方示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `Optional[bool]` | 非必填 | 是否安装存储客户端 |
 | `Plan` | `*string` | 非必填 | 模板订阅计划，可填 `eco`、`std`、`pro`。 |
-
 
 本版在提交请求前拒绝 `QoS`。
 
@@ -1049,10 +1054,32 @@ if err != nil { return err }
 fmt.Println(result.Template.TemplateID, result.ResponseMetadata.StatusCode)
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <模板 ID> 200
+```
+
+**修改镜像复制配置时的服务错误**
+
+要同时指定源镜像和源仓库类型，填写 `BuildConfig.Image` 和 `BuildConfig.RegistryType`。`BuildConfig.Copy.Image` 填写复制目标。以下 Go 调用只传 `OSType` 和 `Copy.Enabled=false`，杭州服务对这组输入返回了错误。
+
+```go
+_, err = client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
+    TeamID: teamID, TemplateID: templateID,
+    BuildConfig: sandbox.Some(sandbox.TemplateBuildUpdateConfig{
+        OSType: sandbox.Ptr("linux-amd64"),
+        Copy: &sandbox.TemplateImageCopyUpdateConfig{Enabled: sandbox.Ptr(false)},
+    }),
+})
+var apiErr *sandbox.APIError
+if errors.As(err, &apiErr) { fmt.Println(apiErr.StatusCode, apiErr.Code) }
+```
+
+**实际输出**
+
+```text
+400 InvalidParameter
 ```
 
 ### Template.Delete
@@ -1086,7 +1113,7 @@ if result.Message != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 200 success
@@ -1104,7 +1131,6 @@ if result.Message != nil {
 | `Description` | `*string` | 非必填 | 说明 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `Plan` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。 |
-
 
 本版在提交请求前拒绝 `QoS`。
 
@@ -1140,7 +1166,7 @@ if result.Team.TeamID != nil && result.Team.Status != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <Team ID> active
@@ -1156,8 +1182,7 @@ if result.Team.TeamID != nil && result.Team.Status != nil {
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `MaxResults` | `*int32` | 非必填 | 1 至 100，默认 20 |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
-| `Plan` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。 连续翻页沿用相同值。 |
-
+| `Plan` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。连续翻页沿用相同值。 |
 
 本版在提交请求前拒绝 `QoS`。
 
@@ -1199,7 +1224,7 @@ for _, team := range page.Teams {
 fmt.Println(page.NextToken != nil && *page.NextToken != "")
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <Team 名称> active
@@ -1264,7 +1289,7 @@ if result.Team.Name != nil && result.Team.ReadOnly != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <Team 名称> false
@@ -1281,7 +1306,6 @@ if result.Team.Name != nil && result.Team.ReadOnly != nil {
 | `Name` | `*string` | 非必填 | 新的团队名称，仅允许改名的团队可修改 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `Plan` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。 |
-
 
 本版在提交请求前拒绝 `QoS`。
 
@@ -1317,7 +1341,7 @@ if result.Team.Description != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <Team 说明>
@@ -1353,7 +1377,7 @@ if result.Message != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 200 success
@@ -1422,7 +1446,7 @@ if result.APIKey.APIKeyID != nil {
 }
 ```
 
-**省略 Team ID 时的实际输出（SDK 在发送请求前校验）**
+**本地参数错误的实际输出（未填写 Team ID，请求发送前返回）**
 
 ```go
 _, validationErr := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{Name: sandbox.Ptr("reports")})
@@ -1495,7 +1519,7 @@ for _, key := range page.APIKeys {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 active 0 0
@@ -1554,7 +1578,7 @@ if result.APIKey.Status != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 active true
@@ -1624,7 +1648,7 @@ if result.APIKey.Status != nil {
 }
 ```
 
-**省略 Key ID 时的实际输出（SDK 在发送请求前校验）**
+**本地参数错误的实际输出（未填写 Key ID，请求发送前返回）**
 
 ```go
 _, validationErr := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{TeamID: teamID, Status: sandbox.Ptr("inactive")})
@@ -1688,7 +1712,7 @@ if result.APIKey.APIKeyID != nil {
 }
 ```
 
-**省略 Key ID 时的实际输出（SDK 在发送请求前校验）**
+**本地参数错误的实际输出（未填写 Key ID，请求发送前返回）**
 
 ```go
 _, validationErr := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{TeamID: teamID})
@@ -1728,7 +1752,7 @@ if err != nil { return err }
 fmt.Println(result.ResponseMetadata.StatusCode)
 ```
 
-**省略 Key ID 时的实际输出（SDK 在发送请求前校验）**
+**本地参数错误的实际输出（未填写 Key ID，请求发送前返回）**
 
 ```go
 _, validationErr := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{TeamID: teamID})
@@ -1780,7 +1804,7 @@ if err != nil { return err }
 fmt.Println(len(page.Quotas))
 ```
 
-**输出**
+**实际输出**
 
 ```text
 0
@@ -1833,7 +1857,7 @@ if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 1 0
@@ -1849,7 +1873,7 @@ if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `CPU` | `*float32` | 非必填 | vCPU 核数，整数。取消限额时与 `MemorySize` 一起传 `-1` |
-| `MemorySize` | `*int32` | 非必填 | MB，正数必须为 1024 的整数倍。取消限额时与 `cpu` 一起传 `-1` |
+| `MemorySize` | `*int32` | 非必填 | MB，正数必须为 1024 的整数倍。取消限额时与 `CPU` 一起传 `-1` |
 | `InstanceCount` | `*int32` | 非必填 | 实例数量配额，取值须在 32 位整数范围内 |
 | `ScalingCPUPerMinute` | `Optional[int64]` | 非必填 | 每分钟允许扩充的 vCPU 核数，最小值为 `-1` |
 | `CreateSnapshotConcurrency` | `*int32` | 非必填 | 创建快照并发数 |
@@ -1896,7 +1920,7 @@ if result.Quota.InstanceCount != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 1
@@ -1930,7 +1954,7 @@ if result.Message != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 200 success
@@ -1950,7 +1974,7 @@ if result.Message != nil {
 | `OSSVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
 | `OSSVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `OSSVolumeConfig.Endpoint` | `string` | 必填 | Bucket 的访问地址 |
-| `OSSVolumeConfig.ReadOnly` | `*bool` | 非必填 | 团队是否只读 |
+| `OSSVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
 | `Role` | `*string` | 非必填 | 挂载卷使用的角色 |
 | `VPCConfig` | `*CreateVolumeVPCConfig` | 非必填 | 挂载卷使用的网络 |
 | `VPCConfig.VPCID` | `string` | 必填 | VPC ID |
@@ -1961,7 +1985,7 @@ if result.Message != nil {
 | `AgenticBucketVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
 | `AgenticBucketVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `AgenticBucketVolumeConfig.Endpoint` | `string` | 必填 | Bucket 的访问地址 |
-| `AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 非必填 | 团队是否只读 |
+| `AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
 | `JuiceFSVolumeConfig` | `*JuiceFSVolumeConfig` | 非必填 | JuiceFS 卷配置 |
 | `JuiceFSVolumeConfig.Name` | `string` | 必填 | 名称 |
 | `JuiceFSVolumeConfig.BaseURL` | `string` | 必填 | 服务地址 |
@@ -1970,7 +1994,7 @@ if result.Message != nil {
 | `JuiceFSVolumeConfig.Args` | `[]string` | 非必填 | 参数列表 |
 | `AgenticFSVolumeConfig` | `*CreateVolumeAgenticFSVolumeConfig` | 非必填 | Agentic FS 卷配置 |
 | `AgenticFSVolumeConfig.ServerAddr` | `string` | 必填 | 文件系统挂载地址 |
-| `AgenticFSVolumeConfig.UserID` | `*int32` | 非必填 | 团队所属用户 ID |
+| `AgenticFSVolumeConfig.UserID` | `*int32` | 非必填 | 文件访问使用的 POSIX 用户 ID |
 | `AgenticFSVolumeConfig.GroupID` | `*int32` | 非必填 | 文件访问使用的 POSIX 组 ID |
 
 **出参**
@@ -1997,10 +2021,10 @@ if result.Message != nil {
 | `Volume.OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
 | `Volume.OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
-| `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
 | `Volume.AgenticFSVolumeConfig` | `*AgenticFSVolumeConfigInfo` | 可缺 | AgenticFS 文件系统配置 |
 | `Volume.AgenticFSVolumeConfig.ServerAddr` | `*string` | 可缺 | 文件系统挂载地址 |
-| `Volume.AgenticFSVolumeConfig.UserID` | `*int32` | 可缺 | 团队所属用户 ID |
+| `Volume.AgenticFSVolumeConfig.UserID` | `*int32` | 可缺 | 文件访问使用的 POSIX 用户 ID |
 | `Volume.AgenticFSVolumeConfig.GroupID` | `*int32` | 可缺 | 文件访问使用的 POSIX 组 ID |
 | `Volume.AgenticFSVolumeConfig.AgenticSpaceID` | `*string` | 可缺 | 关联的 Agentic Space ID |
 | `Volume.AgenticFSVolumeConfig.AccessPointID` | `*string` | 可缺 | 接入点 ID |
@@ -2015,7 +2039,7 @@ if result.Message != nil {
 | `Volume.AgenticBucketVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volume.AgenticBucketVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.AgenticBucketVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
-| `Volume.AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Volume.AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
 | `Volume.JuiceFSVolumeConfig` | `*JuiceFSVolumeConfigInfo` | 可缺 | JuiceFS 存储配置 |
 | `Volume.JuiceFSVolumeConfig.Name` | `*string` | 可缺 | 名称 |
 | `Volume.JuiceFSVolumeConfig.BaseURL` | `*string` | 可缺 | 服务地址 |
@@ -2041,7 +2065,7 @@ if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 201 <卷 ID> OSS AVAILABLE
@@ -2086,10 +2110,10 @@ if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
 | `Volumes[].OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
 | `Volumes[].OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volumes[].OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
-| `Volumes[].OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Volumes[].OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
 | `Volumes[].AgenticFSVolumeConfig` | `*AgenticFSVolumeConfigInfo` | 可缺 | AgenticFS 文件系统配置 |
 | `Volumes[].AgenticFSVolumeConfig.ServerAddr` | `*string` | 可缺 | 文件系统挂载地址 |
-| `Volumes[].AgenticFSVolumeConfig.UserID` | `*int32` | 可缺 | 团队所属用户 ID |
+| `Volumes[].AgenticFSVolumeConfig.UserID` | `*int32` | 可缺 | 文件访问使用的 POSIX 用户 ID |
 | `Volumes[].AgenticFSVolumeConfig.GroupID` | `*int32` | 可缺 | 文件访问使用的 POSIX 组 ID |
 | `Volumes[].AgenticFSVolumeConfig.AgenticSpaceID` | `*string` | 可缺 | 关联的 Agentic Space ID |
 | `Volumes[].AgenticFSVolumeConfig.AccessPointID` | `*string` | 可缺 | 接入点 ID |
@@ -2104,7 +2128,7 @@ if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
 | `Volumes[].AgenticBucketVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volumes[].AgenticBucketVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volumes[].AgenticBucketVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
-| `Volumes[].AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Volumes[].AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
 | `Volumes[].JuiceFSVolumeConfig` | `*JuiceFSVolumeConfigInfo` | 可缺 | JuiceFS 存储配置 |
 | `Volumes[].JuiceFSVolumeConfig.Name` | `*string` | 可缺 | 名称 |
 | `Volumes[].JuiceFSVolumeConfig.BaseURL` | `*string` | 可缺 | 服务地址 |
@@ -2125,7 +2149,7 @@ for _, v := range page.Volumes {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <卷名称> OSS AVAILABLE
@@ -2164,10 +2188,10 @@ for _, v := range page.Volumes {
 | `Volume.OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
 | `Volume.OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
-| `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
 | `Volume.AgenticFSVolumeConfig` | `*AgenticFSVolumeConfigInfo` | 可缺 | AgenticFS 文件系统配置 |
 | `Volume.AgenticFSVolumeConfig.ServerAddr` | `*string` | 可缺 | 文件系统挂载地址 |
-| `Volume.AgenticFSVolumeConfig.UserID` | `*int32` | 可缺 | 团队所属用户 ID |
+| `Volume.AgenticFSVolumeConfig.UserID` | `*int32` | 可缺 | 文件访问使用的 POSIX 用户 ID |
 | `Volume.AgenticFSVolumeConfig.GroupID` | `*int32` | 可缺 | 文件访问使用的 POSIX 组 ID |
 | `Volume.AgenticFSVolumeConfig.AgenticSpaceID` | `*string` | 可缺 | 关联的 Agentic Space ID |
 | `Volume.AgenticFSVolumeConfig.AccessPointID` | `*string` | 可缺 | 接入点 ID |
@@ -2182,7 +2206,7 @@ for _, v := range page.Volumes {
 | `Volume.AgenticBucketVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volume.AgenticBucketVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.AgenticBucketVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
-| `Volume.AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Volume.AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
 | `Volume.JuiceFSVolumeConfig` | `*JuiceFSVolumeConfigInfo` | 可缺 | JuiceFS 存储配置 |
 | `Volume.JuiceFSVolumeConfig.Name` | `*string` | 可缺 | 名称 |
 | `Volume.JuiceFSVolumeConfig.BaseURL` | `*string` | 可缺 | 服务地址 |
@@ -2200,7 +2224,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 200 AVAILABLE true
@@ -2220,7 +2244,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `OSSVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
 | `OSSVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `OSSVolumeConfig.Endpoint` | `string` | 必填 | Bucket 的访问地址 |
-| `OSSVolumeConfig.ReadOnly` | `*bool` | 非必填 | 团队是否只读 |
+| `OSSVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
 | `Role` | `Optional[string]` | 非必填 | 挂载卷使用的角色 |
 | `VPCConfig` | `Optional[UpdateVolumeVPCConfig]` | 非必填 | 挂载卷使用的网络 |
 | `VPCConfig.VPCID` | `string` | 必填 | VPC ID |
@@ -2231,7 +2255,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `AgenticBucketVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
 | `AgenticBucketVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `AgenticBucketVolumeConfig.Endpoint` | `string` | 必填 | Bucket 的访问地址 |
-| `AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 非必填 | 团队是否只读 |
+| `AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
 | `JuiceFSVolumeConfig` | `*JuiceFSVolumeConfig` | 非必填 | JuiceFS 卷配置 |
 | `JuiceFSVolumeConfig.Name` | `string` | 必填 | 名称 |
 | `JuiceFSVolumeConfig.BaseURL` | `string` | 必填 | 服务地址 |
@@ -2240,7 +2264,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `JuiceFSVolumeConfig.Args` | `[]string` | 非必填 | 参数列表 |
 | `AgenticFSVolumeConfig` | `*UpdateVolumeAgenticFSVolumeConfig` | 非必填 | Agentic FS 卷配置 |
 | `AgenticFSVolumeConfig.ServerAddr` | `string` | 必填 | 文件系统挂载地址 |
-| `AgenticFSVolumeConfig.UserID` | `*int32` | 非必填 | 团队所属用户 ID |
+| `AgenticFSVolumeConfig.UserID` | `*int32` | 非必填 | 文件访问使用的 POSIX 用户 ID |
 | `AgenticFSVolumeConfig.GroupID` | `*int32` | 非必填 | 文件访问使用的 POSIX 组 ID |
 
 **出参**
@@ -2267,10 +2291,10 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `Volume.OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
 | `Volume.OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
-| `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
 | `Volume.AgenticFSVolumeConfig` | `*AgenticFSVolumeConfigInfo` | 可缺 | AgenticFS 文件系统配置 |
 | `Volume.AgenticFSVolumeConfig.ServerAddr` | `*string` | 可缺 | 文件系统挂载地址 |
-| `Volume.AgenticFSVolumeConfig.UserID` | `*int32` | 可缺 | 团队所属用户 ID |
+| `Volume.AgenticFSVolumeConfig.UserID` | `*int32` | 可缺 | 文件访问使用的 POSIX 用户 ID |
 | `Volume.AgenticFSVolumeConfig.GroupID` | `*int32` | 可缺 | 文件访问使用的 POSIX 组 ID |
 | `Volume.AgenticFSVolumeConfig.AgenticSpaceID` | `*string` | 可缺 | 关联的 Agentic Space ID |
 | `Volume.AgenticFSVolumeConfig.AccessPointID` | `*string` | 可缺 | 接入点 ID |
@@ -2285,7 +2309,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `Volume.AgenticBucketVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volume.AgenticBucketVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.AgenticBucketVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
-| `Volume.AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+| `Volume.AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
 | `Volume.JuiceFSVolumeConfig` | `*JuiceFSVolumeConfigInfo` | 可缺 | JuiceFS 存储配置 |
 | `Volume.JuiceFSVolumeConfig.Name` | `*string` | 可缺 | 名称 |
 | `Volume.JuiceFSVolumeConfig.BaseURL` | `*string` | 可缺 | 服务地址 |
@@ -2309,7 +2333,7 @@ if mount != nil && mount.BucketPath != nil && mount.ReadOnly != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 200 /<目录名>/output/ true
@@ -2344,7 +2368,7 @@ if result.Message != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 200 success
@@ -2365,7 +2389,6 @@ if result.Message != nil {
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
 
-
 本版在提交请求前拒绝 `ClientToken`、`SnapshotRetention`。
 
 **出参**
@@ -2383,7 +2406,7 @@ if result.Message != nil {
 | `Snapshot.Tag` | `*string` | 可缺 | 快照的版本标签 |
 | `Snapshot.TeamID` | `*string` | 可缺 | Team ID |
 | `Snapshot.TeamName` | `*string` | 可缺 | 快照所属的 Team 名称 |
-| `Snapshot.UserID` | `*string` | 可缺 | 团队所属用户 ID |
+| `Snapshot.UserID` | `*string` | 可缺 | 快照所属用户 ID |
 | `Snapshot.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshot.Status` | `*string` | 可缺 | 状态 |
 | `Snapshot.CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
@@ -2407,7 +2430,7 @@ if result.Snapshot.Status != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <快照 ID> Available
@@ -2441,7 +2464,7 @@ if result.Snapshot.Status != nil {
 | `Snapshots[].Tag` | `*string` | 可缺 | 快照的版本标签 |
 | `Snapshots[].TeamID` | `*string` | 可缺 | Team ID |
 | `Snapshots[].TeamName` | `*string` | 可缺 | 快照所属的 Team 名称 |
-| `Snapshots[].UserID` | `*string` | 可缺 | 团队所属用户 ID |
+| `Snapshots[].UserID` | `*string` | 可缺 | 快照所属用户 ID |
 | `Snapshots[].ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshots[].Status` | `*string` | 可缺 | 状态 |
 | `Snapshots[].CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
@@ -2470,7 +2493,7 @@ for _, item := range page.Snapshots {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <快照 ID> Available
@@ -2517,7 +2540,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Snapshots),
 | `Snapshot.Tag` | `*string` | 可缺 | 快照的版本标签 |
 | `Snapshot.TeamID` | `*string` | 可缺 | Team ID |
 | `Snapshot.TeamName` | `*string` | 可缺 | 快照所属的 Team 名称 |
-| `Snapshot.UserID` | `*string` | 可缺 | 团队所属用户 ID |
+| `Snapshot.UserID` | `*string` | 可缺 | 快照所属用户 ID |
 | `Snapshot.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshot.Status` | `*string` | 可缺 | 状态 |
 | `Snapshot.CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
@@ -2541,7 +2564,7 @@ if result.Snapshot.CPUCount != nil && result.Snapshot.MemoryMB != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 <快照 ID> 2 2048
@@ -2576,7 +2599,7 @@ if result.Message != nil {
 }
 ```
 
-**输出**
+**实际输出**
 
 ```text
 200 success
@@ -2584,13 +2607,40 @@ if result.Message != nil {
 
 ## Sandbox 数据方法
 
-下列示例中的 `sb` 由 `client.Sandbox.Create` 或 `Connect` 返回，`ctx` 是 `context.Context`。使用标准地域端点时，SDK 从实例连接信息取得 envd 地址、版本和凭据。示例中 `dir` 是实例内的临时目录，`file := dir + "/payload"`。`GetHost`、`DownloadURL`、`UploadURL` 返回 `(string, error)`。这里的 Linux 实例使用 envd 0.6.1，PID 和事件顺序随实例变化。
+下列示例中的 `sb` 由 `client.Sandbox.Create` 或 `Connect` 返回，`ctx` 是 `context.Context`。使用标准地域端点时，SDK 从实例连接信息取得 envd 地址、版本和凭据。指针形参标为「非必填」时，调用方法仍需在该位置传入选项或 `nil`。示例中 `dir` 是实例内的临时目录，`file := dir + "/payload"`。`GetHost`、`DownloadURL`、`UploadURL` 返回 `(string, error)`。这里的 Linux 实例使用 envd 0.6.1，PID 和事件顺序随实例变化。
 
 ### 命令
 
 #### Commands.Run
 
-入参 `ctx context.Context, cmd string, opts *CommandOptions`。返回 `(CommandResult, error)`，等待命令结束。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `cmd` | `string` | 必填 | 在实例中运行的 shell 命令 |
+| `opts` | `*CommandOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+| `opts.Cwd` | `string` | 非必填 | 进程在实例内的工作目录 |
+| `opts.Envs` | `map[string]string` | 非必填 | 进程环境变量 |
+| `opts.Stdin` | `*bool` | 非必填 | 是否开启标准输入，默认关闭。显式传 false 要求 envd 0.3.0 或更高 |
+| `opts.Timeout` | `*time.Duration` | 非必填 | 输出连接的总时限，默认 60 秒。指向 0 时仅受调用方时限约束 |
+| `opts.RequestTimeout` | `*time.Duration` | 非必填 | 等待服务确认启动或连接的时限，默认 60 秒。指向 0 时由 `ctx` 和 `Timeout` 限制 |
+| `opts.Stdout` | `io.Writer` | 非必填 | 接收标准输出 |
+| `opts.Stderr` | `io.Writer` | 非必填 | 接收标准错误输出 |
+
+**出参**
+
+`(CommandResult, error)`。命令以非零状态退出时，仍可读取结果，`err` 为 `*sandbox.CommandExitError`。
+
+| 出参字段 | Go 类型 | 含义 |
+| --- | --- | --- |
+| `Stdout` | `string` | 标准输出 |
+| `Stderr` | `string` | 标准错误输出 |
+| `ExitCode` | `int` | 进程退出码 |
+| `Error` | `*string` | 服务提供的错误说明，可为 `nil` |
+
+**调用**
 
 ```go
 result, err := sb.Commands.Run(ctx, "printf go-stdout; printf go-stderr >&2; exit 7", nil)
@@ -2600,7 +2650,7 @@ fmt.Println(result.ExitCode, result.Stdout, result.Stderr)
 if result.Error != nil { fmt.Println(*result.Error) }
 ```
 
-输出
+**实际输出**
 
 ```text
 7 go-stdout go-stderr
@@ -2609,7 +2659,19 @@ exit status 7
 
 #### Commands.Start
 
-入参 `ctx context.Context, cmd string, opts *CommandOptions`。返回 `(*CommandHandle, error)`，取得后台进程的 PID 后返回。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `cmd` | `string` | 必填 | 在实例中运行的 shell 命令 |
+| `opts` | `*CommandOptions` | 非必填 | 可传 `nil`。字段见 [Commands.Run](#commandsrun) |
+
+**出参**
+
+`(*CommandHandle, error)`。取得 PID 后立即返回。`h.PID` 是进程 ID，`h.Wait(ctx)` 等待进程结束并读取结果。[命令句柄](#commandhandle)
+
+**调用**
 
 ```go
 h, err := sb.Commands.Start(ctx, "cat", &sandbox.CommandOptions{Stdin: sandbox.Ptr(true)})
@@ -2617,7 +2679,7 @@ if err != nil { return err }
 fmt.Println(h.PID)
 ```
 
-输出
+**实际输出**
 
 ```text
 559
@@ -2625,7 +2687,26 @@ fmt.Println(h.PID)
 
 #### Commands.List
 
-入参 `ctx context.Context`。返回 `([]ProcessInfo, error)`。每项有 `PID uint32`、`Cmd string`、`Args []string`、`Envs map[string]string`、`Cwd *string`、`Tag *string`。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+
+**出参**
+
+`([]ProcessInfo, error)`。每项记录一个正在运行的进程。
+
+| 出参字段 | Go 类型 | 含义 |
+| --- | --- | --- |
+| `PID` | `uint32` | 进程 ID |
+| `Cmd` | `string` | 执行的程序 |
+| `Args` | `[]string` | 程序参数 |
+| `Envs` | `map[string]string` | 进程环境变量 |
+| `Cwd` | `*string` | 工作目录，可为 `nil` |
+| `Tag` | `*string` | 进程标签，可为 `nil` |
+
+**调用**
 
 这里的 `h` 是上一步启动的 `cat` 进程。
 
@@ -2637,7 +2718,7 @@ for _, item := range items {
 }
 ```
 
-输出
+**实际输出**
 
 ```text
 559 /bin/bash [-l -c cat]
@@ -2645,7 +2726,24 @@ for _, item := range items {
 
 #### Commands.Connect
 
-入参 `ctx context.Context, pid uint32, opts *ConnectOptions`。返回 `(*CommandHandle, error)`，连接已有进程的输出。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `pid` | `uint32` | 必填 | 实例中的进程 ID |
+| `opts` | `*ConnectOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.Timeout` | `*time.Duration` | 非必填 | 输出连接的总时限，默认 60 秒。指向 0 时仅受调用方时限约束 |
+| `opts.RequestTimeout` | `*time.Duration` | 非必填 | 等待服务确认启动或连接的时限，默认 60 秒。指向 0 时由 `ctx` 和 `Timeout` 限制 |
+| `opts.Output` | `ProcessOutput` | 非必填 | 命令的输出目标 |
+| `opts.Output.Stdout` | `io.Writer` | 非必填 | 调用句柄的 `Wait(ctx)` 时接收标准输出 |
+| `opts.Output.Stderr` | `io.Writer` | 非必填 | 调用句柄的 `Wait(ctx)` 时接收标准错误输出 |
+
+**出参**
+
+`(*CommandHandle, error)`。连接到该 PID 的输出，用 `Wait(ctx)` 读取。[命令句柄](#commandhandle)
+
+**调用**
 
 ```go
 connected, err := sb.Commands.Connect(ctx, h.PID, nil)
@@ -2654,7 +2752,7 @@ defer connected.Disconnect()
 fmt.Println(connected.PID)
 ```
 
-输出
+**实际输出**
 
 ```text
 559
@@ -2662,7 +2760,19 @@ fmt.Println(connected.PID)
 
 #### Commands.SendStdin
 
-入参 `ctx context.Context, pid uint32, data any`（`string` 或 `[]byte`）。返回 `error`，向启用了标准输入的进程写入数据。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `pid` | `uint32` | 必填 | 实例中的进程 ID |
+| `data` | `any` | 必填 | 写入已启用标准输入的进程，接受 `string` 或 `[]byte` |
+
+**出参**
+
+`error`。写入成功时为 `nil`。
+
+**调用**
 
 ```go
 err := sb.Commands.SendStdin(ctx, h.PID, []byte("go-stdin"))
@@ -2670,7 +2780,7 @@ fmt.Println(err)
 if err != nil { return err }
 ```
 
-输出
+**实际输出**
 
 ```text
 <nil>
@@ -2678,7 +2788,18 @@ if err != nil { return err }
 
 #### Commands.CloseStdin
 
-入参 `ctx context.Context, pid uint32`。返回 `error`，发送 EOF。要求 envd 0.5.2 或更高。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `pid` | `uint32` | 必填 | 实例中的进程 ID |
+
+**出参**
+
+`error`。成功后进程可读到 EOF。要求 envd 0.5.2 或更高。
+
+**调用**
 
 调用后 `h.Wait(ctx)` 得到 `Stdout == "go-stdin"`、`ExitCode == 0`。
 
@@ -2688,7 +2809,7 @@ fmt.Println(err)
 if err != nil { return err }
 ```
 
-输出
+**实际输出**
 
 ```text
 <nil>
@@ -2696,7 +2817,18 @@ if err != nil { return err }
 
 #### Commands.Kill
 
-入参 `ctx context.Context, pid uint32`。返回 `(bool, error)`，发送 SIGKILL。进程不存在时返回 `false, nil`。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `pid` | `uint32` | 必填 | 实例中的进程 ID |
+
+**出参**
+
+`(bool, error)`。终止信号发送成功时为 `true, nil`。服务报告进程不存在时为 `false, nil`。
+
+**调用**
 
 这里的 `process` 是另一个正在运行的 `sleep 60` 命令。
 
@@ -2706,30 +2838,35 @@ if err != nil { return err }
 fmt.Println(killed)
 ```
 
-输出
+**实际输出**
 
 ```text
 true
 ```
 
-`CommandOptions` 可为 `nil`。
-
-| 字段 | 类型 | 默认值或用途 |
-| --- | --- | --- |
-| `Cwd`, `User` | `string` | 空字符串使用实例默认工作目录或用户。 |
-| `Envs` | `map[string]string` | 本次命令的环境变量。 |
-| `Stdin` | `*bool` | 默认为关闭。显式关闭要求 envd 0.3.0 或更高。 |
-| `Timeout` | `*time.Duration` | 输出连接默认 60 秒。传入指向 `0` 的指针可关闭这一时限。`ctx` 的期限仍然有效。 |
-| `RequestTimeout` | `*time.Duration` | 等待服务确认 PID 的时限，默认 60 秒，指向 `0` 时仅受 `ctx` 和 `Timeout` 限制。 |
-| `Stdout`, `Stderr` | `io.Writer` | 在 `Run` 或 `handle.Wait(ctx)` 读取输出时，分别写入 UTF-8 文本。 |
-
-`CommandResult` 有 `Stdout string`、`Stderr string`、`ExitCode int`、`Error *string`。进程正常退出时 `err == nil`。进程以非零状态退出时仍会返回结果，可用 `errors.As(err, &exitErr)` 识别 `var exitErr *sandbox.CommandExitError`，`exitErr.Result` 含同一份输出和退出码。
-
 ### 交互终端
 
 #### PTY.Create
 
-入参 `ctx context.Context, size PTYSize, opts *PTYOptions`。返回 `(*CommandHandle, error)`，启动交互 shell。`size.Rows`、`size.Cols` 的类型为 `uint32`，单位为字符格。创建和调整终端时，SDK 会将零值传给 envd，由服务决定是否接受。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `size` | `PTYSize` | 必填 | `Rows` 和 `Cols` 的类型均为 `uint32`，单位为字符格。传 0 时由实例的 envd 决定是否接受 |
+| `opts` | `*PTYOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+| `opts.Cwd` | `string` | 非必填 | 进程在实例内的工作目录 |
+| `opts.Envs` | `map[string]string` | 非必填 | 进程环境变量 |
+| `opts.Timeout` | `*time.Duration` | 非必填 | 输出连接的总时限，默认 60 秒。指向 0 时仅受调用方时限约束 |
+| `opts.RequestTimeout` | `*time.Duration` | 非必填 | 等待服务确认启动或连接的时限，默认 60 秒。指向 0 时由 `ctx` 和 `Timeout` 限制 |
+| `opts.Output` | `io.Writer` | 非必填 | 调用句柄的 `Wait(ctx)` 时接收终端的原始字节 |
+
+**出参**
+
+`(*CommandHandle, error)`。`term.PID` 是新终端的进程 ID。输入通过 `sb.PTY.SendStdin` 发送。[终端句柄](#commandhandle)
+
+**调用**
 
 ```go
 var terminalOutput bytes.Buffer
@@ -2738,7 +2875,7 @@ if err != nil { return err }
 fmt.Println(term.PID)
 ```
 
-输出
+**实际输出**
 
 ```text
 567
@@ -2746,7 +2883,23 @@ fmt.Println(term.PID)
 
 #### PTY.Connect
 
-入参 `ctx context.Context, pid uint32, opts *ConnectOptions`。返回 `(*CommandHandle, error)`。`opts.Output.PTY` 接收终端原始字节。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `pid` | `uint32` | 必填 | 实例中的进程 ID |
+| `opts` | `*ConnectOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.Timeout` | `*time.Duration` | 非必填 | 输出连接的总时限，默认 60 秒。指向 0 时仅受调用方时限约束 |
+| `opts.RequestTimeout` | `*time.Duration` | 非必填 | 等待服务确认启动或连接的时限，默认 60 秒。指向 0 时由 `ctx` 和 `Timeout` 限制 |
+| `opts.Output` | `ProcessOutput` | 非必填 | 终端的输出目标 |
+| `opts.Output.PTY` | `io.Writer` | 非必填 | 调用句柄的 `Wait(ctx)` 时接收终端的原始字节 |
+
+**出参**
+
+`(*CommandHandle, error)`。连接已有终端。[终端句柄](#commandhandle)
+
+**调用**
 
 ```go
 connected, err := sb.PTY.Connect(ctx, term.PID, nil)
@@ -2755,7 +2908,7 @@ defer connected.Disconnect()
 fmt.Println(connected.PID)
 ```
 
-输出
+**实际输出**
 
 ```text
 567
@@ -2763,7 +2916,19 @@ fmt.Println(connected.PID)
 
 #### PTY.Resize
 
-入参 `ctx context.Context, pid uint32, size PTYSize`。返回 `error`。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `pid` | `uint32` | 必填 | 实例中的进程 ID |
+| `size` | `PTYSize` | 必填 | `Rows` 和 `Cols` 的类型均为 `uint32`，单位为字符格。传 0 时由实例的 envd 决定是否接受 |
+
+**出参**
+
+`error`。调整尺寸成功时为 `nil`。
+
+**调用**
 
 ```go
 err := sb.PTY.Resize(ctx, term.PID, sandbox.PTYSize{Rows: 28, Cols: 90})
@@ -2771,7 +2936,7 @@ fmt.Println(err)
 if err != nil { return err }
 ```
 
-输出
+**实际输出**
 
 ```text
 <nil>
@@ -2779,7 +2944,19 @@ if err != nil { return err }
 
 #### PTY.SendStdin
 
-入参 `ctx context.Context, pid uint32, data []byte`。返回 `error`。可以发送回车和终端控制字符。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `pid` | `uint32` | 必填 | 实例中的进程 ID |
+| `data` | `[]byte` | 必填 | 写入终端的原始字节，可包含回车或终端控制字符 |
+
+**出参**
+
+`error`。写入成功时为 `nil`。
+
+**调用**
 
 终端退出后，`sb.Files.Read(ctx, dir+"/pty", nil)` 读到 `"terminal-result"`。
 
@@ -2789,7 +2966,7 @@ fmt.Println(err)
 if err != nil { return err }
 ```
 
-输出
+**实际输出**
 
 ```text
 <nil>
@@ -2797,7 +2974,18 @@ if err != nil { return err }
 
 #### PTY.Kill
 
-入参 `ctx context.Context, pid uint32`。返回 `(bool, error)`。进程不存在时返回 `false, nil`。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `pid` | `uint32` | 必填 | 实例中的进程 ID |
+
+**出参**
+
+`(bool, error)`。终止信号发送成功时为 `true, nil`。服务报告进程不存在时为 `false, nil`。
+
+**调用**
 
 这里的 `otherTerm` 是另一个正在运行的终端。
 
@@ -2807,13 +2995,11 @@ if err != nil { return err }
 fmt.Println(killed)
 ```
 
-输出
+**实际输出**
 
 ```text
 true
 ```
-
-`PTYOptions` 可设置 `User`、`Cwd`、`Envs`、`Timeout`、`RequestTimeout`，类型与 `CommandOptions` 相同。`Output io.Writer` 接收 `Wait` 读取的终端原始字节。终端句柄不支持 `SendStdin`、`CloseStdin`，调用返回错误；向终端写入使用 `sb.PTY.SendStdin`。
 
 ### 文件
 
@@ -2821,7 +3007,21 @@ true
 
 #### Files.Read
 
-入参 `ctx context.Context, path string, opts *ReadOptions`。返回 `(string, error)`。读取文本，按服务声明的字符集解码，默认 UTF-8。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*ReadOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+| `opts.Gzip` | `bool` | 非必填 | 接受 gzip 下载，服务也可能返回未压缩内容 |
+
+**出参**
+
+`(string, error)`。按服务声明的字符集解码，默认 UTF-8。
+
+**调用**
 
 ```go
 value, err := sb.Files.Read(ctx, dir+"/a", nil)
@@ -2829,7 +3029,7 @@ if err != nil { return err }
 fmt.Println(value)
 ```
 
-输出
+**实际输出**
 
 ```text
 a
@@ -2837,7 +3037,19 @@ a
 
 #### Files.ReadBytes
 
-入参 `ctx context.Context, path string, opts *ReadOptions`。返回 `([]byte, error)`，完整的原始文件内容。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*ReadOptions` | 非必填 | 可传 `nil`。字段见 [Files.Read](#filesread) |
+
+**出参**
+
+`([]byte, error)`。成功时返回完整文件内容。
+
+**调用**
 
 ```go
 value, err := sb.Files.ReadBytes(ctx, file, nil)
@@ -2845,7 +3057,7 @@ if err != nil { return err }
 fmt.Printf("% x\n", value)
 ```
 
-输出
+**实际输出**
 
 ```text
 47 6f 00 ff 0d 0a
@@ -2853,7 +3065,22 @@ fmt.Printf("% x\n", value)
 
 #### Files.ReadStream
 
-入参 `ctx context.Context, path string, opts *ReadOptions`。返回 `(io.ReadCloser, error)`。调用方关闭流。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*ReadOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+| `opts.Gzip` | `bool` | 非必填 | 接受 gzip 下载，服务也可能返回未压缩内容 |
+| `opts.StreamIdleTimeout` | `*time.Duration` | 非必填 | 等待响应头和每次读取的时限，默认 60 秒，指向 0 时关闭。`ctx` 的期限作用于整个下载 |
+
+**出参**
+
+`(io.ReadCloser, error)`。读取完毕或提前结束时调用 `Close()`。
+
+**调用**
 
 ```go
 r, err := sb.Files.ReadStream(ctx, file, &sandbox.ReadOptions{Gzip: true})
@@ -2864,7 +3091,7 @@ if err != nil { return err }
 fmt.Printf("% x\n", data)
 ```
 
-输出
+**实际输出**
 
 ```text
 47 6f 00 ff 0d 0a
@@ -2872,7 +3099,31 @@ fmt.Printf("% x\n", data)
 
 #### Files.Write
 
-入参 `ctx context.Context, path string, data any, opts *WriteOptions`。返回 `(WriteInfo, error)`，创建或覆盖文件。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `data` | `any` | 必填 | 文本 `string`、二进制 `[]byte` 或 `io.Reader`。字符串是文件内容，本地文件可用 `os.Open` 打开后传入 |
+| `opts` | `*WriteOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+| `opts.OctetStream` | `*bool` | 非必填 | 逐文件发送二进制。envd 0.5.7 起，传入 `io.Reader` 或开启 gzip 时默认启用，其他情况默认使用 multipart |
+| `opts.Gzip` | `bool` | 非必填 | 使用 gzip 压缩上传。早于 envd 0.5.7 时使用未压缩的 multipart |
+| `opts.Metadata` | `map[string]string` | 非必填 | 随内容上传的文件属性。设置非空属性要求 envd 0.6.2 或更高。批量上传时各文件使用同一份属性 |
+
+**出参**
+
+`(WriteInfo, error)`。文件创建或覆盖成功后返回以下字段。在内存中传入字符串或字节时，每个上传请求的默认时限为 60 秒。传入打开的 `io.Reader` 时，上传由 `ctx` 或 `HTTPClient.Timeout` 控制。[文件上传和时限](data.md#文件与目录)
+
+| 出参字段 | Go 类型 | 含义 |
+| --- | --- | --- |
+| `Name` | `string` | 文件名 |
+| `Path` | `string` | 实例内的完整路径 |
+| `Type` | `*FileType` | 条目类型，可为 `nil` |
+| `Metadata` | `map[string]string` | 文件属性，服务未提供时为 `nil` |
+
+**调用**
 
 ```go
 entry, err := sb.Files.Write(ctx, file, bytes.NewReader([]byte{'G', 'o', 0, 255, '\r', '\n'}), nil)
@@ -2880,7 +3131,7 @@ if err != nil { return err }
 if entry.Type != nil { fmt.Println(entry.Name, entry.Path, *entry.Type) }
 ```
 
-输出
+**实际输出**
 
 ```text
 payload /tmp/<目录名>/payload file
@@ -2888,7 +3139,21 @@ payload /tmp/<目录名>/payload file
 
 #### Files.WriteFiles
 
-入参 `ctx context.Context, files []WriteEntry, opts *WriteOptions`。返回 `([]WriteInfo, error)`。每项填写 `Path` 和 `Data`。逐文件上传时会返回失败前已收到的回执，请核对各目标路径。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `files` | `[]WriteEntry` | 必填 | 按顺序上传的文件 |
+| `files[].Path` | `string` | 必填 | 实例内的目标路径 |
+| `files[].Data` | `any` | 必填 | 文本 `string`、二进制 `[]byte` 或 `io.Reader`。字符串是文件内容，本地文件可用 `os.Open` 打开后传入 |
+| `opts` | `*WriteOptions` | 非必填 | 可传 `nil`。字段见 [Files.Write](#fileswrite) |
+
+**出参**
+
+`([]WriteInfo, error)`。默认 multipart 可在一次请求中上传整批。使用 octet-stream 或一批 multipart 的路径含回车、换行时，按输入顺序逐文件请求，通过路径参数传递真实文件名。逐文件上传遇到错误时，同时返回此前已成功项的 `WriteInfo`。含 `io.Reader` 的请求由 `ctx` 或 `HTTPClient.Timeout` 控制。[上传选项和返回字段](#fileswrite)
+
+**调用**
 
 ```go
 entries, err := sb.Files.WriteFiles(ctx, []sandbox.WriteEntry{{Path: dir+"/a", Data: strings.NewReader("a")}, {Path: dir+"/b", Data: strings.NewReader("b")}}, nil)
@@ -2898,7 +3163,7 @@ for _, entry := range entries {
 }
 ```
 
-输出
+**实际输出**
 
 ```text
 a /tmp/<目录名>/a file
@@ -2927,7 +3192,35 @@ fmt.Println(len(rows), string(first), string(second))
 
 #### Files.List
 
-入参 `ctx context.Context, path string, opts *ListOptions`。返回 `([]EntryInfo, error)`。省略 `Depth` 查询一层。`Depth: sandbox.Some(uint32(n))` 查询正数 `n` 层，`Depth: sandbox.Null[uint32]()` 查询全部层级。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*ListOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+| `opts.Depth` | `Optional[uint32]` | 非必填 | 默认一层。`sandbox.Some(uint32(n))` 查询正数 `n` 层，`sandbox.Null[uint32]()` 查询全部层级 |
+
+**出参**
+
+`([]EntryInfo, error)`。每项是一个文件、目录或符号链接。
+
+| 出参字段 | Go 类型 | 含义 |
+| --- | --- | --- |
+| `Name` | `string` | 文件名 |
+| `Path` | `string` | 实例内的完整路径 |
+| `Type` | `*FileType` | 条目类型，可为 `nil` |
+| `Metadata` | `map[string]string` | 文件属性，服务未提供时为 `nil` |
+| `Size` | `int64` | 字节数 |
+| `Mode` | `uint32` | 文件模式 |
+| `Permissions` | `string` | 文件权限 |
+| `Owner` | `string` | 所属用户 |
+| `Group` | `string` | 所属组 |
+| `ModifiedTime` | `time.Time` | 上次修改时间 |
+| `SymlinkTarget` | `*string` | 符号链接指向的路径，可为 `nil` |
+
+**调用**
 
 ```go
 entries, err := sb.Files.List(ctx, dir, nil)
@@ -2935,7 +3228,7 @@ if err != nil { return err }
 for _, entry := range entries { fmt.Println(entry.Name, entry.Size) }
 ```
 
-输出
+**实际输出**
 
 ```text
 a 1
@@ -2945,7 +3238,20 @@ payload 6
 
 #### Files.GetInfo
 
-入参 `ctx context.Context, path string, opts *FileOptions`。返回 `(EntryInfo, error)`。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+
+**出参**
+
+`(EntryInfo, error)`。字段同 [Files.List](#fileslist) 中的单个条目。
+
+**调用**
 
 ```go
 entry, err := sb.Files.GetInfo(ctx, file, nil)
@@ -2953,7 +3259,7 @@ if err != nil { return err }
 fmt.Printf("%s %d %04o %s\n", entry.Name, entry.Size, entry.Mode, entry.Permissions)
 ```
 
-输出
+**实际输出**
 
 ```text
 payload 6 0644 -rw-r--r--
@@ -2961,7 +3267,20 @@ payload 6 0644 -rw-r--r--
 
 #### Files.Exists
 
-入参 `ctx context.Context, path string, opts *FileOptions`。返回 `(bool, error)`。找不到路径时返回 `false, nil`。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+
+**出参**
+
+`(bool, error)`。路径存在时为 `true, nil`，未找到时为 `false, nil`。
+
+**调用**
 
 ```go
 value, err := sb.Files.Exists(ctx, file, nil)
@@ -2969,7 +3288,7 @@ if err != nil { return err }
 fmt.Println(value)
 ```
 
-输出
+**实际输出**
 
 ```text
 true
@@ -2977,7 +3296,20 @@ true
 
 #### Files.MakeDir
 
-入参 `ctx context.Context, path string, opts *FileOptions`。返回 `(bool, error)`。成功为 `true`。服务报告目录已存在时为 `false`；envd 0.5.2 对已存在目录可能仍返回 `true`。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+
+**出参**
+
+`(bool, error)`。成功创建目录时为 `true`。服务报告目录已存在时为 `false`。envd 0.5.2 对已存在目录可能仍返回 `true`。
+
+**调用**
 
 ```go
 value, err := sb.Files.MakeDir(ctx, dir, nil)
@@ -2985,7 +3317,7 @@ if err != nil { return err }
 fmt.Println(value)
 ```
 
-输出
+**实际输出**
 
 ```text
 true
@@ -2993,7 +3325,21 @@ true
 
 #### Files.Rename
 
-入参 `ctx context.Context, oldPath, newPath string, opts *FileOptions`。返回 `(EntryInfo, error)`，包含新路径。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `oldPath` | `string` | 必填 | 实例内的原路径 |
+| `newPath` | `string` | 必填 | 实例内的新路径 |
+| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+
+**出参**
+
+`(EntryInfo, error)`。`Name` 和 `Path` 是移动后的值。[完整字段](#fileslist)
+
+**调用**
 
 ```go
 entry, err := sb.Files.Rename(ctx, file, dir+"/moved", nil)
@@ -3001,7 +3347,7 @@ if err != nil { return err }
 fmt.Println(entry.Name, entry.Path, entry.Size)
 ```
 
-输出
+**实际输出**
 
 ```text
 moved /tmp/<目录名>/moved 6
@@ -3009,7 +3355,20 @@ moved /tmp/<目录名>/moved 6
 
 #### Files.Remove
 
-入参 `ctx context.Context, path string, opts *FileOptions`。返回 `error`，删除文件或目录。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+
+**出参**
+
+`error`。删除成功时为 `nil`。
+
+**调用**
 
 随后 `sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。
 
@@ -3019,7 +3378,7 @@ fmt.Println(err)
 if err != nil { return err }
 ```
 
-输出
+**实际输出**
 
 ```text
 <nil>
@@ -3027,21 +3386,46 @@ if err != nil { return err }
 
 #### Files.WatchDirStream
 
-入参 `ctx context.Context, path string, opts *WatchStreamOptions`。返回 `(*WatchStream, error)`，收到服务的监听确认后返回。通过 `Next()` 接收推送事件，用 `Close()` 释放流。
+**入参**
 
-另一个协程在监听就绪后在该目录创建了文件 `push`。
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*WatchStreamOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.WatchOptions` | `WatchOptions` | 非必填 | 设置监听用户和事件范围 |
+| `opts.WatchOptions.User` | `string` | 非必填 | 执行操作的实例内用户 |
+| `opts.WatchOptions.Recursive` | `bool` | 非必填 | 是否同时监听子目录，启用时要求 envd 0.1.4 或更高 |
+| `opts.WatchOptions.IncludeEntry` | `bool` | 非必填 | 是否返回条目详情，启用时要求 envd 0.6.3 或更高 |
+| `opts.WatchOptions.AllowNetworkMounts` | `bool` | 非必填 | 是否监听网络挂载，启用时要求 envd 0.6.4 或更高 |
+| `opts.Timeout` | `*time.Duration` | 非必填 | 监听连接的总时限，默认 60 秒，指向 0 时仅受调用方时限约束 |
+| `opts.RequestTimeout` | `*time.Duration` | 非必填 | 等待服务确认启动或连接的时限，默认 60 秒。指向 0 时由 `ctx` 和 `Timeout` 限制 |
+
+**出参**
+
+`(*WatchStream, error)`。收到监听确认后返回。用 `Next()` 接收推送事件，用 `Close()` 释放。实例 envd 版本低于所启用选项的要求时，返回 `*sandbox.EnvdVersionError`。[目录事件](#watchstream)
+
+**调用**
+
+下面先启动监听，再写入文件，并读取该文件的创建或写入事件。
 
 ```go
 life, open := 40*time.Second, 10*time.Second
 watch, err := sb.Files.WatchDirStream(ctx, dir, &sandbox.WatchStreamOptions{Timeout: &life, RequestTimeout: &open})
 if err != nil { return err }
 defer watch.Close()
-event, err := watch.Next()
-if err != nil { return err }
-fmt.Println(event.Name, event.Type, event.Entry == nil)
+if _, err := sb.Files.Write(ctx, dir+"/push", "push", nil); err != nil { return err }
+for {
+    event, err := watch.Next()
+    if err != nil { return err }
+    if path.Base(event.Name) == "push" && (event.Type == "create" || event.Type == "write") {
+        fmt.Println(event.Name, event.Type, event.Entry == nil)
+        break
+    }
+}
 ```
 
-输出
+**实际输出**
 
 ```text
 push create true
@@ -3049,7 +3433,23 @@ push create true
 
 #### Files.WatchDir
 
-入参 `ctx context.Context, path string, opts *WatchOptions`。返回 `(*WatchHandle, error)`，开始监听目录。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*WatchOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+| `opts.Recursive` | `bool` | 非必填 | 是否同时监听子目录，启用时要求 envd 0.1.4 或更高 |
+| `opts.IncludeEntry` | `bool` | 非必填 | 是否返回条目详情，启用时要求 envd 0.6.3 或更高 |
+| `opts.AllowNetworkMounts` | `bool` | 非必填 | 是否监听网络挂载，启用时要求 envd 0.6.4 或更高 |
+
+**出参**
+
+`(*WatchHandle, error)`。用 `GetNewEvents(ctx)` 读取事件，用 `Stop(ctx)` 停止监听。[目录事件](#watchhandle)
+
+**调用**
 
 写入文件后，通过 `w.GetNewEvents(ctx)` 读取新事件。
 
@@ -3060,37 +3460,27 @@ defer w.Stop(ctx)
 fmt.Printf("%T\n", w)
 ```
 
-输出
+**实际输出**
 
 ```text
 *sandbox.WatchHandle
 ```
 
-所有文件操作的 `opts` 均可传 `nil`。`User string` 可指定实例内用户。`ReadOptions.Gzip` 表示接受 gzip 下载，服务仍可能返回未压缩内容。`ReadStream` 的 `StreamIdleTimeout *time.Duration` 限制等待响应头以及每次读取的时间，默认 60 秒，传指向 `0` 的指针可关闭；`ctx` 的期限限制整个下载。`WriteOptions` 的其他字段如下。
-
-| 字段 | 类型 | 用途 |
-| --- | --- | --- |
-| `Gzip` | `bool` | 请求压缩上传。envd 0.5.7 之前使用未压缩的 multipart。 |
-| `OctetStream` | `*bool` | 在 envd 0.5.7 及以上，默认对含 `io.Reader` 的上传逐文件发送二进制数据，纯字符串或字节批量使用 multipart。开启 gzip 时使用二进制上传。 |
-| `Metadata` | `map[string]string` | 同批各文件共享的自定义属性。要求 envd 0.6.2 或更高。 |
-
-`WriteInfo` 提供 `Name string`、`Path string`、`Type *FileType`、`Metadata map[string]string`。服务未返回类型或属性时，对应字段为 `nil`。`EntryInfo` 另有 `Size int64`（字节）、`Mode uint32`、`Permissions string`、`Owner string`、`Group string`、`ModifiedTime time.Time`、`SymlinkTarget *string`。类型值包括 `file`、`dir` 和 `symlink`。
-
-上传的超时按内容形态计算：
-
-| 上传内容 | 超时如何计算 |
-| --- | --- |
-| 内存中的字符串或字节 | 每个请求各有 60 秒默认时限，限制这次上传的总时长。 |
-| 打开的文件，以 `octet-stream` 上传 | 文件传输没有客户端总时限，沿用 `ctx` 或 `HTTPClient.Timeout`。批量上传时每个文件单独请求。 |
-| 打开的文件，以 `multipart` 上传 | 普通路径整批共用一个请求。若批量路径含回车或换行，按单文件 multipart 提交，真实路径通过查询参数传递。含 `io.Reader` 时没有客户端总时限。 |
-
-`WatchOptions` 有 `Recursive bool`（envd ≥ 0.1.4）、`IncludeEntry bool`（≥ 0.6.3）和 `AllowNetworkMounts bool`（≥ 0.6.4）。版本门槛在启用该项时生效，实例 envd 不支持时返回 `*sandbox.EnvdVersionError`。
-
 ### 健康检查、端口和文件链接
 
 #### IsRunning
 
-入参 `ctx context.Context`。返回 `(bool, error)`。实例内 envd 健康检查成功为 `true`，网关返回 502 为 `false`；认证失败或请求超时返回错误。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+
+**出参**
+
+`(bool, error)`。实例内 envd 健康检查成功时为 `true, nil`，网关返回 502 时为 `false, nil`。认证失败或请求超时返回错误。
+
+**调用**
 
 ```go
 value, err := sb.IsRunning(ctx)
@@ -3098,7 +3488,7 @@ if err != nil { return err }
 fmt.Println(value)
 ```
 
-输出
+**实际输出**
 
 ```text
 true
@@ -3106,7 +3496,17 @@ true
 
 #### GetHost
 
-入参 `port int`。返回 `(string, error)`，业务端口的主机名。需要已确认的实例端口域名。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `port` | `int` | 必填 | 实例中业务服务监听的端口 |
+
+**出参**
+
+`(string, error)`。返回业务端口主机名，需要已确认的实例端口域名。
+
+**调用**
 
 ```go
 host, err := sb.GetHost(8080)
@@ -3114,7 +3514,7 @@ if err != nil { return err }
 fmt.Println(host)
 ```
 
-输出
+**实际输出**
 
 ```text
 8080-<实例 ID>.cn-hangzhou.e2b.fc.aliyuncs.com
@@ -3122,9 +3522,20 @@ fmt.Println(host)
 
 #### DownloadURL
 
-入参 `path string, opts *FileURLOptions`。返回 `(string, error)`，文件下载 URL。
+**入参**
 
-本次 GET 携带实例令牌后，下载内容为 `47 6f 00 ff 0d 0a`。
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileURLOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `string` | 非必填 | 访问文件的实例内用户 |
+| `opts.SignatureExpirationSeconds` | `*int64` | 非必填 | 签名的有效时长，单位为秒。省略时不指定过期时间 |
+
+**出参**
+
+`(string, error)`。返回文件下载 URL。访问受保护实例时，外部程序须将实例令牌放入 `X-Access-Token` 请求头。
+
+**调用**
 
 ```go
 link, err := sb.DownloadURL(file, nil)
@@ -3134,17 +3545,28 @@ if err != nil { return err }
 fmt.Println(parsed.Path, parsed.Query().Get("signature") != "")
 ```
 
-输出
+**示例输出（仅显示路径和是否含签名）**
 
 ```text
 /files true
 ```
 
+使用本例的签名链接和实例令牌下载，HTTP GET 返回 200，文件内容为 `47 6f 00 ff 0d 0a`。
+
 #### UploadURL
 
-入参 `path string, opts *FileURLOptions`。返回 `(string, error)`，文件上传 URL。
+**入参**
 
-本次 multipart POST 后，从 `dir+"/signed"` 读回 `47 6f 00 ff 0d 0a`。
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileURLOptions` | 非必填 | 可传 `nil`。字段见 [DownloadURL](#downloadurl) |
+
+**出参**
+
+`(string, error)`。返回文件上传 URL。访问受保护实例时，外部程序须将实例令牌放入 `X-Access-Token` 请求头。
+
+**调用**
 
 ```go
 link, err := sb.UploadURL(dir+"/signed", nil)
@@ -3154,13 +3576,13 @@ if err != nil { return err }
 fmt.Println(parsed.Path, parsed.Query().Get("signature") != "")
 ```
 
-输出
+**示例输出（仅显示路径和是否含签名）**
 
 ```text
 /files true
 ```
 
-访问受保护实例时，外部程序使用签名 URL 还要在请求头 `X-Access-Token` 中传实例令牌；使用 `sb.Files` 时 SDK 自动填写。`FileURLOptions.SignatureExpirationSeconds` 是签名有效秒数，`User` 指定实例内用户。连接信息不足时返回 `sandbox.ErrDataUnavailable`。
+使用本例的签名链接和实例令牌上传，HTTP POST 返回 200，从 `dir+"/signed"` 读回 `47 6f 00 ff 0d 0a`。
 
 ## 数据对象、分页与本地辅助方法
 
@@ -3261,3 +3683,15 @@ return err
 ```text
 "hello\n"
 ```
+
+## 嵌套输入字段
+
+| 需要配置的内容 | 所属方法的入参表 |
+| --- | --- |
+| 实例的网络、身份、VPC 和卷挂载 | [Sandbox.Create](#sandboxcreate)、[Sandbox.Update](#sandboxupdate) |
+| 模板的 CPU、内存、镜像、镜像仓库凭据和构建步骤 | [Template.Create](#templatecreate)、[Template.Update](#templateupdate) |
+| API Key 的 IP 白名单、黑名单与来源 VPC | [APIKey.Create](#apikeycreate)、[APIKey.Update](#apikeyupdate) |
+| OSS、Agentic Bucket、JuiceFS、Agentic FS 与挂载网络 | [Volume.Create](#volumecreate)、[Volume.Update](#volumeupdate) |
+| 模板和快照的资源标签 | [Template.Create](#templatecreate)、[Template.List](#templatelist)、[Snapshot.Create](#snapshotcreate)、[Snapshot.List](#snapshotlist) |
+| 命令和终端的输入、输出、超时和窗口大小 | [Commands.Run](#commandsrun)、[Commands.Connect](#commandsconnect)、[PTY.Create](#ptycreate)、[PTY.Connect](#ptyconnect) |
+| 文件内容、流式下载、目录监听和签名链接 | [Files.Write](#fileswrite)、[Files.WriteFiles](#fileswritefiles)、[Files.ReadStream](#filesreadstream)、[Files.WatchDir](#fileswatchdir)、[Files.WatchDirStream](#fileswatchdirstream)、[DownloadURL](#downloadurl) |
