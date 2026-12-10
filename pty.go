@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"context"
-	"errors"
 	"io"
 	"time"
 
@@ -12,7 +11,8 @@ import (
 // PTY creates and controls interactive terminals on the sandbox.
 type PTY struct{ commands *Commands }
 
-// PTYSize is the terminal window in character cells.
+// PTYSize is the terminal window in character cells. The SDK passes both
+// dimensions to envd, including zero.
 type PTYSize struct{ Rows, Cols uint32 }
 
 // PTYOptions selects the shell environment, output writer and connection lifetime.
@@ -23,20 +23,13 @@ type PTYOptions struct {
 	Output                  io.Writer
 }
 
-func (s PTYSize) wire() (*proc.PTY, error) {
-	if s.Rows == 0 || s.Cols == 0 {
-		return nil, errors.New("terminal rows and cols must be positive")
-	}
-	return &proc.PTY{Size: &proc.PTY_Size{Rows: s.Rows, Cols: s.Cols}}, nil
+func (s PTYSize) wire() *proc.PTY {
+	return &proc.PTY{Size: &proc.PTY_Size{Rows: s.Rows, Cols: s.Cols}}
 }
 
 // Create starts an interactive login shell and returns its process handle.
 func (p *PTY) Create(ctx context.Context, size PTYSize, options *PTYOptions) (*CommandHandle, error) {
 	if err := p.commands.r.available(); err != nil {
-		return nil, err
-	}
-	pty, err := size.wire()
-	if err != nil {
 		return nil, err
 	}
 	if options == nil {
@@ -50,7 +43,7 @@ func (p *PTY) Create(ctx context.Context, size PTYSize, options *PTYOptions) (*C
 	if options.Cwd != "" {
 		cfg.Cwd = &options.Cwd
 	}
-	return p.commands.start(ctx, &proc.StartRequest{Process: cfg, Pty: pty}, options.User, options.Timeout, options.RequestTimeout, &ProcessOutput{PTY: options.Output}, true)
+	return p.commands.start(ctx, &proc.StartRequest{Process: cfg, Pty: size.wire()}, options.User, options.Timeout, options.RequestTimeout, &ProcessOutput{PTY: options.Output}, true)
 }
 
 // Connect receives output from an existing PTY.
@@ -63,11 +56,7 @@ func (p *PTY) Resize(ctx context.Context, pid uint32, size PTYSize) error {
 	if err := p.commands.r.available(); err != nil {
 		return err
 	}
-	pty, err := size.wire()
-	if err != nil {
-		return err
-	}
-	_, err = p.commands.rpc.Update(ctx, dataRequest(p.commands.r, &proc.UpdateRequest{Process: processSelector(pid), Pty: pty}, "", false, false))
+	_, err := p.commands.rpc.Update(ctx, dataRequest(p.commands.r, &proc.UpdateRequest{Process: processSelector(pid), Pty: size.wire()}, "", false, false))
 	return err
 }
 

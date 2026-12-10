@@ -2625,7 +2625,7 @@ true
 
 #### PTY.Create
 
-入参 `ctx context.Context, size PTYSize, opts *PTYOptions`。返回 `(*CommandHandle, error)`，启动交互 shell。`size.Rows`、`size.Cols` 是正的 `uint32`，单位为字符格。
+入参 `ctx context.Context, size PTYSize, opts *PTYOptions`。返回 `(*CommandHandle, error)`，启动交互 shell。`size.Rows`、`size.Cols` 的类型为 `uint32`，单位为字符格。创建和调整终端时，SDK 会将零值传给 envd，由服务决定是否接受。
 
 ```go
 var terminalOutput bytes.Buffer

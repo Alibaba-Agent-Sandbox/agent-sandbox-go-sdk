@@ -34,27 +34,42 @@ func unsignedCredentialFailure(err error) bool {
 	return ok
 }
 
+type signingCredential struct {
+	accessKeyID, accessKeySecret, securityToken, providerName string
+}
+
+func (c *Client) credentialForSigning() (signingCredential, error) {
+	// The default credentials chain updates its selected provider on first use.
+	c.credentialMu.Lock()
+	defer c.credentialMu.Unlock()
+	cm, err := c.credential.GetCredential()
+	if err != nil {
+		return signingCredential{}, &signingCredentialError{fmt.Errorf("%w: %w", errRAMCredential, err)}
+	}
+	if cm == nil || cm.AccessKeyId == nil || cm.AccessKeySecret == nil || *cm.AccessKeyId == "" || *cm.AccessKeySecret == "" {
+		return signingCredential{}, &signingCredentialError{errRAMCredential}
+	}
+	return signingCredential{
+		accessKeyID: *cm.AccessKeyId, accessKeySecret: *cm.AccessKeySecret,
+		securityToken: pointerValue(cm.SecurityToken), providerName: pointerValue(cm.ProviderName),
+	}, nil
+}
+
 func (c *Client) pop(ctx context.Context, action, version, method, path string, query url.Values, body map[string]any) (wireResponse, error) {
 	req, raw, err := c.request(ctx, method, c.endpoint+path, query, body)
 	if err != nil {
 		return wireResponse{}, err
 	}
-	// The default credentials chain updates its selected provider on first use.
-	c.credentialMu.Lock()
-	cm, err := c.credential.GetCredential()
-	c.credentialMu.Unlock()
+	cred, err := c.credentialForSigning()
 	if err != nil {
-		return wireResponse{}, &signingCredentialError{fmt.Errorf("%w: %w", errRAMCredential, err)}
-	}
-	if cm == nil || cm.AccessKeyId == nil || cm.AccessKeySecret == nil || *cm.AccessKeyId == "" || *cm.AccessKeySecret == "" {
-		return wireResponse{}, &signingCredentialError{errRAMCredential}
+		return wireResponse{}, err
 	}
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
 		return wireResponse{}, err
 	}
-	if cm.ProviderName != nil && *cm.ProviderName != "" {
-		req.Header.Set("x-acs-credentials-provider", *cm.ProviderName)
+	if cred.providerName != "" {
+		req.Header.Set("x-acs-credentials-provider", cred.providerName)
 	}
 	req.Header.Set("x-acs-signature-nonce", hex.EncodeToString(nonce))
 	req.Header.Set("x-acs-action", action)
@@ -63,11 +78,11 @@ func (c *Client) pop(ctx context.Context, action, version, method, path string, 
 	sum := sha256.Sum256(raw)
 	payload := hex.EncodeToString(sum[:])
 	req.Header.Set("x-acs-content-sha256", payload)
-	if cm.SecurityToken != nil && *cm.SecurityToken != "" {
-		req.Header.Set("x-acs-security-token", *cm.SecurityToken)
-		req.Header.Set("x-acs-accesskey-id", *cm.AccessKeyId)
+	if cred.securityToken != "" {
+		req.Header.Set("x-acs-security-token", cred.securityToken)
+		req.Header.Set("x-acs-accesskey-id", cred.accessKeyID)
 	}
-	req.Header.Set("Authorization", authorization(req, payload, *cm.AccessKeyId, *cm.AccessKeySecret))
+	req.Header.Set("Authorization", authorization(req, payload, cred.accessKeyID, cred.accessKeySecret))
 	r, data, err := c.do(req)
 	if err != nil {
 		return r, err
@@ -249,7 +264,6 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		r.errorFields = controlErrorFields(m, resp.Header)
 		code := stringField(m, "code")
 		if code == "" {
 			code = stringField(m, "Code")
@@ -282,35 +296,6 @@ func newAPIError(meta ResponseMetadata, body map[string]any, code, fallbackMessa
 		StatusCode: meta.StatusCode, Code: code, Message: message, RequestID: meta.RequestID,
 		Headers: meta.Headers, Details: details, AccessDeniedDetail: denied,
 	}
-}
-
-// Only store fields actually sent by the service, including explicit empty strings.
-func controlErrorFields(body map[string]any, headers http.Header) map[string]string {
-	field := func(primary, alternate string) (any, bool) {
-		if v, ok := body[primary]; ok {
-			return v, true
-		}
-		v, ok := body[alternate]
-		return v, ok
-	}
-	out := map[string]string{}
-	code, _ := field("code", "Code")
-	if s, ok := code.(string); ok {
-		out["code"] = s
-	}
-	id, present := field("requestId", "RequestId")
-	if !present {
-		for _, name := range []string{"X-Acs-Request-Id", "X-Request-Id"} {
-			if v := headers.Values(name); len(v) != 0 {
-				id = v[0]
-				break
-			}
-		}
-	}
-	if s, ok := id.(string); ok {
-		out["request_id"] = s
-	}
-	return out
 }
 
 // Pagination tokens are consumed by the relevant adapter before the public header filter.

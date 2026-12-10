@@ -94,6 +94,8 @@ fmt.Println(out.Stdout)
 
 `Sandbox.List` 可按固定模板 ID 或多规格模板任一档的 ID，筛选从该模板直接启动的实例。每次调用只筛选服务的一页实例，空页仍可有 `NextToken`。缺少某档的真实 ID 时，取页返回 `*sandbox.TemplateOperationError`。服务返回疑似匹配的实例但缺少可核验的来源时，返回错误。
 
+如果传入的 `TemplateID` 是实例服务支持的别名，模板查询可能返回 `TemplateNotFound`。省略规格时，SDK 将这个标识提交给实例服务一次，并返回创建结果或服务错误。指定规格时，SDK 直接返回模板查询错误。
+
 使用已有 RAM 凭据，设置 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID`、`SANDBOX_TEMPLATE_ID`，可运行 `go run ./examples/template-profiles` 查看各档规格。[可运行示例](../examples/template-profiles/main.go)
 
 ## 更新、删除和重试

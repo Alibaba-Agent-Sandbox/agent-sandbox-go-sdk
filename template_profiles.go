@@ -23,19 +23,9 @@ type TemplateSize struct {
 // TemplateProfile is the cloud state of one size of a managed template.
 type TemplateProfile struct {
 	TemplateSize
-	CloudName      string                    `json:"cloud_name,omitempty"`
-	TemplateID     string                    `json:"template_id"`
-	Status         *PublicTemplateStatusInfo `json:"status,omitempty"`
-	operationState string
-	profileError   *templateProfileError
-	cleanupState   string
-	cleanupError   *templateProfileError
-}
-
-type templateProfileError struct {
-	Message   string  `json:"message,omitempty"`
-	Code      *string `json:"code,omitempty"`
-	RequestID *string `json:"request_id,omitempty"`
+	CloudName  string                    `json:"cloud_name,omitempty"`
+	TemplateID string                    `json:"template_id"`
+	Status     *PublicTemplateStatusInfo `json:"status,omitempty"`
 }
 
 func (s TemplateSize) String() string {

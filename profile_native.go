@@ -101,14 +101,13 @@ func nativeMember(row map[string]any) (*nativeTemplateSet, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		member := TemplateProfile{TemplateSize: size, CloudName: name, operationState: "missing"}
+		member := TemplateProfile{TemplateSize: size, CloudName: name}
 		if name == cloudName {
 			if !hasCPU || !hasMemory || actualCPU != cpu || actualMemory != mem {
 				return nil, 0, errors.New("sandbox: managed template size differs from the cloud configuration")
 			}
 			index = i
 			member.TemplateID = stringField(row, "templateId")
-			member.operationState = "done"
 			if status := obj(row["status"]); status != nil {
 				member.Status, err = decodeTemplateStatus(status)
 				if err != nil {
@@ -258,7 +257,7 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 		if err != nil {
 			return wireResponse{}, err
 		}
-		members[i] = TemplateProfile{TemplateSize: size, CloudName: cloudName, operationState: "pending"}
+		members[i] = TemplateProfile{TemplateSize: size, CloudName: cloudName}
 		call := p
 		call.body = maps.Clone(p.body)
 		runtime := maps.Clone(obj(p.body["runtimeConfig"]))
@@ -275,22 +274,22 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 	operationError := func(cause error) error {
 		return &TemplateOperationError{TemplateID: members[0].TemplateID, Cause: cause}
 	}
+	unknownCreate := make([]bool, len(members))
 	create := func(i int) (wireResponse, error) {
 		if err := ctx.Err(); err != nil {
 			return wireResponse{}, err
 		}
 		r, err := writePhysicalTemplate(ctx, c, calls[i])
 		if err != nil {
-			markNativeFailure(members, i, r, err)
+			unknownCreate[i] = !definiteProfileRejection(err)
 			return r, err
 		}
 		members[i].TemplateID = stringField(obj(r.Body["template"]), "templateId")
-		members[i].operationState = "done"
 		return r, nil
 	}
 	first, err := create(0)
 	if err != nil {
-		if members[0].operationState != "unknown" {
+		if !unknownCreate[0] {
 			return first, err
 		}
 		return first, operationError(err)
@@ -312,22 +311,19 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 			if ctx.Err() != nil || i == 0 && retainDefault {
 				break
 			}
-			switch members[i].operationState {
-			case "unknown":
+			switch {
+			case unknownCreate[i]:
 				retainDefault = true
-			case "done":
+			case members[i].TemplateID != "":
 				call := controlRequest{action: "DeleteTemplate", path: map[string]string{"teamId": team, "templateId": members[i].TemplateID}}
 				r, err := writePhysicalTemplate(ctx, c, call)
 				if err == nil && stringField(r.Body, "code") != "200" {
 					err = &ContractError{Action: call.action, Field: "confirmed delete receipt"}
 				}
-				if err == nil {
-					members[i].cleanupState = "done"
-					continue
+				if err != nil {
+					retainDefault = true
+					cause = errors.Join(cause, err)
 				}
-				retainDefault = true
-				members[i].cleanupState, members[i].cleanupError = profileFailure(r, err)
-				cause = errors.Join(cause, err)
 			}
 		}
 		return first, operationError(cause)
@@ -347,41 +343,6 @@ func checkUserProfileTags(tags []any) error {
 	return nil
 }
 
-func profileFailure(r wireResponse, err error) (string, *templateProfileError) {
-	state := "unknown"
-	if definiteProfileRejection(err) {
-		state = "failed"
-	}
-	e := &templateProfileError{Message: err.Error()}
-	if code, ok := r.errorFields["code"]; ok {
-		e.Code = &code
-	}
-	if id, ok := r.errorFields["request_id"]; ok {
-		e.RequestID = &id
-	} else if r.Metadata.RequestID != "" {
-		e.RequestID = &r.Metadata.RequestID
-	}
-	var api *APIError
-	if errors.As(err, &api) && api.Message != "" {
-		e.Message = api.Message
-	}
-	return state, e
-}
-
-func markNativeFailure(members []TemplateProfile, i int, r wireResponse, err error) {
-	members[i].operationState, members[i].profileError = profileFailure(r, err)
-}
-
-func pendingMembers(members []TemplateProfile) []TemplateProfile {
-	progress := slices.Clone(members)
-	for i := range progress {
-		if progress[i].TemplateID != "" {
-			progress[i].operationState = "pending"
-		}
-	}
-	return progress
-}
-
 func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequest) (wireResponse, error) {
 	var r wireResponse
 	team := p.path["teamId"]
@@ -394,7 +355,7 @@ func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequ
 			return r, err
 		}
 	}
-	members := pendingMembers(s.members)
+	members := s.members
 	operationError := func(err error) error {
 		return &TemplateOperationError{TemplateID: members[0].TemplateID, Cause: err}
 	}
@@ -434,10 +395,8 @@ func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequ
 			err = &ContractError{Action: p.action, Field: "confirmed delete receipt"}
 		}
 		if err != nil {
-			markNativeFailure(members, i, r, err)
 			return r, operationError(err)
 		}
-		members[i].operationState = "done"
 		if i == 0 {
 			firstResult = r
 		}
