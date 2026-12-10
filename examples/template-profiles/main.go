@@ -34,6 +34,6 @@ func main() {
 		if p.Status != nil {
 			state = p.Status.State
 		}
-		fmt.Printf("CPU=%g MemorySize=%d MB ID=%s build=%s operation=%s\n", p.CPU, p.MemorySize, p.TemplateID, state, p.OperationState)
+		fmt.Printf("CPU=%g MemorySize=%d MB ID=%s build=%s\n", p.CPU, p.MemorySize, p.TemplateID, state)
 	}
 }

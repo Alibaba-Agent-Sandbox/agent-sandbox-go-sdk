@@ -37,11 +37,11 @@ NOTES = {
         "CreateSandbox": "TemplateID、TemplateName、SnapshotName 必须选一项。模板 ID 不能是 UUID。CPU 和 MemorySize 须同时指定或同时省略。指定规格时，SDK 按模板 ID 或名称查询云上可用规格，启动匹配的一档。省略规格且能读取多规格模板时使用默认档。仅有 Team Key 时，可省略规格按真实模板 ID 启动该档。快照恢复时省略这两项。",
         "UpdateSandbox": "Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo 可以没有实例字段。",
         "AllocateSandboxL4Endpoint": "需要已开通入站 VPC 的团队和已设置入站网络的实例。",
-        "CreateTemplate": "普通模板在 RuntimeConfig 中同时指定 CPU 和 MemorySize 时，该组合作为默认档。result.Template.TemplateID 是其 ID。最多可添加 18 个自定义标签。可用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的三个可选规格，传 `[]` 只创建默认档。[自定义规格清单](template-profiles.md#自定义规格清单)",
-        "ListTemplates": "列表读到默认档时显示该多规格模板一次。MaxResults 按返回的模板数计，ResourceTags 筛选各档共有的标签。",
-        "GetTemplate": "单规格模板返回自己的详情。多规格可传其中任一档的 ID，查询默认档详情和各档状态。",
-        "UpdateTemplate": "多规格模板会更新各档的共同配置。`[]` 创建的模板也会保留创建时的 CPU 和内存。",
-        "DeleteTemplate": "单规格只删除传入的 ID。多规格删除同一次创建的各档，默认档最后删。ID 不存在或无权读取时返回查询错误。部分删除失败时通过 *sandbox.TemplateOperationIncomplete 的 Members 查看逐档结果。",
+        "CreateTemplate": "普通模板在 RuntimeConfig 中同时指定 CPU 和 MemorySize 时，该组合作为默认档。result.Template.TemplateID 是默认档 ID，不是最小规格档的 ID。默认档先创建，其余各档同时提交，SDK 不设置额外并发档数上限。只要有一档失败，整次创建返回 *sandbox.TemplateOperationError。最多可添加 18 个自定义标签。可用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的三个可选规格，传 `[]` 只创建默认档。[自定义规格清单](template-profiles.md#自定义规格清单)",
+        "ListTemplates": "列表读到默认档时显示该多规格模板一次。MaxResults 限制服务本页返回的物理模板数，不是合并后的模板数；本页可能变短或为空，只要 NextToken 有值就继续翻页。ResourceTags 筛选各档共有的标签。",
+        "GetTemplate": "单规格模板返回自己的详情。多规格可传其中任一档的 ID，返回默认档详情和各档自己的 ID、规格、构建状态。默认档是创建时填写的规格，不是最小规格。创建时声明的某一档当前查不到时返回 *sandbox.TemplateOperationError；某档构建状态为 error 是返回数据，不会让查询本身失败。",
+        "UpdateTemplate": "多规格模板会更新各档的共同配置。`[]` 创建的模板也会保留创建时的 CPU 和内存。只要有一档失败，整次更新返回 *sandbox.TemplateOperationError，并停止提交后续档。",
+        "DeleteTemplate": "单规格只删除传入的 ID。多规格删除同一次创建的各档，默认档最后删。ID 不存在或无权读取时返回查询错误。只要有一档缺少删除确认，整次删除返回 *sandbox.TemplateOperationError。",
         "ListSandboxes": "TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例。每次筛选一页实例，空页也可有 NextToken。疑似匹配的实例来源无法核实时返回错误。",
         "ConnectSandbox": "按 SandboxID 连接原实例。返回实例服务给出的模板标识。",
         "GetSandbox": "TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的实际规格。",
@@ -195,7 +195,6 @@ def render(root, models, ops, mode, schemas, go_name):
     labels = reference["labels"]
     params = reference["inputs"][mode]
     if mode == "preview":
-        params["CreateTemplate"].pop("clientToken", None)
         params["CreateTemplate"]["teamId"] = "所属 Team ID。固定模板需 sandbox:CreateTemplate。多规格创建还需 sandbox:ListTemplates，部分失败后的清理需 sandbox:DeleteTemplate。"
         params["GetTemplate"]["templateId"] = "模板的真实 ID，需 sandbox:GetTemplate。两档及以上可传其中任一档的 ID，还需 sandbox:ListTemplates。"
         params["UpdateTemplate"]["templateId"] = "普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。两档及以上可传其中任一档的 ID，还需 sandbox:ListTemplates。"
@@ -324,13 +323,20 @@ def render(root, models, ops, mode, schemas, go_name):
                     and action == "CreateSandbox"
                     and pos.startswith("IAM.ManagedIdentity.OAuth")
                 ):
-                    continue
+                    if pos != "IAM.ManagedIdentity.OAuth":
+                        continue
                 if wire == "-" and go != "EmptyBody":
                     continue
                 shape = fields.get(wire) if root_input else None
                 desc = (
                     params[action].get(wire, "") if root_input else ""
                 ) or labels.get(go, "")
+                if (
+                    mode == "preview"
+                    and action == "CreateSandbox"
+                    and pos == "IAM.ManagedIdentity.OAuth"
+                ):
+                    desc = "托管身份的 OAuth 配置。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`"
                 if go == "EmptyBody":
                     desc = "设为 true 并省略更新字段，显式提交空对象。"
                     if mode == "preview":
@@ -377,8 +383,6 @@ def render(root, models, ops, mode, schemas, go_name):
                     and go not in ("TemplateID", "Name")
                 ):
                     continue
-                if not output and pos == "QoS" and mode == "preview":
-                    continue
                 desc = desc.strip("。").replace("|", r"\|") or "—"
                 lines.append(f"| `{pos}` | `{typ}` | {required_text} | {desc} |")
                 inner = unwrap(typ)
@@ -422,7 +426,6 @@ def render(root, models, ops, mode, schemas, go_name):
                 ("Profiles[].MemorySize", "int32", "内存 MB"),
                 ("Profiles[].CloudName", "string", "控制台显示的云模板名"),
                 ("Profiles[].TemplateID", "string", "创建该档返回的真实 ID"),
-                ("Profiles[].OperationState", "string", "成功创建为 done"),
             ]:
                 lines.append(f"| `Template.{name}` | `{kind}` | 多规格模板 | {meaning} |")
         if mode == "preview" and action == "GetTemplate":
@@ -432,14 +435,12 @@ def render(root, models, ops, mode, schemas, go_name):
                 ("Profiles[].CloudName", "string", "该档在控制台显示的名称"),
                 ("Profiles[].CPU", "float32", "vCPU 核数"),
                 ("Profiles[].MemorySize", "int32", "内存 MB"),
-                ("Profiles[].TemplateID", "string", "该档真实 ID，尚未取得时为空"),
+                ("Profiles[].TemplateID", "string", "该档自己的真实 ID"),
                 ("Profiles[].Status", "*PublicTemplateStatusInfo", "云端本次可见的构建状态，可为空"),
                 ("Profiles[].Status.State", "string", "如 building、ready、error"),
                 ("Profiles[].Status.FinishedAt", "*string", "服务返回的完成时间，可能缺省"),
                 ("Profiles[].Status.Reason.Step", "*string", "服务返回的构建步骤，Reason 可能为空"),
                 ("Profiles[].Status.Reason.Message", "*string", "服务返回的原因，可能缺省"),
-                ("Profiles[].OperationState", "string", "done 表示可见，missing 表示本次查询缺少该档"),
-                ("Profiles[].Error", "*TemplateProfileError", "成功返回的详情中为 nil。构建失败原因见 Status.Reason。"),
             ]:
                 lines.append(f"| `{parent}{name}` | `{kind}` | 多规格模板 | {meaning} |")
         lines += [""]

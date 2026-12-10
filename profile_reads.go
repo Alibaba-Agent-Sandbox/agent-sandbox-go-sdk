@@ -34,35 +34,25 @@ func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wir
 		}
 		limit = n
 	}
-	items := make([]any, 0)
-	seen := map[string]bool{q.Get("nextToken"): true}
-	for {
-		q.Set("maxResults", strconv.Itoa(limit-len(items)))
-		r, err := p.profileRead(ctx, c)
-		if err != nil {
-			return r, err
-		}
-		raw, ok := r.Body["templates"].([]any)
-		if !ok || len(raw) > limit-len(items) {
-			return r, &ContractError{Action: p.action, Field: "templates"}
-		}
-		visible, err := c.visibleTemplates(ctx, p.path["teamId"], raw, filters)
-		if err != nil {
-			return r, err
-		}
-		items = append(items, visible...)
-		token := stringField(r.Body, "nextToken")
-		if token != "" && seen[token] {
-			return r, &ContractError{Action: p.action, Field: "nextToken"}
-		}
-		if len(items) == limit || token == "" {
-			r.Body["templates"] = items
-			r.Body["maxResults"] = limit
-			return r, nil
-		}
-		seen[token] = true
-		q.Set("nextToken", token)
+	r, err := p.profileRead(ctx, c)
+	if err != nil {
+		return r, err
 	}
+	raw, ok := r.Body["templates"].([]any)
+	if !ok || len(raw) > limit {
+		return r, &ContractError{Action: p.action, Field: "templates"}
+	}
+	visible, err := c.visibleTemplates(ctx, p.path["teamId"], raw, filters)
+	if err != nil {
+		return r, err
+	}
+	token := stringField(r.Body, "nextToken")
+	if token != "" && token == q.Get("nextToken") {
+		return r, &ContractError{Action: p.action, Field: "nextToken"}
+	}
+	r.Body["templates"] = visible
+	r.Body["maxResults"] = limit
+	return r, nil
 }
 
 func (c *Client) visibleTemplates(ctx context.Context, team string, rows []any, filters []map[string]string) ([]any, error) {

@@ -139,8 +139,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 		}
 		chosen := set.members[index]
 		if set.members[0].TemplateID == "" || chosen.TemplateID == "" {
-			return wireResponse{}, &TemplateOperationIncomplete{TemplateID: set.members[0].TemplateID, Members: set.members,
-				TeamID: team, Endpoint: c.endpoint, Name: set.name, CreationTag: set.id, Cause: errors.New("the default or selected template size is missing")}
+			return wireResponse{}, &TemplateOperationError{TemplateID: set.members[0].TemplateID, Cause: errors.New("the default or selected template size is missing")}
 		}
 		defaultID, physicalID, publicName, cloudName = set.members[0].TemplateID, chosen.TemplateID, set.name, chosen.CloudName
 	} else if explicit {
@@ -222,7 +221,7 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 		names = map[string]bool{name: true}
 		for _, m := range set.members {
 			if m.TemplateID == "" {
-				return wireResponse{}, &TemplateOperationIncomplete{TemplateID: def, Members: set.members, Cause: errors.New("one or more template sizes are missing")}
+				return wireResponse{}, &TemplateOperationError{TemplateID: def, Cause: errors.New("one or more template sizes are missing")}
 			}
 			ids[m.TemplateID] = m.CloudName
 			names[m.CloudName] = true

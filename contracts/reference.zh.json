@@ -183,24 +183,32 @@
         "teamId": "Team ID",
         "templateId": "已就绪模板的 ID，或当前 Team 可用的别名，如 `\"base\"`。实例使用模板的规格",
         "templateName": "当前 Team 内唯一匹配的普通模板名。实例沿用模板的 CPU 和内存，按名称查找需要 `sandbox:ListTemplates` 权限",
+        "snapshotId": "快照 UUID。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`；按快照恢复请使用 `SnapshotName`",
         "snapshotName": "使用 `TeamName/name[:tag]`。无法覆盖源实例的环境变量、挂载卷、VPC 或身份配置",
+        "clientToken": "创建请求的去重标识。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`",
         "timeout": "实例运行时限，0 至 604800 秒。传 0 使用服务默认值，1 至 59 秒按 60 秒计算",
-        "onTimeout": "到期动作。默认 `\"kill\"`，终止实例。`\"pause\"` 保存内存和文件系统，要求模板支持完整暂停",
+        "onTimeout": "到期动作。默认 `\"kill\"`，终止实例。`\"pause\"` 保存内存和文件系统，要求模板支持完整暂停。当前 preview 不支持 `\"pause_filesystem\"`，传入返回 `*sandbox.UnsupportedError`",
         "autoResume": "默认 false。设为 true 时，OnTimeout 必须为 \"pause\"",
+        "idleTimeout": "空闲时限，单位秒。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`",
+        "pausedRetention": "暂停后的保留秒数。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`",
         "metadata": "自定义键值对。键不能以 `fc.sandbox.` 开头，也不能使用 `layerTemplateMounts`",
         "envVars": "实例环境变量",
+        "resourceTags": "实例资源标签。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`",
         "network": "网络策略。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌",
         "iam": "托管身份。可设置名称、会话策略、角色域名和失败策略",
         "ingressVpcConfig": "入站 VPC、交换机和安全组，须先开通入站 VPC",
         "egressVpcConfig": "同地域的出口 VPC、交换机和安全组",
         "volumeMounts": "从模板创建时按卷名和绝对路径挂载",
-        "sandboxId": "使用获准的自定义实例 ID"
+        "sandboxId": "使用获准的自定义实例 ID",
+        "layerTemplateMounts": "挂载 Layer 模板。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`"
       },
       "ListSandboxes": {
         "teamId": "Team ID",
         "nextToken": "上一页的续页标记，查第一页时省略",
+        "templateId": "固定模板的 ID，或多规格模板其中任一档的 ID",
         "maxResults": "服务默认 `20`，范围 1 至 100",
-        "state": "省略时返回可见状态。可选 `running`、`paused`、`snapshotting`、`SnapshotFailed`、`terminated`"
+        "state": "省略时返回可见状态。可选 `running`、`paused`、`snapshotting`、`SnapshotFailed`、`terminated`",
+        "resourceTags": "实例资源标签筛选。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`"
       },
       "GetSandbox": {
         "teamId": "Team ID",
@@ -210,7 +218,9 @@
         "teamId": "Team ID",
         "sandboxId": "实例 ID",
         "timeout": "实例运行时限，1 至 604740 秒。1 至 59 秒按 60 秒计算",
-        "network": "完整的网络策略，包含本次要保留的所有规则"
+        "idleTimeout": "空闲时限，单位秒。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`",
+        "network": "完整的网络策略，包含本次要保留的所有规则",
+        "volumeMounts": "追加卷挂载。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`"
       },
       "PauseSandbox": {
         "teamId": "Team ID",
@@ -236,10 +246,12 @@
       "CreateTemplate": {
         "teamId": "创建模板的 Team ID。需要 `sandbox:CreateTemplate` 权限",
         "name": "Team 内唯一的模板名",
+        "clientToken": "创建请求的去重标识。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`",
         "runtimeConfig": "普通模板的 CPU、内存与网络。Layer 可省略或传 null",
         "buildConfig": "Image 为本地域能拉取的镜像。普通模板也接受 FromImage 构造的配方",
         "resourceTags": "资源标签",
-        "templateType": "默认 `\"default\"`，创建普通模板。传 `\"layer\"` 创建 Layer 模板，账号未开通 Layer 时返回 403"
+        "templateType": "默认 `\"default\"`，创建普通模板。传 `\"layer\"` 创建 Layer 模板，账号未开通 Layer 时返回 403",
+        "qos": "模板套餐覆盖。当前 preview 不支持，传入非省略值返回 `*sandbox.UnsupportedError`"
       },
       "ListTemplates": {
         "teamId": "要查询普通模板和 Layer 的 Team ID。需要 `sandbox:ListTemplates` 权限",
@@ -255,7 +267,8 @@
         "teamId": "Team ID",
         "templateId": "普通模板 ID。需要 `sandbox:GetTemplate` 和 `sandbox:UpdateTemplate` 权限",
         "runtimeConfig": "只设置本次修改的字段。传空 AllowedVPCs 列表可清除入站 VPC 列表，不能传 null",
-        "buildConfig": "只设置本次修改的构建字段，不能传 null"
+        "buildConfig": "只设置本次修改的构建字段，不能传 null",
+        "qos": "模板套餐覆盖。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`"
       },
       "DeleteTemplate": {
         "teamId": "Team ID",
@@ -264,13 +277,15 @@
       "CreateTeam": {
         "name": "名称",
         "description": "说明",
-        "resourceGroupId": "资源组 ID"
+        "resourceGroupId": "资源组 ID",
+        "qos": "团队套餐。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`"
       },
       "ListTeams": {
         "name": "名称",
         "resourceGroupId": "资源组 ID",
         "maxResults": "1 至 100，默认 20",
-        "nextToken": "上一页的续页标记，查第一页时省略"
+        "nextToken": "上一页的续页标记，查第一页时省略",
+        "qos": "团队套餐筛选。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`"
       },
       "GetTeam": {
         "teamId": "Team ID"
@@ -279,7 +294,8 @@
         "teamId": "Team ID",
         "description": "说明",
         "name": "新的团队名称，仅允许改名的团队可修改",
-        "resourceGroupId": "资源组 ID"
+        "resourceGroupId": "资源组 ID",
+        "qos": "团队套餐。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`"
       },
       "DeleteTeam": {
         "teamId": "要删除的 Team ID，请先清理 Team 下的资源"
@@ -385,6 +401,8 @@
       "CreateSnapshot": {
         "teamId": "Team ID",
         "sandboxId": "支持快照的 MicroSandbox 实例 ID",
+        "clientToken": "创建请求的去重标识。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`",
+        "snapshotRetention": "快照保留秒数。当前 preview 不支持，传入返回 `*sandbox.UnsupportedError`",
         "name": "名称",
         "resourceTags": "资源标签"
       },

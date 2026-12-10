@@ -183,12 +183,10 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 		RuntimeConfig: Some(TemplateRuntimeConfig{CPU: Ptr(float32(2)), MemorySize: Ptr(int32(4096)), AllowInternetAccess: Ptr(true)}),
 	})
 	if err != nil {
-		var partial *TemplateOperationIncomplete
+		var partial *TemplateOperationError
 		if errors.As(err, &partial) {
-			for _, p := range partial.Members {
-				if p.TemplateID != "" {
-					ids[p.TemplateID] = p.CloudName
-				}
+			if partial.TemplateID != "" {
+				ids[partial.TemplateID] = "abx_" + name + "_2_4096_d"
 			}
 		}
 		t.Fatalf("Template.Create: %v", popLiveError(err))
@@ -207,13 +205,13 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 	labels := map[string]string{}
 	var createdProfiles []map[string]any
 	for i, profile := range res.Template.Profiles {
-		if profile.TemplateID == "" || profile.Status != nil || profile.OperationState != "done" {
+		if profile.TemplateID == "" || profile.Status != nil {
 			t.Fatal("Template.Create did not return an accepted ID for each size without a build state")
 		}
 		received[profile.TemplateSize] = profile.TemplateID
 		labels[profile.TemplateID] = fmt.Sprintf("<T%d>", i+1)
 		createdProfiles = append(createdProfiles, map[string]any{"cpu": profile.CPU, "memory_size": profile.MemorySize,
-			"template_id": labels[profile.TemplateID], "operation_state": profile.OperationState})
+			"template_id": labels[profile.TemplateID]})
 	}
 	if len(res.Template.Profiles) != len(names) || len(received) != len(names) || len(ids) != len(names) || received[TemplateSize{2, 4096}] != defaultID || labels[defaultID] != "<T1>" {
 		t.Fatal("Template.Create must return a distinct ID for each expected size, including the default")

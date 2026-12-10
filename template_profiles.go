@@ -26,14 +26,13 @@ type TemplateProfile struct {
 	CloudName      string                    `json:"cloud_name,omitempty"`
 	TemplateID     string                    `json:"template_id"`
 	Status         *PublicTemplateStatusInfo `json:"status,omitempty"`
-	OperationState string                    `json:"operation_state,omitempty"`
-	Error          *TemplateProfileError     `json:"error,omitempty"`
-	CleanupState   string                    `json:"cleanup_state,omitempty"`
-	CleanupError   *TemplateProfileError     `json:"cleanup_error,omitempty"`
+	operationState string
+	profileError   *templateProfileError
+	cleanupState   string
+	cleanupError   *templateProfileError
 }
 
-// TemplateProfileError contains the fields returned for a failed physical operation.
-type TemplateProfileError struct {
+type templateProfileError struct {
 	Message   string  `json:"message,omitempty"`
 	Code      *string `json:"code,omitempty"`
 	RequestID *string `json:"request_id,omitempty"`

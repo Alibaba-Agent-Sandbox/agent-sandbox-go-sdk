@@ -101,14 +101,14 @@ func nativeMember(row map[string]any) (*nativeTemplateSet, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		member := TemplateProfile{TemplateSize: size, CloudName: name, OperationState: "missing"}
+		member := TemplateProfile{TemplateSize: size, CloudName: name, operationState: "missing"}
 		if name == cloudName {
 			if !hasCPU || !hasMemory || actualCPU != cpu || actualMemory != mem {
 				return nil, 0, errors.New("sandbox: managed template size differs from the cloud configuration")
 			}
 			index = i
 			member.TemplateID = stringField(row, "templateId")
-			member.OperationState = "done"
+			member.operationState = "done"
 			if status := obj(row["status"]); status != nil {
 				member.Status, err = decodeTemplateStatus(status)
 				if err != nil {
@@ -184,14 +184,7 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 		token := stringField(r.Body, "nextToken")
 		if token == "" {
 			if len(conflicts) > 0 {
-				progress := pendingMembers(s.members)
-				for i := range progress {
-					if conflicts[progress[i].CloudName] {
-						progress[i].OperationState = "failed"
-						progress[i].Error = &TemplateProfileError{Code: Ptr("TemplateIdentityConflict"), Message: "a different template now uses this cloud name"}
-					}
-				}
-				return &TemplateOperationIncomplete{TeamID: team, Endpoint: c.endpoint, CreationTag: s.id, Name: s.name, TemplateID: s.members[0].TemplateID, Members: progress, Cause: errors.New("a different template uses one or more cloud names")}
+				return &TemplateOperationError{TemplateID: s.members[0].TemplateID, Cause: errors.New("a different template uses one or more cloud names")}
 			}
 			return nil
 		}
@@ -218,7 +211,12 @@ func (s *nativeTemplateSet) allTags(filters []map[string]string) bool {
 
 func (s *nativeTemplateSet) project(r wireResponse) (wireResponse, error) {
 	if s.rows[0] == nil {
-		return r, &TemplateOperationIncomplete{Members: s.members, Cause: errors.New("default template is not visible")}
+		return r, &TemplateOperationError{TemplateID: s.members[0].TemplateID, Cause: errors.New("default template is not visible")}
+	}
+	for _, member := range s.members {
+		if member.TemplateID == "" {
+			return r, &TemplateOperationError{TemplateID: s.members[0].TemplateID, Cause: errors.New("one or more template sizes are not visible")}
+		}
 	}
 	row := maps.Clone(s.rows[0])
 	_, _, user, _ := profileTags(row)
@@ -260,7 +258,7 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 		if err != nil {
 			return wireResponse{}, err
 		}
-		members[i] = TemplateProfile{TemplateSize: size, CloudName: cloudName, OperationState: "pending"}
+		members[i] = TemplateProfile{TemplateSize: size, CloudName: cloudName, operationState: "pending"}
 		call := p
 		call.body = maps.Clone(p.body)
 		runtime := maps.Clone(obj(p.body["runtimeConfig"]))
@@ -274,7 +272,9 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 	if err := c.checkProfileNames(ctx, team, name, members); err != nil {
 		return wireResponse{}, err
 	}
-	partial := &TemplateOperationIncomplete{TeamID: team, Endpoint: c.endpoint, Name: name, CreationTag: marker, Members: members}
+	operationError := func(cause error) error {
+		return &TemplateOperationError{TemplateID: members[0].TemplateID, Cause: cause}
+	}
 	create := func(i int) (wireResponse, error) {
 		if err := ctx.Err(); err != nil {
 			return wireResponse{}, err
@@ -285,44 +285,34 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 			return r, err
 		}
 		members[i].TemplateID = stringField(obj(r.Body["template"]), "templateId")
-		members[i].OperationState = "done"
+		members[i].operationState = "done"
 		return r, nil
 	}
 	first, err := create(0)
 	if err != nil {
-		if members[0].OperationState != "unknown" {
+		if members[0].operationState != "unknown" {
 			return first, err
 		}
-		partial.Cause = err
-		return first, partial
+		return first, operationError(err)
 	}
-	partial.TemplateID = members[0].TemplateID
-	// Submit up to three requests together and wait for their receipts. Once a
-	// batch fails, later sizes stay pending and their requests are never sent.
-	for start := 1; start < len(sizes); start += 3 {
-		if err := ctx.Err(); err != nil {
-			partial.Cause = err
-			break
-		}
-		end := min(start+3, len(sizes))
-		failures := make([]error, end-start)
+	var cause error
+	if len(sizes) > 1 {
+		failures := make([]error, len(sizes)-1)
 		var wg sync.WaitGroup
-		for i := start; i < end; i++ {
-			wg.Go(func() { _, failures[i-start] = create(i) })
+		for i := 1; i < len(sizes); i++ {
+			wg.Go(func() { _, failures[i-1] = create(i) })
 		}
 		wg.Wait()
-		if partial.Cause = errors.Join(failures...); partial.Cause != nil {
-			break
-		}
+		cause = errors.Join(failures...)
 	}
-	if partial.Cause != nil {
+	if cause != nil {
 		retainDefault := false
 		for n := range members {
 			i := (n + 1) % len(members)
 			if ctx.Err() != nil || i == 0 && retainDefault {
 				break
 			}
-			switch members[i].OperationState {
+			switch members[i].operationState {
 			case "unknown":
 				retainDefault = true
 			case "done":
@@ -332,15 +322,15 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 					err = &ContractError{Action: call.action, Field: "confirmed delete receipt"}
 				}
 				if err == nil {
-					members[i].CleanupState = "done"
+					members[i].cleanupState = "done"
 					continue
 				}
 				retainDefault = true
-				members[i].CleanupState, members[i].CleanupError = profileFailure(r, err)
-				partial.Cause = errors.Join(partial.Cause, err)
+				members[i].cleanupState, members[i].cleanupError = profileFailure(r, err)
+				cause = errors.Join(cause, err)
 			}
 		}
-		return first, partial
+		return first, operationError(cause)
 	}
 	obj(first.Body["template"])["name"] = name
 	first.profiles = members
@@ -357,12 +347,12 @@ func checkUserProfileTags(tags []any) error {
 	return nil
 }
 
-func profileFailure(r wireResponse, err error) (string, *TemplateProfileError) {
+func profileFailure(r wireResponse, err error) (string, *templateProfileError) {
 	state := "unknown"
 	if definiteProfileRejection(err) {
 		state = "failed"
 	}
-	e := &TemplateProfileError{Message: err.Error()}
+	e := &templateProfileError{Message: err.Error()}
 	if code, ok := r.errorFields["code"]; ok {
 		e.Code = &code
 	}
@@ -379,14 +369,14 @@ func profileFailure(r wireResponse, err error) (string, *TemplateProfileError) {
 }
 
 func markNativeFailure(members []TemplateProfile, i int, r wireResponse, err error) {
-	members[i].OperationState, members[i].Error = profileFailure(r, err)
+	members[i].operationState, members[i].profileError = profileFailure(r, err)
 }
 
 func pendingMembers(members []TemplateProfile) []TemplateProfile {
 	progress := slices.Clone(members)
 	for i := range progress {
 		if progress[i].TemplateID != "" {
-			progress[i].OperationState = "pending"
+			progress[i].operationState = "pending"
 		}
 	}
 	return progress
@@ -405,18 +395,18 @@ func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequ
 		}
 	}
 	members := pendingMembers(s.members)
-	incomplete := func(err error) error {
-		return &TemplateOperationIncomplete{Members: members, TemplateID: members[0].TemplateID, TeamID: team, Endpoint: c.endpoint, Name: s.name, CreationTag: s.id, Cause: err}
+	operationError := func(err error) error {
+		return &TemplateOperationError{TemplateID: members[0].TemplateID, Cause: err}
 	}
 	if members[0].TemplateID == "" {
-		return r, incomplete(errors.New("the default physical template is unavailable"))
+		return r, operationError(errors.New("the default physical template is unavailable"))
 	}
 	if !deleting {
 		if rt, ok := p.body["runtimeConfig"]; ok && (rt == nil || keyPresent(obj(rt), "cpu") || keyPresent(obj(rt), "memorySize")) {
 			return r, errors.New("sandbox: cannot change the CPU or memory of managed template sizes")
 		}
 		if slices.ContainsFunc(members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
-			return r, incomplete(errors.New("not all template sizes are visible for this update"))
+			return r, operationError(errors.New("not all template sizes are visible for this update"))
 		}
 	}
 	var firstResult wireResponse
@@ -430,10 +420,10 @@ func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequ
 			continue
 		}
 		if deleting && i == 0 && slices.ContainsFunc(members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
-			return r, incomplete(errors.New("missing sizes have no confirmed deletion receipt; the default template was retained"))
+			return r, operationError(errors.New("missing sizes have no confirmed deletion receipt; the default template was retained"))
 		}
 		if err := ctx.Err(); err != nil {
-			return r, incomplete(err)
+			return r, operationError(err)
 		}
 		// The list and seed detail already established the Team, creation tags
 		// and immutable ID. A write names that exact ID, never a replacement.
@@ -445,9 +435,9 @@ func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequ
 		}
 		if err != nil {
 			markNativeFailure(members, i, r, err)
-			return r, incomplete(err)
+			return r, operationError(err)
 		}
-		members[i].OperationState = "done"
+		members[i].operationState = "done"
 		if i == 0 {
 			firstResult = r
 		}
