@@ -38,13 +38,15 @@ fmt.Print(result.Stdout)
 | 操作 | 后台命令 | 交互终端 |
 | --- | --- | --- |
 | 发送输入 | `handle.SendStdin(ctx, data)`，结束输入用 `handle.CloseStdin(ctx)` | `sb.PTY.SendStdin(ctx, pid, data)`，传入字节。在终端句柄上调用前一列的两个方法会返回错误。 |
-| 接收输出 | `handle.Wait(ctx)`，输出写入创建时传入的 `Output.Stdout`、`Output.Stderr` | `handle.Wait(ctx)`，终端字节写入 `Output.PTY` |
+| 接收输出 | 启动时用 `CommandOptions.Stdout` 和 `CommandOptions.Stderr`，重新连接时用 `ConnectOptions.Output.Stdout` 和 `ConnectOptions.Output.Stderr`。调用 `Wait(ctx)` 时写入。 | 创建时用 `PTYOptions.Output`，重新连接时用 `ConnectOptions.Output.PTY`。调用 `Wait(ctx)` 时写入原始字节。 |
 
 命令或终端的等待时间由 `Timeout` 设置，通常默认 60 秒。`RequestTimeout` 限制等待服务确认 PID 或第一条消息的时间。创建或连接时传入的 `ctx` 需要在整个输出连接期间保持有效，取消它会停止接收输出。
 
 后台命令仍在运行时，可以用同一个 `sb` 调用 `sb.Commands.List(ctx)`，按 `handle.PID` 找到该进程，也可以继续读写实例里的文件。
 
 ## 文件与目录
+
+极速版支持上传文件内容，目前不支持为文件设置自定义元数据。[阿里云 E2B 兼容说明](https://help.aliyun.com/zh/agent-sandbox/e2b-compatibility-explanation)
 
 | Go 调用 | 用途和结果 |
 | --- | --- |
@@ -63,13 +65,13 @@ fmt.Print(result.Stdout)
 
 上传普通文本、字节或本地文件时，可直接调用 `Files.Write`。envd 0.5.7 起支持 `octet-stream` 和 gzip 上传。打开的 `io.Reader` 默认优先使用 `octet-stream`，较早版本会使用未压缩的 `multipart`。下载时 `Gzip=true` 表示接受压缩，服务仍可能返回未压缩的内容。
 
-`Files.Write` 和 `Files.WriteFiles` 的 `RequestTimeout` 对缓冲上传的请求生效。流式上传文件时没有客户端总时限。
+上传总时长可通过 `context.WithTimeout` 设置。已配置的 `HTTPClient.Timeout` 也对每个 HTTP 请求生效。
 
 | 上传内容 | 超时如何计算 |
 | --- | --- |
-| 内存中的字符串或字节 | 限制这次上传的总时长。 |
-| 打开的 `io.Reader`，以 `octet-stream` 上传 | 文件传输没有客户端总时限。批量上传时，每个文件单独请求。 |
-| 打开的 `io.Reader`，以 `multipart` 上传 | 含二进制文件时没有客户端总时限。只有文本文件时，先读取内容，再对上传计时。 |
+| 只传 `string` 或 `[]byte` | 使用 `ctx` 的截止时间。未设置时，每个请求默认 60 秒。 |
+| 以 `octet-stream` 批量上传 | 每个文件单独请求。对 `io.Reader` 使用调用方的时限，其他条目按上一行计时。 |
+| 以 `multipart` 批量上传 | 整批共用一个请求。只要有一个 `io.Reader`，整批使用调用方的时限。 |
 
 目录监听支持的选项取决于实例中的 envd 版本。
 
@@ -107,7 +109,7 @@ if exists, err := sb.Files.Exists(ctx, remote, nil); err == nil && exists {
 
 ## 手动指定实例地址
 
-如果使用自定义网关，请向服务提供方获取该实例的 envd 地址和版本。回执含实例 ID 和访问令牌时，即使省略 `Domain`，也可以用 `URL` 检查健康状态、运行命令、操作终端和读写文件。`GetHost(port)` 需要已确认的实例端口域名。生成签名文件链接时，还要提供外部程序能访问的实例专属地址 `DirectURL`。
+如果使用自定义网关，请向服务提供方获取该实例的 envd 地址和版本。回执含实例 ID 和访问令牌时，即使没有 `Domain`，也可以用 `URL` 检查健康状态、运行命令、操作终端和读写文件。`GetHost(port)` 需要已确认的实例端口域名。有该域名时，SDK 会用它生成签名文件链接。缺少该域名或需要其他文件传输地址时，传入该实例在外部可访问的 `DirectURL`。
 
 ```go
 data, err := client.Sandbox.FromConnection(sb.Result, sandbox.DataConnection{

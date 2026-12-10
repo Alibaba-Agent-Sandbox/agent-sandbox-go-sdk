@@ -2,6 +2,8 @@
 
 Start from the public method that a Go application calls. Changes to a method should include its Go signature, the request or response field it affects, an example when usage changes, and a test for the observable behavior. Read the repository's [contributor instructions](AGENTS.md).
 
+Organize the user guide and method reference by the same tasks as the [Python SDK](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/main/docs/README.md). Document this language’s callable parameters, return types, error handling and examples. Label observed output with its source language when the distinction matters.
+
 Run these commands with Go 1.25 or newer. The generation check also uses Python 3 and gofmt during development.
 
 ```sh

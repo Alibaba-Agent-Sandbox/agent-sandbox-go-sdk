@@ -1,31 +1,75 @@
 # Agent Sandbox Go SDK
 
-Create an Alibaba Cloud Agent Sandbox instance, run commands, read or write files, and manage templates and Team resources from Go. [中文](README.md)
+[简体中文](README.md)
 
-## Run Python in a sandbox
+Create an Alibaba Cloud Agent Sandbox Express instance from a template, then run commands, work with files, or open a terminal inside it from Go.
 
-Use Go 1.25 or later. Set `SANDBOX_TEAM_ID` to the Team that owns the template and `SANDBOX_TEMPLATE_ID` to a template that Team can start. The example accepts the Team's API key in `SANDBOX_API_KEY` or resolves an existing key with Alibaba Cloud RAM credentials. The default example endpoint is Hangzhou. [Credentials and regions](docs/configuration.md)
+## Install
+
+Use Go 1.25 or later. In the directory containing your project's `go.mod`, install the SDK.
 
 ```bash
 go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
 ```
 
-From the repository checkout, run the example:
+## Create a sandbox from a template and run Python
+
+Set `SANDBOX_TEAM_ID` to your Hangzhou team ID. Set `SANDBOX_TEMPLATE_ID` to the ID of a ready Linux template in that team that includes Python 3, or leave it unset to use `base`. You can also create your own template. [Create a template in Go (Chinese)](docs/control.md#templatecreate) · [Console instructions](https://help.aliyun.com/en/agent-sandbox/console-management-custom-templates)
+
+If you have a Team API key, set `SANDBOX_API_KEY` to its value. You can also use a RAM identity with permission to read the template and retrieve the team's single active, unexpired key. The example uses Hangzhou by default. Set `SANDBOX_ENDPOINT` to use another region. [Credential setup (Chinese)](docs/configuration.md#配置-team-api-key)
+
+Run the example from your Go module.
 
 ```bash
-go run ./examples/quickstart
+go run github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/examples/quickstart
 ```
 
-The example creates one instance, writes a short Python file, runs it, and releases the instance. Its output on the Hangzhou service was:
+This excerpt creates the instance, writes and runs a Python file, and releases the instance when the function returns. [Complete program](examples/quickstart/main.go)
+
+```go
+sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
+	TeamID: teamID, TemplateID: &template, Timeout: sandbox.Ptr(int32(180)),
+})
+if err != nil {
+	return err
+}
+defer func() {
+	cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, e := sb.Kill(cleanup); e != nil {
+		err = errors.Join(err, fmt.Errorf("release sandbox %s: %w", sb.SandboxID, e))
+	}
+}()
+_, err = sb.Files.Write(ctx, "/tmp/hello.py", strings.NewReader("print('Hello from the sandbox!')\n"), nil)
+if err != nil {
+	return err
+}
+command, err := sb.Commands.Run(ctx, "python3 /tmp/hello.py", nil)
+if err != nil {
+	return err
+}
+fmt.Print(command.Stdout)
+```
+
+Output from a Hangzhou instance
 
 ```text
 Hello from the sandbox!
 ```
 
-Both `client.Sandbox.Create` and `client.Sandbox.Connect` return a `*sandbox.Sandbox`. Use `sb.Files`, `sb.Commands` and `sb.PTY` directly. Each network operation takes a Go context. [Usage guide](docs/README.md) · [Runnable example](examples/quickstart/main.go) · [Control methods](docs/control.md) · [Working inside an instance](docs/data.md) · [Sandbox states](docs/sandbox-states.md)
+## Documentation and contributing
 
-Create several sizes of one template and select vCPUs and memory when launching an instance. [Multi-size templates](docs/template-profiles.md) · [Go example](examples/template-profiles/main.go)
+- [SDK user guide (Chinese)](docs/README.md)
+- [Methods, parameters, and actual results (Chinese)](docs/control.md)
+- [Credentials and RAM permissions (Chinese)](docs/configuration.md)
+- [Create a multi-size template and choose CPU and memory (Chinese)](docs/template-profiles.md)
+- [Commands, files, and terminals (Chinese)](docs/data.md)
+- [Check whether a sandbox has stopped or can run commands (Chinese)](docs/sandbox-states.md)
+- [Runnable examples (Chinese)](examples/README.md)
+- [Report an issue](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/issues) · [Contributing guide](CONTRIBUTING.md)
 
-The developer DingTalk group number is `213605001586`. [Join the group](https://qr.dingtalk.com/action/joingroup?code=v1,k1,LSusypYdoGm4U0xoz1p1QSlgoBHeoi/kgpsl4uQ8qus=&_dt_no_comment=1&origin=1) · [QR code](docs/assets/dingtalk-group.jpg)
+The Agent Sandbox developer tools group on DingTalk uses group number `213605001586`. [Join the group](https://qr.dingtalk.com/action/joingroup?code=v1,k1,LSusypYdoGm4U0xoz1p1QSlgoBHeoi/kgpsl4uQ8qus=&_dt_no_comment=1&origin=1) · [Group QR code](docs/assets/dingtalk-group.jpg)
 
-Licensed under Apache-2.0. [Contribution guide](CONTRIBUTING.md) · [License](LICENSE)
+## License
+
+This project is licensed under the [Apache License 2.0](LICENSE).
