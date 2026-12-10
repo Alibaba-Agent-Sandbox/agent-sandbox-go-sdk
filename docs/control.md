@@ -1065,7 +1065,7 @@ fmt.Println(result.Template.TemplateID, result.ResponseMetadata.StatusCode)
 要同时指定源镜像和源仓库类型，填写 `BuildConfig.Image` 和 `BuildConfig.RegistryType`。`BuildConfig.Copy.Image` 填写复制目标。以下 Go 调用只传 `OSType` 和 `Copy.Enabled=false`，杭州服务对这组输入返回了错误。
 
 ```go
-_, err = client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
+_, updateErr := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
     TeamID: teamID, TemplateID: templateID,
     BuildConfig: sandbox.Some(sandbox.TemplateBuildUpdateConfig{
         OSType: sandbox.Ptr("linux-amd64"),
@@ -1073,7 +1073,7 @@ _, err = client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
     }),
 })
 var apiErr *sandbox.APIError
-if errors.As(err, &apiErr) { fmt.Println(apiErr.StatusCode, apiErr.Code) }
+if errors.As(updateErr, &apiErr) { fmt.Println(apiErr.StatusCode, apiErr.Code) }
 ```
 
 **实际输出**
