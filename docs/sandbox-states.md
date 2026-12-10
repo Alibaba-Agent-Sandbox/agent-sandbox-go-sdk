@@ -29,14 +29,11 @@ func shouldStopPolling(ctx context.Context, client *sandbox.Client, teamID, sand
 
 ## 列出终止记录
 
-省略 `State` 时，列表包含仍可见的终止记录。只查看已终止的实例时，传 `State: []string{"terminated"}` 并逐页读取。新删除的实例可能过一段时间才出现在列表里。实例到期时，服务会按照创建时的配置暂停或终止它。
+省略 `State` 时按服务默认的范围查询。只查看已终止的实例时，传 `State: []string{"terminated"}` 并逐页读取。新删除的实例可能过一段时间才出现在列表里。实例到期时，服务会按照创建时的配置暂停或终止它。
 
 ```go
-pages, err := client.Sandbox.Pages(sandbox.ListSandboxesRequest{TeamID: teamID, State: []string{"terminated"}})
-if err != nil { return err }
-for {
-    page, err := pages.NextPage(ctx)
-    if err == io.EOF { break }
+page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, State: []string{"terminated"}})
+for ; err != io.EOF; page, err = page.NextPage(ctx) {
     if err != nil { return err }
     for _, item := range page.Sandboxes {
         if item.SandboxID != nil && item.State != nil {

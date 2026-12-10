@@ -72,6 +72,9 @@ func (f *templateHTTPFixture) page(r *http.Request, rows map[string]map[string]a
 	sort.Strings(ids)
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get(limitKey))
+	if !q.Has(limitKey) {
+		limit = 20
+	}
 	start, _ := strconv.Atoi(q.Get("nextToken"))
 	stop := min(start+limit, len(ids))
 	items := make([]any, 0)
@@ -252,7 +255,7 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func nativeCreateRequest() CreateTemplateRequest {
-	return CreateTemplateRequest{TeamID: "scope", Name: "reports", BuildConfig: TemplateBuildConfig{Image: "registry.example.test/sample:v1"},
+	return CreateTemplateRequest{TeamID: Ptr("scope"), Name: "reports", BuildConfig: TemplateBuildConfig{Image: "registry.example.test/sample:v1"},
 		RuntimeConfig: Some(TemplateRuntimeConfig{CPU: Ptr(float32(1)), MemorySize: Ptr(int32(2048))}),
 		ResourceTags:  []CreateTemplateResourceTagsItem{{TagKey: Ptr("business"), TagValue: Ptr("reports")}}}
 }

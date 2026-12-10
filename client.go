@@ -26,6 +26,10 @@ type CredentialProvider interface {
 
 // Client is safe for concurrent use. Resource methods take a context per call.
 type Client struct {
+	baseHTTP         *http.Client
+	connection       DataConnection
+	retries          int
+	envdAuthDisabled bool
 	Resources
 	endpoint, region, sandboxEndpoint string
 	httpClient                        *http.Client
@@ -82,7 +86,9 @@ func NewClient(config Config) (*Client, error) {
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	hc.Jar = nil
 	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, credentialGate: make(chan struct{}, 1), apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing, keyState: &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}}
-	c.controlHTTP, c.readTimeout, err = controlHTTPClient(&hc, config.RequestTimeout)
+	c.baseHTTP = &hc
+	c.connection = DataConnection{Proxy: config.Proxy, Logger: config.Logger}
+	c, err = c.connectionView(&DataConnection{APIHeaders: config.APIHeaders, RequestTimeout: config.RequestTimeout}, &config.Retries)
 	if err != nil {
 		return nil, err
 	}
@@ -103,10 +109,11 @@ func NewClient(config Config) (*Client, error) {
 		}
 		c.sandboxEndpoint = gw.String()
 		if m := regionalGateway.FindStringSubmatch(gw.Host); gw.Scheme == "https" && len(m) > 0 {
-			if c.region != "" && c.region != m[1] {
+			gatewayRegion := strings.TrimSuffix(m[1], "-vpc")
+			if c.region != "" && c.region != gatewayRegion {
 				return nil, errors.New("sandbox: control endpoints are in different regions")
 			}
-			c.region = m[1]
+			c.region = gatewayRegion
 		} else {
 			c.region = ""
 		}
@@ -180,19 +187,27 @@ func (c *Client) WithAPIHeaders(headers http.Header) (*Client, error) {
 
 var headerName = regexp.MustCompile("^[!#$%&'*+.^_\x60|~A-Za-z0-9-]+$")
 
+// TemplateWriteReceipt identifies one HTTP response during a multi-size template write.
+type TemplateWriteReceipt struct {
+	Action, TemplateID, RequestID string
+	StatusCode                    int
+}
+
 // ResponseMetadata preserves the observed HTTP status and request ID.
 type ResponseMetadata struct {
+	TemplateWrites []TemplateWriteReceipt
 	StatusCode     int
 	RequestID      string
 	Headers        http.Header
 	EnvelopeFields map[string]any
 }
 type wireResponse struct {
-	Body        map[string]any
-	Metadata    ResponseMetadata
-	EnvdVersion string
-	profiles    []TemplateProfile
-	nextToken   string
+	Body             map[string]any
+	Metadata         ResponseMetadata
+	envdAuthDisabled bool
+	EnvdVersion      string
+	profiles         []TemplateProfile
+	nextToken        string
 }
 
 // APIError identifies an error returned by a cloud service.
@@ -215,7 +230,11 @@ func (e *UnsupportedError) Error() string { return "sandbox: " + e.Action + ": "
 
 // ContractError reports an invalid service response. A confirmed SandboxID may
 // be used to look up a creation whose response could not be fully decoded.
-type ContractError struct{ Action, Field, SandboxID string }
+type ContractError struct {
+	Action, Field, SandboxID string
+	RequestID                string
+	StatusCode               int
+}
 
 func (e *ContractError) Error() string {
 	return fmt.Sprintf("sandbox: invalid %s response at %s", e.Action, e.Field)
@@ -229,7 +248,7 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 		return wireResponse{}, err
 	}
 	switch action {
-	case "CreateSandbox", "ConnectSandbox", "ListSandboxes", "GetSandbox", "UpdateSandbox", "PauseSandbox", "DeleteSandbox", "AllocateSandboxL4Endpoint":
+	case "CreateSandbox", "ConnectSandbox", "ListSandboxes", "GetSandbox", "UpdateSandbox", "PauseSandbox", "DeleteSandbox", "AllocateSandboxL4Endpoint", "AppendSandboxMounts":
 		return c.previewSandbox(ctx, action, path, query, body)
 	}
 	return invokePreviewPOP(ctx, c.pop, c.endpoint, action, path, query, body)

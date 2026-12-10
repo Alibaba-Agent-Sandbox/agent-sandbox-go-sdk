@@ -112,7 +112,7 @@ func MemoryMB(value any) (int64, error) {
 		return -1, nil
 	}
 	mb := ratio.Mul(ratio, big.NewRat(1024, 1))
-	if !mb.IsInt() || mb.Sign() < 0 || !mb.Num().IsInt64() || mb.Num().Int64() > math.MaxInt32 {
+	if !mb.IsInt() || mb.Sign() < 0 || !mb.Num().IsInt64() {
 		return 0, fmt.Errorf("memoryGB cannot be represented as whole MB")
 	}
 	return mb.Num().Int64(), nil
@@ -178,7 +178,19 @@ func (s shape) project(v any, path string) (any, error) {
 				}
 				continue
 			}
-			if k == "memorySize" && (entity == "Quota" || entity == "QuotaUsage") {
+			if k == "memorySize" && entity == "QuotaUsage" {
+				value, ok := numeric(raw)
+				gb, err := strconv.ParseFloat(value, 64)
+				if !ok || err != nil || (gb < 0 && gb != -1) || math.IsInf(gb*1024, 0) {
+					return nil, FieldError(path + ".memoryGB")
+				}
+				if gb == -1 {
+					raw = gb
+				} else {
+					raw = gb * 1024
+				}
+			}
+			if k == "memorySize" && entity == "Quota" {
 				mb, err := MemoryMB(raw)
 				if err != nil {
 					return nil, FieldError(path + ".memoryGB")
@@ -232,7 +244,7 @@ func (s shape) project(v any, path string) (any, error) {
 }
 
 // Project copies just the documented output fields. Unknown legacy fields and
-// write-only data, including registry passwords and JuiceFS tokens, stay private.
+// write-only data stay private; a native JuiceFS token is read only if returned.
 func (op Operation) Project(body map[string]any) (map[string]any, error) {
 	v, err := op.Response.project(body, "$")
 	if err != nil {

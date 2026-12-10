@@ -71,7 +71,7 @@ func TestConfiguredControlTimeoutAndBase64(t *testing.T) {
 		s     string
 		valid bool
 	}{{"aGVsbG8K", true}, {"", true}, {"aG\nVsbG8K", false}, {"YQ", false}, {"aGVs===", false}} {
-		_, err := DecodeBase64(tt.s)
+		_, err := FileContent.FromBase64(tt.s)
 		if (err == nil) != tt.valid {
 			t.Error(tt.s, err)
 		}

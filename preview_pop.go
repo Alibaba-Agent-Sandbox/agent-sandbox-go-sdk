@@ -48,8 +48,15 @@ func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action 
 	case "UpdateApiKey", "ResetApiKey", "DeleteApiKey":
 		// The current mutation URL contains only the immutable Key ID. The
 		// caller's Team must match an independently returned record before use.
-		if _, err := invokePreviewPOP(ctx, send, endpoint, "DescribeApiKey", path, nil, nil); err != nil {
-			return wireResponse{}, err
+		if team := path["teamId"]; team != "" {
+			checked, err := invokePreviewPOP(ctx, send, endpoint, "DescribeApiKey", path, nil, nil)
+			if err != nil {
+				return checked, err
+			}
+			if stringField(obj(checked.Body["apiKey"]), "teamId") != team {
+				return checked, &ContractError{Action: "DescribeApiKey", Field: "$.apiKey.teamID",
+					RequestID: checked.Metadata.RequestID, StatusCode: checked.Metadata.StatusCode}
+			}
 		}
 	}
 	r, err := req.send(ctx, send)
@@ -72,9 +79,7 @@ func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action 
 			}
 		}
 	}
-	if action == "CreateSnapshot" || action == "GetSnapshot" {
-		r.Metadata.EnvelopeFields = previewSubset(r.Body, "success", "httpStatusCode")
-	}
+	r.Metadata.EnvelopeFields = previewSubset(r.Body, "success", "httpStatusCode", "ipWhitelist", "ipBlacklist")
 	if req.cursorPrefix != "" {
 		if err := req.completeNumberedPage(&r, data); err != nil {
 			return r, err
@@ -94,7 +99,7 @@ func (req previewPOPRequest) send(ctx context.Context, send nativePOPCall) (wire
 	if err != nil {
 		return r, err
 	}
-	if id, ok := r.Body["requestId"].(string); ok && id != "" {
+	if id, ok := r.Body["requestId"].(string); ok && strings.TrimSpace(id) != "" {
 		r.Metadata.RequestID = id
 	}
 	status := r.Metadata.StatusCode
@@ -119,7 +124,15 @@ func (req previewPOPRequest) send(ctx context.Context, send nativePOPCall) (wire
 		schemaStatus = 200
 	}
 	name := "res_" + req.op.Action + "_" + strconv.Itoa(schemaStatus)
-	if field, err := native.Validate(name, r.Body); err != nil {
+	validation := r.Body
+	if id, present := r.Body["requestId"]; r.Metadata.RequestID != "" && id != r.Metadata.RequestID {
+		validation = maps.Clone(r.Body)
+		validation["requestId"] = r.Metadata.RequestID
+		if present {
+			r.Body = validation
+		}
+	}
+	if field, err := native.Validate(name, validation); err != nil {
 		return r, &ContractError{Action: req.op.Action, Field: "$" + field}
 	}
 	return r, nil
@@ -190,9 +203,6 @@ func makePreviewPOPRequest(op native.Operation, endpoint, action string, path ma
 				delete(values, k)
 			}
 		}
-		if action == "UpdateVolume" && (len(mount) == 1 || len(mount) > 0 && (mount["role"] == nil || mount["vpcConfig"] == nil)) {
-			return req, &UnsupportedError{Action: action, Reason: "Role and VPCConfig must be updated together with concrete values"}
-		}
 		if len(mount) > 0 {
 			values["mountConfig"] = mount
 		}
@@ -232,12 +242,11 @@ func makePreviewPOPRequest(op native.Operation, endpoint, action string, path ma
 		req.cursorPrefix = prefix
 		delete(values, "nextToken")
 		delete(values, "maxResults")
-		values["pageNumber"], values["pageSize"] = number, size
-	default:
-		if op.Items != "" {
-			if _, ok := values["maxResults"]; !ok {
-				values["maxResults"] = 20
-			}
+		if number > 0 {
+			values["pageNumber"] = number
+		}
+		if size > 0 {
+			values["pageSize"] = size
 		}
 	}
 	switch action {
@@ -323,7 +332,6 @@ func previewTags(input any) ([]any, error) {
 }
 
 func previewNumberedPage(endpoint, action string, path map[string]string, query url.Values) (number, size int, prefix string, err error) {
-	size = 20
 	if query.Has("maxResults") {
 		size, err = strconv.Atoi(query.Get("maxResults"))
 		if err != nil || size < 1 || size > 100 {
@@ -332,13 +340,19 @@ func previewNumberedPage(endpoint, action string, path map[string]string, query 
 	}
 	filters := url.Values{}
 	for k, v := range query {
-		if k != "nextToken" && k != "maxResults" {
+		if k != "nextToken" && k != "maxResults" && k != "pageNumber" {
 			filters[k] = v
 		}
 	}
 	scope, _ := json.Marshal([]any{endpoint, action, path, filters.Encode(), size})
 	prefix = fmt.Sprintf("preview-go.%x.", sha256.Sum256(scope))
 	number = 1
+	if query.Has("pageNumber") {
+		number, err = strconv.Atoi(query.Get("pageNumber"))
+		if err != nil || number < 1 || number > maxPreviewPageNumber {
+			return 0, 0, "", &UnsupportedError{Action: action, Reason: "PageNumber must be between 1 and 10000"}
+		}
+	}
 	if query.Has("nextToken") {
 		suffix, ok := strings.CutPrefix(query.Get("nextToken"), prefix)
 		number, err = strconv.Atoi(suffix)
@@ -354,10 +368,18 @@ func (req previewPOPRequest) completeNumberedPage(r *wireResponse, data map[stri
 	size, sok := native.Int(r.Body["pageSize"])
 	total, tok := native.Int(r.Body["total"])
 	items, _ := data[req.op.Items].([]any)
-	if !nok || !sok || !tok || total < 0 || strconv.FormatInt(number, 10) != req.query.Get("pageNumber") || strconv.FormatInt(size, 10) != req.query.Get("pageSize") || int64(len(items)) != max(int64(0), min(size, total-(number-1)*size)) {
+	requestedPage := req.query.Get("pageNumber")
+	if requestedPage == "" {
+		requestedPage = "1"
+	}
+	if !nok || !sok || !tok || total < 0 || size <= 0 || strconv.FormatInt(number, 10) != requestedPage ||
+		(req.query.Has("pageSize") && strconv.FormatInt(size, 10) != req.query.Get("pageSize")) || int64(len(items)) > max(int64(0), min(size, total-(number-1)*size)) {
 		return &ContractError{Action: req.op.Action, Field: "$.pagination"}
 	}
-	r.Metadata.EnvelopeFields = map[string]any{"pageNumber": number, "pageSize": size, "total": total}
+	if r.Metadata.EnvelopeFields == nil {
+		r.Metadata.EnvelopeFields = map[string]any{}
+	}
+	maps.Copy(r.Metadata.EnvelopeFields, map[string]any{"pageNumber": number, "pageSize": size, "total": total})
 	data["maxResults"] = size
 	if number*size < total && number < maxPreviewPageNumber {
 		data["nextToken"] = req.cursorPrefix + strconv.FormatInt(number+1, 10)
@@ -371,7 +393,10 @@ func guardPreviewScope(action string, path map[string]string, payload map[string
 	team := path["teamId"]
 	checkKey := func(value any) error {
 		row, ok := value.(map[string]any)
-		if !ok || row["teamID"] != team {
+		if !ok {
+			return &ContractError{Action: action, Field: "$.apiKey"}
+		}
+		if returned, present := row["teamID"]; present && team != "" && returned != team {
 			return &ContractError{Action: action, Field: "$.apiKey.teamID"}
 		}
 		if id, ok := path["apiKeyId"]; ok && row["apiKeyID"] != id {
@@ -425,7 +450,7 @@ func guardPreviewScope(action string, path map[string]string, payload map[string
 		rows, _ := payload[k].([]any)
 		for _, item := range rows {
 			row, ok := item.(map[string]any)
-			if !ok || row["teamID"] != team {
+			if _, present := row["teamID"]; !ok || (present && row["teamID"] != team) {
 				return &ContractError{Action: action, Field: "$." + k + "[].teamID"}
 			}
 		}

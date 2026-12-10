@@ -24,15 +24,22 @@ jobs:
         run: |
           go list -deps -test ./... > "$RUNNER_TEMP/sdk-dependencies"
           if grep -Ei '^github.com/(e2b-dev/|aliyun-fc/e2b-)' "$RUNNER_TEMP/sdk-dependencies"; then exit 1; fi
-      - name: Check out the independent Python preview contract
+      - name: Check out the independent Python contract
         uses: actions/checkout@v4
         with:
           repository: Alibaba-Agent-Sandbox/agent-sandbox-python-sdk
-          ref: c364e68f2a4be771b45fee1394a3db00ff23f55c
+          ref: eb8b91d83bb13b9bb338878b78d9bc262ab5349d
           path: .ci-python-contract
           persist-credentials: false
-          sparse-checkout: |
-            src/agent_sandbox_sdk
-            VERSION
-          sparse-checkout-cone-mode: false
-      - run: python3 scripts/check_python_parity.py .ci-python-contract
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.11.28
+      - name: Compare controls and installed data method signatures
+        run: |
+          python scripts/check_python_parity.py .ci-python-contract
+          cd .ci-python-contract
+          uv sync --locked --no-dev
+          uv build --wheel
+          uv pip install --python .venv/bin/python --no-deps --reinstall dist/*.whl
+          .venv/bin/python -I ../scripts/check_data_parity.py

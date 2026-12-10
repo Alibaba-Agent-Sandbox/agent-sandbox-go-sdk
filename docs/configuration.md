@@ -9,7 +9,11 @@
 | `APIKey`、`APIKeyTeamID` | `string` | 成对填写已有 Team API Key 的明文和它所属的 Team ID。 |
 | `CreateAPIKeyIfMissing` | `bool` | 默认 `false`。显式启用后，若目标 Team 缺少有效 Key，客户端可创建一把长期 Key。需要该 Team 的建 Key 权限。 |
 | `SandboxEndpoint` | `string` | 使用自定义控制地址时填写对应的 Sandbox 网关。标准地域地址可自动确定网关。 |
-| `RequestTimeout` | `*time.Duration` | 控制请求的网络超时。默认传输建连期限为 5 秒，等待响应头及每次读取为 10 秒。指向 0 时关闭 SDK 的这些期限。 |
+| `RequestTimeout` | `*time.Duration` | 控制和实例请求的默认期限。指向 0 关闭设置的期限。可用 `sandbox.WithRequestTimeout(ctx, d)` 逐次覆盖。 |
+| `APIHeaders` | `http.Header` | 附加控制请求头，实例 HTTP 使用其中的 User-Agent。 |
+| `Proxy` | `string` | 控制和实例请求的 HTTP 或 SOCKS5 代理 URL。 |
+| `Logger` | `*slog.Logger` | 接收请求日志。 |
+| `Retries` | `int` | 同一实例限流重连的重试次数，默认 0。 |
 | `HTTPClient` | `*http.Client` | 可指定 HTTP 传输、代理及 CA 等。自定义 Transport 决定其建连和响应头期限。调用方传入的 Context 可限定整次调用。 |
 
 ## 配置 RAM 凭据
@@ -55,10 +59,10 @@
 | `Team.List` | `sandbox:ListTeams` | `acs:sandbox:{#regionId}:{#accountId}:teams/*` |
 | `Team.Update` | `sandbox:UpdateTeam` | `*` |
 | `Template.Create` | `sandbox:CreateTemplate` | `*` |
-| `Template.Delete` | `sandbox:GetTemplate`, `sandbox:DeleteTemplate` | `*` |
+| `Template.Delete` | 默认模式需要 `sandbox:GetTemplate` 和 `sandbox:DeleteTemplate`。指定 `PhysicalOnly: true` 只需 `sandbox:DeleteTemplate` | `*` |
 | `Template.GetInfo` | `sandbox:GetTemplate` | `*` |
 | `Template.List` | `sandbox:ListTemplates` | `*` |
-| `Template.Update` | `sandbox:GetTemplate`, `sandbox:UpdateTemplate` | `*` |
+| `Template.Update` | 默认模式需要 `sandbox:GetTemplate` 和 `sandbox:UpdateTemplate`。指定 `PhysicalOnly: true` 只需 `sandbox:UpdateTemplate` | `*` |
 | `Volume.Create` | `sandbox:CreateVolume` | `*` |
 | `Volume.Delete` | `sandbox:DeleteVolume` | `*` |
 | `Volume.GetInfo` | `sandbox:GetVolume` | `*` |

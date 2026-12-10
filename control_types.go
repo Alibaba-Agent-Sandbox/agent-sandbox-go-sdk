@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
 	"net/url"
 	"path"
 	"reflect"
@@ -73,6 +74,8 @@ func (o *Optional[T]) UnmarshalJSON(b []byte) error {
 }
 
 type controlOperation struct {
+	teamContext  bool
+	optionalTeam bool
 	path         []string
 	query        map[string]string
 	bodyRequired bool
@@ -80,6 +83,7 @@ type controlOperation struct {
 }
 
 type controlRequest struct {
+	physicalOnly  bool
 	action        string
 	path          map[string]string
 	query         url.Values
@@ -172,8 +176,19 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 		return p, err
 	}
 	pathValues, queryValues := map[string]any{}, map[string]any{}
+	if op.teamContext {
+		team, ok := fields["teamId"].(string)
+		if !ok || team == "" {
+			return p, &ControlValidationError{action, "request", "$.context.teamId"}
+		}
+		p.path["teamId"] = team // Used for Team key selection, never substituted into this gateway URL.
+		delete(fields, "teamId")
+	}
 	for _, k := range op.path {
 		id, ok := fields[k].(string)
+		if !ok && op.optionalTeam && k == "teamId" {
+			continue
+		}
 		if !ok || id == "" {
 			return p, &ControlValidationError{action, "request", "$.path." + k}
 		}
@@ -205,6 +220,16 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 				}
 				p.query.Add(k, v)
 			}
+		case "form-map":
+			pairs := url.Values{}
+			for name, value := range obj(v) {
+				text, ok := value.(string)
+				if !ok {
+					return p, &ControlValidationError{action, "request", "$.query." + k}
+				}
+				pairs.Set(name, text)
+			}
+			p.query.Set(k, pairs.Encode())
 		case "json":
 			var encoded bytes.Buffer
 			encoder := json.NewEncoder(&encoded)
@@ -234,7 +259,28 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	return p, nil
 }
 
-func (p controlRequest) execute(ctx context.Context, c *Client) (wireResponse, error) {
+func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireResponse, failure error) {
+	if ctx != nil {
+		if limit := envd.Timeout(ctx, nil); limit != nil {
+			view, err := c.connectionView(&DataConnection{RequestTimeout: limit}, nil)
+			if err != nil {
+				return wireResponse{}, err
+			}
+			c = view
+			if *limit > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, *limit)
+				defer cancel()
+			}
+		}
+	}
+	defer func() {
+		var contract *ContractError
+		if errors.As(failure, &contract) && contract.RequestID == "" {
+			contract.RequestID = receipt.Metadata.RequestID
+			contract.StatusCode = receipt.Metadata.StatusCode
+		}
+	}()
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
 	}
@@ -242,23 +288,9 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (wireResponse, e
 		return wireResponse{}, err
 	}
 	if r, handled, err := c.nativeProfileControl(ctx, p); handled {
-		if err == nil {
-			switch p.action {
-			case "CreateSandbox":
-				stripProfileMetadata(obj(r.Body["sandbox"]))
-			case "ListSandboxes":
-				for _, item := range r.Body["sandboxes"].([]any) {
-					stripProfileMetadata(obj(item))
-				}
-			}
-		}
 		return r, err
 	}
-	r, err := p.physical(ctx, c)
-	if err == nil && (p.action == "GetSandbox" || p.action == "ConnectSandbox") {
-		stripProfileMetadata(obj(r.Body["sandbox"]))
-	}
-	return r, err
+	return p.physical(ctx, c)
 }
 
 func (p controlRequest) physical(ctx context.Context, c *Client) (wireResponse, error) {
@@ -277,6 +309,9 @@ func (p controlRequest) physical(ctx context.Context, c *Client) (wireResponse, 
 	parser.UseNumber()
 	if err := parser.Decode(&canonical); err != nil {
 		return r, &ContractError{Action: p.action, Field: "$"}
+	}
+	if _, present := canonical["requestId"]; present && r.Metadata.RequestID != "" {
+		canonical["requestId"] = r.Metadata.RequestID
 	}
 	if err := validateControl(p.action, "preview response", canonical); err != nil {
 		return r, err
@@ -352,14 +387,8 @@ func validateCombinations(action string, body map[string]any) error {
 		_, user := oauth["userId"]
 		_, state := oauth["authorizationState"]
 		_, callback := oauth["callbackUrl"]
-		if ref && user || state != callback {
+		if ref && user || keyPresent(oauth, "jwt") && (ref || user) || state != callback {
 			return bad("iam.managedIdentity.oauth")
-		}
-		meta := obj(body["metadata"])
-		for _, k := range []string{"fc.sandbox.id", "layerTemplateMounts"} {
-			if _, ok := meta[k]; ok {
-				return bad("metadata")
-			}
 		}
 		mounts, _ := body["volumeMounts"].([]any)
 		used := map[string]bool{"/": true, "/bin": true, "/opt": true, "/var": true, "/dev": true}
@@ -501,13 +530,13 @@ func annotateControl(v reflect.Value, raw any, meta ResponseMetadata) {
 		}
 		switch v.Addr().Interface().(type) {
 		case *SandboxInfo, *SandboxConnectionInfo:
-			// The five legacy fields are restricted to scalar data. Connection tokens live
-			// in their typed fields and must not be duplicated in diagnostic properties.
+			// The gateway may supply these scalar fields in addition to the public model.
+			// Only GetSandbox includes the instance token under its native detail key.
 			for key, val := range extra {
 				switch key {
-				case "clientID", "alias", "envdVersion", "memoryMB", "diskSizeMB":
+				case "clientID", "alias", "envdVersion", "memoryMB", "diskSizeMB", "accountID", "userID", "sandboxIdleTimeoutInSeconds", "secure", "envdAccessToken":
 					switch val.(type) {
-					case nil, string, json.Number:
+					case nil, string, bool, json.Number:
 						continue
 					}
 				}

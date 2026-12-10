@@ -46,7 +46,7 @@ func TestPreviewTemplateMixedPagesAndPrivateBuildSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := r.Body["templates"].([]any)
-	if len(items) != 1 || obj(items[0])["templateId"] != "first" || r.Body["nextToken"] != "after-2" || call != 1 {
+	if len(items) != 2 || obj(items[0])["templateId"] != "excluded" || obj(items[1])["templateId"] != "first" || r.Body["nextToken"] != "after-2" || call != 1 {
 		t.Fatalf("incorrect public page: %v", r.Body)
 	}
 	first := obj(items[0])
@@ -102,8 +102,8 @@ func TestPreviewQuotaUnitsAndVolumeFields(t *testing.T) {
 	op, _ := native.Lookup("GetTeamQuota")
 	for _, v := range []struct {
 		in   string
-		want int64
-	}{{"1.5", 1536}, {"-1", -1}, {"0", 0}, {"2", 2048}} {
+		want float64
+	}{{"0.1", 102.4}, {"1.5", 1536}, {"-1", -1}, {"0", 0}, {"2", 2048}} {
 		data, err := op.Project(map[string]any{"quota": map[string]any{"memoryGB": json.Number("1")}, "usage": map[string]any{"memoryGB": json.Number(v.in)}})
 		if err != nil || obj(data["usage"])["memorySize"] != v.want {
 			t.Fatalf("%s GB: %v, %v", v.in, data, err)
@@ -115,8 +115,8 @@ func TestPreviewQuotaUnitsAndVolumeFields(t *testing.T) {
 	volume, _ := native.Lookup("GetVolume")
 	result, err := volume.Project(map[string]any{"volume": map[string]any{"volumeID": "v", "juiceFSVolumeConfig": map[string]any{"volumeName": "work", "token": "private-token"}}})
 	b, _ := json.Marshal(result)
-	if err != nil || strings.Contains(string(b), "private-token") || !strings.Contains(string(b), `"name":"work"`) {
-		t.Fatal("write-only token escaped or name missing")
+	if err != nil || !strings.Contains(string(b), "private-token") || !strings.Contains(string(b), `"name":"work"`) {
+		t.Fatal("returned token or name missing")
 	}
 }
 

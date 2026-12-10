@@ -48,6 +48,33 @@ func examplesByOperation(t *testing.T) []controlExample {
 	return examples
 }
 
+func TestExportedResourceMethods(t *testing.T) {
+	expected := map[string]map[string]bool{}
+	for _, operation := range examplesByOperation(t) {
+		if expected[operation.Service] == nil {
+			expected[operation.Service] = map[string]bool{}
+		}
+		expected[operation.Service][operation.Method] = true
+	}
+	// FromConnection binds an existing receipt and performs no resource operation.
+	expected["Sandbox"]["FromConnection"] = true
+	resources := reflect.TypeFor[Resources]()
+	if resources.NumField() != len(expected) {
+		t.Fatalf("public resources %d, expected %d", resources.NumField(), len(expected))
+	}
+	for i := 0; i < resources.NumField(); i++ {
+		field := resources.Field(i)
+		service := reflect.PointerTo(field.Type)
+		actual := map[string]bool{}
+		for i := 0; i < service.NumMethod(); i++ {
+			actual[service.Method(i).Name] = true
+		}
+		if !reflect.DeepEqual(actual, expected[field.Name]) {
+			t.Errorf("%s public methods %v, expected %v", field.Name, actual, expected[field.Name])
+		}
+	}
+}
+
 func TestPreviewResourceScope(t *testing.T) {
 	for _, name := range []string{"TemplateCache", "WarmPool"} {
 		if _, ok := reflect.TypeFor[Client]().FieldByName(name); ok {
@@ -144,7 +171,7 @@ func TestPublicControlExamples(t *testing.T) {
 }
 
 func TestControlInputPresence(t *testing.T) {
-	id := UpdateAPIKeyRequest{TeamID: "team", APIKeyID: "key"}
+	id := UpdateAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "key"}
 	p, err := prepareControl("UpdateApiKey", id, false)
 	if err != nil || p.body != nil {
 		t.Fatalf("omitted body = %#v, %v", p.body, err)
@@ -207,11 +234,13 @@ func TestReceiptPresenceAndExtras(t *testing.T) {
 }
 
 func TestControlPager(t *testing.T) {
-	var tokens []string
+	var tokens, overrides []string
 	failOnce := true
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		tokens = append(tokens, q.Get("nextToken"))
+		overrides = append(overrides, r.Header.Get("X-Single-Page"))
+		w.Header().Set("X-Acs-Request-Id", "request-"+q.Get("nextToken"))
 		if q.Get("volumeName") != "before" {
 			t.Errorf("changed original filter: %s", q.Get("volumeName"))
 		}
@@ -235,38 +264,101 @@ func TestControlPager(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := "before"
-	p, err := c.Volume.Pages(ListVolumesRequest{TeamID: "t", Name: &name})
+	firstCtx, cancel := context.WithCancel(t.Context())
+	page, err := c.Volume.List(firstCtx, ListVolumesRequest{TeamID: Ptr("t"), Name: &name})
 	if err != nil {
 		t.Fatal(err)
 	}
+	cancel()
 	name = "after"
-	page, err := p.NextPage(context.Background())
 	if err != nil || len(page.Volumes) != 0 {
 		t.Fatalf("empty intermediary page: %v", err)
 	}
-	if _, err = p.NextPage(context.Background()); err == nil {
+	if _, err = page.NextPage(t.Context(), http.Header{"X-Single-Page": {"once"}}); err == nil {
 		t.Fatal("lost 503")
 	}
-	if _, err = p.NextPage(context.Background()); err != nil {
+	if _, err = page.NextPage(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.NextPage(context.Background()); !errors.Is(err, io.EOF) {
+	if _, err = page.NextPage(t.Context()); !errors.Is(err, io.EOF) {
 		t.Fatalf("end of pages: %v", err)
 	}
-	if !reflect.DeepEqual(tokens, []string{"", "page2", "page2"}) {
-		t.Fatalf("requests %v", tokens)
+	if !reflect.DeepEqual(tokens, []string{"", "page2", "page2"}) || !reflect.DeepEqual(overrides, []string{"", "once", ""}) {
+		t.Fatalf("requests %v, overrides %v", tokens, overrides)
 	}
-	p, err = c.Volume.Pages(ListVolumesRequest{TeamID: "t", Name: Ptr("before"), NextToken: Some("loop")})
+	last, err := c.Volume.List(t.Context(), ListVolumesRequest{TeamID: Ptr("t"), Name: Ptr("before"), NextToken: Some("loop")})
+	var paginationErr *PaginationError
+	if !errors.As(err, &paginationErr) || last == nil || paginationErr.LastResult != last || paginationErr.RequestID != last.ResponseMetadata.RequestID || paginationErr.RequestID == "" {
+		t.Fatalf("repeated cursor: %v", err)
+	}
+	if _, err = last.NextPage(t.Context()); !errors.Is(err, io.EOF) {
+		t.Fatalf("pager kept invalid cursor: %v", err)
+	}
+}
+
+func TestListPageCopiesSerializeContinuation(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := r.URL.Query().Get("nextToken")
+		out := map[string]any{"code": "200", "message": "ok", "requestId": "id-" + token, "volumes": []any{}, "maxResults": 1}
+		switch token {
+		case "":
+			out["nextToken"] = "two"
+		case "two":
+			close(entered)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			out["nextToken"] = "three"
+		case "three":
+		default:
+			t.Errorf("unexpected page cursor %q", token)
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	last, err := p.NextPage(context.Background())
-	var paginationErr *PaginationError
-	if !errors.As(err, &paginationErr) || last == nil || paginationErr.LastResult != last {
-		t.Fatalf("repeated cursor: %v", err)
+	first, err := c.Volume.List(t.Context(), ListVolumesRequest{TeamID: Ptr("t")})
+	if err != nil || first.ResponseMetadata.RequestID != "id-" {
+		t.Fatal(first, err)
 	}
-	if _, err = p.NextPage(context.Background()); !errors.Is(err, io.EOF) {
-		t.Fatalf("pager kept invalid cursor: %v", err)
+	alias := *first
+	type read struct {
+		page *VolumePage
+		err  error
+	}
+	done := make(chan read, 1)
+	go func() {
+		page, err := alias.NextPage(t.Context())
+		done <- read{page, err}
+	}()
+	select {
+	case <-entered:
+	case early := <-done:
+		t.Fatalf("second page finished before receiving the cursor: %v", early.err)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, cancelledErr := first.NextPage(cancelled)
+	close(release)
+	if !errors.Is(cancelledErr, context.Canceled) {
+		t.Fatalf("concurrent wait: %v", cancelledErr)
+	}
+	second := <-done
+	if second.err != nil || second.page.ResponseMetadata.RequestID != "id-two" {
+		t.Fatal(second)
+	}
+	third, err := second.page.NextPage(t.Context())
+	if err != nil || third.ResponseMetadata.RequestID != "id-three" {
+		t.Fatal(third, err)
+	}
+	if _, err = first.NextPage(t.Context()); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
 	}
 }
 
@@ -429,7 +521,7 @@ func TestLostBodylessMutationWithIdempotencyHeader(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = c.APIKey.Reset(context.Background(), ResetAPIKeyRequest{TeamID: "t", APIKeyID: "key"})
+			_, err = c.APIKey.Reset(context.Background(), ResetAPIKeyRequest{TeamID: Ptr("t"), APIKeyID: "key"})
 			if writes := count.Load(); err == nil || writes != 1 {
 				t.Fatalf("received %d writes after response loss, error present=%t", writes, err != nil)
 			}

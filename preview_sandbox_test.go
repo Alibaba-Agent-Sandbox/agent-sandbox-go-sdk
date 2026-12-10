@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -46,7 +47,7 @@ func TestPreviewSandboxMethods(t *testing.T) {
 		case "GET /sandboxes/" + id, "POST /sandboxes/" + id + "/connect":
 			_ = json.NewEncoder(w).Encode(base)
 		case "POST /sandboxes/" + id + "/timeout":
-			if body["timeout"] != float64(60) {
+			if body["timeout"] != float64(25) {
 				t.Error("expected service minimum")
 			}
 			w.WriteHeader(204)
@@ -80,7 +81,7 @@ func TestPreviewSandboxMethods(t *testing.T) {
 		t.Fatal("pagination or public headers differ")
 	}
 	info, err := sb.GetInfo(ctx)
-	if err != nil || info.Metadata["userKey"] != "ok" || len(info.Metadata) != 1 {
+	if err != nil || info.Metadata["userKey"] != "ok" || info.Metadata["fc.sandbox.private"] != "hidden" {
 		t.Fatal(info, err)
 	}
 	for _, mounts := range [][]SandboxVolumeMountInfo{info.VolumeMounts, page.Sandboxes[0].VolumeMounts} {
@@ -113,7 +114,7 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	if _, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: Ptr("tmpl"), IdleTimeout: Ptr(int64(120))}); err == nil || calls.Load() != 8 {
 		t.Fatal("unavailable public option sent")
 	}
-	if _, err = sb.BindData(DataConnection{URL: "https://49983-foreign.cn-test.e2b.fc.aliyuncs.com", Version: "0.6.1"}); err == nil {
+	if _, err = c.Sandbox.FromConnection(sb.Result, DataConnection{URL: "https://49983-foreign.cn-test.e2b.fc.aliyuncs.com", Version: "0.6.1"}); err == nil {
 		t.Fatal("accepted a different instance")
 	}
 	bound, err := c.Sandbox.FromConnection(sb.Result, DataConnection{URL: serve.URL, DirectURL: serve.URL, Version: "0.6.1"})
@@ -144,13 +145,13 @@ func TestPreviewKeyExpiry(t *testing.T) {
 }
 func TestSandboxMetadataAndContractError(t *testing.T) {
 	for _, field := range []string{"metadata", "network", "lifecycle", "templateID", "volumeMounts"} {
-		_, err := sandboxRecord(map[string]any{"sandboxID": "test", "state": "running", field: true}, "test", "team", false)
+		_, err := sandboxRecord(map[string]any{"sandboxID": "test", "state": "running", field: true}, "test", "team", false, false)
 		var ce *ContractError
 		if !errors.As(err, &ce) || ce.Field != field {
 			t.Fatal(field, err)
 		}
 	}
-	row, err := sandboxRecord(map[string]any{"sandboxID": "test", "state": "running", "alias": map[string]any{"secret": "x"}}, "test", "team", false)
+	row, err := sandboxRecord(map[string]any{"sandboxID": "test", "state": "running", "alias": map[string]any{"secret": "x"}}, "test", "team", false, false)
 	if err != nil || row["alias"] != nil {
 		t.Fatal("untyped extra field", err)
 	}
@@ -200,5 +201,167 @@ func TestNetworkTLSFlagRequiresExplicitPort(t *testing.T) {
 				t.Fatalf("%s: TLS header %v", tc.host, header)
 			}
 		}
+	}
+}
+
+func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
+	const team = "team"
+	var requests []map[string]any
+	const jwtHeader = "fc.sandbox.identity.oauth.userFederation.jwt"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if r.ContentLength > 0 {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+		}
+		requests = append(requests, body)
+		w.Header().Set("X-Request-ID", "from-gateway")
+		switch r.Method + " " + r.URL.Path {
+		case "POST /sandboxes", "POST /sandboxes/created/connect":
+			if !strings.HasSuffix(r.URL.Path, "/connect") {
+				w.WriteHeader(201)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"sandboxID": "created", "domain": "cn-test.e2b.fc.aliyuncs.com",
+				"secure": false, "requestId": "  ", "envdVersion": "0.6.1", "accountID": "tenant", "userID": "user"})
+		case "PUT /sandboxes/created/network", "POST /sandboxes/created/fc-volume-mounts":
+			w.WriteHeader(204)
+		case "GET /v2/sandboxes":
+			q := r.URL.Query()
+			filter, err := url.ParseQuery(q.Get("metadata"))
+			if err != nil || filter.Get("a + &=/") != "测试 X=Y&Z" || q.Has("state") {
+				t.Error("incorrect metadata or default state", q)
+			}
+			if !q.Has("nextToken") {
+				w.Header().Set("X-Next-Token", "next+")
+			} else if q.Get("nextToken") != "next+" {
+				t.Error(q)
+			}
+			fmt.Fprint(w, `[{"sandboxID":"created","state":"running","sandboxIdleTimeoutInSeconds":0,"accountID":"tenant","userID":"user","metadata":{"abx:profile-physical":"actual"}}]`)
+		case "GET /sandboxes/created":
+			fmt.Fprint(w, `{"sandboxID":"created","state":"running","envdAccessToken":"instance-only","network":{"rules":{"example.test":[{"transform":{"headers":{"X":"a"}}}]}}}`)
+		case "POST /sandboxes/created/pause":
+			w.WriteHeader(403)
+			fmt.Fprint(w, `{"code":"Denied","details":{"authorizations":[{"providerName":"delegate","authorizationUrl":"https://example.test/consent"}]}}`)
+		default:
+			t.Error("unexpected route", r.URL)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: team})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	const uuid = "77121e9d-88d4-4bae-aef4-6d6ec715262e"
+	for _, tc := range []struct {
+		req  CreateSandboxRequest
+		want string
+	}{
+		{CreateSandboxRequest{SnapshotID: Ptr(uuid)}, uuid}, {CreateSandboxRequest{SnapshotName: Ptr("Team/name:tag")}, "Team/name:tag"},
+		{CreateSandboxRequest{TemplateID: Ptr(uuid)}, uuid}, {CreateSandboxRequest{TemplateID: Ptr("qual/looks")}, "qual/looks"},
+		{CreateSandboxRequest{TemplateName: Ptr("ordinary:tag")}, "ordinary:tag"},
+	} {
+		tc.req.TeamID, tc.req.Timeout = team, Ptr(int32(0))
+		sb, err := c.Sandbox.Create(ctx, tc.req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := requests[len(requests)-1]
+		if body["templateID"] != tc.want || body["timeout"] != float64(0) || body["secure"] != true || sb.Result.ResponseMetadata.RequestID != "from-gateway" || pointerValue(sb.Result.RequestID) != "from-gateway" {
+			t.Fatal(tc.want, body, sb.Result)
+		}
+	}
+	ref := "Bearer ${fc.sandbox.identity.oauth.userFederation:delegate}"
+	raw := map[string]string{"fc.sandbox.auth.role": "role", "fc.sandbox.storage.agenticfs": `{"mountPoints":[]}`, "abx:profile-physical": "external"}
+	sb, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: Ptr("ordinary"), Secure: Ptr(false), Metadata: raw,
+		Network: &SandboxNetworkCreate{Rules: map[string][]HTTPHeaderRule{"service.example:443": {{Transform: HTTPHeaderTransform{Headers: map[string]string{"Authorization": ref}}}}}},
+		IAM: &SandboxIdentity{ManagedIdentity: &ManagedIdentity{Name: "identity", OAuth: &OAuthConfiguration{
+			M2m:            []OAuthProvider{{Provider: "agent", Scopes: []string{"read"}, CustomParameters: map[string]any{"audience": "business"}}},
+			UserFederation: []OAuthProvider{{Provider: "delegate"}}, Jwt: Ptr("fixture-jwt"), AuthorizationState: Ptr("state"), CallbackURL: Ptr("https://example.test/return"),
+		}}}, LayerTemplateMounts: []LayerTemplateMount{{MountDir: "/opt/l", LayerTemplates: []LayerTemplateRef{{LayerTemplateID: "layer"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sb.Result.Sandbox.ExtraFields["accountID"] != "tenant" || sb.Result.Sandbox.ExtraFields["userID"] != "user" {
+		t.Fatal(sb.Result.Sandbox.ExtraFields)
+	}
+	body := requests[len(requests)-1]
+	metadata := obj(body["metadata"])
+	for k, v := range raw {
+		if metadata[k] != v {
+			t.Fatal(k, metadata)
+		}
+	}
+	var layers []map[string]any
+	if err := json.Unmarshal([]byte(stringField(metadata, "layerTemplateMounts")), &layers); err != nil || layers[0]["mountPath"] != "/opt/l" {
+		t.Fatal(layers, err)
+	}
+	rules := obj(obj(body["network"])["rules"])
+	ruleHeaders := func(key string) map[string]any { return obj(obj(obj(rules[key].([]any)[0])["transform"])["headers"]) }
+	h := ruleHeaders("@fc.sandbox.identity")
+	if ruleHeaders("service.example:443")["Authorization"] != ref || h[jwtHeader] != "fixture-jwt" || h["fc.sandbox.identity.oauth.userFederation.state"] != "state" {
+		t.Fatal(rules)
+	}
+	var providers map[string]any
+	if e := json.Unmarshal([]byte(stringField(h, "fc.sandbox.identity.oauth.m2m.options")), &providers); e != nil || obj(obj(providers["agent"])["customParameters"])["audience"] != "business" {
+		t.Fatal(providers, e)
+	}
+	if _, err = sb.Connect(ctx, ConnectSandboxRequest{Memory: Ptr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if b := requests[len(requests)-1]; len(b) != 1 || b["memory"] != false {
+		t.Fatal(b)
+	}
+	if _, err = sb.Update(ctx, UpdateSandboxRequest{Network: &SandboxNetworkUpdate{Rules: Null[map[string][]HTTPHeaderRule]()}}); err != nil {
+		t.Fatal(err)
+	}
+	if b := requests[len(requests)-1]; len(b) != 1 || !keyPresent(b, "rules") || b["rules"] != nil {
+		t.Fatal(b)
+	}
+	page, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: team, Metadata: map[string]string{"a + &=/": "测试 X=Y&Z"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		if i > 0 {
+			page, err = page.NextPage(ctx)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := page.Sandboxes[0]
+		if row.ExtraFields["userID"] != "user" || fmt.Sprint(row.ExtraFields["sandboxIdleTimeoutInSeconds"]) != "0" || row.Metadata["abx:profile-physical"] != "actual" {
+			t.Fatal(row)
+		}
+	}
+	info, err := sb.GetInfo(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rules, ok := info.Network.Rules.Get(); !ok || info.ExtraFields["envdAccessToken"] != "instance-only" || len(rules["example.test"]) != 1 {
+		t.Fatal(info)
+	}
+	_, err = sb.Pause(ctx, Ptr(false))
+	var failure *APIError
+	if !errors.As(err, &failure) || failure.Code != "Denied" || failure.RequestID != "from-gateway" || obj(failure.Details)["authorizations"] == nil || requests[len(requests)-1]["memory"] != false {
+		t.Fatal(err)
+	}
+	ack, err := sb.AppendMounts(ctx, AppendSandboxMountsRequest{NamedVolumeMounts: []SandboxVolumeMount{{Name: "existing", Path: "/one"}},
+		InlineVolumeMounts: &InlineVolumeMounts{OSS: &InlineOSSMounts{MountPoints: []InlineOSSPoint{{BucketName: Ptr("bucket"), ReadOnly: Ptr(false)}}},
+			AgenticFS:     &InlineAgenticFSMounts{UserID: Ptr(0), GroupID: Ptr(7), MountPoints: []InlineAgenticFSPoint{{ServerAddr: Ptr("access"), MountDir: Ptr("/fs")}}},
+			AgenticBucket: &InlineAgenticBucketMounts{MountPoints: []InlineAgenticBucketPoint{{AgenticBucket: Ptr("space"), MountDir: Ptr("/bucket")}}},
+			JuiceFS:       &InlineJuiceFSMounts{Envs: map[string]string{"BASE_URL": "origin"}, MountPoints: []InlineJuiceFSPoint{{VolumeName: Ptr("juice"), MountDir: Ptr("/juice"), Args: []string{"rw"}}}},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := requests[len(requests)-1]
+	inline := obj(b["inlineVolumeMounts"])
+	if ack.ResponseMetadata.StatusCode != 204 || ack.ResponseMetadata.RequestID != "from-gateway" || pointerValue(ack.RequestID) != "from-gateway" ||
+		obj(b["namedVolumeMounts"].([]any)[0])["path"] != "/one" || len(inline) != 4 || obj(inline["agenticFS"])["userID"] != float64(0) || obj(obj(inline["juiceFS"])["envs"])["BASE_URL"] != "origin" {
+		t.Fatal(b, ack)
 	}
 }

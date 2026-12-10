@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"net/url"
@@ -15,8 +16,6 @@ import (
 )
 
 var snapshotName = regexp.MustCompile(`^[^/:]+/[_A-Za-z][-_A-Za-z0-9]{0,63}(:[_A-Za-z][-_A-Za-z0-9]{0,63})?$`)
-var uuidText = regexp.MustCompile(`(?i)^(?:urn:uuid:)?\{?(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\}?$`)
-var listStates = []string{"running", "paused", "snapshotting", "snapshot_failed", "terminated"}
 
 func unsupportedFields(action string, values map[string]any, allowed ...string) error {
 	for name := range values {
@@ -56,9 +55,6 @@ func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
 		return nil, e
 	}
 	for host, entry := range obj(values["rules"]) {
-		if strings.EqualFold(host, "@fc.sandbox.identity") {
-			return nil, errors.New("sandbox: reserved network rule")
-		}
 		rules, _ := entry.([]any)
 		for _, rule := range rules {
 			tr := obj(obj(rule)["transform"])
@@ -68,11 +64,6 @@ func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
 			h := obj(tr["headers"])
 			if h == nil {
 				h = map[string]any{}
-			}
-			for key := range h {
-				if strings.HasPrefix(strings.ToLower(key), "fc.sandbox.") {
-					return nil, errors.New("sandbox: reserved transformation header")
-				}
 			}
 			if v, ok := tr["headerValueReplacements"]; ok {
 				h["fc.sandbox.network.header-value-replacements"] = encodeValue(v)
@@ -98,50 +89,89 @@ func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
 	}
 	return values, nil
 }
-func validateTemplateID(id string) error {
-	if id == "" || strings.Contains(id, "/") {
-		return errors.New("sandbox: expected a template ID")
+
+// legacyOAuth attaches the configuration to the gateway's identity rule. The
+// destination host/header supplied by the caller selects a user-delegated provider.
+func legacyOAuth(oauth, network map[string]any) error {
+	if err := unsupportedFields("CreateSandbox", oauth, "m2m", "userFederation", "userId", "jwt", "authorizationState", "callbackUrl"); err != nil {
+		return err
 	}
-	if uuidText.MatchString(id) {
-		return &UnsupportedError{"CreateSandbox", "the current service can interpret a UUID template ID as a snapshot"}
+	headers := map[string]any{}
+	if entries, ok := oauth["m2m"].([]any); ok {
+		providers := map[string]any{}
+		for _, value := range entries {
+			entry := obj(value)
+			if err := unsupportedFields("CreateSandbox", entry, "provider", "scopes", "customParameters"); err != nil {
+				return err
+			}
+			name := stringField(entry, "provider")
+			if _, duplicate := providers[name]; duplicate {
+				return errors.New("sandbox: duplicate OAuth M2M provider")
+			}
+			opts := maps.Clone(entry)
+			delete(opts, "provider")
+			providers[name] = opts
+		}
+		headers["fc.sandbox.identity.oauth.m2m.options"] = encodeValue(providers)
+	}
+	rules := obj(network["rules"])
+	entries, _ := oauth["userFederation"].([]any)
+	for _, value := range entries {
+		entry := obj(value)
+		if err := unsupportedFields("CreateSandbox", entry, "provider"); err != nil {
+			return err
+		}
+		ref := "${fc.sandbox.identity.oauth.userFederation:" + stringField(entry, "provider") + "}"
+		found := false
+		for host, values := range rules {
+			if host == "@fc.sandbox.identity" {
+				continue
+			}
+			items, _ := values.([]any)
+			for _, item := range items {
+				for _, text := range obj(obj(obj(item)["transform"])["headers"]) {
+					v, _ := text.(string)
+					if strings.Contains(v, ref) {
+						found = true
+					}
+				}
+			}
+		}
+		if !found {
+			return errors.New("sandbox: UserFederation requires the provider reference in a destination network rule")
+		}
+	}
+	for field, suffix := range map[string]string{"userId": "userId", "jwt": "jwt", "authorizationState": "state", "callbackUrl": "callbackUrl"} {
+		if v, ok := oauth[field]; ok {
+			headers["fc.sandbox.identity.oauth.userFederation."+suffix] = v
+		}
+	}
+	if len(headers) > 0 {
+		if rules == nil {
+			rules = map[string]any{}
+			network["rules"] = rules
+		}
+		items, _ := rules["@fc.sandbox.identity"].([]any)
+		rules["@fc.sandbox.identity"] = append(items, map[string]any{"transform": map[string]any{"headers": headers}})
 	}
 	return nil
 }
+
 func legacyCreate(b map[string]any) (map[string]any, error) {
-	if e := unsupportedFields("CreateSandbox", b, "templateId", "templateName", "snapshotId", "snapshotName", "timeout", "onTimeout", "autoResume", "envVars", "metadata", "network", "iam", "sandboxId", "ingressVpcConfig", "egressVpcConfig", "volumeMounts"); e != nil {
+	if e := unsupportedFields("CreateSandbox", b, "templateId", "templateName", "snapshotId", "snapshotName", "timeout", "onTimeout", "autoResume", "envVars", "metadata", "network", "iam", "sandboxId", "ingressVpcConfig", "egressVpcConfig", "volumeMounts", "secure", "layerTemplateMounts"); e != nil {
 		return nil, e
 	}
 	out := map[string]any{"secure": true}
 	var source string
-	switch {
-	case keyPresent(b, "snapshotId"):
-		return nil, &UnsupportedError{"CreateSandbox", "use a qualified snapshot name to restore on this service"}
-	case keyPresent(b, "snapshotName"):
-		source = stringField(b, "snapshotName")
-		if !snapshotName.MatchString(source) {
-			return nil, errors.New("sandbox: expected snapshot name Team/name[:tag]")
-		}
-		for _, k := range []string{"envVars", "volumeMounts", "ingressVpcConfig", "egressVpcConfig", "iam"} {
-			if keyPresent(b, k) {
-				return nil, &UnsupportedError{"CreateSandbox", "snapshot recovery cannot override " + k}
-			}
-		}
-	default:
-		source = stringField(b, "templateId")
-		if err := validateTemplateID(source); err != nil {
-			return nil, err
+	for _, k := range []string{"templateId", "templateName", "snapshotId", "snapshotName"} {
+		if v, ok := b[k].(string); ok {
+			source = v
+			break
 		}
 	}
-	for _, k := range []string{"envVars", "timeout", "volumeMounts"} {
+	for _, k := range []string{"envVars", "timeout", "volumeMounts", "secure"} {
 		if v, ok := b[k]; ok {
 			out[k] = v
-		}
-	}
-	if n, ok := numberAsInt(out["timeout"]); ok {
-		if n == 0 {
-			delete(out, "timeout")
-		} else if n < 60 {
-			out["timeout"] = 60
 		}
 	}
 	action := stringField(b, "onTimeout")
@@ -157,14 +187,17 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 		}
 		out["autoResume"] = map[string]any{"enabled": v}
 	}
-	meta := obj(b["metadata"])
+	meta := maps.Clone(obj(b["metadata"]))
 	if meta == nil {
 		meta = map[string]any{}
 	}
-	for k := range meta {
-		if strings.HasPrefix(k, "fc.sandbox.") || k == "layerTemplateMounts" {
-			return nil, errors.New("sandbox: reserved metadata key")
+	if layers, ok := b["layerTemplateMounts"].([]any); ok {
+		mounts := make([]map[string]any, 0, len(layers))
+		for _, v := range layers {
+			m := obj(v)
+			mounts = append(mounts, map[string]any{"mountPath": m["mountDir"], "layerTemplates": m["layerTemplates"]})
 		}
+		meta["layerTemplateMounts"] = encodeValue(mounts)
 	}
 	for k, suffix := range map[string]string{"ingressVpcConfig": "portforwardvpc", "egressVpcConfig": "vpc"} {
 		if v, ok := b[k]; ok {
@@ -175,8 +208,18 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 		meta["fc.sandbox.id"] = v
 	}
 	if id := obj(obj(b["iam"])["managedIdentity"]); id != nil {
-		if e := unsupportedFields("CreateSandbox", id, "name", "sessionPolicy", "roleDomains", "failStrategy"); e != nil {
+		if e := unsupportedFields("CreateSandbox", id, "name", "sessionPolicy", "roleDomains", "failStrategy", "oauth"); e != nil {
 			return nil, e
+		}
+		if oauth := obj(id["oauth"]); oauth != nil {
+			network := obj(b["network"])
+			if network == nil {
+				network = map[string]any{}
+				b["network"] = network
+			}
+			if err := legacyOAuth(oauth, network); err != nil {
+				return nil, err
+			}
 		}
 		for k, suffix := range map[string]string{"name": "name", "sessionPolicy": "role.policy", "roleDomains": "role.domains", "failStrategy": "role.failStrategy"} {
 			if v, ok := id[k]; ok {
@@ -187,7 +230,7 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 			}
 		}
 	}
-	if len(meta) != 0 {
+	if len(meta) != 0 || keyPresent(b, "metadata") {
 		out["metadata"] = meta
 	}
 	if v := obj(b["network"]); v != nil {
@@ -227,42 +270,35 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	switch action {
 	case "ListSandboxes":
 		for name := range q {
-			if name != "nextToken" && name != "state" && name != "maxResults" {
+			if name != "nextToken" && name != "state" && name != "maxResults" && name != "metadata" {
 				return r, &UnsupportedError{action, "unsupported filter " + name}
 			}
 		}
-		states, ok := q["state"]
-		if !ok {
-			states = listStates
-		}
-		if len(states) == 0 {
-			return r, &UnsupportedError{action, "empty state filter"}
-		}
-		for _, s := range states {
-			if !slices.Contains(listStates, s) {
-				return r, &UnsupportedError{action, "unknown current state " + s}
-			}
+		if states, ok := q["state"]; ok {
+			query.Set("state", strings.Join(states, ","))
 		}
 		limit := q.Get("maxResults")
 		if limit == "" {
 			limit = "20"
 		}
 		query.Set("limit", limit)
-		query.Set("state", strings.Join(states, ","))
+		if q.Has("metadata") {
+			query.Set("metadata", q.Get("metadata"))
+		}
 		if t := q.Get("nextToken"); t != "" {
 			query.Set("nextToken", t)
 		}
 		method, path = "GET", "/v2/sandboxes"
 	case "CreateSandbox":
 		body, err = legacyCreate(b)
+	case "AppendSandboxMounts":
+		path += "/fc-volume-mounts"
+		body = b
 	case "GetSandbox":
 		method = "GET"
 	case "DeleteSandbox":
 		method = "DELETE"
 	case "PauseSandbox", "ConnectSandbox":
-		if b["memory"] == false {
-			return r, &UnsupportedError{action, "the current service supports full-memory pause only"}
-		}
 		body = b
 		if body == nil {
 			body = map[string]any{}
@@ -271,9 +307,6 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			path += "/pause"
 		} else {
 			path += "/connect"
-			if _, ok := body["timeout"]; !ok {
-				body["timeout"] = 300
-			}
 		}
 	case "UpdateSandbox":
 		switch {
@@ -302,11 +335,6 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	if err != nil {
 		return r, err
 	}
-	if action != "CreateSandbox" {
-		if n, ok := numberAsInt(body["timeout"]); ok && n < 60 {
-			body["timeout"] = 60
-		}
-	}
 	req, _, err := c.request(ctx, method, c.sandboxEndpoint+path, query, body)
 	if err != nil {
 		return r, err
@@ -320,7 +348,21 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	}
 	req.Header.Set("X-API-Key", key)
 
-	r, data, err := c.do(req)
+	var data any
+	if action == "ConnectSandbox" && c.retries > 0 {
+		r, err = c.connectAttempts(ctx, func(current context.Context) (wireResponse, error) {
+			attempt, _, e := c.request(current, method, c.sandboxEndpoint+path, query, body)
+			if e != nil {
+				return wireResponse{}, e
+			}
+			attempt.Header.Set("X-API-Key", key)
+			var receipt wireResponse
+			receipt, data, e = c.do(attempt)
+			return receipt, e
+		})
+	} else {
+		r, data, err = c.do(req)
+	}
 	if err != nil {
 		return r, err
 	}
@@ -336,7 +378,20 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		if action == "CreateSandbox" {
 			expected = stringField(b, "sandboxId")
 		}
-		row, e := sandboxRecord(m, expected, team, conn)
+		secure, supplied := m["secure"]
+		if !supplied {
+			secure = b["secure"]
+			if action == "ConnectSandbox" {
+				secure = !c.envdAuthDisabled
+			}
+		}
+		r.envdAuthDisabled = (secure == false)
+		row, e := sandboxRecord(m, expected, team, conn, r.envdAuthDisabled)
+		if !conn && m != nil && e == nil {
+			if v, ok := m["envdAccessToken"]; ok {
+				row["envdAccessToken"] = v
+			}
+		}
 		if e != nil {
 			// A validated instance ID can still be returned with an invalid data
 			// connection. Keep the reported source to check whether it can be recorded.
@@ -365,7 +420,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		}
 		items := make([]any, 0, len(rows))
 		for _, v := range rows {
-			item, e := sandboxRecord(obj(v), "", team, false)
+			item, e := sandboxRecord(obj(v), "", team, false, false)
 			if e != nil {
 				return r, e
 			}
@@ -383,7 +438,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			return r, bad("endpoint")
 		}
 		r.Body = map[string]any{"endpoint": m}
-	case "PauseSandbox", "DeleteSandbox":
+	case "PauseSandbox", "DeleteSandbox", "AppendSandboxMounts":
 		if status == 204 && data == nil {
 			r.Body = map[string]any{}
 		} else if status == 200 && m != nil {
@@ -400,7 +455,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	return r, nil
 }
 
-func sandboxRecord(m map[string]any, expected, team string, connection bool) (map[string]any, error) {
+func sandboxRecord(m map[string]any, expected, team string, connection, authDisabled bool) (map[string]any, error) {
 	id := stringField(m, "sandboxID")
 	if !instanceID.MatchString(id) || expected != "" && expected != id {
 		return nil, &ContractError{Action: "Sandbox", Field: "sandboxID"}
@@ -443,13 +498,7 @@ func sandboxRecord(m map[string]any, expected, team string, connection bool) (ma
 		}
 	}
 	if v := obj(m["metadata"]); v != nil {
-		filtered := map[string]any{}
-		for k, value := range v {
-			if !strings.HasPrefix(k, "fc.sandbox.") && k != "layerTemplateMounts" {
-				filtered[k] = value
-			}
-		}
-		row["metadata"] = filtered
+		row["metadata"] = v
 	}
 	if v := m["cpuCount"]; v != nil {
 		if _, ok := numberAsInt(v); !ok {
@@ -468,11 +517,10 @@ func sandboxRecord(m map[string]any, expected, team string, connection bool) (ma
 			}
 		}
 	}
-	for _, k := range []string{"clientID", "alias", "envdVersion", "memoryMB", "diskSizeMB"} {
+	for _, k := range []string{"clientID", "alias", "envdVersion", "memoryMB", "diskSizeMB", "accountID", "userID", "sandboxIdleTimeoutInSeconds", "secure"} {
 		if v, exists := m[k]; exists {
-			_, isString := v.(string)
-			_, isInt := numberAsInt(v)
-			if v == nil || isString || isInt {
+			switch v.(type) {
+			case string, bool, json.Number, int, int32, int64, float64, nil:
 				row[k] = v
 			}
 		}
@@ -500,6 +548,9 @@ func sandboxRecord(m map[string]any, expected, team string, connection bool) (ma
 			network[k] = v
 		}
 	}
+	if rules, ok := obj(m["network"])["rules"]; ok {
+		network["rules"] = rules
+	}
 	if m["allowInternetAccess"] != nil {
 		network["allowInternetAccess"] = m["allowInternetAccess"]
 	}
@@ -513,6 +564,9 @@ func sandboxRecord(m map[string]any, expected, team string, connection bool) (ma
 	}
 	if connection {
 		for old, new := range map[string]string{"domain": "domain", "envdAccessToken": "accessToken"} {
+			if old == "envdAccessToken" && m[old] == nil && authDisabled {
+				continue
+			}
 			s := stringField(m, old)
 			if !printableToken(s) {
 				return nil, bad(old)

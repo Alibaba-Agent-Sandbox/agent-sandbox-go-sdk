@@ -17,7 +17,7 @@ var previewBuildFields = []string{"image", "acrInstanceId", "osType", "steps", "
 
 func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Operation, path map[string]string, query url.Values, body map[string]any, memberVerified bool) (wireResponse, error) {
 	team := path["teamId"]
-	if strings.TrimSpace(team) == "" {
+	if (team != "" || op.Action != "CreateTemplate") && strings.TrimSpace(team) == "" {
 		return wireResponse{}, fmt.Errorf("TeamID must be nonempty")
 	}
 	id := path["templateId"]
@@ -63,19 +63,12 @@ func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Op
 		if err != nil {
 			return r, err
 		}
-		kind, err := previewTemplateIdentity(op.Action, r.Body, team, id)
-		if err != nil {
+		if err := previewTemplateIdentity(op.Action, r.Body, team, id); err != nil {
 			return r, err
-		}
-		if kind == "" {
-			return r, &UnsupportedError{Action: op.Action, Reason: "template is outside the supported template generation"}
-		}
-		if op.Action == "UpdateTemplate" && kind == "layer" {
-			return r, &UnsupportedError{Action: op.Action, Reason: "Layer templates cannot be updated"}
 		}
 		if op.Action == "GetTemplate" {
 			out := previewReceipt(r.Body)
-			out["template"] = previewTemplateRecord(r.Body, kind)
+			out["template"] = previewTemplateRecord(r.Body)
 			r.Body = out
 			return r, nil
 		}
@@ -105,12 +98,31 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	if v, ok := public["qos"]; ok && !(layer && v == nil) {
 		return nil, &UnsupportedError{Action: action, Reason: "template QoS override is unavailable"}
 	}
-	if !create && hasPreviewNull(public) {
-		return nil, &UnsupportedError{Action: action, Reason: "the current template service cannot clear overrides with null"}
+	values := obj(public["runtimeConfig"])
+	for key, value := range public {
+		if create {
+			break
+		}
+		if key == "runtimeConfig" && values != nil {
+			for field, v := range values {
+				if field != "allowedVpcs" && hasPreviewNull(v) {
+					return nil, &UnsupportedError{Action: action, Reason: "the current template service cannot clear overrides with null"}
+				}
+			}
+			continue
+		}
+		if hasPreviewNull(value) {
+			return nil, &UnsupportedError{Action: action, Reason: "the current template service cannot clear overrides with null"}
+		}
 	}
 	req := previewSubset(public, "plan")
 	if create {
-		req["name"], req["teamID"] = public["name"], team
+		req["name"] = public["name"]
+		if team != "" {
+			req["teamID"] = team
+		} else if layer {
+			return nil, fmt.Errorf("Layer templates require TeamID")
+		}
 	}
 	if layer {
 		req["templateType"] = "layer"
@@ -122,16 +134,16 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 		}
 		req["resourceTags"] = tags
 	}
-	values, _ := public["runtimeConfig"].(map[string]any)
 	runtime := map[string]any{}
 	for k, v := range values {
+		if k == "sandboxConfig" {
+			continue
+		}
 		key, ok := previewRuntimeNames[k]
 		if !ok {
 			return nil, fmt.Errorf("unrecognized template runtime field %s", k)
 		}
-		if k != "allowedVpcs" || v != nil {
-			runtime[key] = v
-		}
+		runtime[key] = v
 	}
 	build, _ := public["buildConfig"].(map[string]any)
 	sandbox := previewSubset(build, previewBuildFields...)
@@ -141,7 +153,9 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 			return nil, fmt.Errorf("source RegistryType acree requires ACRInstanceID")
 		}
 	}
-	if create && !layer {
+	if generation, set := obj(values["sandboxConfig"])["generation"]; set {
+		sandbox["generation"] = generation
+	} else if create && !layer {
 		sandbox["generation"] = 2
 	}
 	registry, _ := build["registryConfig"].(map[string]any)
@@ -165,7 +179,7 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	if values != nil || len(runtime) > 0 {
 		req["runtimeConfig"] = runtime
 	}
-	if actions := previewSubset(build, "copy", "installStorageClients"); len(actions) > 0 {
+	if actions := previewSubset(build, "copy", "envdInject", "installStorageClients"); len(actions) > 0 {
 		req["buildConfig"] = actions
 	}
 	return req, nil
@@ -202,34 +216,24 @@ func previewSubset(src map[string]any, keys ...string) map[string]any {
 }
 
 func previewReceipt(in map[string]any) map[string]any {
-	return previewSubset(in, "code", "message", "requestId")
+	return previewSubset(in, "code", "message", "requestId", "success", "httpStatusCode")
 }
 
-func previewTemplateIdentity(action string, row map[string]any, team, id string) (string, error) {
+func previewTemplateIdentity(action string, row map[string]any, team, id string) error {
 	actual, ok := row["templateID"].(string)
 	if !ok || strings.TrimSpace(actual) == "" || (id != "" && actual != id) {
-		return "", &ContractError{Action: action, Field: "$.templateID"}
+		return &ContractError{Action: action, Field: "$.templateID"}
 	}
 	if row["teamID"] != team {
-		return "", &ContractError{Action: action, Field: "$.teamID"}
+		return &ContractError{Action: action, Field: "$.teamID"}
 	}
-	if row["templateType"] == "layer" {
-		return "layer", nil
-	}
-	runtime, _ := row["runtimeConfig"].(map[string]any)
-	sandbox, _ := runtime["sandboxConfig"].(map[string]any)
-	generation, _ := native.Int(sandbox["generation"])
-	if (row["templateType"] == nil || row["templateType"] == "" || row["templateType"] == "default") && generation == 2 {
-		return "default", nil
-	}
-	return "", nil
+	return nil
 }
 
-func previewTemplateRecord(row map[string]any, kind string) map[string]any {
-	record := previewSubset(row, "name", "teamName", "createdTime", "resourceTags")
+func previewTemplateRecord(row map[string]any) map[string]any {
+	record := previewSubset(row, "name", "teamName", "createdTime", "resourceTags", "templateType")
 	record["templateId"] = row["templateID"]
 	record["teamId"] = row["teamID"]
-	record["templateType"] = kind
 	if v, ok := row["resourceGroupID"]; ok {
 		record["resourceGroupId"] = v
 	}
@@ -241,20 +245,24 @@ func previewTemplateRecord(row map[string]any, kind string) map[string]any {
 		record["status"] = s
 	}
 	runtime, _ := row["runtimeConfig"].(map[string]any)
-	if kind == "default" && runtime != nil {
+	if runtime != nil {
 		public := map[string]any{}
 		for k, old := range previewRuntimeNames {
 			if v, ok := runtime[old]; ok {
 				public[k] = v
 			}
 		}
+		if generation, ok := obj(runtime["sandboxConfig"])["generation"]; ok {
+			public["sandboxConfig"] = map[string]any{"generation": generation}
+		}
 		record["runtimeConfig"] = public
 	}
 	sandbox, _ := runtime["sandboxConfig"].(map[string]any)
 	build := previewSubset(sandbox, previewBuildFields...)
 	stored, _ := row["buildConfig"].(map[string]any)
-	if v, ok := stored["installStorageClients"]; ok {
-		build["installStorageClients"] = v
+	maps.Copy(build, previewSubset(stored, "installStorageClients", "envdInject"))
+	if copyConfig, ok := stored["copy"].(map[string]any); ok {
+		build["copy"] = previewSubset(copyConfig, "enabled", "image", "acrInstanceId", "registryType")
 	}
 	registry, _ := sandbox["registryConfig"].(map[string]any)
 	if net, ok := registry["networkConfig"].(map[string]any); ok {
@@ -269,7 +277,7 @@ func previewTemplateRecord(row map[string]any, kind string) map[string]any {
 // Filter one native page at a time. The caller follows its cursor and retries
 // a failed read without replaying earlier pages.
 func previewTemplatePage(ctx context.Context, send nativePOPCall, req previewPOPRequest, team string) (wireResponse, error) {
-	limit := 20
+	limit := 0
 	if req.query.Has("maxResults") {
 		n, err := strconv.Atoi(req.query.Get("maxResults"))
 		if err != nil || n < 1 || n > 100 {
@@ -277,31 +285,30 @@ func previewTemplatePage(ctx context.Context, send nativePOPCall, req previewPOP
 		}
 		limit = n
 	}
-	req.query.Set("maxResults", strconv.Itoa(limit))
 	r, err := req.send(ctx, send)
 	if err != nil {
 		return r, err
 	}
 	rows, ok := r.Body["templates"].([]any)
-	if !ok || len(rows) > limit {
+	if !ok || (limit > 0 && len(rows) > limit) {
 		return r, &ContractError{Action: req.op.Action, Field: "$.templates"}
 	}
 	items := make([]any, 0, len(rows))
-	for _, item := range rows {
+	for i, item := range rows {
 		row, ok := item.(map[string]any)
 		if !ok {
-			return r, &ContractError{Action: req.op.Action, Field: "$.templates[]"}
+			return r, &ContractError{Action: req.op.Action, Field: fmt.Sprintf("$.templates[%d]", i)}
 		}
-		kind, err := previewTemplateIdentity(req.op.Action, row, team, "")
-		if err != nil {
+		if err := previewTemplateIdentity(req.op.Action, row, team, ""); err != nil {
+			if ce, ok := err.(*ContractError); ok {
+				ce.Field = fmt.Sprintf("$.templates[%d]%s", i, strings.TrimPrefix(ce.Field, "$"))
+			}
 			return r, err
 		}
-		if kind != "" {
-			items = append(items, previewTemplateRecord(row, kind))
-		}
+		items = append(items, previewTemplateRecord(row))
 	}
 	out := previewReceipt(r.Body)
-	out["templates"], out["maxResults"] = items, limit
+	out["templates"] = items
 	if size, ok := r.Body["maxResults"]; ok {
 		out["maxResults"] = size
 	}

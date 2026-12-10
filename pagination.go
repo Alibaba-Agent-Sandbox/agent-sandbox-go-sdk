@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 )
 
 // PaginationError reports a pagination error. LastResult is the page the service returned.
 type PaginationError struct {
+	RequestID  string
 	Action     string
 	Reason     string
 	LastResult any
@@ -18,9 +20,25 @@ func (e *PaginationError) Error() string {
 	return fmt.Sprintf("sandbox: %s pagination: %s", e.Action, e.Reason)
 }
 
-// Pager reads pages in order and keeps the filters supplied at construction.
-// NextPage returns io.EOF after the last page. A failed read keeps its cursor.
-type Pager[T any] struct {
+type pageContinuation[T any] struct {
+	cursor *pager[T]
+}
+
+// NextPage reads the next service page using the original filters. An optional
+// header override applies to this request only. It returns io.EOF after the last
+// page. A failed transport request can be retried with the same page.
+func (p pageContinuation[T]) NextPage(ctx context.Context, headers ...http.Header) (*T, error) {
+	if p.cursor == nil {
+		return nil, io.EOF
+	}
+	return p.cursor.nextPage(ctx, headers...)
+}
+
+func (p *pageContinuation[T]) attachPager(cursor *pager[T]) {
+	p.cursor = cursor
+}
+
+type pager[T any] struct {
 	client  *Client
 	request controlRequest
 	seen    map[string]bool
@@ -28,11 +46,11 @@ type Pager[T any] struct {
 	turn    chan struct{}
 }
 
-func newPager[T any](c *Client, req controlRequest) *Pager[T] {
-	return &Pager[T]{client: c, request: req, seen: map[string]bool{req.query.Get("nextToken"): true}, turn: make(chan struct{}, 1)}
+func newPager[T any](c *Client, req controlRequest) *pager[T] {
+	return &pager[T]{client: c, request: req, seen: map[string]bool{req.query.Get("nextToken"): true}, turn: make(chan struct{}, 1)}
 }
 
-func (p *Pager[T]) NextPage(ctx context.Context) (*T, error) {
+func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("sandbox: nil context")
 	}
@@ -45,7 +63,18 @@ func (p *Pager[T]) NextPage(ctx context.Context) (*T, error) {
 	if p.done {
 		return nil, io.EOF
 	}
-	r, err := p.request.execute(ctx, p.client)
+	client := p.client
+	if len(headers) > 1 {
+		return nil, fmt.Errorf("sandbox: at most one set of page headers is accepted")
+	}
+	if len(headers) == 1 {
+		var err error
+		client, err = client.WithAPIHeaders(headers[0])
+		if err != nil {
+			return nil, err
+		}
+	}
+	r, err := p.request.execute(ctx, client)
 	if err != nil {
 		return nil, err
 	}
@@ -53,9 +82,10 @@ func (p *Pager[T]) NextPage(ctx context.Context) (*T, error) {
 	if err != nil {
 		return nil, err
 	}
+	any(page).(interface{ attachPager(*pager[T]) }).attachPager(p)
 	fail := func(reason string) (*T, error) {
 		p.done = true
-		return page, &PaginationError{Action: p.request.action, Reason: reason, LastResult: page}
+		return page, &PaginationError{Action: p.request.action, Reason: reason, LastResult: page, RequestID: r.Metadata.RequestID}
 	}
 	if _, ok := r.Body[controlRoutes[p.request.action].items].([]any); !ok {
 		return fail("missing item list")

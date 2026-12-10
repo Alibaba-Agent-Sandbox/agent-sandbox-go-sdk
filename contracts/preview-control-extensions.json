@@ -10,6 +10,28 @@
     "ListTeams": {
       "plan": {
         "type": "string"
+      },
+      "pageNumber": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 10000
+      }
+    },
+    "ListApiKeys": {
+      "pageNumber": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 10000
+      }
+    },
+    "ListSandboxes": {
+      "metadata": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
       }
     }
   },
@@ -24,6 +46,9 @@
         },
         "copy": {
           "$ref": "#/components/schemas/CreateTemplateCopyAction"
+        },
+        "envdInject": {
+          "$ref": "#/components/schemas/TemplateEnvdInjectCreateConfig"
         }
       }
     },
@@ -64,6 +89,9 @@
         },
         "copy": {
           "$ref": "#/components/schemas/PublicUpdateTemplateCopyAction"
+        },
+        "envdInject": {
+          "$ref": "#/components/schemas/TemplateEnvdInjectConfig"
         }
       }
     },
@@ -129,12 +157,18 @@
       "properties": {
         "plan": {
           "type": "string"
+        },
+        "lastModifiedTime": {
+          "type": "string"
         }
       }
     },
     "ApiKey": {
       "properties": {
         "teamPlan": {
+          "type": "string"
+        },
+        "lastModifiedTime": {
           "type": "string"
         }
       }
@@ -150,6 +184,12 @@
       "properties": {
         "acrInstanceId": {
           "type": "string"
+        },
+        "envdInject": {
+          "$ref": "#/components/schemas/TemplateEnvdInjectConfig"
+        },
+        "copy": {
+          "$ref": "#/components/schemas/TemplateImageCopyStatus"
         }
       }
     },
@@ -179,6 +219,421 @@
           "format": "int64"
         }
       }
+    },
+    "TemplateGenerationConfig": {
+      "type": "object",
+      "properties": {
+        "generation": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CreateTemplateRuntimeConfig": {
+      "properties": {
+        "sandboxConfig": {
+          "$ref": "#/components/schemas/TemplateGenerationConfig"
+        }
+      }
+    },
+    "PublicUpdateTemplateRuntimeConfig": {
+      "properties": {
+        "sandboxConfig": {
+          "$ref": "#/components/schemas/TemplateGenerationConfig"
+        }
+      }
+    },
+    "PublicTemplateRuntimeConfig": {
+      "properties": {
+        "sandboxConfig": {
+          "$ref": "#/components/schemas/TemplateGenerationConfig"
+        }
+      }
+    },
+    "TemplateEnvdInjectConfig": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "TemplateEnvdInjectCreateConfig": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "TemplateImageCopyStatus": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string"
+        },
+        "registryType": {
+          "type": "string"
+        },
+        "acrInstanceId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Quota": {
+      "properties": {
+        "memorySize": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": -1
+        }
+      }
+    },
+    "QuotaUsage": {
+      "properties": {
+        "memorySize": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "TeamQuotaInput": {
+      "properties": {
+        "memorySize": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": -1
+        },
+        "createSnapshotConcurrency": {
+          "type": "integer",
+          "format": "int32",
+          "nullable": true
+        },
+        "pauseConcurrency": {
+          "type": "integer",
+          "format": "int32",
+          "nullable": true
+        },
+        "createSandboxConcurrency": {
+          "type": "integer",
+          "format": "int32",
+          "nullable": true
+        },
+        "resumeConcurrency": {
+          "type": "integer",
+          "format": "int32",
+          "nullable": true
+        }
+      }
+    },
+    "CreateSandboxRequest": {
+      "properties": {
+        "secure": {
+          "type": "boolean"
+        }
+      }
+    },
+    "UpdateNetworkRequest": {
+      "properties": {
+        "rules": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/NetworkRules"
+            }
+          ],
+          "nullable": true
+        }
+      }
+    },
+    "OAuthConfiguration": {
+      "properties": {
+        "jwt": {
+          "type": "string"
+        }
+      }
+    },
+    "SandboxNetwork": {
+      "properties": {
+        "rules": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "nullable": true
+        }
+      }
+    },
+    "AppendMountsInput": {
+      "type": "object",
+      "properties": {
+        "namedVolumeMounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SandboxVolumeMount"
+          }
+        },
+        "inlineVolumeMounts": {
+          "$ref": "#/components/schemas/InlineVolumeMounts"
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "namedVolumeMounts"
+          ]
+        },
+        {
+          "required": [
+            "inlineVolumeMounts"
+          ]
+        }
+      ]
+    },
+    "InlineVolumeMounts": {
+      "type": "object",
+      "properties": {
+        "oss": {
+          "$ref": "#/components/schemas/InlineOSSMounts"
+        },
+        "agenticFS": {
+          "$ref": "#/components/schemas/InlineAgenticFSMounts"
+        },
+        "agenticBucket": {
+          "$ref": "#/components/schemas/InlineAgenticBucketMounts"
+        },
+        "juiceFS": {
+          "$ref": "#/components/schemas/InlineJuiceFSMounts"
+        }
+      },
+      "additionalProperties": false
+    },
+    "InlineOSSMounts": {
+      "type": "object",
+      "properties": {
+        "mountPoints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/InlineOSSPoint"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "InlineOSSPoint": {
+      "type": "object",
+      "properties": {
+        "bucketName": {
+          "type": "string"
+        },
+        "bucketPath": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "mountDir": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "InlineAgenticFSMounts": {
+      "type": "object",
+      "properties": {
+        "userID": {
+          "type": "integer"
+        },
+        "groupID": {
+          "type": "integer"
+        },
+        "mountPoints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/InlineAgenticFSPoint"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "InlineAgenticFSPoint": {
+      "type": "object",
+      "properties": {
+        "serverAddr": {
+          "type": "string"
+        },
+        "mountDir": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "InlineAgenticBucketMounts": {
+      "type": "object",
+      "properties": {
+        "mountPoints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/InlineAgenticBucketPoint"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "InlineAgenticBucketPoint": {
+      "type": "object",
+      "properties": {
+        "agenticBucket": {
+          "type": "string"
+        },
+        "bucketName": {
+          "type": "string"
+        },
+        "bucketPath": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "mountDir": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "InlineJuiceFSMounts": {
+      "type": "object",
+      "properties": {
+        "envs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "mountPoints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/InlineJuiceFSPoint"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "InlineJuiceFSPoint": {
+      "type": "object",
+      "properties": {
+        "volumeName": {
+          "type": "string"
+        },
+        "mountDir": {
+          "type": "string"
+        },
+        "remoteDir": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     }
-  }
+  },
+  "paths": {
+    "/sandboxes/{sandboxId}/fc-volume-mounts": {
+      "post": {
+        "operationId": "AppendSandboxMounts",
+        "tags": [
+          "Sandbox"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sandboxId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppendMountsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/POPSuccess"
+                }
+              }
+            }
+          }
+        },
+        "x-sdk-context": [
+          {
+            "name": "teamId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Selects the Team API key for this operation. The gateway path contains only sandboxId."
+          }
+        ]
+      }
+    }
+  },
+  "optionalProperties": {
+    "OSSVolumeConfig": [
+      "endpoint"
+    ],
+    "AgenticBucketVolumeConfig": [
+      "endpoint"
+    ]
+  },
+  "optionalTeamActions": [
+    "CreateTemplate",
+    "CreateApiKey",
+    "ListApiKeys",
+    "DescribeApiKey",
+    "UpdateApiKey",
+    "ResetApiKey",
+    "DeleteApiKey",
+    "ListVolumes",
+    "ListSnapshots"
+  ]
 }

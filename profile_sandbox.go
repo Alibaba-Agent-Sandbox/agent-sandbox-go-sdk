@@ -11,7 +11,7 @@ import (
 )
 
 func (c *Client) lookupNativeName(ctx context.Context, team, name string) (map[string]any, error) {
-	if name == "" || strings.Contains(name, "/") {
+	if name == "" {
 		return nil, errors.New("sandbox: invalid template name")
 	}
 	page := controlRequest{action: "ListTemplates", path: map[string]string{"teamId": team}, query: url.Values{"maxResults": {"100"}}}
@@ -24,7 +24,7 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string) (map[s
 		}
 		for _, v := range r.Body["templates"].([]any) {
 			row := obj(v)
-			if row["templateType"] != "default" {
+			if row["templateType"] == "layer" {
 				continue
 			}
 			actual := stringField(row, "name")
@@ -61,9 +61,6 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string) (map[s
 		seen[token] = true
 		page.query.Set("nextToken", token)
 	}
-	if err := validateTemplateID(stringField(result, "templateId")); err != nil {
-		return nil, fmt.Errorf("sandbox: no unique ordinary template for this name: %w", err)
-	}
 	return result, nil
 }
 
@@ -78,10 +75,8 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	if c.keyTeam != "" && c.keyTeam != team {
 		return wireResponse{}, errors.New("sandbox: Team must match the configured credential")
 	}
-	for k := range obj(p.body["metadata"]) {
-		if isProfileMetadata(k) {
-			return wireResponse{}, errors.New("sandbox: reserved template profile metadata key")
-		}
+	if !explicit && (id != "" || strings.Contains(name, ":")) {
+		return p.physical(ctx, c)
 	}
 	if p.body["snapshotName"] != nil || p.body["snapshotId"] != nil {
 		if explicit {
@@ -94,33 +89,38 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	if name != "" {
 		seed, err = c.lookupNativeName(ctx, team, name)
 		if err != nil {
+			var api *APIError
+			if !explicit && (unsignedCredentialFailure(err) || errors.As(err, &api) && (api.StatusCode == 401 || api.StatusCode == 403)) {
+				return p.physical(ctx, c)
+			}
 			return wireResponse{}, err
 		}
+		if seed == nil {
+			if !explicit {
+				return p.physical(ctx, c)
+			}
+			return wireResponse{}, errors.New("sandbox: template name must match exactly one ordinary template in the specified Team")
+		}
 		id = stringField(seed, "templateId")
-	}
-	if err := validateTemplateID(id); err != nil {
-		return wireResponse{}, err
 	}
 	runtimeConfig := obj(seed["runtimeConfig"])
 	if seed == nil || explicit && (runtimeConfig["cpu"] == nil || runtimeConfig["memorySize"] == nil) {
 		read := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": id}}
 		detail, err := read.profileRead(ctx, c)
 		if err != nil {
-			api, known := err.(*APIError)
-			denied := unsignedCredentialFailure(err) || known && (api.StatusCode == 401 || api.StatusCode == 403)
-			if !explicit && name == "" && ((c.apiKey != "" && denied) || known && api.StatusCode == 404 && api.Code == "TemplateNotFound") {
-				return p.physical(ctx, c)
-			}
 			return wireResponse{}, err
 		}
 		seed = obj(detail.Body["template"])
 	}
-	if seed["templateType"] != "default" {
+	if seed["templateType"] == "layer" {
 		return wireResponse{}, &UnsupportedError{p.action, "launch requires an ordinary template"}
 	}
 	set, seedIndex, err := nativeMember(seed)
 	if err != nil {
 		return wireResponse{}, err
+	}
+	if !explicit && set == nil {
+		return p.physical(ctx, c)
 	}
 	defaultID, physicalID, publicName := id, id, stringField(seed, "name")
 	cloudName := publicName
@@ -161,7 +161,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	if meta == nil {
 		meta = map[string]any{}
 	}
-	if publicName != "" {
+	if _, supplied := meta[profilePhysicalMeta]; publicName != "" && !supplied {
 		meta[profilePhysicalMeta] = physicalID
 		p.body["metadata"] = meta
 	}
@@ -178,12 +178,6 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 		row["templateId"], row["templateName"] = defaultID, publicName
 	}
 	return r, nil
-}
-
-func stripProfileMetadata(row map[string]any) {
-	meta := obj(row["metadata"])
-	delete(meta, profilePhysicalMeta)
-	delete(meta, profileDefaultMeta)
 }
 
 func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (wireResponse, error) {

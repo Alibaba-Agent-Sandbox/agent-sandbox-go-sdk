@@ -18,12 +18,12 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'scripts'))
 from generate_controls import SCHEMAS as public_defs, deref, ops as public_operations
 
-REVISION = 'c364e68f2a4be771b45fee1394a3db00ff23f55c'
+REVISION = 'eb8b91d83bb13b9bb338878b78d9bc262ab5349d'
 HASHES = {
-    '_native_schema.py': 'f86ea7cbf703e0939ea2970506cbbc15754e9b0b3d32f3631c2e2475529f90d4',
+    '_native_schema.py': '354e87f7658f9272b246814706833393883c0c27667e117517ab3ef065a94bbe',
     '_native_template_schema.py': 'e9fead5c15171849fa04bfa5c253ac548cd660a2c93943965788577a250d4e1e',
-    'control_routes.tsv': '7748593501c308fab106333dcd13985efac0c91cb51148bd56de637bfe7341f4',
-    'control_results.json': '71478ebe51afe706551cad2b32da5eb89dbb91619138005c89f70d1ee5992190',
+    'control_routes.tsv': '87656031eb89044559fb3bbbce8f47099cc9943715290c6ac71e489af778601f',
+    'control_results.json': '116edd42c8e92cdc6bde587f73ce8b7a47b7d432d7938770a3bf3704d276d24a',
 }
 
 
@@ -67,6 +67,10 @@ native_ops, native_defs, input_overrides = read_tables('_native_schema.py')
 extra_ops, extra_defs, _ = read_tables('_native_template_schema.py')
 native_ops.update(extra_ops)
 native_defs.update(extra_defs)
+# Both template write operations document null as a supported vpcBindings value.
+for name in ("CreateTemplateRuntimeConfig", "PublicUpdateTemplateRuntimeConfig"):
+    properties = native_defs[name]["properties"]
+    properties["vpcBindings"] = {"anyOf": [properties["vpcBindings"], {"type": "null"}]}
 
 
 def flatten(shape):

@@ -40,25 +40,42 @@ func TestPushedDirectoryWatch(t *testing.T) {
 		return s.Send(&fs.WatchDirResponse{Event: &fs.WatchDirResponse_Filesystem{Filesystem: ev}})
 	}))
 	rt := localRuntime(t, mux, "0.6.4")
-	h, err := rt.Files.WatchDirStream(t.Context(), "/", &WatchStreamOptions{WatchOptions: WatchOptions{Recursive: true, IncludeEntry: true}})
+	events := make(chan FilesystemEvent, 1)
+	exits := make(chan error, 1)
+	watched, err := rt.Files.WatchDir(t.Context(), "/", &WatchOptions{
+		Recursive: true, IncludeEntry: true,
+		OnEvent: func(e FilesystemEvent) error { events <- e; return errors.New("stop after event") },
+		OnExit:  func(err error) { exits <- err },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev, err := h.Next()
-	if err != nil || ev.Name != "f" || ev.Type != "create" || ev.Entry == nil || ev.Entry.Name != "f" {
-		t.Fatal(ev, err)
+	if _, err := watched.GetNewEvents(t.Context()); err == nil {
+		t.Fatal("two consumers on callback stream")
 	}
-	if _, err = h.Next(); !errors.Is(err, io.EOF) {
-		t.Fatal(err)
+	select {
+	case ev := <-events:
+		if ev.Name != "f" || ev.Type != "create" || ev.Entry == nil || ev.Entry.Name != "f" {
+			t.Fatal(ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing callback")
 	}
-	if err = h.Close(); err != nil {
-		t.Fatal(err)
+	select {
+	case exit := <-exits:
+		if exit == nil || exit.Error() != "stop after event" {
+			t.Fatal(exit)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing exit")
 	}
-	if err = h.Close(); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := watched.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	timeout := 20 * time.Millisecond
-	if _, err = rt.Files.WatchDirStream(t.Context(), "/never", &WatchStreamOptions{RequestTimeout: &timeout}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err = rt.Files.WatchDir(t.Context(), "/never", &WatchOptions{RequestTimeout: &timeout, OnEvent: func(FilesystemEvent) error { return nil }}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 }
@@ -88,10 +105,11 @@ func TestFileReadIdleAndProcessOpenDeadlines(t *testing.T) {
 	}))
 	rt := localRuntime(t, mux, "0.6.1")
 	timeout := 30 * time.Millisecond
-	if _, err := rt.Files.ReadStream(t.Context(), "/headers", &ReadOptions{StreamIdleTimeout: &timeout}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := rt.Files.Read(t.Context(), "/headers", &ReadOptions{Format: ReadStreaming, StreamIdleTimeout: &timeout}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("headers", err)
 	}
-	stream, err := rt.Files.ReadStream(t.Context(), "/body", &ReadOptions{StreamIdleTimeout: &timeout})
+	streamOutput, err := rt.Files.Read(t.Context(), "/body", &ReadOptions{Format: ReadStreaming, StreamIdleTimeout: &timeout})
+	stream := streamOutput.Stream
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +117,7 @@ func TestFileReadIdleAndProcessOpenDeadlines(t *testing.T) {
 	if _, err = io.ReadAll(stream); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("body", err)
 	}
-	if _, err := rt.Commands.Start(t.Context(), "wait", &CommandOptions{RequestTimeout: &timeout}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := rt.Commands.Run(t.Context(), "wait", &CommandOptions{Background: true, RequestTimeout: &timeout}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("first process event", err)
 	}
 }

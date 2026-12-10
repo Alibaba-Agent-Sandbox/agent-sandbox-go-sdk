@@ -31,8 +31,8 @@ func main() {
 	fmt.Println("Template ID:", info.Template.TemplateID)
 	for _, p := range info.Template.Profiles {
 		state := "unavailable"
-		if p.Status != nil {
-			state = p.Status.State
+		if p.Status != nil && p.Status.State != nil {
+			state = *p.Status.State
 		}
 		fmt.Printf("CPU=%g MemorySize=%d MB ID=%s build=%s\n", p.CPU, p.MemorySize, p.TemplateID, state)
 	}

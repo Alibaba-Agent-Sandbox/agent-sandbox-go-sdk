@@ -77,10 +77,10 @@ copy, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
 })
 if err != nil { return err }
 defer copy.Kill(context.Background())
-data, err := copy.Files.ReadBytes(ctx, "/tmp/sdk-gen2-roundtrip", nil)
+data, err := copy.Files.Read(ctx, "/tmp/sdk-gen2-roundtrip", &sandbox.ReadOptions{Format: sandbox.ReadBinary})
 if err != nil { return err }
 fmt.Println(copy.SandboxID != sb.SandboxID)
-fmt.Printf("%q\n", data)
+fmt.Printf("%q\n", data.Bytes)
 ```
 
 释放源实例请调用 `sb.Kill`。快照可单独保留，需要删除时调用 `client.Snapshot.Delete`。
@@ -92,11 +92,8 @@ fmt.Printf("%q\n", data)
 ```go
 client, err := sandbox.NewClient(sandbox.Config{Endpoint: "sandbox.cn-hangzhou.aliyuncs.com"})
 if err != nil { return err }
-pages, err := client.Team.Pages(sandbox.ListTeamsRequest{MaxResults: sandbox.Ptr(int32(10))})
-if err != nil { return err }
-for {
-    page, err := pages.NextPage(ctx)
-    if err == io.EOF { break }
+page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{MaxResults: sandbox.Ptr(int32(10))})
+for ; err != io.EOF; page, err = page.NextPage(ctx) {
     if err != nil { return err }
     for _, team := range page.Teams {
         if team.TeamID != nil && team.Name != nil {
@@ -137,4 +134,4 @@ func uploadFile(ctx context.Context, sb *sandbox.Sandbox, localPath, remotePath 
 }
 ```
 
-`sb.Files.Write(ctx, remotePath, "report.pdf", nil)` 会写入文本 `report.pdf`。已有标准 Base64 内容时，可用 `sandbox.DecodeBase64(encoded)` 解码后写入。
+`sb.Files.Write(ctx, remotePath, "report.pdf", nil)` 会写入文本 `report.pdf`。已有标准 Base64 内容时，可用 `sandbox.FileContent.FromBase64(encoded)` 解码后写入。

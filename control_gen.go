@@ -40,16 +40,7 @@ func (s QuotaService) List(ctx context.Context, req ListQuotaRequest) (*QuotaPag
 	if err != nil {
 		return nil, err
 	}
-	return newPager[QuotaPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s QuotaService) Pages(req ListQuotaRequest) (*Pager[QuotaPage], error) {
-	p, err := prepareControl("ListQuota", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[QuotaPage](s.c, p), nil
+	return newPager[QuotaPage](s.c, p).nextPage(ctx)
 }
 
 // Delete calls DeleteTeamQuota for the selected resource.
@@ -94,16 +85,7 @@ func (s APIKeyService) List(ctx context.Context, req ListAPIKeysRequest) (*APIKe
 	if err != nil {
 		return nil, err
 	}
-	return newPager[APIKeyPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s APIKeyService) Pages(req ListAPIKeysRequest) (*Pager[APIKeyPage], error) {
-	p, err := prepareControl("ListApiKeys", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[APIKeyPage](s.c, p), nil
+	return newPager[APIKeyPage](s.c, p).nextPage(ctx)
 }
 
 // Create calls CreateTeam for the selected resource.
@@ -121,16 +103,7 @@ func (s TeamService) List(ctx context.Context, req ListTeamsRequest) (*TeamPage,
 	if err != nil {
 		return nil, err
 	}
-	return newPager[TeamPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s TeamService) Pages(req ListTeamsRequest) (*Pager[TeamPage], error) {
-	p, err := prepareControl("ListTeams", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[TeamPage](s.c, p), nil
+	return newPager[TeamPage](s.c, p).nextPage(ctx)
 }
 
 // Delete calls DeleteApiKey for the selected resource.
@@ -203,6 +176,10 @@ func (s SandboxService) Create(ctx context.Context, req CreateSandboxRequest) (*
 		return nil, err
 	}
 	p.profileCPU, p.profileMemory = req.CPU, req.MemorySize
+	s.c, err = s.c.connectionForCall(ctx, req.Connection, nil)
+	if err != nil {
+		return nil, err
+	}
 	r, err := p.execute(ctx, s.c)
 	if err != nil {
 		return nil, err
@@ -216,16 +193,7 @@ func (s SandboxService) List(ctx context.Context, req ListSandboxesRequest) (*Sa
 	if err != nil {
 		return nil, err
 	}
-	return newPager[SandboxPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s SandboxService) Pages(req ListSandboxesRequest) (*Pager[SandboxPage], error) {
-	p, err := prepareControl("ListSandboxes", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[SandboxPage](s.c, p), nil
+	return newPager[SandboxPage](s.c, p).nextPage(ctx)
 }
 
 // GetInfo calls GetSandbox for the selected resource.
@@ -270,6 +238,10 @@ func (s SandboxService) Connect(ctx context.Context, req ConnectSandboxRequest) 
 	if err != nil {
 		return nil, err
 	}
+	s.c, err = s.c.connectionForCall(ctx, req.Connection, req.Retries)
+	if err != nil {
+		return nil, err
+	}
 	r, err := p.execute(ctx, s.c)
 	if err != nil {
 		return nil, err
@@ -301,16 +273,7 @@ func (s TemplateService) List(ctx context.Context, req ListTemplatesRequest) (*T
 	if err != nil {
 		return nil, err
 	}
-	return newPager[TemplatePage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s TemplateService) Pages(req ListTemplatesRequest) (*Pager[TemplatePage], error) {
-	p, err := prepareControl("ListTemplates", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[TemplatePage](s.c, p), nil
+	return newPager[TemplatePage](s.c, p).nextPage(ctx)
 }
 
 // Delete calls DeleteTemplate for the selected resource.
@@ -319,6 +282,7 @@ func (s TemplateService) Delete(ctx context.Context, req DeleteTemplateRequest) 
 	if err != nil {
 		return nil, err
 	}
+	p.physicalOnly = req.PhysicalOnly
 	return fetchControlPage[OperationSuccessResult](ctx, s.c, p, "")
 }
 
@@ -337,6 +301,7 @@ func (s TemplateService) Update(ctx context.Context, req UpdateTemplateRequest) 
 	if err != nil {
 		return nil, err
 	}
+	p.physicalOnly = req.PhysicalOnly
 	return fetchControlPage[TemplateUpdateResult](ctx, s.c, p, "")
 }
 
@@ -355,16 +320,7 @@ func (s SnapshotService) List(ctx context.Context, req ListSnapshotsRequest) (*S
 	if err != nil {
 		return nil, err
 	}
-	return newPager[SnapshotPage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s SnapshotService) Pages(req ListSnapshotsRequest) (*Pager[SnapshotPage], error) {
-	p, err := prepareControl("ListSnapshots", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[SnapshotPage](s.c, p), nil
+	return newPager[SnapshotPage](s.c, p).nextPage(ctx)
 }
 
 // Delete calls DeleteSnapshot for the selected resource.
@@ -400,16 +356,7 @@ func (s VolumeService) List(ctx context.Context, req ListVolumesRequest) (*Volum
 	if err != nil {
 		return nil, err
 	}
-	return newPager[VolumePage](s.c, p).NextPage(ctx)
-}
-
-// Pages creates a cursor retaining this request's filters. It sends its first request in NextPage.
-func (s VolumeService) Pages(req ListVolumesRequest) (*Pager[VolumePage], error) {
-	p, err := prepareControl("ListVolumes", req, false)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[VolumePage](s.c, p), nil
+	return newPager[VolumePage](s.c, p).nextPage(ctx)
 }
 
 // Delete calls DeleteVolume for the selected resource.
@@ -439,44 +386,54 @@ func (s VolumeService) Update(ctx context.Context, req UpdateVolumeRequest) (*Vo
 	return fetchControlPage[VolumeUpdateResult](ctx, s.c, p, "")
 }
 
+// AppendMounts calls AppendSandboxMounts for the selected resource.
+func (s SandboxService) AppendMounts(ctx context.Context, req AppendSandboxMountsRequest) (*OperationSuccessResult, error) {
+	p, err := prepareControl("AppendSandboxMounts", req, false)
+	if err != nil {
+		return nil, err
+	}
+	return fetchControlPage[OperationSuccessResult](ctx, s.c, p, "")
+}
+
 var controlRoutes = map[string]controlOperation{
 	"ListQuota":                 {query: map[string]string{"maxResults": "", "nextToken": ""}, items: "quotas"},
 	"DeleteTeamQuota":           {path: []string{"teamId"}},
 	"GetTeamQuota":              {path: []string{"teamId"}},
 	"UpdateTeamQuota":           {path: []string{"teamId"}, bodyRequired: true},
-	"CreateApiKey":              {path: []string{"teamId"}},
-	"ListApiKeys":               {path: []string{"teamId"}, query: map[string]string{"name": "", "status": "", "maxResults": "", "nextToken": "", "resourceGroupId": "", "userId": ""}, items: "apiKeys"},
+	"CreateApiKey":              {path: []string{"teamId"}, optionalTeam: true},
+	"ListApiKeys":               {path: []string{"teamId"}, optionalTeam: true, query: map[string]string{"name": "", "status": "", "maxResults": "", "nextToken": "", "resourceGroupId": "", "userId": "", "pageNumber": ""}, items: "apiKeys"},
 	"CreateTeam":                {},
-	"ListTeams":                 {query: map[string]string{"name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "qos": "", "plan": ""}, items: "teams"},
-	"DeleteApiKey":              {path: []string{"teamId", "apiKeyId"}},
-	"DescribeApiKey":            {path: []string{"teamId", "apiKeyId"}},
-	"UpdateApiKey":              {path: []string{"teamId", "apiKeyId"}},
+	"ListTeams":                 {query: map[string]string{"name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "qos": "", "plan": "", "pageNumber": ""}, items: "teams"},
+	"DeleteApiKey":              {path: []string{"teamId", "apiKeyId"}, optionalTeam: true},
+	"DescribeApiKey":            {path: []string{"teamId", "apiKeyId"}, optionalTeam: true},
+	"UpdateApiKey":              {path: []string{"teamId", "apiKeyId"}, optionalTeam: true},
 	"DeleteTeam":                {path: []string{"teamId"}},
 	"GetTeam":                   {path: []string{"teamId"}},
 	"UpdateTeam":                {path: []string{"teamId"}},
-	"ResetApiKey":               {path: []string{"teamId", "apiKeyId"}},
+	"ResetApiKey":               {path: []string{"teamId", "apiKeyId"}, optionalTeam: true},
 	"CreateSandbox":             {path: []string{"teamId"}, bodyRequired: true},
-	"ListSandboxes":             {path: []string{"teamId"}, query: map[string]string{"nextToken": "", "templateId": "", "maxResults": "", "state": "repeat", "resourceTags": "json"}, items: "sandboxes"},
+	"ListSandboxes":             {path: []string{"teamId"}, query: map[string]string{"nextToken": "", "templateId": "", "maxResults": "", "state": "repeat", "resourceTags": "json", "metadata": "form-map"}, items: "sandboxes"},
 	"GetSandbox":                {path: []string{"teamId", "sandboxId"}},
 	"DeleteSandbox":             {path: []string{"teamId", "sandboxId"}},
 	"UpdateSandbox":             {path: []string{"teamId", "sandboxId"}, bodyRequired: true},
 	"PauseSandbox":              {path: []string{"teamId", "sandboxId"}},
 	"ConnectSandbox":            {path: []string{"teamId", "sandboxId"}},
 	"AllocateSandboxL4Endpoint": {path: []string{"teamId", "sandboxId"}, bodyRequired: true},
-	"CreateTemplate":            {path: []string{"teamId"}, bodyRequired: true},
+	"CreateTemplate":            {path: []string{"teamId"}, optionalTeam: true, bodyRequired: true},
 	"ListTemplates":             {path: []string{"teamId"}, query: map[string]string{"maxResults": "", "nextToken": "", "resourceTags": "json", "prefix": ""}, items: "templates"},
 	"DeleteTemplate":            {path: []string{"teamId", "templateId"}},
 	"GetTemplate":               {path: []string{"teamId", "templateId"}},
 	"UpdateTemplate":            {path: []string{"teamId", "templateId"}, bodyRequired: true},
 	"CreateSnapshot":            {path: []string{"teamId"}, bodyRequired: true},
-	"ListSnapshots":             {path: []string{"teamId"}, query: map[string]string{"sandboxId": "", "name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "resourceTags": "json"}, items: "snapshots"},
+	"ListSnapshots":             {path: []string{"teamId"}, optionalTeam: true, query: map[string]string{"sandboxId": "", "name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "resourceTags": "json"}, items: "snapshots"},
 	"DeleteSnapshot":            {path: []string{"teamId", "snapshotId"}},
 	"GetSnapshot":               {path: []string{"teamId", "snapshotId"}},
 	"CreateVolume":              {path: []string{"teamId"}, bodyRequired: true},
-	"ListVolumes":               {path: []string{"teamId"}, query: map[string]string{"name": "", "status": "", "resourceGroupId": "", "userId": "", "maxResults": "", "nextToken": "", "storageClass": ""}, items: "volumes"},
+	"ListVolumes":               {path: []string{"teamId"}, optionalTeam: true, query: map[string]string{"name": "", "status": "", "resourceGroupId": "", "userId": "", "maxResults": "", "nextToken": "", "storageClass": ""}, items: "volumes"},
 	"DeleteVolume":              {path: []string{"teamId", "volumeId"}},
 	"GetVolume":                 {path: []string{"teamId", "volumeId"}},
 	"UpdateVolume":              {path: []string{"teamId", "volumeId"}, bodyRequired: true},
+	"AppendSandboxMounts":       {path: []string{"sandboxId"}, teamContext: true, bodyRequired: true},
 }
 
 func (v *APIKeyCreateResult) attachControlMetadata(meta ResponseMetadata) {

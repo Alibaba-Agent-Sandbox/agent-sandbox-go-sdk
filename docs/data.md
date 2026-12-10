@@ -1,5 +1,7 @@
 # 在 Sandbox 中运行命令、使用终端和传文件
 
+客户端的 `Config.RequestTimeout` 同时设置控制和实例请求的默认期限。`ctx, err := sandbox.WithRequestTimeout(ctx, limit)` 可覆盖一笔请求，传 0 关闭 SDK 的该期限。创建或连接时使用 `Connection.RequestTimeout` 可为新句柄设置默认值；对已有句柄调用 `sb.Connect` 时的超时仅限制本次控制请求。`DataConnection.URL`、`DirectURL` 分别用于 envd 请求与外部文件链接。`Proxy` 和 `Logger` 可在客户端或单次绑定时设置。实例 HTTP 使用 `APIHeaders` 中的 `User-Agent`，RPC 使用协议客户端的标识。
+
 通过标准地域地址创建或连接实例后，可以直接用 `sb.Commands` 运行命令、用 `sb.Files` 读写文件、用 `sb.PTY` 操作终端。它们的数据协议对齐 E2B，并按 Go 惯例使用 `context.Context`、`io.Reader` 和 `error`。无需手动填写实例内命令与文件服务（envd）的版本或令牌。[配置凭据与创建实例](README.md)
 
 ## 在已有实例中执行命令
@@ -16,6 +18,11 @@ fmt.Print(result.Stdout)
 
 重连可能恢复已暂停的实例或延长其运行时间。其他进程也可以用自己的授权凭据连接同一个实例，按实例内的路径共享文件。由实例创建方在所有进程用完后调用 `sb.Kill(ctx)`。[可运行示例](../examples/README.md)
 
+
+`Commands.Run` 返回 `RunResult`。前台读取 `Stdout`、`Stderr` 和 `ExitCode`，后台设置 `CommandOptions.Background: true` 并读取 `Handle`。`Handle.Wait(ctx, sandbox.ProcessOutput{Stdout: writer})` 可在等待时接收输出。
+
+`Files.Read` 返回 `ReadResult`。省略 `ReadOptions.Format` 或选择 `sandbox.ReadText` 取 `Text`，选择 `sandbox.ReadBinary` 取 `Bytes`，选择 `sandbox.ReadStreaming` 取 `Stream`。
+
 ## 命令与终端
 
 `GetHost`、`UploadURL` 和 `DownloadURL` 返回 `(string, error)`。命令、文件和终端操作都接受 `ctx`。
@@ -24,8 +31,7 @@ fmt.Print(result.Stdout)
 | --- | --- |
 | `sb.IsRunning(ctx)` | 检查实例内的命令与文件服务是否可访问。网关返回 502 时得到 `false, nil`，认证失败或请求超时返回错误。 |
 | `sb.GetHost(port)` | 返回指定端口的主机名。访问受保护的 Web 服务时，在请求头 `e2b-traffic-access-token` 中传 `sb.TrafficAccessToken()`。 |
-| `sb.Commands.Run(ctx, cmd, opts)` | 前台返回 `CommandResult`，可读取 `Stdout`、`Stderr`、`ExitCode`。非零退出返回 `*sandbox.CommandExitError`。`opts.Stdin` 开启输入，支持 `Envs`、`Cwd`、`User` 和输出 `io.Writer`。 |
-| `sb.Commands.Start(ctx, cmd, opts)` | 后台运行，取得 PID 后返回 `*sandbox.CommandHandle`。 |
+| `sb.Commands.Run(ctx, cmd, opts)` | 前台从 `RunResult` 读取进程结果，可读取 `Stdout`、`Stderr`、`ExitCode`。非零退出返回 `*sandbox.CommandExitError`。`opts.Stdin` 开启输入，支持 `Envs`、`Cwd`、`User` 和输出 `io.Writer`。 |
 | `sb.Commands.List(ctx)` | 返回 `[]ProcessInfo`，包含进程 ID、命令、参数和可用的工作目录等。 |
 | `sb.Commands.Connect(ctx, pid, opts)` | 连接已有进程的输出并返回命令句柄。 |
 | `sb.Commands.SendStdin(ctx, pid, data)`、`sb.Commands.CloseStdin(ctx, pid)` | 写入文本或字节，随后可关闭标准输入发送 EOF。关闭标准输入要求 envd 至少为 0.5.2。 |
@@ -50,18 +56,18 @@ fmt.Print(result.Stdout)
 
 | Go 调用 | 用途和结果 |
 | --- | --- |
-| `sb.Files.Read(ctx, path, opts)` | 返回文本 `string`。`ReadBytes` 返回 `[]byte`，`ReadStream` 返回 `io.ReadCloser`，读取完成后调用 `Close()` 释放。 |
+| `sb.Files.Read(ctx, path, opts)` | 由 `ReadOptions.Format` 选择返回对象的 `Text`、`Bytes`、`Stream` 字段。流读取完成后调用 `Close()` 释放。 |
 | `sb.Files.Write(ctx, path, data, opts)` | 向实例内的 `path` 写入文本、字节或已打开的 `io.Reader`，返回 `WriteInfo`。普通字符串会原样写入文件。 |
 | `sb.Files.WriteFiles(ctx, files, opts)` | 接受每项有 `Path`、`Data` 的 `[]WriteEntry`，返回 `[]WriteInfo`。批量上传中途失败时，请分别核对各目标路径。 |
 | `sb.Files.List(ctx, path, opts)`、`sb.Files.GetInfo(ctx, path, opts)` | 返回目录条目的 `[]EntryInfo`，或指定路径的单个 `EntryInfo`。 |
 | `sb.Files.Exists(ctx, path, opts)`、`sb.Files.MakeDir(ctx, path, opts)` | `Exists` 查询路径是否存在。`MakeDir` 递归创建目录。在杭州的 envd 0.6.1 实例上，首次创建返回 `true`、重复创建同一目录返回 `false`。 |
 | `sb.Files.Rename(ctx, old, new, opts)`、`sb.Files.Remove(ctx, path, opts)` | 重命名或移动路径，删除文件或目录。 |
-| `sb.Files.WatchDir(ctx, path, opts)` | 返回 `*sandbox.WatchHandle`，用 `GetNewEvents(ctx)` 读取事件、`Stop(ctx)` 停止监听。`WatchDirStream` 返回 `*sandbox.WatchStream`，用 `Next()` 持续读取、`Close()` 释放。 |
+| `sb.Files.WatchDir(ctx, path, opts)` | 返回 `*sandbox.WatchHandle`，用 `GetNewEvents(ctx)` 读取事件、`Stop(ctx)` 停止监听。提供 `OnEvent` 时，SDK 按顺序推送事件，`OnExit` 可接收回调错误或正常结束。 |
 | `sb.UploadURL(path, opts)`、`sb.DownloadURL(path, opts)` | 返回文件传输 URL。`opts.SignatureExpirationSeconds` 是签名有效秒数。访问受保护实例时，外部程序还要在请求头 `X-Access-Token` 中传实例令牌。使用 `sb.Files` 时 SDK 会自动填写。 |
 
 等待文件时，先注册监听再触发写入，并为等待设置期限。若未及时收到事件，可按目标路径读取文件，确认写入是否已经完成。
 
-对 `ReadStream` 的下载，`ctx` 的期限限制整次传输，`ReadOptions.StreamIdleTimeout` 限制等待响应头或下一块数据的时间，每收到一块重新计时，指向 0 时关闭此空闲超时。
+对 `Format: sandbox.ReadStreaming` 的下载，`ctx` 的期限限制整次传输，`ReadOptions.StreamIdleTimeout` 限制等待响应头或下一块数据的时间，每收到一块重新计时，指向 0 时关闭此空闲超时。
 
 上传普通文本、字节或本地文件时，可直接调用 `Files.Write`。envd 0.5.7 起支持 `octet-stream` 和 gzip 上传。打开的 `io.Reader` 默认优先使用 `octet-stream`，较早版本会使用未压缩的 `multipart`。下载时 `Gzip=true` 表示接受压缩，服务仍可能返回未压缩的内容。
 
@@ -93,9 +99,9 @@ if err != nil { return err }
 _, err = sb.Files.Write(ctx, remote, source, nil)
 source.Close()
 if err != nil { return err }
-data, err := sb.Files.ReadBytes(ctx, remote, nil)
+data, err := sb.Files.Read(ctx, remote, &sandbox.ReadOptions{Format: sandbox.ReadBinary})
 if err != nil { return err }
-fmt.Printf("%x\n", data)
+fmt.Printf("%x\n", data.Bytes)
 if exists, err := sb.Files.Exists(ctx, remote, nil); err == nil && exists {
     _ = sb.Files.Remove(ctx, remote, nil)
 }
@@ -122,3 +128,6 @@ fmt.Print(result.Stdout)
 ```
 
 `URL` 和 `Version` 必填。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。手动连接只使用已有的实例，需释放自己创建的实例时，调用 `sb.Kill(ctx)`。
+
+
+`sandbox.FileContent.FromPath(path)` 和 `FromBase64(value)` 以 `[]byte` 返回原字节。第二个参数可给文本编码名，如 `"utf-8"`、`"latin-1"`，也可以传入实现 `golang.org/x/text/encoding.Encoding` 的解码器，结果为 `string`。`sandbox.FileContent.Open(path)` 返回由调用方关闭的文件流。

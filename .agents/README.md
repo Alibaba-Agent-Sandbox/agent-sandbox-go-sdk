@@ -2,6 +2,7 @@
 
 The Go SDK maintainers keep designs under `design/` and API decisions under `notes/`. Customer examples and their results belong in [the method guide](../docs/control.md). Record executed checks in the pull request and keep detailed output outside the checkout or as CI artifacts.
 
+- [Public parameters and cross-language parity](notes/implemented/2026-12-10-public-parameter-parity.md)
 - [Terminal dimensions](notes/implemented/2026-12-10-terminal-dimensions.md)
 - [Template failures and concurrent credential resolution](notes/implemented/2026-12-10-profile-errors-and-credential-snapshots.md)
 - [Regional control fields and client error handling](notes/implemented/2026-12-10-regional-contract-and-client-errors.md)
