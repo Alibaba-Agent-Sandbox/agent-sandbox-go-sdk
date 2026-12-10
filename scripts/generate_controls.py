@@ -10,7 +10,13 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = json.loads((ROOT / "contracts/control-2026-12-15.json").read_text())
+EXTENSIONS = json.loads((ROOT / "contracts/preview-control-extensions.json").read_text())
 SCHEMAS = SPEC["components"]["schemas"]
+for name, schema in EXTENSIONS["schemas"].items():
+    if name in SCHEMAS:
+        SCHEMAS[name]["properties"].update(schema["properties"])
+    else:
+        SCHEMAS[name] = schema
 EXCLUDE = {"CustomDomain", "ResourceGroup", "ResourceTag", "Metric", "ResourceUsage", "TemplateCache", "WarmPool"}
 METHODS = {
     "DeleteSandbox": "Kill",
@@ -22,6 +28,7 @@ METHODS = {
 INITIALISMS = {
     v.lower(): v
     for v in (
+        "ACR",
         "API",
         "APIs",
         "CPU",
@@ -60,6 +67,8 @@ NAMES = {
     "UpdateNetworkRequest": "SandboxNetworkUpdate",
     "CreateIAM": "SandboxIdentity",
     "CreateTemplateBuildConfig": "TemplateBuildConfig",
+    "CreateTemplateCopyAction": "TemplateImageCopyConfig",
+    "PublicUpdateTemplateCopyAction": "TemplateImageCopyUpdateConfig",
     "CreateTemplateRuntimeConfig": "TemplateRuntimeConfig",
     "PublicUpdateTemplateRuntimeConfig": "TemplateRuntimeUpdateConfig",
     "PublicUpdateTemplateBuildConfig": "TemplateBuildUpdateConfig",
@@ -198,10 +207,8 @@ def ops():
                     assert k not in fields
                     fields[k] = ("body", v, k in required, "")
             a = o["operationId"]
-            if a == "ListTemplates":
-                # The current Sandbox/2026-08-20 service adds this query field.
-                # Keep the original December contract reproducible.
-                fields.setdefault("prefix", ("query", {"type": "string"}, False, ""))
+            for wire, shape in EXTENSIONS["queries"].get(a, {}).items():
+                fields[wire] = ("query", shape, False, "")
             res = {
                 int(k): v["content"]["application/json"]["schema"]
                 for k, v in o["responses"].items()

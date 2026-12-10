@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -136,5 +139,55 @@ func TestConcurrentClientsShareCredentialResolution(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCancelledCredentialWaiterLeavesSharedGate(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	var calls atomic.Int32
+	detail := errors.New("private-provider-detail")
+	ram := credentialFunc(func() (*credentials.CredentialModel, error) {
+		if calls.Add(1) == 1 {
+			close(entered)
+		}
+		<-release
+		return nil, detail
+	})
+	client, err := NewClient(Config{Endpoint: "https://example.invalid", Credential: ram})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := client.WithAPIHeaders(http.Header{"X-Trace": {"test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := make(chan error, 1)
+	go func() {
+		_, err := client.Team.List(t.Context(), ListTeamsRequest{})
+		first <- err
+	}()
+	<-entered
+	second := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer cancel()
+	go func() {
+		_, err := view.Team.List(ctx, ListTeamsRequest{})
+		second <- err
+	}()
+	select {
+	case err := <-second:
+		if !errors.Is(err, context.DeadlineExceeded) || calls.Load() != 1 {
+			t.Fatalf("waiting call: %v, provider calls %d", err, calls.Load())
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled waiter blocked on the first provider call")
+	}
+	unblock()
+	err = <-first
+	if !errors.Is(err, errRAMCredential) || !errors.Is(err, detail) || strings.Contains(err.Error(), detail.Error()) {
+		t.Fatal("provider failure lost its classification or included private details")
 	}
 }

@@ -18,12 +18,12 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'scripts'))
 from generate_controls import SCHEMAS as public_defs, deref, ops as public_operations
 
-REVISION = 'e88cedb8aef49f66cf444c38732d7c4c494ef46b'
+REVISION = 'c364e68f2a4be771b45fee1394a3db00ff23f55c'
 HASHES = {
-    '_native_schema.py': '65f43a1704cfb57777767543a182bcc7f536663377bcfe2b1e4cf08e72f89f27',
-    '_native_template_schema.py': 'a081e44e3931a8230a9d60ae6ca79166223558bf2a6aa5dd90661fc0e0da03e2',
-    'control_routes.tsv': '2c2d5fddd06c27d02b2458c6ba25684872488696227b42eccdf68220c9a4972d',
-    'control_results.json': '56d8f6650c6428386179fde3d233f080cc34d8b1b93d6e015074de4f37bb0518',
+    '_native_schema.py': 'f86ea7cbf703e0939ea2970506cbbc15754e9b0b3d32f3631c2e2475529f90d4',
+    '_native_template_schema.py': 'e9fead5c15171849fa04bfa5c253ac548cd660a2c93943965788577a250d4e1e',
+    'control_routes.tsv': '7748593501c308fab106333dcd13985efac0c91cb51148bd56de637bfe7341f4',
+    'control_results.json': '71478ebe51afe706551cad2b32da5eb89dbb91619138005c89f70d1ee5992190',
 }
 
 
@@ -114,8 +114,6 @@ for public_action, _, method, _, _, fields, _, _, responses in public_operations
           'locations': {name: loc for loc, name, schema, req in current['parameters'].values()},
           'statuses': sorted(current['responses']),
           'receiptCode': current.get('success_code', '')}
-    if action == 'ListTemplates':
-        op['locations']['prefix'] = fields['prefix'][0]
     envelope = next(iter(current['responses'].values()))[1].get('properties', {})
     for field in ['success', 'httpStatusCode']:
         if field in envelope:
@@ -163,7 +161,13 @@ def references(value, is_input=False):
             source = input_overrides[original] if override else native_defs[original]
             defs[name] = references(source, override)
         return {'$ref': '#/$defs/' + name}
-    return {k: references(v, is_input) for k, v in value.items()}
+    result = {k: references(v, is_input) for k, v in value.items()}
+    # JSON Schema treats OpenAPI integer formats as annotations. Constrain
+    # the native integer after SDK conversions such as quota CPU -> cpuCores.
+    bits = {"int32": 32, "int64": 64}.get(value.get("format"))
+    if is_input and bits:
+        result["minimum"], result["maximum"] = -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
+    return result
 
 
 for op in ops.values():

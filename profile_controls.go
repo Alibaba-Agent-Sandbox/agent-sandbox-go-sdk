@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"net/url"
 	"os"
@@ -12,16 +11,31 @@ import (
 	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/native"
 )
 
-// TemplateOperationError reports a failed template operation. Cause retains the underlying error.
+// TemplateOperationError reports one failed operation. Its fields can be
+// inspected to reconcile known resources. RemainingTemplateIDs excludes confirmed deletions.
 type TemplateOperationError struct {
-	TemplateID string
-	Cause      error
+	TemplateID, FailedTemplateID, CreationMarker string
+	RemainingTemplateIDs, RequestIDs             []string
+	MissingSizes                                 []TemplateSize
+	Cause                                        error
 }
 
 func (e *TemplateOperationError) Error() string {
-	return fmt.Sprintf("sandbox: template operation failed: %v", e.Cause)
+	return "sandbox: template operation failed"
 }
 func (e *TemplateOperationError) Unwrap() error { return e.Cause }
+
+func profileOperationError(members []TemplateProfile, cause error) *TemplateOperationError {
+	e := &TemplateOperationError{TemplateID: members[0].TemplateID, Cause: cause}
+	for _, member := range members {
+		if member.TemplateID != "" {
+			e.RemainingTemplateIDs = append(e.RemainingTemplateIDs, member.TemplateID)
+		} else {
+			e.MissingSizes = append(e.MissingSizes, member.TemplateSize)
+		}
+	}
+	return e
+}
 
 func attachTemplateProfiles(result any, r wireResponse) {
 	var info *TemplateInfo
@@ -108,7 +122,7 @@ func definiteProfileRejection(err error) bool {
 		}
 	case *ControlValidationError:
 		return cause.Direction == "request"
-	case *signingCredentialError, *UnsupportedError:
+	case *unsentControlError, *UnsupportedError:
 		return true
 	}
 	return false

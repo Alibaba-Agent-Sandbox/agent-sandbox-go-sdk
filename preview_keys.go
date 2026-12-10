@@ -113,9 +113,9 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 	c.keyState.Unlock()
 	r, err := c.APIKey.Create(ctx, CreateAPIKeyRequest{TeamID: team, Name: Ptr("agent-sandbox-sdk-preview")})
 	if err != nil {
-		if unsignedCredentialFailure(err) {
+		if _, notSent := err.(*unsentControlError); notSent {
 			// Only the caller that claimed this creation may release it. A
-			// credential failure occurs before the HTTP request is sent.
+			// confirmed pre-send cancellation or signing failure is safe to retry.
 			c.keyState.Lock()
 			delete(c.keyState.attempted, team)
 			c.keyState.Unlock()

@@ -644,3 +644,113 @@ func TestOutputStreamPoolNegotiatesHTTP1AfterHTTP2(t *testing.T) {
 		t.Fatalf("shared base transport changed to %s", got)
 	}
 }
+
+func TestRebindUsesReceiptVersionAndMatchingIdentity(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "https://example.invalid", Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "one", TeamID: Ptr("team"), AccessToken: Ptr("first")}}
+	data := DataConnection{URL: "https://envd.example", Version: "0.5.2"}
+	original, err := c.Sandbox.FromConnection(receipt, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data.Version = "0.6.1"
+	receipt.Sandbox.AccessToken = Ptr("renewed")
+	updated, err := original.BindData(data)
+	if err != nil || updated.Files.r.version != "0.6.1" || updated.Files.r.token != "renewed" ||
+		original.Files.r.version != "0.5.2" || original.Files.r.token != "first" {
+		t.Fatalf("independent local binding: %v", err)
+	}
+	receipt.Sandbox.ExtraFields = map[string]any{"envdVersion": "0.5.2"}
+	if _, err := original.BindData(data); err == nil {
+		t.Fatal("bound to a different version than the receipt")
+	}
+	data.Version = "0.5.2"
+	receipt.Sandbox.TeamID = Ptr("other")
+	if _, err := original.BindData(data); err == nil {
+		t.Fatal("accepted a receipt from another Team")
+	}
+	receipt.Sandbox.TeamID, receipt.Sandbox.SandboxID = Ptr("team"), "two"
+	if _, err := original.BindData(data); err == nil {
+		t.Fatal("accepted a receipt for another instance")
+	}
+}
+
+func TestKnownDataOriginAndUnusableToken(t *testing.T) {
+	badHTTP := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("attempted data IO without a usable token")
+		return nil, errors.New("unexpected request")
+	})}
+	client, err := NewClient(Config{Endpoint: "https://example.invalid", HTTPClient: badHTTP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := DataConnection{URL: "https://envd.example", DirectURL: "https://direct.example", Version: "0.5.2"}
+	for _, token := range []*string{nil, Ptr("token with space")} {
+		sb, err := client.Sandbox.FromConnection(&SandboxConnectionResult{Sandbox: SandboxConnectionInfo{
+			SandboxID: "instance", AccessToken: token,
+		}}, conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if address, err := sb.EnvdAPIURL(); address != conn.URL || err != nil {
+			t.Fatal(address, err)
+		}
+		if address, err := sb.EnvdDirectURL(); address != conn.DirectURL || err != nil {
+			t.Fatal(address, err)
+		}
+		if _, err := sb.IsRunning(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+			t.Fatal(err)
+		}
+		if _, err := sb.Files.ReadBytes(t.Context(), "/demo", nil); !errors.Is(err, ErrDataUnavailable) {
+			t.Fatal(err)
+		}
+		if _, err := sb.Commands.List(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestMultipartLineBreakPathsAndPartialReceipts(t *testing.T) {
+	var paths []string
+	runtime := localRuntime(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Query().Get("path")
+		reader, err := r.MultipartReader()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		part, err := reader.NextPart()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, attrs, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+		if err != nil || strings.ContainsAny(attrs["filename"], "\r\n") || attrs["filename"] == "" {
+			t.Errorf("invalid multipart name %q: %v", attrs["filename"], err)
+		}
+		contents, err := io.ReadAll(part)
+		if err != nil || string(contents) != path {
+			t.Errorf("path or contents changed %q %q: %v", path, contents, err)
+		}
+		if _, err := reader.NextPart(); err != io.EOF {
+			t.Errorf("unexpected part: %v", err)
+		}
+		paths = append(paths, path)
+		if path == "/last" {
+			http.Error(w, "unavailable", 500)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]WriteInfo{{Path: path, Name: "item"}})
+	}), "0.5.2")
+	first, second := "/one\rline", "/two\nline"
+	files := []WriteEntry{{first, first}, {second, strings.NewReader(second)}, {"/last", "/last"}}
+	rows, err := runtime.Files.WriteFiles(t.Context(), files, nil)
+	var unavailable *EnvdHTTPError
+	if !errors.As(err, &unavailable) || unavailable.StatusCode != 500 || len(rows) != 2 ||
+		rows[0].Path != first || rows[1].Path != second || len(paths) != 3 || paths[2] != "/last" {
+		t.Fatalf("multipart results %+v %v, paths %q", rows, err, paths)
+	}
+}

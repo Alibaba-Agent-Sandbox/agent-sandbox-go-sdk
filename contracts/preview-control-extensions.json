@@ -1,0 +1,184 @@
+{
+  "sourceSha256": "b30f84a19f6a6152e933ece5d0fcfd7e3d546ebb764dbecf4f76f5224b1d33ed",
+  "sandboxMountSource": "https://help.aliyun.com/zh/agent-sandbox/append-mount-volume",
+  "queries": {
+    "ListTemplates": {
+      "prefix": {
+        "type": "string"
+      }
+    },
+    "ListTeams": {
+      "plan": {
+        "type": "string"
+      }
+    }
+  },
+  "schemas": {
+    "CreateTemplateBuildConfig": {
+      "properties": {
+        "acrInstanceId": {
+          "type": "string"
+        },
+        "registryType": {
+          "type": "string"
+        },
+        "copy": {
+          "$ref": "#/components/schemas/CreateTemplateCopyAction"
+        }
+      }
+    },
+    "CreateTemplateCopyAction": {
+      "type": "object",
+      "properties": {
+        "acrInstanceId": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string"
+        },
+        "registryConfig": {
+          "$ref": "#/components/schemas/TemplateCopyRegistryConfig"
+        },
+        "registryType": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "PublicUpdateTemplateBuildConfig": {
+      "properties": {
+        "acrInstanceId": {
+          "type": "string"
+        },
+        "registryType": {
+          "type": "string"
+        },
+        "osType": {
+          "type": "string"
+        },
+        "copy": {
+          "$ref": "#/components/schemas/PublicUpdateTemplateCopyAction"
+        }
+      }
+    },
+    "PublicUpdateTemplateCopyAction": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string"
+        },
+        "registryType": {
+          "type": "string"
+        },
+        "acrInstanceId": {
+          "type": "string"
+        },
+        "registryConfig": {
+          "$ref": "#/components/schemas/TemplateCopyRegistryConfig"
+        }
+      },
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "TemplateCopyRegistryConfig": {
+      "type": "object",
+      "properties": {
+        "authConfig": {
+          "$ref": "#/components/schemas/CreateTemplateRegistryAuthConfig"
+        },
+        "certConfig": {
+          "$ref": "#/components/schemas/CreateTemplateRegistryCertConfig"
+        },
+        "networkConfig": {
+          "$ref": "#/components/schemas/CreateTemplateBuildNetworkConfig"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CreateTeamInput": {
+      "properties": {
+        "plan": {
+          "type": "string"
+        }
+      }
+    },
+    "UpdateTeamInput": {
+      "properties": {
+        "plan": {
+          "type": "string"
+        }
+      }
+    },
+    "PublicUpdateTemplateInput": {
+      "properties": {
+        "plan": {
+          "type": "string"
+        }
+      }
+    },
+    "E2BTeam": {
+      "properties": {
+        "plan": {
+          "type": "string"
+        }
+      }
+    },
+    "ApiKey": {
+      "properties": {
+        "teamPlan": {
+          "type": "string"
+        }
+      }
+    },
+    "E2BVolume": {
+      "properties": {
+        "userId": {
+          "type": "string"
+        }
+      }
+    },
+    "PublicTemplateBuildConfig": {
+      "properties": {
+        "acrInstanceId": {
+          "type": "string"
+        }
+      }
+    },
+    "Sandbox": {
+      "properties": {
+        "volumeMounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SandboxVolumeMount"
+          }
+        }
+      }
+    },
+    "SnapshotListResponse": {
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "totalCount": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    }
+  }
+}

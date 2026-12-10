@@ -1,6 +1,6 @@
 # 用同一个模板启动不同规格的实例
 
-创建普通模板时同时填写 CPU 和内存，SDK 会准备多个规格。模板有一个公开名称。创建时填写的 CPU 和内存决定默认档。每次调用 `Sandbox.Create` 只启动一台实例。
+创建普通模板时同时填写 CPU 和内存，SDK 会准备多个规格。模板有一个公开名称，默认档使用你填写的 CPU 和内存，即使其他档更小。每次调用 `Sandbox.Create` 只启动一台实例。
 
 <a id="自定义规格清单"></a>
 
@@ -42,7 +42,7 @@ for _, p := range created.Template.Profiles {
 
 同一 Team 中已有同名模板时，再用这个名称创建多规格模板会报错。要用原名称更换规格，先按现有模板 ID 删除，确认删除成功后再创建。新模板会获得新的 ID。
 
-未配置自定义规格时，本例会创建四档。默认档为 1 核、2048 MB，内置三档为 2 核、4096 MB，4 核、8192 MB 和 8 核、16384 MB。相同规格只创建一次。默认档创建成功后，其余各档同时提交。例如另配 10 个不同规格，就并发提交这 10 个创建请求。每档各占一个模板配额，分别构建。
+未配置自定义规格时，本例会创建四档。默认档为 1 核、2048 MB，内置三档为 2 核、4096 MB，4 核、8192 MB 和 8 核、16384 MB。相同规格只创建一次。如果去重后一共有 10 档，SDK 先创建默认档，取得它的真实 ID 后并发提交其余 9 档。若另外配置 10 个不同的附加档，SDK 就在同一次调用中提交全部 10 个附加请求。每档各占一个云模板配额，分别构建。
 
 只填 CPU、只填内存或都不填时，SDK 只提交一次普通模板创建请求，只发送已填的规格字段。服务拒绝时返回原错误。要明确只建指定的一档，填齐 CPU 和内存，并将 `AGENT_SANDBOX_TEMPLATE_PROFILES` 设为 `[]`。Layer 模板单独创建。
 
@@ -77,7 +77,7 @@ fmt.Println(out.Stdout)
 | 只传一项 | 返回参数错误，不发送云请求。 |
 | 用 `SnapshotName` 恢复 | 使用快照规格，不能指定 CPU 或内存。 |
 
-默认档和所选档都有 ID 时，SDK 就会提交启动请求。若其中一档暂时查不到，返回 `*sandbox.TemplateOperationError`。未选中的其他档正在构建或构建失败，不影响启动所选档。
+SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档暂时不可见时返回 `*sandbox.TemplateOperationError`。其他档暂时缺失、构建失败或规格发生变化时，仍可启动已核实的目标档。若同一真实 ID 出现在不同规格且涉及目标档，SDK 会在创建实例前报错。
 
 如果 `TemplateID` 是实例服务支持的模板别名，POP 查询可能返回 `TemplateNotFound`。省略规格时，SDK 将传入的标识提交给实例服务一次，返回创建结果或服务错误。指定规格时，SDK 需要查到模板，查询失败会直接返回该错误。
 
@@ -94,6 +94,8 @@ fmt.Println(out.Stdout)
 | 更新配置 | `client.Template.Update(ctx, req)` 更新各档的共同配置。按规格清单创建的模板保留各档原有的 CPU 和内存，包括用 `[]` 创建的默认档。普通单规格模板可以修改 CPU 和内存 |
 | 筛选实例 | `client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, TemplateID: &id})` 返回从该模板直接启动的实例。可传固定模板 ID 或多规格模板任一档的 ID。空页仍可有 `NextToken`。缺少某档的 ID 时返回 `*sandbox.TemplateOperationError`。服务返回的信息不足以判断某台实例是否匹配时返回 `*sandbox.UnsupportedError` |
 | 删除模板 | `client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: id})`。单规格只删传入的 ID，多规格可传其中任一档的 ID，默认档最后删除。ID 不存在或无权读取时，返回查询错误 |
+
+例如，`Prefix="rep"` 可以匹配公开名称 `reports`，`"Rep"` 不匹配。SDK 先按 `rep` 查询普通云模板，再按 `abx_rep` 查询受管云模板并还原公开名称。阶段切换时也可能返回空页。手动翻页须沿用同一个前缀和其他筛选条件。
 
 要查看各档的构建状态，传入创建时返回的 ID。
 
@@ -131,20 +133,24 @@ for _, p := range info.Template.Profiles {
 
 ## 失败后怎么处理
 
-创建、更新、删除只要有一档失败，整次调用就失败。若默认档创建被服务明确拒绝，直接返回服务错误。多档操作未完成时，返回 `*sandbox.TemplateOperationError`。可从 `TemplateID` 读取已知的默认档 ID，从 `Cause` 读取原始错误。
+任一档的创建、更新或删除请求失败，整次调用就失败。服务直接拒绝默认档创建时，SDK 返回该服务错误。创建请求已提交却缺少有效回执，或多档写入未完成时，应用会收到一个 `*sandbox.TemplateOperationError`。已受理的写入可能继续生效。
 
-```go
-var partial *sandbox.TemplateOperationError
-if errors.As(err, &partial) {
-    fmt.Println(partial.TemplateID, partial.Cause)
-}
-```
+创建返回 ID 后，各档分别构建。所有档的 `Status.State` 均为 `ready` 才表示整组就绪。首次构建中为 `building`，更新中为 `updating`。如果某档首次构建失败（`error`）或更新失败（`updateFailed`），可从详情读取该状态及服务返回的 `Status.Reason`。
 
-其他档部分创建失败时，SDK 尝试删除这次已确认创建的档，仍有其他档可能存在时保留默认档。更新遇错停止，先前已成功的修改保留。删除遇错时，已删除的档不会恢复。若默认档的删除请求已经发出、回执未收到，需要按原 ID 确认是否仍然存在。
+部分创建失败后，SDK 尝试删除本次取得真实 ID 的档。还有其他档的结果未知或清理失败时保留默认档。更新失败会停止后续提交，已受理的修改保留。删除失败也会停止，已删除的档保持已删除。如果最后删除默认档时丢失回执，需另行核对默认档。
 
-用 `Template.GetInfo` 查询各档的 `Status.State`。`building` 表示仍在构建，`ready` 表示就绪，`error` 表示构建失败，原因见 `Status.Reason`。
+需要核对时，用 `var failure *sandbox.TemplateOperationError` 和 `errors.As(err, &failure)` 取得以下字段。
 
-每个写请求只发一次。读取模板详情、模板列表或按模板筛选实例时，遇到 HTTP 429、502、503、504 或临时网络错误，各读请求最多尝试三次。第二、三次分别等待 1 秒、2 秒，服务要求更长的 `Retry-After` 时按其等待。调用取消或到达截止时间即停止。
+| 字段 | 可以核对什么 |
+| --- | --- |
+| `failure.TemplateID`、`failure.FailedTemplateID` | 已知的默认档 ID，以及出错请求已知的目标 ID。尚未取得的值为空字符串 |
+| `failure.RemainingTemplateIDs`、`failure.MissingSizes` | 已取得且尚未确认删除的真实 ID，以及缺少 ID 的规格。列表缺项可能是暂时不可见 |
+| `failure.CreationMarker` | 创建结果不明且没拿到 ID 时的本次创建标记 |
+| `failure.RequestIDs`、`failure.Cause` | 服务实际给出的相关请求 ID 和底层错误，包含清理错误。用 `errors.As` 可继续读取具体服务错误 |
+
+按创建回执或错误中的原 ID，在同一地域和 Team 的控制台或原生 POP `GetTemplate` 查询每个云模板。缺档时，SDK 的 `Template.GetInfo` 会返回整体失败。若未取得创建 ID 但有 `CreationMarker`，用原生 `ListTemplates` 按标签 `abx-profile-set` 查找候选云模板，再核对云名和规格。列表暂未查到时稍后再查。只有能确认归属的资源才可单独清理。[控制台管理云模板](https://help.aliyun.com/zh/agent-sandbox/console-management-custom-templates)
+
+每个写请求只发一次。模板详情、模板列表和按模板筛选的实例列表遇到 HTTP 429、502、503、504 或临时网络故障，每个读请求最多发送三次。第二、三次分别至少等待 1 秒和 2 秒，遵守有效的 `Retry-After` 和调用期限。
 
 <a id="权限"></a>
 

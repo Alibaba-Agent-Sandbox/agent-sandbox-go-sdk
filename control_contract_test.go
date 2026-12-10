@@ -445,6 +445,7 @@ func TestControlApplicationHeaders(t *testing.T) {
 	for _, h := range []http.Header{
 		{"X-Trace": {"a"}, "x-trace": {"b"}}, {"X-Trace": {" trailing "}}, {"X-Trace": {"bad\nvalue"}},
 		{"X-Acs-Signature-Nonce": {"override"}}, {"Authorization": {"override"}}, {"E2b-Traffic-Access-Token": {"override"}},
+		{"E2b-Sandbox-Id": {"reserved"}}, {"e2B-Sandbox-PoRt": {"8000"}},
 	} {
 		if _, err := c.WithAPIHeaders(h); err == nil {
 			t.Fatal("accepted invalid or reserved application header")

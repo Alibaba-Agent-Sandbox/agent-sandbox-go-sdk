@@ -85,7 +85,7 @@ func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if !reflect.DeepEqual(body, map[string]any{"templateID": "single", "secure": true, "metadata": map[string]any{profileDefaultMeta: "single", profilePhysicalMeta: "single"}}) {
+			if !reflect.DeepEqual(body, map[string]any{"templateID": "single", "secure": true, "metadata": map[string]any{profilePhysicalMeta: "single"}}) {
 				t.Errorf("unexpected template launch request: %v", body)
 			}
 			w.WriteHeader(201)

@@ -447,7 +447,7 @@ var controlRoutes = map[string]controlOperation{
 	"CreateApiKey":              {path: []string{"teamId"}},
 	"ListApiKeys":               {path: []string{"teamId"}, query: map[string]string{"name": "", "status": "", "maxResults": "", "nextToken": "", "resourceGroupId": "", "userId": ""}, items: "apiKeys"},
 	"CreateTeam":                {},
-	"ListTeams":                 {query: map[string]string{"name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "qos": ""}, items: "teams"},
+	"ListTeams":                 {query: map[string]string{"name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "qos": "", "plan": ""}, items: "teams"},
 	"DeleteApiKey":              {path: []string{"teamId", "apiKeyId"}},
 	"DescribeApiKey":            {path: []string{"teamId", "apiKeyId"}},
 	"UpdateApiKey":              {path: []string{"teamId", "apiKeyId"}},
@@ -571,7 +571,12 @@ func (v *SnapshotGetResult) attachControlMetadata(meta ResponseMetadata) {
 		v.RequestID = Ptr(meta.RequestID)
 	}
 }
-func (v *SnapshotPage) attachControlMetadata(meta ResponseMetadata) { v.ResponseMetadata = meta }
+func (v *SnapshotPage) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
 func (v *TeamCreateResult) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {

@@ -477,6 +477,23 @@ func sandboxRecord(m map[string]any, expected, team string, connection bool) (ma
 			}
 		}
 	}
+	if raw, found := m["volumeMounts"]; !connection && found {
+		mounts, ok := raw.([]any)
+		if !ok {
+			return nil, bad("volumeMounts")
+		}
+		public := make([]any, 0, len(mounts))
+		for _, item := range mounts {
+			mount := obj(item)
+			name, named := mount["name"].(string)
+			path, located := mount["path"].(string)
+			if !named || !located || name == "" || !strings.HasPrefix(path, "/") {
+				return nil, bad("volumeMounts")
+			}
+			public = append(public, map[string]any{"name": name, "path": path})
+		}
+		row["volumeMounts"] = public
+	}
 	network := map[string]any{}
 	for _, k := range []string{"allowPublicTraffic", "maskRequestHost", "allowOut", "denyOut"} {
 		if v := obj(m["network"])[k]; v != nil {

@@ -25,29 +25,54 @@ func stringField(m map[string]any, key string) string { s, _ := m[key].(string);
 
 var errRAMCredential = errors.New("sandbox: a signed request requires RAM credentials")
 
-// Only a top-level signing error identifies a request that was never sent.
-type signingCredentialError struct{ error }
+// Only a direct error from this request's preparation proves that it was not submitted.
+type unsentControlError struct{ error }
 
-func (e *signingCredentialError) Unwrap() error { return e.error }
+func (e *unsentControlError) Error() string {
+	if errors.Is(e.error, errRAMCredential) {
+		return errRAMCredential.Error() // Provider details remain available through errors.Unwrap.
+	}
+	return e.error.Error()
+}
+func (e *unsentControlError) Unwrap() error { return e.error }
 func unsignedCredentialFailure(err error) bool {
-	_, ok := err.(*signingCredentialError)
-	return ok
+	e, ok := err.(*unsentControlError)
+	return ok && errors.Is(e, errRAMCredential)
+}
+
+func beforeSendCancellation(ctx context.Context, action string) error {
+	err := ctx.Err()
+	if err != nil && action == "CreateApiKey" {
+		return &unsentControlError{err}
+	}
+	return err
 }
 
 type signingCredential struct {
 	accessKeyID, accessKeySecret, securityToken, providerName string
 }
 
-func (c *Client) credentialForSigning() (signingCredential, error) {
-	// The default credentials chain updates its selected provider on first use.
-	c.credentialMu.Lock()
-	defer c.credentialMu.Unlock()
+func (c *Client) credentialForSigning(ctx context.Context, action string) (signingCredential, error) {
+	// A provider may reuse its result on its next lookup. Copy the values while
+	// this client and its header views still hold the shared gate.
+	select {
+	case c.credentialGate <- struct{}{}:
+		defer func() { <-c.credentialGate }()
+	case <-ctx.Done():
+		return signingCredential{}, beforeSendCancellation(ctx, action)
+	}
+	if err := beforeSendCancellation(ctx, action); err != nil {
+		return signingCredential{}, err
+	}
 	cm, err := c.credential.GetCredential()
+	if cancelled := beforeSendCancellation(ctx, action); cancelled != nil {
+		return signingCredential{}, cancelled
+	}
 	if err != nil {
-		return signingCredential{}, &signingCredentialError{fmt.Errorf("%w: %w", errRAMCredential, err)}
+		return signingCredential{}, &unsentControlError{errors.Join(errRAMCredential, err)}
 	}
 	if cm == nil || cm.AccessKeyId == nil || cm.AccessKeySecret == nil || *cm.AccessKeyId == "" || *cm.AccessKeySecret == "" {
-		return signingCredential{}, &signingCredentialError{errRAMCredential}
+		return signingCredential{}, &unsentControlError{errRAMCredential}
 	}
 	return signingCredential{
 		accessKeyID: *cm.AccessKeyId, accessKeySecret: *cm.AccessKeySecret,
@@ -60,7 +85,7 @@ func (c *Client) pop(ctx context.Context, action, version, method, path string, 
 	if err != nil {
 		return wireResponse{}, err
 	}
-	cred, err := c.credentialForSigning()
+	cred, err := c.credentialForSigning(ctx, action)
 	if err != nil {
 		return wireResponse{}, err
 	}
@@ -83,6 +108,9 @@ func (c *Client) pop(ctx context.Context, action, version, method, path string, 
 		req.Header.Set("x-acs-accesskey-id", cred.accessKeyID)
 	}
 	req.Header.Set("Authorization", authorization(req, payload, cred.accessKeyID, cred.accessKeySecret))
+	if err := beforeSendCancellation(ctx, action); err != nil {
+		return wireResponse{}, err
+	}
 	r, data, err := c.do(req)
 	if err != nil {
 		return r, err

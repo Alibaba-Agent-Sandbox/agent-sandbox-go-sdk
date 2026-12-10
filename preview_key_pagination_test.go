@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -239,5 +240,57 @@ func testUnknownKeyCreate(t *testing.T, nestedCredentialFailure bool) {
 	}
 	if definiteProfileRejection(first) || !errors.As(second, &claim) || lists.Load() != 2 || creates.Load() != 1 {
 		t.Fatalf("responses %v / %v, list %d, create %d", first, second, lists.Load(), creates.Load())
+	}
+}
+
+type credentialFunc func() (*credentials.CredentialModel, error)
+
+func (f credentialFunc) GetCredential() (*credentials.CredentialModel, error) { return f() }
+
+func TestCancelAutomaticKeyCreationBeforeAndAfterSubmission(t *testing.T) {
+	for _, afterSend := range []bool{false, true} {
+		t.Run(fmt.Sprint(afterSend), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var lists, creates, signed int
+			client, err := NewClient(Config{
+				Endpoint: "https://pop.example", SandboxEndpoint: "https://sandbox.example", CreateAPIKeyIfMissing: true,
+				Credential: credentialFunc(func() (*credentials.CredentialModel, error) {
+					signed++
+					if signed == 2 && !afterSend {
+						cancel()
+					}
+					return exampleRAM{}.GetCredential()
+				}),
+				HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					body := `{"sandboxID":"one","state":"running"}`
+					switch r.Header.Get("x-acs-action") {
+					case "ListApiKeys":
+						lists++
+						body = `{"apiKeys":[],"pageNumber":1,"pageSize":100,"total":0}`
+					case "CreateApiKey":
+						creates++
+						if afterSend {
+							cancel()
+							return nil, ctx.Err()
+						}
+						body = `{"apiKey":{"teamID":"team","apiKeyID":"test","status":"active","apiKeyValue":"e2b_local_fixture"}}`
+					}
+					return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+				})},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := GetSandboxRequest{TeamID: "team", SandboxID: "one"}
+			if _, err := client.Sandbox.GetInfo(ctx, req); !errors.Is(err, context.Canceled) {
+				t.Fatalf("missing cancellation: %v", err)
+			}
+			_, err = client.Sandbox.GetInfo(t.Context(), req)
+			var claimed *TeamKeyError
+			if afterSend && !errors.As(err, &claimed) || !afterSend && err != nil || lists != 2 || creates != 1 {
+				t.Fatalf("second call err %v, lists %d, creates %d", err, lists, creates)
+			}
+		})
 	}
 }

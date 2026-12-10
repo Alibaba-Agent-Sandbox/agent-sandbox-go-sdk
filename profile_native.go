@@ -135,17 +135,20 @@ func (c *Client) nativeTemplateSet(ctx context.Context, team string, seed map[st
 	return set, set.discover(ctx, c, team, false)
 }
 
-func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string, checkConflicts bool) error {
+func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string, checkConflicts bool, selectedNames ...string) error {
 	query := url.Values{"maxResults": {"100"}}
 	if !checkConflicts {
 		query.Set("resourceTags", fmt.Sprintf(`[{"tagKey":"%s","tagValue":"%s"}]`, profileSetTag, s.id))
 	}
 	p := controlRequest{action: "ListTemplates", path: map[string]string{"teamId": team}, query: query}
 	names := map[string]bool{}
+	namesByID := map[string]string{}
 	conflicts := map[string]bool{}
-	for i, m := range s.members {
-		name, _ := profileName(s.name, m.TemplateSize, i == 0)
-		names[name] = true
+	for _, m := range s.members {
+		names[m.CloudName] = true
+		if m.TemplateID != "" {
+			namesByID[m.TemplateID] = m.CloudName
+		}
 	}
 	seen := map[string]bool{}
 	for {
@@ -155,7 +158,16 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 		}
 		for _, raw := range r.Body["templates"].([]any) {
 			row := obj(raw)
-			sameName := names[stringField(row, "name")]
+			name := stringField(row, "name")
+			if len(selectedNames) > 0 && !slices.Contains(selectedNames, name) {
+				// An unselected size may drift, but cannot share a selected ID.
+				memberID := stringField(row, "templateId")
+				if !slices.Contains(selectedNames, namesByID[memberID]) {
+					namesByID[memberID] = name
+					continue
+				}
+			}
+			sameName := names[name]
 			id, _, _, err := profileTags(row)
 			if !sameName && id != s.id {
 				continue
@@ -164,6 +176,9 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 				return err
 			}
 			if id != s.id {
+				if len(selectedNames) > 0 {
+					return errors.New("sandbox: conflicting members for this template")
+				}
 				if checkConflicts {
 					conflicts[stringField(row, "name")] = true
 				}
@@ -176,6 +191,11 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 			if s.name != other.name || s.manifest != other.manifest || (s.rows[i] != nil && s.members[i].TemplateID != other.members[i].TemplateID) {
 				return errors.New("sandbox: conflicting members for this template; check their original IDs")
 			}
+			memberID := other.members[i].TemplateID
+			if old := namesByID[memberID]; old != "" && old != name {
+				return errors.New("sandbox: one physical template ID identifies multiple sizes")
+			}
+			namesByID[memberID] = name
 			if s.rows[i] == nil {
 				s.members[i], s.rows[i] = other.members[i], row
 			}
@@ -183,7 +203,7 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 		token := stringField(r.Body, "nextToken")
 		if token == "" {
 			if len(conflicts) > 0 {
-				return &TemplateOperationError{TemplateID: s.members[0].TemplateID, Cause: errors.New("a different template uses one or more cloud names")}
+				return profileOperationError(s.members, errors.New("a different template uses one or more cloud names"))
 			}
 			return nil
 		}
@@ -210,11 +230,11 @@ func (s *nativeTemplateSet) allTags(filters []map[string]string) bool {
 
 func (s *nativeTemplateSet) project(r wireResponse) (wireResponse, error) {
 	if s.rows[0] == nil {
-		return r, &TemplateOperationError{TemplateID: s.members[0].TemplateID, Cause: errors.New("default template is not visible")}
+		return r, profileOperationError(s.members, errors.New("default template is not visible"))
 	}
 	for _, member := range s.members {
 		if member.TemplateID == "" {
-			return r, &TemplateOperationError{TemplateID: s.members[0].TemplateID, Cause: errors.New("one or more template sizes are not visible")}
+			return r, profileOperationError(s.members, errors.New("one or more template sizes are not visible"))
 		}
 	}
 	row := maps.Clone(s.rows[0])
@@ -271,10 +291,26 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 	if err := c.checkProfileNames(ctx, team, name, members); err != nil {
 		return wireResponse{}, err
 	}
-	operationError := func(cause error) error {
-		return &TemplateOperationError{TemplateID: members[0].TemplateID, Cause: cause}
-	}
+	requestIDs := make([]string, len(sizes))
 	unknownCreate := make([]bool, len(members))
+	deleted := map[string]bool{}
+	operationError := func(cause error, failedID string) error {
+		e := &TemplateOperationError{TemplateID: members[0].TemplateID, FailedTemplateID: failedID, Cause: cause}
+		for i, member := range members {
+			if unknownCreate[i] {
+				e.MissingSizes = append(e.MissingSizes, member.TemplateSize)
+				e.CreationMarker = marker
+			} else if member.TemplateID != "" && !deleted[member.TemplateID] {
+				e.RemainingTemplateIDs = append(e.RemainingTemplateIDs, member.TemplateID)
+			}
+		}
+		for _, id := range requestIDs {
+			if id != "" && !slices.Contains(e.RequestIDs, id) {
+				e.RequestIDs = append(e.RequestIDs, id)
+			}
+		}
+		return e
+	}
 	create := func(i int) (wireResponse, error) {
 		if err := ctx.Err(); err != nil {
 			return wireResponse{}, err
@@ -282,6 +318,7 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 		r, err := writePhysicalTemplate(ctx, c, calls[i])
 		if err != nil {
 			unknownCreate[i] = !definiteProfileRejection(err)
+			requestIDs[i] = r.Metadata.RequestID
 			return r, err
 		}
 		members[i].TemplateID = stringField(obj(r.Body["template"]), "templateId")
@@ -292,7 +329,7 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 		if !unknownCreate[0] {
 			return first, err
 		}
-		return first, operationError(err)
+		return first, operationError(err, "")
 	}
 	var cause error
 	if len(sizes) > 1 {
@@ -306,6 +343,7 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 	}
 	if cause != nil {
 		retainDefault := false
+		failedID := ""
 		for n := range members {
 			i := (n + 1) % len(members)
 			if ctx.Err() != nil || i == 0 && retainDefault {
@@ -320,13 +358,19 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 				if err == nil && stringField(r.Body, "code") != "200" {
 					err = &ContractError{Action: call.action, Field: "confirmed delete receipt"}
 				}
-				if err != nil {
-					retainDefault = true
-					cause = errors.Join(cause, err)
+				if err == nil {
+					deleted[members[i].TemplateID] = true
+					continue
 				}
+				retainDefault = true
+				if failedID == "" {
+					failedID = members[i].TemplateID
+				}
+				requestIDs = append(requestIDs, r.Metadata.RequestID)
+				cause = errors.Join(cause, err)
 			}
 		}
-		return first, operationError(cause)
+		return first, operationError(cause, failedID)
 	}
 	obj(first.Body["template"])["name"] = name
 	first.profiles = members
@@ -356,8 +400,11 @@ func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequ
 		}
 	}
 	members := s.members
-	operationError := func(err error) error {
-		return &TemplateOperationError{TemplateID: members[0].TemplateID, Cause: err}
+	deleted := map[string]bool{}
+	operationError := func(err error) *TemplateOperationError {
+		failure := profileOperationError(members, err)
+		failure.RemainingTemplateIDs = slices.DeleteFunc(failure.RemainingTemplateIDs, func(id string) bool { return deleted[id] })
+		return failure
 	}
 	if members[0].TemplateID == "" {
 		return r, operationError(errors.New("the default physical template is unavailable"))
@@ -395,7 +442,15 @@ func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequ
 			err = &ContractError{Action: p.action, Field: "confirmed delete receipt"}
 		}
 		if err != nil {
-			return r, operationError(err)
+			failure := operationError(err)
+			failure.FailedTemplateID = m.TemplateID
+			if id := r.Metadata.RequestID; id != "" {
+				failure.RequestIDs = []string{id}
+			}
+			return r, failure
+		}
+		if deleting {
+			deleted[m.TemplateID] = true
 		}
 		if i == 0 {
 			firstResult = r
