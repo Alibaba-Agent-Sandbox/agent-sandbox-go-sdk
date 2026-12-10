@@ -7,13 +7,15 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"slices"
 
 	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/native"
 )
 
 // TemplateOperationError reports one failed operation. Its fields can be
-// inspected to reconcile known resources. RemainingTemplateIDs excludes confirmed deletions.
+// inspected to reconcile known resources. RemainingTemplateIDs excludes confirmed updates and deletions.
 type TemplateOperationError struct {
+	TemplateWrites                               []TemplateWriteReceipt
 	TemplateID, FailedTemplateID, CreationMarker string
 	RemainingTemplateIDs, RequestIDs             []string
 	MissingSizes                                 []TemplateSize
@@ -24,6 +26,23 @@ func (e *TemplateOperationError) Error() string {
 	return "sandbox: template operation failed"
 }
 func (e *TemplateOperationError) Unwrap() error { return e.Cause }
+
+func withTemplateWrites(e *TemplateOperationError, writes []TemplateWriteReceipt) *TemplateOperationError {
+	e.TemplateWrites = writes
+	for _, w := range writes {
+		if w.RequestID != "" && !slices.Contains(e.RequestIDs, w.RequestID) {
+			e.RequestIDs = append(e.RequestIDs, w.RequestID)
+		}
+	}
+	return e
+}
+
+func addTemplateWrite(writes []TemplateWriteReceipt, action, id string, r wireResponse) []TemplateWriteReceipt {
+	if r.Metadata.StatusCode == 0 {
+		return writes
+	}
+	return append(writes, TemplateWriteReceipt{Action: action, TemplateID: id, RequestID: r.Metadata.RequestID, StatusCode: r.Metadata.StatusCode})
+}
 
 func profileOperationError(members []TemplateProfile, cause error) *TemplateOperationError {
 	e := &TemplateOperationError{TemplateID: members[0].TemplateID, Cause: cause}

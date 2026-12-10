@@ -178,7 +178,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 	})
 
 	res, err := client.Template.Create(ctx, CreateTemplateRequest{
-		TeamID: team, Name: name, ResourceTags: []CreateTemplateResourceTagsItem{{TagKey: &tag, TagValue: &marker}},
+		TeamID: Ptr(team), Name: name, ResourceTags: []CreateTemplateResourceTagsItem{{TagKey: &tag, TagValue: &marker}},
 		BuildConfig:   TemplateBuildConfig{Image: image},
 		RuntimeConfig: Some(TemplateRuntimeConfig{CPU: Ptr(float32(2)), MemorySize: Ptr(int32(4096)), AllowInternetAccess: Ptr(true)}),
 	})
@@ -250,8 +250,8 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 					}
 					seen[p.CloudName] = true
 					state := ""
-					if p.Status != nil {
-						state = p.Status.State
+					if p.Status != nil && p.Status.State != nil {
+						state = *p.Status.State
 					}
 					built, err := liveProfileReady(p.TemplateID, received[p.TemplateSize], state)
 					if err != nil {
@@ -278,7 +278,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 	info := waitReady(selected)
 	var observedProfiles []map[string]any
 	for _, p := range info.Template.Profiles {
-		if p.Status == nil || p.Status.State != "ready" || p.TemplateID != received[p.TemplateSize] {
+		if p.Status == nil || pointerValue(p.Status.State) != "ready" || p.TemplateID != received[p.TemplateSize] {
 			t.Fatal("member lookup did not return the same ready sizes and IDs")
 		}
 		observedProfiles = append(observedProfiles, map[string]any{"cpu": p.CPU, "memory_size": p.MemorySize, "template_id": labels[p.TemplateID], "state": p.Status.State})
@@ -349,15 +349,8 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 	defer done()
 	found := false
 	for !found {
-		pages, err := reader.Sandbox.Pages(ListSandboxesRequest{TeamID: team, TemplateID: &selected, State: []string{"running"}, MaxResults: Ptr(10)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for {
-			page, err := pages.NextPage(visible)
-			if errors.Is(err, io.EOF) {
-				break
-			}
+		page, err := reader.Sandbox.List(visible, ListSandboxesRequest{TeamID: team, TemplateID: &selected, State: []string{"running"}, MaxResults: Ptr(10)})
+		for ; !errors.Is(err, io.EOF); page, err = page.NextPage(visible) {
 			if err != nil {
 				t.Fatalf("Sandbox.List: %v", popLiveError(err))
 			}

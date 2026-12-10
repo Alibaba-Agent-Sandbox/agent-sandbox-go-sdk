@@ -93,15 +93,11 @@ func TestTemplateListRetriesOnlyTheFailedPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pager, err := c.Template.Pages(ListTemplatesRequest{TeamID: "scope", MaxResults: Ptr(int32(2))})
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := pager.NextPage(t.Context())
-	if err != nil || len(page.Templates) != 1 || page.Templates[0].TemplateID != "first" || pointerValue(page.NextToken) != "more" || !slices.Equal(cursors, []string{""}) {
+	page, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", MaxResults: Ptr(int32(2))})
+	if err != nil || len(page.Templates) != 2 || page.Templates[0].TemplateID != "skip" || page.Templates[1].TemplateID != "first" || pointerValue(page.NextToken) != "more" || !slices.Equal(cursors, []string{""}) {
 		t.Fatal(page, err, cursors)
 	}
-	page, err = pager.NextPage(t.Context())
+	page, err = page.NextPage(t.Context())
 	if err != nil || len(page.Templates) != 1 || page.Templates[0].TemplateID != "wanted" || pointerValue(page.NextToken) != "next" || !slices.Equal(cursors, []string{"", "more", "more", "more"}) {
 		t.Fatal(page, err, cursors)
 	}
@@ -153,10 +149,10 @@ func TestNativeTemplatesFromCloud(t *testing.T) {
 	f.templates[f.member(t, "abx_reports_2_4096")]["status"] = map[string]string{"state": "building"}
 	before := len(f.templateReads)
 	sb, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &def, CPU: Ptr(float32(4)), MemorySize: Ptr(int32(12288)), Metadata: map[string]string{"work": "sample", "abx:profile-name": "user label"}})
-	if err != nil || !slices.Equal(f.templateReads[before:], []string{def}) || !slices.Equal(f.selected, []string{selected}) || pointerValue(sb.Result.Sandbox.TemplateID) != def || len(sb.Result.Sandbox.Metadata) != 2 || sb.Result.Sandbox.Metadata["abx:profile-name"] != "user label" {
+	if err != nil || !slices.Equal(f.templateReads[before:], []string{def}) || !slices.Equal(f.selected, []string{selected}) || pointerValue(sb.Result.Sandbox.TemplateID) != def || sb.Result.Sandbox.Metadata[profilePhysicalMeta] != selected || sb.Result.Sandbox.Metadata["abx:profile-name"] != "user label" {
 		t.Fatal(sb, err, f.selected)
 	}
-	sb2, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &selected})
+	sb2, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &selected, CPU: Ptr(float32(1)), MemorySize: Ptr(int32(2048))})
 	if err != nil || pointerValue(sb2.Result.Sandbox.TemplateID) != def || !slices.Equal(f.selected, []string{selected, def}) {
 		t.Fatal(sb2, err, f.selected)
 	}
@@ -166,7 +162,7 @@ func TestNativeTemplatesFromCloud(t *testing.T) {
 		t.Fatal(connected, err)
 	}
 	got, err := connected.GetInfo(ctx)
-	if err != nil || pointerValue(got.TemplateID) != selectedName || len(got.Metadata) != 2 || got.Metadata["abx:profile-name"] != "user label" {
+	if err != nil || pointerValue(got.TemplateID) != selectedName || got.Metadata[profilePhysicalMeta] != selected || got.Metadata["abx:profile-name"] != "user label" {
 		t.Fatal(got, err)
 	}
 	_, err = fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope"})
@@ -298,7 +294,7 @@ func TestDefaultIDIsTheRequestedSizeNotTheSmallest(t *testing.T) {
 	f.templates[smaller]["status"] = map[string]any{"state": "error", "reason": map[string]any{"message": "bad build"}}
 	info, err := f.client().Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "scope", TemplateID: smaller})
 	if err != nil || info.Template.TemplateID != created.Template.TemplateID || info.Template.Profiles[0].CPU != 8 ||
-		info.Template.Profiles[1].Status == nil || info.Template.Profiles[1].Status.State != "error" {
+		info.Template.Profiles[1].Status == nil || pointerValue(info.Template.Profiles[1].Status.State) != "error" {
 		t.Fatal(info, err)
 	}
 }
@@ -315,15 +311,11 @@ func TestTemplateListReturnsOneGroupedServicePage(t *testing.T) {
 	if _, err := c.Template.Create(t.Context(), fixed); err != nil {
 		t.Fatal(err)
 	}
-	pager, err := c.Template.Pages(ListTemplatesRequest{TeamID: "scope", MaxResults: Ptr(int32(3))})
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := pager.NextPage(t.Context())
+	page, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", MaxResults: Ptr(int32(3))})
 	if err != nil || len(page.Templates) != 1 || pointerValue(page.Templates[0].Name) != "reports" || pointerValue(page.NextToken) != "3" {
 		t.Fatal(page, err)
 	}
-	page, err = pager.NextPage(t.Context())
+	page, err = page.NextPage(t.Context())
 	if err != nil || len(page.Templates) != 1 || pointerValue(page.Templates[0].Name) != "fixed" || pointerValue(page.NextToken) != "" {
 		t.Fatal(page, err)
 	}
@@ -365,16 +357,8 @@ func TestTemplateListPrefixUsesPublicNamesAcrossPages(t *testing.T) {
 		t.Fatal(page, err)
 	}
 	filter.NextToken = Some(*page.NextToken)
-	pages, err := c.Template.Pages(filter)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var names []string
-	for {
-		page, err = pages.NextPage(t.Context())
-		if err == io.EOF {
-			break
-		}
+	for page, err = c.Template.List(t.Context(), filter); err != io.EOF; page, err = page.NextPage(t.Context()) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -399,13 +383,12 @@ func TestTemplateListPrefixUsesPublicNamesAcrossPages(t *testing.T) {
 	// The prefix "a" covers ordinary abx_* names and every physical member on
 	// the first scan. The same public template must appear only once.
 	filter.Prefix, filter.NextToken, filter.MaxResults = Ptr("a"), Optional[string]{}, Ptr(int32(100))
-	pages, err = c.Template.Pages(filter)
-	if err != nil {
-		t.Fatal(err)
-	}
+	page, err = c.Template.List(t.Context(), filter)
 	names = nil
-	for _, token := range []string{"tpl:managed:", ""} {
-		page, err = pages.NextPage(t.Context())
+	for i, token := range []string{"tpl:managed:", ""} {
+		if i > 0 {
+			page, err = page.NextPage(t.Context())
+		}
 		if err != nil || pointerValue(page.NextToken) != token {
 			t.Fatal(page, err)
 		}
@@ -446,8 +429,8 @@ func TestTemplateListPrefixCursorBoundaries(t *testing.T) {
 	}
 	for _, token := range []string{"tpl:ordinary:opaque:1", "tpl:managed:opaque:1"} {
 		_, err = c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", Prefix: Ptr("Example"), NextToken: Some(token)})
-		var malformed *ContractError
-		if !errors.As(err, &malformed) || malformed.Field != "nextToken" {
+		var malformed *PaginationError
+		if !errors.As(err, &malformed) || malformed.LastResult == nil {
 			t.Fatalf("repeated native cursor %q: %v", token, err)
 		}
 	}
@@ -484,7 +467,7 @@ func TestTransportCredentialErrorDoesNotProveTemplateWriteWasRejected(t *testing
 		t.Fatal(err, f.writes)
 	}
 	id := f.member(t, "abx_reports_1_2048_d")
-	_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "scope", TemplateID: &id})
+	_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "scope", TemplateID: &id, CPU: Ptr(float32(1)), MemorySize: Ptr(int32(2048))})
 	if !errors.Is(err, errRAMCredential) || !slices.Equal(f.templateReads, []string{id}) || len(f.selected) != 0 {
 		t.Fatal(err, f.templateReads, f.selected)
 	}
@@ -654,7 +637,7 @@ func TestPartialTemplateWrites(t *testing.T) {
 				if partial.CreationMarker == "" || partial.FailedTemplateID != known ||
 					!slices.Equal(partial.RemainingTemplateIDs, []string{partial.TemplateID, known}) ||
 					!slices.Equal(partial.MissingSizes, []TemplateSize{{2, 4096}}) ||
-					!slices.Equal(partial.RequestIDs, []string{"accepted-no-id", "rejection"}) {
+					len(partial.RequestIDs) != len(partial.TemplateWrites) || !slices.Contains(partial.RequestIDs, "accepted-no-id") || !slices.Contains(partial.RequestIDs, "rejection") {
 					t.Fatalf("incomplete recovery details: %+v", *partial)
 				}
 				var denied *APIError
@@ -704,7 +687,7 @@ func TestPartialUpdateAndDeleteStopAtFirstFailure(t *testing.T) {
 	_, err = c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "scope", TemplateID: second, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(2048))})})
 	r := fail(err)
 	if !slices.Equal(f.writes[count:], []string{"update " + def, "update " + first}) || r.TemplateID != def ||
-		r.FailedTemplateID != first || !slices.Equal(r.RequestIDs, []string{"rejection"}) {
+		r.FailedTemplateID != first || !slices.Equal(r.RequestIDs, []string{"update " + def, "rejection"}) || slices.Contains(r.RemainingTemplateIDs, def) {
 		t.Fatal(f.writes, r)
 	}
 	f.omitTagID = first
@@ -771,15 +754,11 @@ func TestFixedTemplatePermissionsAndSinglePageFiltering(t *testing.T) {
 		t.Fatal(all, err)
 	}
 	before := f.sandboxPages
-	pager, err := c.Sandbox.Pages(ListSandboxesRequest{TeamID: "scope", TemplateID: &id, MaxResults: Ptr(1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	empty, err := pager.NextPage(ctx)
+	empty, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id, MaxResults: Ptr(1)})
 	if err != nil || len(empty.Sandboxes) != 0 || empty.NextToken == nil || pointerValue(empty.MaxResults) != 1 || f.sandboxPages != before+1 {
 		t.Fatal(empty, err)
 	}
-	next, err := pager.NextPage(ctx)
+	next, err := empty.NextPage(ctx)
 	if err != nil || len(next.Sandboxes) != 1 || pointerValue(next.Sandboxes[0].SandboxID) != sb.SandboxID {
 		t.Fatal(next, err)
 	}
@@ -921,7 +900,11 @@ func TestExplicitTeamKeyDoesNotBypassMemberListFailure(t *testing.T) {
 			req.CPU, req.MemorySize = Ptr(float32(1)), Ptr(int32(2048))
 		}
 		sb, err := c.Sandbox.Create(ctx, req)
-		if err != nil || pointerValue(sb.Result.Sandbox.TemplateID) != def {
+		wantSource := stringField(f.templates[def], "name")
+		if explicit {
+			wantSource = def
+		}
+		if err != nil || pointerValue(sb.Result.Sandbox.TemplateID) != wantSource {
 			t.Fatal(sb, err)
 		}
 	}
@@ -955,7 +938,7 @@ func TestManagedCreateWithMissingSourcePreservesSandboxID(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.sandboxReply = func(row map[string]any) { delete(row, "templateID") }
-	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &created.Template.TemplateID})
+	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &created.Template.TemplateID, CPU: Ptr(float32(1)), MemorySize: Ptr(int32(2048))})
 	var invalid *ContractError
 	if !errors.As(err, &invalid) || invalid.SandboxID != "instance-1" || invalid.Field != "templateID" || len(f.selected) != 1 {
 		t.Fatal(err, invalid)
@@ -967,7 +950,7 @@ func TestFixedTemplateConflictingCreateReceipt(t *testing.T) {
 	const id = "fixed-physical"
 	f.templates[id] = map[string]any{"templateID": id, "teamID": "scope", "name": "fixed", "runtimeConfig": map[string]any{"cpu": 2, "memorySize": 2048, "sandboxConfig": map[string]any{"generation": 2}}}
 	f.sandboxReply = func(row map[string]any) { row["templateID"] = "different-template" }
-	_, err := f.client().Sandbox.Create(context.Background(), CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr(id)})
+	_, err := f.client().Sandbox.Create(context.Background(), CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr(id), CPU: Ptr(float32(2)), MemorySize: Ptr(int32(2048))})
 	var invalid *ContractError
 	if !errors.As(err, &invalid) || invalid.SandboxID != "instance-1" || invalid.Field != "templateID" || len(f.selected) != 1 {
 		t.Fatal(err)
@@ -991,7 +974,7 @@ func TestGatewayAliasRequiresVerifiedTemplateWhenSelectingSize(t *testing.T) {
 	if !errors.As(err, &api) || api.Code != "TemplateNotFound" || api.StatusCode != 404 || api.RequestID != "rejection" {
 		t.Fatalf("sized launch lost the template service error: %v", err)
 	}
-	if !slices.Equal(f.templateReads, []string{alias, alias}) || !slices.Equal(f.selected, []string{alias}) {
+	if !slices.Equal(f.templateReads, []string{alias}) || !slices.Equal(f.selected, []string{alias}) {
 		t.Fatalf("template reads %v, gateway calls %v", f.templateReads, f.selected)
 	}
 }

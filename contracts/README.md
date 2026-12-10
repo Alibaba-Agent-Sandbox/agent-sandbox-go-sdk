@@ -1,6 +1,6 @@
 # Control contract sources
 
-`control-2026-12-15.json` is the pinned input contract with 46 resource operations and their referenced components. The preview generator exposes 37 operations across seven resources. The source OpenAPI digest identifies the original API revision.
+`control-2026-12-15.json` is the pinned input contract with 37 resource operations and their referenced components. The current Team-key gateway also provides an independent operation to append mounts on a running instance. The preview generator exposes 38 operations across seven resources. The source OpenAPI digest identifies the original API revision.
 
 The generation script uses the Python standard library and the installed Go formatter. Regenerate the requests, models and wire validation with `go generate ./...`. Run `python3 scripts/generate_controls.py --check` to check for changes. `docs/control.md` is maintained by hand, like the Python SDK's `docs/preview-methods.md`; `python3 scripts/check_docs.py` checks its argument tables, links and anchors. The preview wire projection uses the public types in this checkout. Check its three generated files with `python3 internal/native/generate.py --check`. For an offline check, append the path to a local Python SDK checkout at the revision pinned in `internal/native/generate.py`. The generator verifies the hashes of the native wire definitions and HTTP examples before using them.
 

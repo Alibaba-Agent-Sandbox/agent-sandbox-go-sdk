@@ -15,7 +15,7 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 	}
 	user = "mutated"
 	source := b
-	b, err = b.RunCmds([]string{"id", "pwd"}, "1000")
+	b, err = b.RunCmd([]string{"id", "pwd"}, "1000")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 	if !reflect.DeepEqual(b.Steps, []TemplateBuildStep{{Type: "RUN", Args: []string{"id && pwd", "1000"}}, {Type: "USER", Args: []string{"1000:2000"}}, {Type: "WORKDIR", Args: []string{"/work"}}, {Type: "ENV", Args: []string{"A", "", "B", "two"}}}) {
 		t.Fatalf("unexpected recipe: %+v", b.Steps)
 	}
-	req, err := prepareControl("CreateTemplate", CreateTemplateRequest{TeamID: "team", Name: "sample", BuildConfig: b}, false)
+	req, err := prepareControl("CreateTemplate", CreateTemplateRequest{TeamID: Ptr("team"), Name: "sample", BuildConfig: b}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 	if auth["userName"] != "local-user" || auth["password"] != password || box["startCommand"] != "go run ." || box["readyCommand"] != "test -e /tmp/ready" {
 		t.Fatal("private registry or startup input was lost")
 	}
-	row := previewTemplateRecord(map[string]any{"templateID": "t", "teamID": "team", "runtimeConfig": wire["runtimeConfig"]}, "default")
+	row := previewTemplateRecord(map[string]any{"templateID": "t", "teamID": "team", "runtimeConfig": wire["runtimeConfig"]})
 	public, _ := json.Marshal(row)
 	if strings.Contains(string(public), password) || strings.Contains(string(public), "local-user") {
 		t.Fatal("private registry credential in output")
@@ -70,8 +70,8 @@ func TestLocalRecipeInvalidInputsReturnErrors(t *testing.T) {
 	}
 	b, _ := FromImage("image")
 	for _, attempt := range []func() (TemplateBuildConfig, error){
-		func() (TemplateBuildConfig, error) { return b.RunCmds([]string{"id", "\x00"}) },
-		func() (TemplateBuildConfig, error) { return b.RunCmds(nil) },
+		func() (TemplateBuildConfig, error) { return b.RunCmd([]string{"id", "\x00"}) },
+		func() (TemplateBuildConfig, error) { return b.RunCmd(nil) },
 		func() (TemplateBuildConfig, error) { return b.RunCmd("echo hi", "root:users") },
 		func() (TemplateBuildConfig, error) { return b.SetWorkdir(" ") },
 		func() (TemplateBuildConfig, error) { return b.SetUser("0:users") },
@@ -96,7 +96,7 @@ func TestRegistryCredentialsPreserveWhitespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := prepareControl("CreateTemplate", CreateTemplateRequest{TeamID: "team", Name: "sample", BuildConfig: b}, false)
+	req, err := prepareControl("CreateTemplate", CreateTemplateRequest{TeamID: Ptr("team"), Name: "sample", BuildConfig: b}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

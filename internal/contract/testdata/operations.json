@@ -1288,5 +1288,33 @@
         }
       }
     }
+  },
+  {
+    "action": "AppendSandboxMounts",
+    "service": "Sandbox",
+    "method": "AppendMounts",
+    "verb": "POST",
+    "path": "/sandboxes/s/fc-volume-mounts",
+    "input": {
+      "teamId": "t",
+      "sandboxId": "s",
+      "namedVolumeMounts": [
+        {
+          "name": "data",
+          "path": "/workspace"
+        }
+      ]
+    },
+    "query": {},
+    "body": {
+      "namedVolumeMounts": [
+        {
+          "name": "data",
+          "path": "/workspace"
+        }
+      ]
+    },
+    "status": 204,
+    "payload": {}
   }
 ]

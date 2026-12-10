@@ -34,7 +34,8 @@ func TestLivePrivateL4(t *testing.T) {
 	if _, err := sb.Files.Write(ctx, script, l4Server, nil); err != nil {
 		t.Fatalf("write test server: %v", popLiveError(err))
 	}
-	handle, err := sb.Commands.Start(ctx, "exec python3 "+script+" "+nonce+" "+portFile, nil)
+	handleOutput, err := sb.Commands.Run(ctx, "exec python3 "+script+" "+nonce+" "+portFile, &CommandOptions{Background: true})
+	handle := handleOutput.Handle
 	if err != nil {
 		t.Fatalf("start test server: %v", popLiveError(err))
 	}
@@ -50,7 +51,8 @@ func TestLivePrivateL4(t *testing.T) {
 	}()
 	var port int64
 	popUntil(t, 20*time.Second, func() (bool, error) {
-		value, err := sb.Files.Read(ctx, portFile, nil)
+		valueOutput, err := sb.Files.Read(ctx, portFile, nil)
+		value := valueOutput.Text
 		var e *EnvdHTTPError
 		if errors.As(err, &e) && e.StatusCode == 404 {
 			return false, nil

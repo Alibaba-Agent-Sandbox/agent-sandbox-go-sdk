@@ -41,7 +41,21 @@ func (b TemplateBuildConfig) step(kind string, args ...string) TemplateBuildConf
 }
 
 // RunCmd adds one RUN step. An optional user name or UID sets its user.
-func (b TemplateBuildConfig) RunCmd(command string, user ...string) (TemplateBuildConfig, error) {
+func (b TemplateBuildConfig) RunCmd(value any, user ...string) (TemplateBuildConfig, error) {
+	var command string
+	switch v := value.(type) {
+	case string:
+		command = v
+	case []string:
+		for _, part := range v {
+			if err := recipeText("command", part); err != nil {
+				return b, err
+			}
+		}
+		command = strings.Join(v, " && ")
+	default:
+		return b, errors.New("sandbox: command must be a string or []string")
+	}
 	if err := recipeText("command", command); err != nil {
 		return b, err
 	}
@@ -58,16 +72,6 @@ func (b TemplateBuildConfig) RunCmd(command string, user ...string) (TemplateBui
 		return b, errors.New("sandbox: the RUN user must be a user name or UID")
 	}
 	return b.step("RUN", command, user[0]), nil
-}
-
-// RunCmds joins the supplied commands with " && " in one RUN step.
-func (b TemplateBuildConfig) RunCmds(commands []string, user ...string) (TemplateBuildConfig, error) {
-	for _, command := range commands {
-		if err := recipeText("command", command); err != nil {
-			return b, err
-		}
-	}
-	return b.RunCmd(strings.Join(commands, " && "), user...)
 }
 
 // SetWorkdir adds a WORKDIR step to a copy of the build configuration.

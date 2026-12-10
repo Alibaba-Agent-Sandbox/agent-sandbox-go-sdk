@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -67,7 +68,7 @@ func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wir
 	if err != nil {
 		return wireResponse{}, err
 	}
-	limit := 20
+	limit := 0
 	if s := q.Get("maxResults"); s != "" {
 		n, err := strconv.Atoi(s)
 		if err != nil || n < 1 {
@@ -80,13 +81,10 @@ func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wir
 		return r, err
 	}
 	raw, ok := r.Body["templates"].([]any)
-	if !ok || len(raw) > limit {
+	if !ok || (limit > 0 && len(raw) > limit) {
 		return r, &ContractError{Action: p.action, Field: "templates"}
 	}
 	token := stringField(r.Body, "nextToken")
-	if token != "" && token == q.Get("nextToken") {
-		return r, &ContractError{Action: p.action, Field: "nextToken"}
-	}
 	visible, err := c.visibleTemplates(ctx, p.path["teamId"], raw, filters, phase, prefix)
 	if err != nil {
 		return r, err
@@ -102,9 +100,9 @@ func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wir
 
 func (c *Client) visibleTemplates(ctx context.Context, team string, rows []any, filters []map[string]string, phase, prefix string) ([]any, error) {
 	out := make([]any, 0, len(rows))
-	for _, raw := range rows {
+	for index, raw := range rows {
 		row := obj(raw)
-		set, i, err := nativeMember(row)
+		set, i, err := nativeMemberAt(row, "ListTemplates", fmt.Sprintf("$.templates[%d]", index))
 		if err != nil {
 			return nil, err
 		}

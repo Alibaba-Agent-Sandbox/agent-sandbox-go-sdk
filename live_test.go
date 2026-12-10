@@ -96,16 +96,9 @@ func recoverLiveSandbox(t *testing.T, c *Client, team, marker string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
 	for ctx.Err() == nil {
-		pages, err := c.Sandbox.Pages(ListSandboxesRequest{TeamID: team, MaxResults: Ptr(100)})
-		if err != nil {
-			break
-		}
+		page, e := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: team, MaxResults: Ptr(100)})
 		found := ""
-		for {
-			page, e := pages.NextPage(ctx)
-			if errors.Is(e, io.EOF) {
-				break
-			}
+		for ; !errors.Is(e, io.EOF); page, e = page.NextPage(ctx) {
 			if e != nil {
 				t.Errorf("cannot reconcile private instance after lost create reply; requested TTL is 1200s: %v", popLiveError(e))
 				return
@@ -212,15 +205,8 @@ func TestLiveSandboxControl(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 		defer cancel()
 		for {
-			p, e := c.Sandbox.Pages(ListSandboxesRequest{TeamID: sb.TeamID, State: []string{"running"}, MaxResults: Ptr(100)})
-			if e != nil {
-				t.Fatal(e)
-			}
-			for {
-				page, e := p.NextPage(ctx)
-				if errors.Is(e, io.EOF) {
-					break
-				}
+			page, e := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: sb.TeamID, State: []string{"running"}, MaxResults: Ptr(100)})
+			for ; !errors.Is(e, io.EOF); page, e = page.NextPage(ctx) {
 				if e != nil {
 					t.Fatal(e)
 				}

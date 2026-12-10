@@ -245,7 +245,6 @@ func TestPreviewRefusesLossyInputBeforeHTTP(t *testing.T) {
 	}{
 		{"UpdateTeamQuota", map[string]any{"memorySize": 1536}},
 		{"UpdateTeamQuota", map[string]any{"cpu": 1.5}},
-		{"UpdateVolume", map[string]any{"role": "acs:ram::role/x"}},
 		{"CreateSnapshot", map[string]any{"clientToken": "token"}},
 		{"CreateSnapshot", map[string]any{"snapshotRetention": 180}},
 		{"CreateTemplate", map[string]any{"clientToken": "token"}},
@@ -313,12 +312,14 @@ func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
 	if _, err := c.Team.Update(ctx, UpdateTeamRequest{TeamID: "team", Plan: Ptr("std")}); err != nil {
 		t.Fatal(err)
 	}
-	pager, err := c.Team.Pages(ListTeamsRequest{Plan: Ptr("pro"), MaxResults: Ptr(int32(1))})
+	page, err := c.Team.List(ctx, ListTeamsRequest{Plan: Ptr("pro"), MaxResults: Ptr(int32(1))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		page, err := pager.NextPage(ctx)
+		if i > 0 {
+			page, err = page.NextPage(ctx)
+		}
 		if err != nil || len(page.Teams) != 1 || page.Teams[0].Plan == nil || *page.Teams[0].Plan != "pro" {
 			t.Fatal("list plan missing", err)
 		}
@@ -340,7 +341,7 @@ func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
 		RegistryConfig: &CreateTemplateRegistryConfig{AuthConfig: &CreateTemplateRegistryAuthConfig{Password: Ptr("source-secret")}},
 		Copy:           &TemplateImageCopyConfig{Enabled: false, Image: Ptr("target/image"), RegistryType: Ptr("acree"), ACRInstanceID: Ptr("target-acr"), RegistryConfig: dest},
 	}
-	if _, err := c.Template.Create(ctx, CreateTemplateRequest{TeamID: "team", Name: "demo", BuildConfig: source}); err != nil {
+	if _, err := c.Template.Create(ctx, CreateTemplateRequest{TeamID: Ptr("team"), Name: "demo", BuildConfig: source}); err != nil {
 		t.Fatal(err)
 	}
 	patch := TemplateBuildUpdateConfig{Image: Some("source/image"), ACRInstanceID: source.ACRInstanceID, RegistryType: source.RegistryType, OSType: Ptr("linux-amd64"),
@@ -353,7 +354,7 @@ func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
 		t.Fatal("source registry missing from receipt", err)
 	}
 	encoded, err := json.Marshal(stored)
-	if err != nil || strings.Contains(string(encoded), "secret") || strings.Contains(string(encoded), `"copy"`) {
+	if err != nil || strings.Contains(string(encoded), "secret") || !strings.Contains(string(encoded), `"copy"`) {
 		t.Fatal("unexpected write configuration in receipt", err)
 	}
 	createBody, updateBody := bodies[4], bodies[6]
@@ -372,7 +373,7 @@ func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
 		updateBody["plan"] != "std" || obj(obj(updateBody["runtimeConfig"])["sandboxConfig"])["osType"] != "linux-amd64" {
 		t.Fatal("wrong source configuration or template plan")
 	}
-	key, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: "team", APIKeyID: "k"})
+	key, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "k"})
 	if err != nil || key.APIKey.TeamPlan == nil || *key.APIKey.TeamPlan != "pro" {
 		t.Fatal("key TeamPlan missing", err)
 	}
@@ -385,7 +386,7 @@ func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
 	if err == nil {
 		t.Fatal("accepted empty copy update")
 	}
-	_, err = c.Template.Create(ctx, CreateTemplateRequest{TeamID: "team", Name: "demo", BuildConfig: TemplateBuildConfig{Image: "img", RegistryType: Ptr("acree")}})
+	_, err = c.Template.Create(ctx, CreateTemplateRequest{TeamID: Ptr("team"), Name: "demo", BuildConfig: TemplateBuildConfig{Image: "img", RegistryType: Ptr("acree")}})
 	if err == nil {
 		t.Fatal("accepted enterprise source without its instance ID")
 	}
@@ -436,18 +437,273 @@ func TestPreviewSnapshotReceiptFieldsAndTemplatePageLimit(t *testing.T) {
 			t.Fatal(meta.EnvelopeFields)
 		}
 	}
-	page, err := client.Snapshot.List(ctx, ListSnapshotsRequest{TeamID: "team"})
+	page, err := client.Snapshot.List(ctx, ListSnapshotsRequest{TeamID: Ptr("team")})
 	if err != nil || page.TotalCount == nil || *page.TotalCount != 9_007_199_254_740_993 ||
 		page.Code == nil || *page.Code != "200" || page.Message == nil || *page.Message != "" ||
 		page.RequestID == nil || *page.RequestID != "page-id" {
 		t.Fatal(page, err)
 	}
-	named, err := client.Snapshot.List(ctx, ListSnapshotsRequest{TeamID: "team", Name: Ptr("named")})
+	named, err := client.Snapshot.List(ctx, ListSnapshotsRequest{TeamID: Ptr("team"), Name: Ptr("named")})
 	if err != nil || named.TotalCount != nil {
 		t.Fatal(named, err)
 	}
 	templates, err := client.Template.List(ctx, ListTemplatesRequest{TeamID: "team", MaxResults: Ptr(int32(3))})
 	if err != nil || templates.MaxResults == nil || *templates.MaxResults != 1 {
 		t.Fatal(templates, err)
+	}
+}
+
+func TestPhysicalTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
+	actions := []string{}
+	replies := []string{
+		`{"templateID":"t1"}`, `{"templateID":"t1"}`, `{}`,
+		`{"templates":[{"templateID":"t1","teamID":"t","name":"plain","runtimeConfig":{"sandboxConfig":{"generation":1}},"status":{},"resourceTags":[{"tagKey":"abx-profile-set"}],"buildConfig":{"envdInject":{"enabled":false},"copy":{"image":"r/destination","registryType":"acr"}}}]}`,
+	}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := r.Header.Get("x-acs-action")
+		actions = append(actions, action)
+		var body map[string]any
+		if r.Body != nil && r.ContentLength > 0 {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+		}
+		switch action {
+		case "CreateTemplate":
+			if _, has := body["teamID"]; has || obj(obj(body["runtimeConfig"])["sandboxConfig"])["generation"] != float64(1) ||
+				obj(obj(body["buildConfig"])["envdInject"])["enabled"] != false {
+				t.Error("create input", body)
+			}
+		case "UpdateTemplate":
+			runtime := obj(body["runtimeConfig"])
+			if raw, exists := runtime["vpcBindings"]; !exists || raw != nil || body["plan"] != "pro" {
+				t.Error("update input", body)
+			}
+		case "ListTemplates":
+			if r.URL.Query().Has("maxResults") {
+				t.Errorf("list added a limit")
+			}
+		case "DeleteTemplate":
+		default:
+			t.Errorf("unexpected pre-read %s", action)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, replies[len(actions)-1])
+	}))
+	defer backend.Close()
+	c, err := NewClient(Config{Endpoint: backend.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Template.Create(t.Context(), CreateTemplateRequest{Name: "plain", BuildConfig: TemplateBuildConfig{Image: "r/image", EnvdInject: &TemplateEnvdInjectCreateConfig{Enabled: false}},
+		RuntimeConfig: Some(TemplateRuntimeConfig{SandboxConfig: &TemplateGenerationConfig{Generation: Ptr(int32(1))}})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Template.Update(t.Context(), UpdateTemplateRequest{TemplateID: "t1", TeamID: "t", Plan: Ptr("pro"), PhysicalOnly: true,
+		RuntimeConfig: Some(TemplateRuntimeUpdateConfig{AllowedVPCs: Null[[]string]()})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Template.Delete(t.Context(), DeleteTemplateRequest{TemplateID: "t1", TeamID: "t", PhysicalOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Templates) != 1 || list.MaxResults != nil {
+		t.Fatal(list)
+	}
+	item := list.Templates[0]
+	if item.TemplateType != nil || item.Status.State != nil || item.ResourceTags[0].TagValue != nil ||
+		pointerValue(item.RuntimeConfig.SandboxConfig.Generation) != 1 || item.BuildConfig.EnvdInject.Enabled == nil ||
+		*item.BuildConfig.EnvdInject.Enabled || pointerValue(item.BuildConfig.Copy.Image) != "r/destination" {
+		t.Fatal(item)
+	}
+	if !reflect.DeepEqual(actions, []string{"CreateTemplate", "UpdateTemplate", "DeleteTemplate", "ListTemplates"}) {
+		t.Fatal(actions)
+	}
+}
+
+func TestAccountPagesAndNativeQuotaValues(t *testing.T) {
+	var actions []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := r.Header.Get("x-acs-action")
+		actions = append(actions, action)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Acs-Request-Id", "wire-id")
+		switch action {
+		case "ListApiKeys":
+			if got := r.URL.Query().Encode(); got != "pageNumber=2" {
+				t.Errorf("query=%q", got)
+			}
+			io.WriteString(w, `{"pageNumber":2,"pageSize":10,"total":16,"apiKeys":[{"apiKeyID":"key","lastModifiedTime":"time"}],"success":true,"httpStatusCode":200}`)
+		case "UpdateApiKey":
+			io.WriteString(w, `{"apiKey":{"apiKeyID":"key","ipBlacklist":[]},"ipBlacklist":[{"ipAddress":"192.0.2.1"}]}`)
+		case "UpdateQuota":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			if value, present := body["pauseConcurrency"]; !present || value != nil || body["memoryGB"] != float64(2097152) {
+				t.Error("quota conversion lost the explicit null or whole GB")
+			}
+			io.WriteString(w, `{"quota":{"tagValue":"t","memoryGB":2097152}}`)
+		case "DescribeQuota":
+			io.WriteString(w, `{"quota":{"tagValue":"t"},"usage":{"memoryGB":0.1}}`)
+		default:
+			w.WriteHeader(403)
+			io.WriteString(w, `{"requestId":"","code":"Denied"}`)
+		}
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	page, err := c.APIKey.List(ctx, ListAPIKeysRequest{PageNumber: Ptr(int32(2))})
+	if err != nil || len(page.APIKeys) != 1 || pointerValue(page.APIKeys[0].LastModifiedTime) != "time" ||
+		page.APIKeys[0].TeamID != nil || page.ResponseMetadata.EnvelopeFields["success"] != true {
+		t.Fatalf("account-scoped page: %v", err)
+	}
+	receipt, err := c.APIKey.Update(ctx, UpdateAPIKeyRequest{APIKeyID: "key", Name: Ptr("example")})
+	if err != nil || len(actions) != 2 || len(receipt.APIKey.IPBlacklist) != 0 || receipt.ResponseMetadata.EnvelopeFields["ipBlacklist"] == nil {
+		t.Fatalf("ID-only update or envelope projection: %v", err)
+	}
+	result, err := c.Quota.Update(ctx, UpdateTeamQuotaRequest{TeamID: "t", MemorySize: Ptr(int64(2147483648)), PauseConcurrency: Null[int32]()})
+	if err != nil || pointerValue(result.Quota.MemorySize) != 2147483648 {
+		t.Fatalf("quota range: %v", err)
+	}
+	usage, err := c.Quota.GetInfo(ctx, GetTeamQuotaRequest{TeamID: "t"})
+	if err != nil || pointerValue(usage.Usage.MemorySize) != 102.4 {
+		t.Fatalf("fractional usage: %v", err)
+	}
+	_, err = c.Team.GetInfo(ctx, GetTeamRequest{TeamID: "t"})
+	var refused *APIError
+	if !errors.As(err, &refused) || refused.RequestID != "wire-id" {
+		t.Fatal("missing server error request ID", err)
+	}
+	before := len(actions)
+	if _, err = c.APIKey.List(ctx, ListAPIKeysRequest{TeamID: Ptr("")}); err == nil || len(actions) != before {
+		t.Fatal("empty explicit scope became an account-level request")
+	}
+}
+
+func TestLayerUpdateReturnsNativeWriteReceipt(t *testing.T) {
+	for _, physical := range []bool{false, true} {
+		for _, accepted := range []bool{false, true} {
+			t.Run(fmt.Sprintf("physical=%t/accepted=%t", physical, accepted), func(t *testing.T) {
+				var methods []string
+				backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					methods = append(methods, r.Method)
+					if r.URL.Path != "/pop/2026-08-20/templates/tpl" || r.URL.Query().Get("teamID") != "team" {
+						t.Errorf("unexpected target %s", r.URL)
+					}
+					w.Header().Set("Content-Type", "application/json")
+					if r.Method == http.MethodGet {
+						w.Header().Set("X-Acs-Request-Id", "detail")
+						io.WriteString(w, `{"templateID":"tpl","teamID":"team","templateType":"layer"}`)
+						return
+					}
+					var body map[string]any
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !reflect.DeepEqual(body, map[string]any{"runtimeConfig": map[string]any{"memorySize": float64(3072)}}) {
+						t.Errorf("write body %v, %v", body, err)
+					}
+					w.Header().Set("X-Acs-Request-Id", "layer-write")
+					if accepted {
+						io.WriteString(w, `{"templateID":"tpl"}`)
+					} else {
+						w.WriteHeader(http.StatusForbidden)
+						io.WriteString(w, `{"Code":"Forbidden","Message":"denied"}`)
+					}
+				}))
+				defer backend.Close()
+				c, err := NewClient(Config{Endpoint: backend.URL, Credential: exampleRAM{}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err := c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "team", TemplateID: "tpl", PhysicalOnly: physical, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{MemorySize: Some(int32(3072))})})
+				if accepted {
+					if err != nil || result.Template.TemplateID != "tpl" || result.ResponseMetadata.RequestID != "layer-write" {
+						t.Fatal(result, err)
+					}
+				} else {
+					var service *APIError
+					if !errors.As(err, &service) || service.StatusCode != 403 || service.Code != "Forbidden" || service.RequestID != "layer-write" {
+						t.Fatal(err)
+					}
+				}
+				want := []string{http.MethodPut}
+				if !physical {
+					want = []string{http.MethodGet, http.MethodPut}
+				}
+				if !reflect.DeepEqual(methods, want) {
+					t.Fatalf("service calls %v, expected %v", methods, want)
+				}
+			})
+		}
+	}
+}
+
+func TestTemplateListReportsCorruptGroupTagsAtReturnedItem(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("x-acs-request-id", "bad-item")
+		io.WriteString(w, `{"templates":[{"templateID":"plain","teamID":"t"},{"templateID":"tagged","teamID":"t","name":"abx_owned_1_2048_d","resourceTags":[{"tagKey":"abx-profile-set","tagValue":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}]}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "t"})
+	var issue *ContractError
+	if !errors.As(err, &issue) || issue.Field != "$.templates[1].resourceTags" || issue.RequestID != "bad-item" {
+		t.Fatal(err, issue)
+	}
+}
+
+func TestScopedKeyWritesNeedOwningTeamFromRead(t *testing.T) {
+	var actions []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		actions = append(actions, r.Header.Get("x-acs-action"))
+		w.Header().Set("x-acs-request-id", "lookup-only")
+		fmt.Fprint(w, `{"requestId":"  ","apiKey":{"apiKeyID":"key"}}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	info, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "key"})
+	if err != nil || info.APIKey.TeamID != nil {
+		t.Fatal(info, err)
+	}
+	for _, op := range []func() error{
+		func() error {
+			_, err := c.APIKey.Update(ctx, UpdateAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "key", Name: Ptr("next")})
+			return err
+		},
+		func() error {
+			_, err := c.APIKey.Reset(ctx, ResetAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "key"})
+			return err
+		},
+		func() error {
+			_, err := c.APIKey.Delete(ctx, DeleteAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "key"})
+			return err
+		},
+	} {
+		err := op()
+		var failure *ContractError
+		if !errors.As(err, &failure) || failure.Field != "$.apiKey.teamID" || failure.RequestID != "lookup-only" {
+			t.Fatal(err)
+		}
+	}
+	if !reflect.DeepEqual(actions, []string{"DescribeApiKey", "DescribeApiKey", "DescribeApiKey", "DescribeApiKey"}) {
+		t.Fatal(actions)
 	}
 }

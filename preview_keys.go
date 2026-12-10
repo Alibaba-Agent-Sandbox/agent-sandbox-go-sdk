@@ -54,7 +54,7 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 	if owns {
 		return c.describeTeamKey(ctx, team, saved.id)
 	}
-	pager, err := c.APIKey.Pages(ListAPIKeysRequest{TeamID: team, Status: Ptr("active"), MaxResults: Ptr(int32(100))})
+	page, err := c.APIKey.List(ctx, ListAPIKeysRequest{TeamID: Ptr(team), Status: Ptr("active"), MaxResults: Ptr(int32(100))})
 	if err != nil {
 		return "", err
 	}
@@ -62,11 +62,7 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 	selected := ""
 	var pages int64
 	total := int64(-1)
-	for {
-		page, err := pager.NextPage(ctx)
-		if errors.Is(err, io.EOF) {
-			break
-		}
+	for ; !errors.Is(err, io.EOF); page, err = page.NextPage(ctx) {
 		if err != nil {
 			return "", err
 		}
@@ -111,7 +107,7 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 	}
 	c.keyState.attempted[team] = true
 	c.keyState.Unlock()
-	r, err := c.APIKey.Create(ctx, CreateAPIKeyRequest{TeamID: team, Name: Ptr("agent-sandbox-sdk-preview")})
+	r, err := c.APIKey.Create(ctx, CreateAPIKeyRequest{TeamID: Ptr(team), Name: Ptr("agent-sandbox-sdk-preview")})
 	if err != nil {
 		if _, notSent := err.(*unsentControlError); notSent {
 			// Only the caller that claimed this creation may release it. A
@@ -126,7 +122,7 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 }
 
 func (c *Client) describeTeamKey(ctx context.Context, team, id string) (string, error) {
-	r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: team, APIKeyID: id})
+	r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr(team), APIKeyID: id})
 	if err != nil {
 		return "", err
 	}

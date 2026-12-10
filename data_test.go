@@ -75,7 +75,7 @@ func TestDataRoutesAndSignatures(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	code.Store(307)
-	if _, err := rt.Files.ReadBytes(t.Context(), "/tmp/f", nil); err == nil || hits.Load() != 0 {
+	if _, err := rt.Files.Read(t.Context(), "/tmp/f", &ReadOptions{Format: ReadBinary}); err == nil || hits.Load() != 0 {
 		t.Fatalf("redirect followed or accepted")
 	}
 	if host, err := rt.GetHost(8080); host != "8080-instance.unit.test" || err != nil {
@@ -164,8 +164,8 @@ func TestExplicitEnvdWithoutDomain(t *testing.T) {
 	if ok, err := sb.IsRunning(ctx); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	if data, err := sb.Files.ReadBytes(ctx, "/demo", nil); string(data) != "data" || err != nil {
-		t.Fatal(string(data), err)
+	if data, err := sb.Files.Read(ctx, "/demo", &ReadOptions{Format: ReadBinary}); string(data.Bytes) != "data" || err != nil {
+		t.Fatal(string(data.Bytes), err)
 	}
 	if _, err := sb.Commands.List(ctx); err != nil {
 		t.Fatal(err)
@@ -183,7 +183,7 @@ func TestExplicitEnvdWithoutDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn.DirectURL = rt.origin
-	withDirect, err := sb.BindData(conn)
+	withDirect, err := client.Sandbox.FromConnection(sb.Result, conn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,12 +191,12 @@ func TestExplicitEnvdWithoutDomain(t *testing.T) {
 		t.Fatal("direct download address", err)
 	}
 	for _, url := range []string{"https://49983-sibling.cn-test.e2b.fc.aliyuncs.com", "https://8080-instance.cn-test.sandbox.aliyuncs.com"} {
-		if _, err := sb.BindData(DataConnection{URL: url, Version: "0.6.1"}); err == nil {
+		if _, err := client.Sandbox.FromConnection(sb.Result, DataConnection{URL: url, Version: "0.6.1"}); err == nil {
 			t.Fatal("accepted wrong instance or service port")
 		}
 	}
 	conn.DirectURL = "https://sandbox.cn-test.e2b.fc.aliyuncs.com"
-	if _, err := sb.BindData(conn); err == nil {
+	if _, err := client.Sandbox.FromConnection(sb.Result, conn); err == nil {
 		t.Fatal("accepted shared address for file links")
 	}
 	info.AccessToken = nil
@@ -396,11 +396,13 @@ func TestFileContentsEncodingsAndPartialWrite(t *testing.T) {
 	if _, err := rt.Files.Write(t.Context(), "/x", 42, nil); err == nil {
 		t.Fatal("invalid file input accepted")
 	}
-	text, err := rt.Files.Read(t.Context(), "/t", nil)
+	textOutput, err := rt.Files.Read(t.Context(), "/t", nil)
+	text := textOutput.Text
 	if err != nil || text != "é" {
 		t.Fatal(text, err)
 	}
-	raw, err := rt.Files.ReadBytes(t.Context(), "/t", &ReadOptions{Gzip: true})
+	rawOutput, err := rt.Files.Read(t.Context(), "/t", &ReadOptions{Format: ReadBinary, Gzip: true})
+	raw := rawOutput.Bytes
 	if err != nil || !bytes.Equal(raw, []byte{0xe9}) {
 		t.Fatal(raw, err)
 	}
@@ -658,22 +660,22 @@ func TestRebindUsesReceiptVersionAndMatchingIdentity(t *testing.T) {
 	}
 	data.Version = "0.6.1"
 	receipt.Sandbox.AccessToken = Ptr("renewed")
-	updated, err := original.BindData(data)
+	updated, err := c.Sandbox.FromConnection(receipt, data)
 	if err != nil || updated.Files.r.version != "0.6.1" || updated.Files.r.token != "renewed" ||
 		original.Files.r.version != "0.5.2" || original.Files.r.token != "first" {
 		t.Fatalf("independent local binding: %v", err)
 	}
 	receipt.Sandbox.ExtraFields = map[string]any{"envdVersion": "0.5.2"}
-	if _, err := original.BindData(data); err == nil {
+	if _, err := original.bindData(data, false); err == nil {
 		t.Fatal("bound to a different version than the receipt")
 	}
 	data.Version = "0.5.2"
 	receipt.Sandbox.TeamID = Ptr("other")
-	if _, err := original.BindData(data); err == nil {
+	if _, err := original.bindData(data, false); err == nil {
 		t.Fatal("accepted a receipt from another Team")
 	}
 	receipt.Sandbox.TeamID, receipt.Sandbox.SandboxID = Ptr("team"), "two"
-	if _, err := original.BindData(data); err == nil {
+	if _, err := original.bindData(data, false); err == nil {
 		t.Fatal("accepted a receipt for another instance")
 	}
 }
@@ -704,7 +706,7 @@ func TestKnownDataOriginAndUnusableToken(t *testing.T) {
 		if _, err := sb.IsRunning(t.Context()); !errors.Is(err, ErrDataUnavailable) {
 			t.Fatal(err)
 		}
-		if _, err := sb.Files.ReadBytes(t.Context(), "/demo", nil); !errors.Is(err, ErrDataUnavailable) {
+		if _, err := sb.Files.Read(t.Context(), "/demo", &ReadOptions{Format: ReadBinary}); !errors.Is(err, ErrDataUnavailable) {
 			t.Fatal(err)
 		}
 		if _, err := sb.Commands.List(t.Context()); !errors.Is(err, ErrDataUnavailable) {

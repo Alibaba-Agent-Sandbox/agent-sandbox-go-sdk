@@ -116,7 +116,7 @@ func TestPreviewOwnedKeyResolvesByIDAndRecoversFromUnsignedCreate(t *testing.T) 
 	}
 }
 
-// Both explicit page resumes and iterating a Pager must expose the received last
+// Both explicit page resumes and reading the next page must expose the received last
 // page when the current service still has records beyond its page-number range.
 func TestPreviewNumberedPageLimit(t *testing.T) {
 	for _, total := range []int{10_000, 10_001} {
@@ -150,15 +150,11 @@ func TestPreviewNumberedPageLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 			q.NextToken = Some(strings.TrimSuffix(*first.NextToken, ".2") + ".9999")
-			pages, err := c.Team.Pages(q)
-			if err != nil {
-				t.Fatal(err)
-			}
-			before, err := pages.NextPage(t.Context())
+			before, err := c.Team.List(t.Context(), q)
 			if err != nil || !strings.HasSuffix(val(before.NextToken), ".10000") {
 				t.Fatalf("page 9999: %v, %v", before, err)
 			}
-			last, err := pages.NextPage(t.Context())
+			last, err := before.NextPage(t.Context())
 			var limit *PaginationError
 			if total == 10_000 && err != nil || total > 10_000 && (!errors.As(err, &limit) || limit.LastResult != last) {
 				t.Fatalf("page 10000: %v", err)
@@ -166,10 +162,10 @@ func TestPreviewNumberedPageLimit(t *testing.T) {
 			if last == nil || len(last.Teams) != 1 || last.NextToken != nil || last.ResponseMetadata.EnvelopeFields["total"] != int64(total) {
 				t.Fatalf("missing last Team page: %#v", last)
 			}
-			if _, err := pages.NextPage(t.Context()); !errors.Is(err, io.EOF) {
+			if _, err := last.NextPage(t.Context()); !errors.Is(err, io.EOF) {
 				t.Fatal(err)
 			}
-			keys := ListAPIKeysRequest{TeamID: "team", MaxResults: Ptr(int32(1))}
+			keys := ListAPIKeysRequest{TeamID: Ptr("team"), MaxResults: Ptr(int32(1))}
 			k, err := c.APIKey.List(t.Context(), keys)
 			if err != nil {
 				t.Fatal(err)

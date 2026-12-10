@@ -69,7 +69,10 @@ func TestOwnedKeyVerifierWithLocalHTTP(t *testing.T) {
 		}
 		page := func(field string, rows []liveObject) {
 			n, _ := strconv.Atoi(r.URL.Query().Get("pageNumber"))
-			z, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
+			z := 10
+			if r.URL.Query().Has("pageSize") {
+				z, _ = strconv.Atoi(r.URL.Query().Get("pageSize"))
+			}
 			resp["pageNumber"], resp["pageSize"], resp["total"], resp[field] = n, z, len(rows), rows
 		}
 		miss := func() { w.WriteHeader(404); io.WriteString(w, `{"code":"NotFound"}`) }

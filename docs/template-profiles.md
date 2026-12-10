@@ -25,7 +25,7 @@ client, err := sandbox.NewClient(sandbox.Config{
 if err != nil { return err }
 
 created, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
-    TeamID: teamID, Name: "reports",
+    TeamID: sandbox.Ptr(teamID), Name: "reports",
     BuildConfig: sandbox.TemplateBuildConfig{Image: image},
     RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{
         CPU: sandbox.Ptr(float32(1)), MemorySize: sandbox.Ptr(int32(2048)),
@@ -72,18 +72,18 @@ fmt.Println(out.Stdout)
 
 | 输入 | 结果 |
 | --- | --- |
-| 省略 `CPU` 和 `MemorySize` | 能读取多规格模板时使用默认档；仅有 Team Key 并直传真实 ID 时使用该 ID 对应的规格。 |
+| 省略 `CPU` 和 `MemorySize` | 传物理 ID 时直接使用该档。按受管公开名称时使用已核实的默认档。 |
 | 同时传两项 | 按 ID 或名称查询云模板，选择 CPU 和内存都匹配的一档，启动一台实例。单规格模板也须匹配。没有匹配档时返回错误，列出可选规格。 |
 | 只传一项 | 返回参数错误，不发送云请求。 |
-| 用 `SnapshotName` 恢复 | 使用快照规格，不能指定 CPU 或内存。 |
+| 用 `SnapshotID` 或 `SnapshotName` 恢复 | 使用快照规格，不能指定 CPU 或内存。 |
 
 SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档暂时不可见时返回 `*sandbox.TemplateOperationError`。其他档暂时缺失、构建失败或规格发生变化时，仍可启动已核实的目标档。若同一真实 ID 出现在不同规格且涉及目标档，SDK 会在创建实例前报错。
 
 如果 `TemplateID` 是实例服务支持的模板别名，POP 查询可能返回 `TemplateNotFound`。省略规格时，SDK 将传入的标识提交给实例服务一次，返回创建结果或服务错误。指定规格时，SDK 需要查到模板，查询失败会直接返回该错误。
 
-`sb.SandboxID` 是新实例 ID。已核实多规格模板时，`*sb.Result.Sandbox.TemplateID` 是默认档 ID，选择其他档仅影响本次启动。仅有 Team Key 且按真实 ID 直接启动时，`sb.Result.Sandbox.TemplateID` 取自服务回执，可能是云模板名，也可能为 `nil`。可用 Team 内唯一的 `TemplateName` 代替 `TemplateID`。按实例 ID 查询或重连只需要 Team Key，返回实例服务提供的模板标识。
+`sb.SandboxID` 是新实例 ID。已核实多规格模板时，`*sb.Result.Sandbox.TemplateID` 是默认档 ID，选择其他档仅影响本次启动。省略规格并按真实 ID 直接启动时，`sb.Result.Sandbox.TemplateID` 取自服务回执，可能是云模板名，也可能为 `nil`。可用 Team 内唯一的 `TemplateName` 代替 `TemplateID`。按实例 ID 查询或重连只需要 Team Key，返回实例服务提供的模板标识。
 
-创建实例时，`Metadata` 的 `abx:profile-default`、`abx:profile-physical` 为保留键。
+调用方提供的 `Metadata` 保留原始键值。
 
 ## 查询、更新和删除模板
 
@@ -111,7 +111,7 @@ for _, p := range info.Template.Profiles {
 }
 ```
 
-要逐页读取，可用 `client.Template.Pages(req)` 或 `client.Sandbox.Pages(req)` 创建分页器，调用 `pages.NextPage(ctx)`，直到返回 `io.EOF`。设置 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID` 和 `SANDBOX_TEMPLATE_ID` 后，可运行 `go run ./examples/template-profiles` 查看已有模板的规格。[可运行示例](../examples/template-profiles/main.go)
+要逐页读取，用 `client.Template.List(ctx, req)` 或 `client.Sandbox.List(ctx, req)` 读取首页，之后调用 `page.NextPage(ctx)`，直到返回 `io.EOF`。设置 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID` 和 `SANDBOX_TEMPLATE_ID` 后，可运行 `go run ./examples/template-profiles` 查看已有模板的规格。[可运行示例](../examples/template-profiles/main.go)
 
 ## 调用和实际返回
 
@@ -120,10 +120,10 @@ for _, p := range info.Template.Profiles {
 | Go 调用及输入 | 读取的字段和实际值 |
 | --- | --- |
 | `r, err := client.Template.Create(ctx, req)`，`req.RuntimeConfig` 中 CPU 为 2，内存为 4096 MB | `r.Template.TemplateID` → `"<T1>"`。依次打印各项的 `p.CPU, p.MemorySize, p.TemplateID` 得到 `2 4096 <T1>`、`4 8192 <T2>`、`8 16384 <T3>` |
-| `r, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: "<T2>"})` | `r.Template.TemplateID` → `"<T1>"`。依次打印各项的 `p.TemplateID, p.Status.State` 得到 `<T1> ready`、`<T2> ready`、`<T3> ready` |
+| `r, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: "<T2>"})` | `r.Template.TemplateID` → `"<T1>"`。依次打印各项的 `p.TemplateID, *p.Status.State` 得到 `<T1> ready`、`<T2> ready`、`<T3> ready` |
 | `page, err := client.Template.List(ctx, req)`，按本次创建的资源标签筛选，`MaxResults` 为 1 | `len(page.Templates)` → `1`，`page.Templates[0].TemplateID` → `"<T1>"` |
 | `sb, err := client.Sandbox.Create(ctx, req)`，传模板的公开名称，CPU 为 4，内存为 8192 MB | `sb.SandboxID` → `"<S1>"`，`*sb.Result.Sandbox.TemplateID` → `"<T1>"`。重连该实例后调用 `connected.Commands.Run(ctx, "printf ready", nil)`，`out.Stdout` 为 `"ready"`，`out.ExitCode` 为 `0` |
-| `pages, err := client.Sandbox.Pages(req)`，用 `"<T2>"` 和 `State: []string{"running"}` 筛选，再读 `pages.NextPage(ctx)` | 该页有 1 项。读取 `*item.SandboxID, *item.TemplateID, *item.State` 得到 `<S1> <T1> running` |
+| `page, err := client.Sandbox.List(ctx, req)`，用 `"<T2>"` 和 `State: []string{"running"}` 筛选 | 该页有 1 项。读取 `*item.SandboxID, *item.TemplateID, *item.State` 得到 `<S1> <T1> running` |
 | `r, err := client.Template.Update(ctx, req)`，传 `"<T2>"`，将 `AllowInternetAccess` 设为 `false` | `r.Template.TemplateID` → `"<T1>"`，`*r.Code` → `"200"`。三个原 ID 查得的出网设置均为 `false` |
 | `r, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: "<T1>"})` | `*r.Code` → `"200"`，`r.RequestID != nil && *r.RequestID != ""` → `true`。删除后按三个原 ID 分别查询均返回 404 |
 
@@ -141,10 +141,12 @@ for _, p := range info.Template.Profiles {
 
 需要核对时，用 `var failure *sandbox.TemplateOperationError` 和 `errors.As(err, &failure)` 取得以下字段。
 
+成功后可遍历 `result.ResponseMetadata.TemplateWrites`。每条回执含操作名 `Action`、云模板 ID `TemplateID`、请求 ID `RequestID` 和 HTTP 状态 `StatusCode`。部分失败时从 `failure.TemplateWrites` 读取同一组字段。
+
 | 字段 | 可以核对什么 |
 | --- | --- |
 | `failure.TemplateID`、`failure.FailedTemplateID` | 已知的默认档 ID，以及出错请求已知的目标 ID。尚未取得的值为空字符串 |
-| `failure.RemainingTemplateIDs`、`failure.MissingSizes` | 已取得且尚未确认删除的真实 ID，以及缺少 ID 的规格。列表缺项可能是暂时不可见 |
+| `failure.RemainingTemplateIDs`、`failure.MissingSizes` | 已取得且本次更新或删除尚未确认成功的真实 ID，以及缺少 ID 的规格。列表缺项可能是暂时不可见 |
 | `failure.CreationMarker` | 创建结果不明且没拿到 ID 时的本次创建标记 |
 | `failure.RequestIDs`、`failure.Cause` | 服务实际给出的相关请求 ID 和底层错误，包含清理错误。用 `errors.As` 可继续读取具体服务错误 |
 
@@ -168,7 +170,8 @@ for _, p := range info.Template.Profiles {
 | 用默认档 ID 并指定默认规格启动 | `sandbox:GetTemplate` |
 | 只用已配置的 Team API Key，直接传真实模板 ID 并省略规格 | 无须模板 RAM 权限，使用该 ID 对应的规格 |
 | 两档及以上，按 ID 查询所有档、从非默认档 ID 选档、从默认档 ID 启动另一档或筛选实例 | `sandbox:GetTemplate`、`sandbox:ListTemplates` |
-| 按 ID 更新或删除模板 | `sandbox:GetTemplate`，以及 `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate`。两档及以上还需 `sandbox:ListTemplates` |
+| 指定 `PhysicalOnly: true` 更新或删除单个云模板 ID | `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate` |
+| 按 ID 更新或删除整个模板 | `sandbox:GetTemplate`，以及 `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate`。两档及以上还需 `sandbox:ListTemplates` |
 | 按实例 ID 查询、重连、更新、暂停或终止 | 使用所属 Team 的 API Key，无须模板权限 |
 | 通过 RAM 查找既有 Team API Key | `sandbox:ListApiKeys`、`sandbox:DescribeApiKey` |
 
