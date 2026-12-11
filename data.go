@@ -1,12 +1,15 @@
 package sandbox
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -34,10 +37,43 @@ func (e *EnvdVersionError) Error() string {
 type EnvdHTTPError struct {
 	StatusCode int
 	Operation  string
+	// Message holds the returned JSON message, or the text body when it has none.
+	// Responses longer than 64 KiB are capped. Error does not log the response body.
+	Message          string
+	MessageTruncated bool
 }
 
 func (e *EnvdHTTPError) Error() string {
 	return fmt.Sprintf("envd %s returned HTTP %d", e.Operation, e.StatusCode)
+}
+
+const maxEnvdErrorBytes = 64 << 10
+
+func envdHTTPError(resp *http.Response, operation string) *EnvdHTTPError {
+	result := &EnvdHTTPError{StatusCode: resp.StatusCode, Operation: operation}
+	var reader io.Reader = resp.Body
+	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		gz, err := gzip.NewReader(reader)
+		if err != nil {
+			return result
+		}
+		defer gz.Close()
+		reader = gz
+	}
+	body, _ := io.ReadAll(io.LimitReader(reader, maxEnvdErrorBytes+1))
+	if len(body) > maxEnvdErrorBytes {
+		result.MessageTruncated = true
+		body = body[:maxEnvdErrorBytes]
+	}
+	var response struct {
+		Message *string `json:"message"`
+	}
+	if !result.MessageTruncated && json.Unmarshal(body, &response) == nil && response.Message != nil {
+		result.Message = *response.Message
+	} else {
+		result.Message = strings.ToValidUTF8(string(body), "�")
+	}
+	return result
 }
 
 // Runtime provides the data operations on one sandbox. Contexts belong to individual calls.
@@ -246,7 +282,7 @@ func (r *Runtime) IsRunning(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false, &EnvdHTTPError{resp.StatusCode, "health"}
+		return false, envdHTTPError(resp, "health")
 	}
 	return true, nil
 }

@@ -119,8 +119,9 @@ for public_action, _, method, _, _, fields, _, _, responses in public_operations
           'statuses': sorted(current['responses']),
           'receiptCode': current.get('success_code', '')}
     envelope = next(iter(current['responses'].values()))[1].get('properties', {})
+    # Deployed DeleteTemplate responses also carry these service acknowledgment fields.
     for field in ['success', 'httpStatusCode']:
-        if field in envelope:
+        if field in envelope or action == 'DeleteTemplate':
             op[field] = True
     response = next(iter(responses.values()))
     if method == 'List':

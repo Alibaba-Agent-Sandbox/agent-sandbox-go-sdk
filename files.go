@@ -235,8 +235,8 @@ func (f *Files) openRead(ctx context.Context, path string, options *ReadOptions)
 		return nil, "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		resp.Body.Close()
-		return nil, "", &EnvdHTTPError{resp.StatusCode, "download"}
+		defer resp.Body.Close()
+		return nil, "", envdHTTPError(resp, "download")
 	}
 	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
 		reader, err := gzip.NewReader(resp.Body)
@@ -431,7 +431,7 @@ func (f *Files) upload(ctx context.Context, query url.Values, headers http.Heade
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &EnvdHTTPError{resp.StatusCode, "upload"}
+		return nil, envdHTTPError(resp, "upload")
 	}
 	var wire []map[string]json.RawMessage
 	if err = json.NewDecoder(resp.Body).Decode(&wire); err != nil {

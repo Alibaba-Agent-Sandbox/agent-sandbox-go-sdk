@@ -117,7 +117,7 @@ func (req previewPOPRequest) send(ctx context.Context, send nativePOPCall) (wire
 	code, _ := codeVal.(string)
 	embedded, _ := native.Int(r.Body["httpStatusCode"])
 	if (req.op.ReceiptCode != "" && hasCode && code != req.op.ReceiptCode) || (req.op.Success && r.Body["success"] == false) || (req.op.HTTPStatusCode && embedded >= 400 && embedded <= 599) {
-		return r, newAPIError(r.Metadata, r.Body, code, "")
+		return r, newAPIError(r.Metadata, r.Body, "")
 	}
 	schemaStatus := status
 	if !slices.Contains(req.op.Statuses, status) {

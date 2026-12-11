@@ -473,6 +473,12 @@ def generate():
         }
         defs["res_" + a] = normalized(shape, "out")
         defs["pre_" + a] = normalized(deref(shape), "preview", ret)
+        if a == "DeleteTemplate":
+            # Current POP receipts include these optional public envelope fields.
+            defs["pre_" + a]["properties"].update({
+                "success": {"type": "boolean"},
+                "httpStatusCode": {"type": "integer"},
+            })
         path_keys = [k for k, v in fs.items() if v[0] == "path"]
         query_keys = {k: v[3] for k, v in fs.items() if v[0] == "query"}
         spec = []

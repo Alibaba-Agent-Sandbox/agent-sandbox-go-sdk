@@ -27,7 +27,7 @@ type Commands struct {
 type CommandOptions struct {
 	Background              bool
 	User                    string
-	Cwd                     string
+	Cwd                     *string
 	Envs                    map[string]string
 	Stdin                   *bool
 	Timeout, RequestTimeout *time.Duration
@@ -156,10 +156,7 @@ func (c *Commands) startCommand(ctx context.Context, cmd string, options *Comman
 		return nil, &EnvdVersionError{"disabling stdin", "0.3.0", c.r.version}
 	}
 	stdin := options.Stdin != nil && *options.Stdin
-	msg := &proc.StartRequest{Process: &proc.ProcessConfig{Cmd: "/bin/bash", Args: []string{"-l", "-c", cmd}, Envs: options.Envs}, Stdin: &stdin}
-	if options.Cwd != "" {
-		msg.Process.Cwd = &options.Cwd
-	}
+	msg := &proc.StartRequest{Process: &proc.ProcessConfig{Cmd: "/bin/bash", Args: []string{"-l", "-c", cmd}, Envs: options.Envs, Cwd: options.Cwd}, Stdin: &stdin}
 	return c.start(ctx, msg, options.User, options.Timeout, options.RequestTimeout, &ProcessOutput{Stdout: options.Stdout, Stderr: options.Stderr}, false)
 }
 

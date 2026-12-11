@@ -3,8 +3,10 @@ package sandbox
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -100,7 +102,10 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	if r.ContentLength > 0 {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			f.t.Error(err)
+			if !errors.Is(err, net.ErrClosed) && r.Context().Err() == nil {
+				f.t.Error(err)
+			}
+			return
 		}
 	}
 	if action != "" && action != "CreateTemplate" && r.URL.Query().Get("teamID") != "scope" {

@@ -212,6 +212,8 @@ type wireResponse struct {
 
 // APIError identifies an error returned by a cloud service.
 type APIError struct {
+	// RawCode preserves the JSON business code (string or json.Number) independently of the HTTP status.
+	RawCode                  any
 	StatusCode               int
 	Code, Message, RequestID string
 	Headers                  http.Header
