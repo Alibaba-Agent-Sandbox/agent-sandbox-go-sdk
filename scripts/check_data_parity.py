@@ -179,6 +179,7 @@ def check_client_options(functions, fields):
     from typing import get_args, get_type_hints
     import agent_sandbox_sdk as sdk
     import e2b
+    import httpx
 
     mapping = {
         "ConnectionConfig": {
@@ -203,6 +204,12 @@ def check_client_options(functions, fields):
             "with_timeout": ("APIClient.WithTimeout", ("timeout",)),
         },
     }
+    from e2b.api import ProxyConfig as UpstreamProxy
+    from e2b.connection_config import ApiParams as UpstreamAPIParams
+    assert set(get_args(get_type_hints(UpstreamAPIParams)["proxy"])) == {str, httpx.URL, httpx.Proxy, type(None)}, "E2B proxy input types"
+    proxy_fields = {name.capitalize() if name != "url" else "URL" for name in UpstreamProxy._fields}
+    assert set(fields["ProxyConfig"]) == proxy_fields, ("ProxyConfig", proxy_fields ^ set(fields["ProxyConfig"]))
+    assert functions.get("ProxyURL") == ["address"], ("ProxyURL", "simple URL constructor")
     names = {"request_timeout": "RequestTimeout", "retries": "Retries", "headers": "Headers",
              "api_headers": "APIHeaders", "api_key": "APIKey", "validate_api_key": "ValidateAPIKey",
              "domain": "Domain", "api_url": "APIURL", "debug": "Debug", "proxy": "Proxy",

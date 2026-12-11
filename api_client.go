@@ -56,18 +56,11 @@ func NewAPIClient(config *ConnectionConfig, options ...APIClientOptions) (*APICl
 		return nil, err
 	}
 	raw := &http.Client{Transport: o.Transport}
-	if o.Transport == nil && p.Proxy != nil {
-		proxy, err := url.Parse(*p.Proxy)
-		if err != nil || proxy.Host == "" {
-			return nil, errors.New("sandbox: invalid proxy URL")
+	if _, configurable := o.Transport.(*http.Transport); p.Proxy != nil && (o.Transport == nil || configurable) {
+		raw.Transport, err = p.Proxy.transport(o.Transport)
+		if err != nil {
+			return nil, err
 		}
-		defaultTransport, ok := http.DefaultTransport.(*http.Transport)
-		if !ok {
-			return nil, errors.New("sandbox: configuring a proxy requires an HTTP transport")
-		}
-		t := defaultTransport.Clone()
-		t.Proxy = http.ProxyURL(proxy)
-		raw.Transport = t
 	}
 	if !o.FollowRedirects {
 		raw.CheckRedirect = stopAPIRedirect

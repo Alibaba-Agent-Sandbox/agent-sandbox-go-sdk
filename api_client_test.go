@@ -35,10 +35,10 @@ func TestConnectionConfigResolvesEveryAPIParam(t *testing.T) {
 	proxy, sandboxURL, apiURL := "http://proxy.example", "https://envd.example", "https://api.example"
 	got := cfg.GetAPIParams(APIParams{
 		Domain: &empty, Debug: &off, APIKey: &empty, APIURL: &apiURL, ValidateAPIKey: &off, Retries: &offRetries,
-		Proxy: &proxy, SandboxURL: &sandboxURL, RequestTimeout: &zero, Headers: http.Header{"X-Test": {"old"}},
+		Proxy: ProxyURL(proxy), SandboxURL: &sandboxURL, RequestTimeout: &zero, Headers: http.Header{"X-Test": {"old"}},
 		APIHeaders: http.Header{"X-Test": {"override"}},
 	})
-	if got.Domain != "" || got.Debug || *got.APIKey != "" || *got.ValidateAPIKey || got.APIURL != apiURL || got.Retries != 0 || got.RequestTimeout != nil || *got.Proxy != proxy || *got.SandboxURL != sandboxURL || got.Logger != slog.Default() || got.Headers.Get("X-Test") != "override" || !strings.Contains(got.Headers.Get("User-Agent"), tag) {
+	if got.Domain != "" || got.Debug || *got.APIKey != "" || *got.ValidateAPIKey || got.APIURL != apiURL || got.Retries != 0 || got.RequestTimeout != nil || got.Proxy.URL != proxy || *got.SandboxURL != sandboxURL || got.Logger != slog.Default() || got.Headers.Get("X-Test") != "override" || !strings.Contains(got.Headers.Get("User-Agent"), tag) {
 		t.Fatal("per-call overrides differ")
 	}
 	original := cfg.GetAPIParams(APIParams{})
@@ -56,8 +56,8 @@ func TestConnectionConfigResolvesEveryAPIParam(t *testing.T) {
 		t.Fatal("routing mismatch")
 	}
 	vol := NewVolumeConnectionConfig(VolumeAPIParams{Domain: &sandboxURL, Token: &sandboxURL})
-	v := vol.GetAPIParams(VolumeAPIParams{Domain: &empty, Debug: &on, APIURL: &apiURL, Token: &empty, Proxy: &proxy, RequestTimeout: &zero, Headers: http.Header{"X-Vol": {"test"}}, Logger: slog.Default()})
-	if v.Domain != "" || !v.Debug || v.APIURL != apiURL || *v.Token != "" || *v.Proxy != proxy || v.RequestTimeout != nil || v.Headers.Get("X-Vol") != "test" || v.Logger != slog.Default() || *vol.GetRequestTimeout(nil) != time.Minute {
+	v := vol.GetAPIParams(VolumeAPIParams{Domain: &empty, Debug: &on, APIURL: &apiURL, Token: &empty, Proxy: ProxyURL(proxy), RequestTimeout: &zero, Headers: http.Header{"X-Vol": {"test"}}, Logger: slog.Default()})
+	if v.Domain != "" || !v.Debug || v.APIURL != apiURL || *v.Token != "" || v.Proxy.URL != proxy || v.RequestTimeout != nil || v.Headers.Get("X-Vol") != "test" || v.Logger != slog.Default() || *vol.GetRequestTimeout(nil) != time.Minute {
 		t.Fatal("volume parameter mismatch")
 	}
 }
