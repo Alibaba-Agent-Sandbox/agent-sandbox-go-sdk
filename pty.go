@@ -17,7 +17,8 @@ type PTYSize struct{ Rows, Cols uint32 }
 
 // PTYOptions selects the shell environment, output writer and connection lifetime.
 type PTYOptions struct {
-	User, Cwd               string
+	User                    *string
+	Cwd                     *string
 	Envs                    map[string]string
 	Timeout, RequestTimeout *time.Duration
 	Output                  io.Writer
@@ -39,10 +40,7 @@ func (p *PTY) Create(ctx context.Context, size PTYSize, options *PTYOptions) (*C
 	for k, v := range options.Envs {
 		env[k] = v
 	}
-	cfg := &proc.ProcessConfig{Cmd: "/bin/bash", Args: []string{"-i", "-l"}, Envs: env}
-	if options.Cwd != "" {
-		cfg.Cwd = &options.Cwd
-	}
+	cfg := &proc.ProcessConfig{Cmd: "/bin/bash", Args: []string{"-i", "-l"}, Envs: env, Cwd: options.Cwd}
 	return p.commands.start(ctx, &proc.StartRequest{Process: cfg, Pty: size.wire()}, options.User, options.Timeout, options.RequestTimeout, &ProcessOutput{PTY: options.Output}, true)
 }
 
@@ -56,7 +54,7 @@ func (p *PTY) Resize(ctx context.Context, pid uint32, size PTYSize) error {
 	if err := p.commands.r.available(); err != nil {
 		return err
 	}
-	_, err := p.commands.rpc.Update(ctx, dataRequest(p.commands.r, &proc.UpdateRequest{Process: processSelector(pid), Pty: size.wire()}, "", false, false))
+	_, err := p.commands.rpc.Update(ctx, dataRequest(p.commands.r, &proc.UpdateRequest{Process: processSelector(pid), Pty: size.wire()}, nil, false, false))
 	return err
 }
 

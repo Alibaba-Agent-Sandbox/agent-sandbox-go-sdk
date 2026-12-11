@@ -190,7 +190,9 @@ def render(root, models, ops, mode, schemas, go_name):
     params = reference["inputs"][mode]
     order = sorted(ops, key=lambda x: (ORDER.index(x[1]), METHODS.index(x[2])))
     lines = [
-        "# 控制方法",
+        "# 控制方法、参数与返回值",
+        "",
+        "## 按任务查找方法",
         "",
         "方法都接受 `context.Context` 和一个请求结构。模块导入名为 `sandbox`。示例中的 ID、镜像地址 image、OSS 域名 ossEndpoint、存储桶 bucketName 和角色 roleARN 请替换为自己的值。",
         "",
@@ -198,9 +200,11 @@ def render(root, models, ops, mode, schemas, go_name):
         "| --- | --- | --- |",
     ]
     for res in ORDER:
-        names = [f"`{m}`" for _, r, m, *_ in order if r == res]
+        names = [f"[{m}](#{r.lower()}{m.lower()})" for _, r, m, *_ in order if r == res]
         lines.append(f"| `client.{res}` | {RESOURCE[res]} | {', '.join(names)} |")
     lines += [
+        "",
+        "## 如何调用资源方法",
         "",
         "可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。",
         "",
@@ -209,6 +213,18 @@ def render(root, models, ops, mode, schemas, go_name):
         "调用失败时检查返回的 error。每个结果对象的 `ResponseMetadata` 包含 `StatusCode int`、`RequestID string`、`Headers http.Header` 和 `EnvelopeFields map[string]any`。服务返回的其他允许字段保存在 `ExtraFields map[string]any`。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。",
         "",
     ]
+    lines.extend([
+        "### 读取请求 ID 和公共响应信息", "",
+        "创建或连接实例后读 `sb.Result.ResponseMetadata`。其他成功响应读 `result.ResponseMetadata`，列表首页和续页读 `page.ResponseMetadata`。每次成功响应的 `StatusCode`、`RequestID` 都对应这次 HTTP 请求。", "",
+        "```go",
+        "var apiErr *sandbox.APIError",
+        "if errors.As(err, &apiErr) {",
+        "    fmt.Println(apiErr.StatusCode, apiErr.Code, apiErr.RequestID)",
+        "}",
+        "```", "",
+        "服务返回的业务码可从 `apiErr.Code` 读取字符串形式。从 `apiErr.RawCode` 可区分 JSON 字符串（`string`）和数字（`json.Number`）。服务省略业务码时这两个字段分别为 `\"\"` 和 `nil`。HTTP 状态码单独从 `apiErr.StatusCode` 读取。", "",
+        "服务已响应但缺少必须字段时，`*sandbox.ContractError` 提供有问题的 `Field` 和收到的 `RequestID`。在发送前发现输入错误时没有云端请求 ID。实例内命令、文件和终端的错误使用相应的数据接口。[实例方法](data-examples.md)", "",
+    ])
     current = None
     for action, resource, method, req, ret, fields in order:
         if resource != current:
@@ -223,16 +239,8 @@ def render(root, models, ops, mode, schemas, go_name):
         lines += [
             f"### {resource}.{method}",
             "",
-            *example_call(
-                models,
-                resource,
-                method,
-                action,
-                req,
-                samples[action],
-                mode,
-                params[action],
-            ),
+            "**入参**",
+            "",
         ]
         note = NOTES.get(mode, {}).get(action)
         if note:
@@ -350,6 +358,20 @@ def render(root, models, ops, mode, schemas, go_name):
                     continue
                 if not output and pos == "QoS" and mode == "preview":
                     continue
+                if mode == "target" and root_input and action == "CreateTemplate":
+                    if pos == "TemplateType":
+                        required_text = "普通模板非必填，Layer 模板必填"
+                        desc = "普通模板可省略或传 default，创建 Layer 必须传 layer。Layer 的 BuildConfig 只接受 Image、VPCConfig 和 RegistryConfig"
+                    elif pos == "QoS":
+                        required_text = "仅适用于 Layer 模板，非必填"
+                        desc = "创建 Layer 时可显式传 sandbox.Null[string]()，普通模板应省略"
+                if mode == "target" and output and name == "TemplateInfo":
+                    if go == "QoS":
+                        required_text = "普通模板必返，Layer 模板省略"
+                        desc = "套餐。取值为 economy、default、performance"
+                    elif go == "TemplateType":
+                        required_text = "Layer 模板必返，普通模板可缺"
+                        desc = "模板类型。取值为 default、layer"
                 desc = desc.strip("。").replace("|", r"\|") or "—"
                 lines.append(f"| `{pos}` | `{typ}` | {required_text} | {desc} |")
                 inner = unwrap(typ)
@@ -366,6 +388,7 @@ def render(root, models, ops, mode, schemas, go_name):
             lines.append("| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |")
             if action == "ConnectSandbox":
                 lines.append("| `Retries` | `*int` | 非必填 | 同一实例连接的 429 重试次数，要求有效 Retry-After 且在截止时间内。默认 0 |")
+        lines += ["", "**出参**"]
         if bound:
             lines += [
                 "",
@@ -387,5 +410,35 @@ def render(root, models, ops, mode, schemas, go_name):
             "| --- | --- | --- | --- |",
         ]
         collect(result, output=True)
-        lines += [""]
+        lines.extend([
+            "| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |",
+            "| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |",
+            "| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |",
+            "| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |",
+            "| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |",
+            "", "**调用**", "",
+        ])
+        sample = example_call(models, resource, method, action, req, samples[action], mode, params[action])
+        obj = "sb.Result" if bound else "page" if method == "List" else "result"
+        lines.extend(sample[:-2] + ["if err != nil { return err }"])
+        if bound:
+            lines.append("fmt.Println(sb.SandboxID)")
+        elif method == "List":
+            lines.append(f"fmt.Println(len(page.{arrays[resource]}))")
+        elif result == "OperationSuccessResult":
+            lines.append("if result.Message != nil { fmt.Println(*result.Message) }")
+        elif result == "L4EndpointInfo":
+            lines.append("fmt.Println(result.Host, result.Port)")
+        elif result == "SandboxInfo":
+            lines.append("if result.State != nil { fmt.Println(*result.State) }")
+        else:
+            identity = {"APIKey": "APIKey.APIKeyID", "Quota": "Quota.CPU", "Team": "Team.TeamID",
+                        "Template": "Template.TemplateID", "Volume": "Volume.VolumeID", "Snapshot": "Snapshot.SnapshotID"}[resource]
+            if resource in {"Snapshot", "Template"}:
+                lines.append(f"fmt.Println(result.{identity})")
+            else:
+                lines.append(f"if result.{identity} != nil {{ fmt.Println(*result.{identity}) }}")
+        lines.extend([f"fmt.Println({obj}.ResponseMetadata.StatusCode, {obj}.ResponseMetadata.RequestID)", "```", ""])
+    lines += ["## 嵌套输入字段", "",
+              "每个资源方法的入参表按父对象列出可填写的子字段，`[]` 表示列表项。网络、身份和卷挂载见 [Sandbox.Create](#sandboxcreate)，镜像、构建和运行规格见 [Template.Create](#templatecreate)，密钥来源限制见 [APIKey.Update](#apikeyupdate)。", ""]
     return "\n".join(lines)

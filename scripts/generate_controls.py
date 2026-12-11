@@ -92,7 +92,6 @@ SPARSE = {
     },
     "PublicTemplate": {"name", "teamId", "status", "resourceTags"},
     "SandboxPage": {"maxResults"},
-    "QuotaUpdateResult": {"usage"},
     "OSSVolumeConfig": {"endpoint"},
     "AgenticBucketVolumeConfig": {"agenticBucket", "bucketName", "endpoint"},
     "JuiceFSVolumeConfig": {"name", "baseUrl"},
@@ -412,9 +411,6 @@ def generate():
         ret = output_name(a, resource, method, shape)
         w.responses.add(ret)
         response = OUTPUT_SCHEMAS[ref(shape)] if "$ref" in shape else shape
-        if a == "UpdateTeamQuota":
-            response = {**response, "required": [key for key in response["required"] if key != "usage"]}
-            shape = response
         w.declare(response, ret, True)
         if a in PROJECT:
             w.responses.add(PROJECT[a][1])

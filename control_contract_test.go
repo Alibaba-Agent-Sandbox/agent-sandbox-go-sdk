@@ -669,3 +669,91 @@ func TestTargetInstanceDetailExtensionsAndRecovery(t *testing.T) {
 	}
 
 }
+
+func TestBoundSandboxControlCalls(t *testing.T) {
+	byAction := map[string]controlExample{}
+	for _, example := range examplesByOperation(t) {
+		byAction[example.Action] = example
+	}
+	for _, action := range []string{"GetSandbox", "UpdateSandbox", "PauseSandbox", "AllocateSandboxL4Endpoint", "DeleteSandbox"} {
+		t.Run(action, func(t *testing.T) {
+			ex := byAction[action]
+			count := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				count++
+				if r.URL.EscapedPath() != ex.Path || r.Method != ex.Verb || r.Header.Get("x-acs-action") != action {
+					t.Errorf("wrong bound request %s %s", r.Method, r.URL.EscapedPath())
+				}
+				var body any
+				if r.ContentLength > 0 {
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Error(err)
+					}
+				}
+				if !reflect.DeepEqual(body, ex.Body) {
+					t.Errorf("wrong arguments: %v; want %v", body, ex.Body)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(ex.Status)
+				if e := json.NewEncoder(w).Encode(ex.Payload); e != nil {
+					t.Error(e)
+				}
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{TeamID: Ptr("t"), SandboxID: "s"}}
+			sb, err := c.Sandbox.FromConnection(receipt, DataConnection{URL: server.URL, DirectURL: server.URL, Version: "0.6.1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var meta ResponseMetadata
+			ctx := t.Context()
+			switch action {
+			case "GetSandbox":
+				r, e := sb.GetInfo(ctx)
+				if e != nil || pointerValue(r.SandboxID) != "s" {
+					t.Fatal("wrong sandbox", e)
+				}
+				meta = r.ResponseMetadata
+			case "UpdateSandbox":
+				if _, e := sb.Update(ctx, UpdateSandboxRequest{SandboxID: "foreign"}); e == nil || count != 0 {
+					t.Fatal("foreign instance made a request")
+				}
+				var req UpdateSandboxRequest
+				if e := json.Unmarshal(ex.Input, &req); e != nil {
+					t.Fatal(e)
+				}
+				req.SandboxID, req.TeamID = "", ""
+				r, e := sb.Update(ctx, req)
+				if e != nil || pointerValue(r.SandboxID) != "s" {
+					t.Fatal("wrong update", e)
+				}
+				meta = r.ResponseMetadata
+			case "PauseSandbox":
+				r, e := sb.Pause(ctx, Ptr(false))
+				if e != nil {
+					t.Fatal(e)
+				}
+				meta = r.ResponseMetadata
+			case "AllocateSandboxL4Endpoint":
+				r, e := sb.AllocateL4Endpoint(ctx, 8080, Ptr("tcp"))
+				if e != nil || r.InternalPort != 8080 || r.Port != 12345 {
+					t.Fatal("wrong endpoint", e)
+				}
+				meta = r.ResponseMetadata
+			case "DeleteSandbox":
+				r, e := sb.Kill(ctx)
+				if e != nil {
+					t.Fatal(e)
+				}
+				meta = r.ResponseMetadata
+			}
+			if count != 1 || meta.StatusCode != ex.Status || meta.RequestID != "body-request" {
+				t.Fatalf("unexpected per-call response, HTTP %d, request ID %q, count %d", meta.StatusCode, meta.RequestID, count)
+			}
+		})
+	}
+}

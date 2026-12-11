@@ -134,7 +134,7 @@ func TestCommandsAndPTY(t *testing.T) {
 	ctx := t.Context()
 	enabled := true
 	var std, errOut strings.Builder
-	opts := &CommandOptions{Stdin: &enabled, Cwd: "/tmp", Envs: map[string]string{"K": "V"}, User: "guest", Stdout: &std, Stderr: &errOut}
+	opts := &CommandOptions{Stdin: &enabled, Cwd: Ptr("/tmp"), Envs: map[string]string{"K": "V"}, User: Ptr("guest"), Stdout: &std, Stderr: &errOut}
 	v, err := rt.Commands.Run(ctx, "command", opts)
 	var ex *CommandExitError
 	if !errors.As(err, &ex) || v.ExitCode != 7 || v.Stdout != "é" || v.Stderr != "e�" || std.String() != v.Stdout || errOut.String() != v.Stderr {
@@ -262,5 +262,34 @@ func TestPTYZeroDimensionReachesEnvd(t *testing.T) {
 	var rpcErr *connect.Error
 	if !errors.As(err, &rpcErr) || rpcErr.Code() != connect.CodeInvalidArgument || rpcErr.Message() != "fixture refused resize" {
 		t.Fatalf("resize lost the service error: %v", err)
+	}
+}
+
+func TestCommandAndPTYWorkingDirectory(t *testing.T) {
+	const route = "/process.Process/Start"
+	for _, want := range []*string{nil, Ptr(""), Ptr("/tmp")} {
+		check := func(ctx context.Context, r *connect.Request[proc.StartRequest], s *connect.ServerStream[proc.StartResponse]) error {
+			got := r.Msg.Process.Cwd
+			if (got == nil) != (want == nil) || (got != nil && *got != *want) {
+				t.Error("server received a different optional working directory")
+			}
+			if err := s.Send(&proc.StartResponse{Event: startEvent(17)}); err != nil {
+				return err
+			}
+			return s.Send(&proc.StartResponse{Event: endEvent(0)})
+		}
+		mux := http.NewServeMux()
+		mux.Handle(route, connect.NewServerStreamHandler(route, check))
+		rt := localRuntime(t, mux, "0.6.1")
+		if _, err := rt.Commands.Run(t.Context(), "pwd", &CommandOptions{Cwd: want}); err != nil {
+			t.Fatal(err)
+		}
+		h, err := rt.PTY.Create(t.Context(), PTYSize{Rows: 24, Cols: 80}, &PTYOptions{Cwd: want})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

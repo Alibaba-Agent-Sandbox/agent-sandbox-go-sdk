@@ -1,5 +1,7 @@
 # 客户端配置与权限
 
+## 配置 RAM 凭据
+
 使用具有相应权限的 RAM 身份访问地域内的 Team 和资源。在 RAM 控制台把所需的权限策略授予实际运行程序的角色或用户。使用 ECS 实例角色时，将角色绑定到运行应用的实例。使用 STS 时，须同时配置临时 AccessKey ID、AccessKey Secret 和 Security Token。[阿里云 Go SDK 凭据配置](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-go-access-credentials)
 
 ```go

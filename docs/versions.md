@@ -108,6 +108,22 @@
 </td>
 </tr>
 <tr>
+<td valign="top"><a id="sdk-sandbox-constructor" name="sdk-sandbox-constructor"></a><code>client.Sandbox.FromConnection</code><br><strong>【可能不兼容变更】</strong></td>
+<td>
+
+入参
+
+- 调整
+  - `data.Version`（`string`）手动绑定时填写实例实际版本。preview 可从 `connection.Sandbox.ExtraFields["envdVersion"]` 取值。0.0.1 在服务提供该字段时用 `connection.Sandbox.EnvdVersion.Get()` 读取，服务省略时须从实例取得。两版的 `Create` 和 `Connect` 也可在请求的 `Connection` 中设置 `Version`。
+
+出参
+
+- 调整
+  - `sb.TeamID`（`string`）取自已有回执。preview 手动绑定的稀疏回执可能不含 Team ID，此时要按 ID 调用资源并提供 Team。0.0.1 的成功连接回执要求提供 Team ID。
+
+</td>
+</tr>
+<tr>
 <td valign="top"><a id="sdk-sandbox-get-info" name="sdk-sandbox-get-info"></a><code>client.Sandbox.GetInfo</code><br><strong>【可能不兼容变更】</strong></td>
 <td>
 

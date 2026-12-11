@@ -1,5 +1,7 @@
 # 使用 Sandbox 的命令、终端和文件
 
+## 在已有实例中执行命令
+
 客户端的 `Config.RequestTimeout` 同时设置控制和实例请求的默认期限。`ctx, err := sandbox.WithRequestTimeout(ctx, limit)` 可覆盖一笔请求，传 0 关闭 SDK 的该期限。创建或连接时使用 `Connection.RequestTimeout` 可为新句柄设置默认值；对已有句柄调用 `sb.Connect` 时的超时仅限制本次控制请求。`DataConnection.URL`、`DirectURL` 分别用于 envd 请求与外部文件链接。`Proxy` 和 `Logger` 可在客户端或单次绑定时设置。实例 HTTP 使用 `APIHeaders` 中的 `User-Agent`，RPC 使用协议客户端的标识。
 
 `client.Sandbox.Create` 和 `client.Sandbox.Connect` 返回的 `*sandbox.Sandbox` 都有 `Commands`、`Files` 和 `PTY`。使用标准地域端点时，SDK 使用实例返回的凭据读取 envd 版本。暂时读不到版本时，仍可操作实例生命周期，实例内的方法会返回 `ErrDataUnavailable`。以下示例中的 `sb` 是创建或连接成功的实例，`ctx` 是 `context.Context`。
@@ -12,9 +14,35 @@ if err != nil {
 fmt.Println(result.Stdout)
 ```
 
-文中的实例内操作输出采自 Go 客户端与现行服务的实际连接。
+## 二代实例的文件输入和返回值
 
-## 命令
+```go
+result, err := sb.Files.Read(ctx, file, &sandbox.ReadOptions{Format: sandbox.ReadBinary})
+if err != nil { return err }
+fmt.Printf("%x\n", result.Bytes)
+```
+
+读取二代实例上的六字节示例文件时得到 `476f00ff0d0a`，其中包含零字节与换行。[写入相同字节和逐方法返回示例](data-examples.md#sbfileswrite)
+
+## 命令与终端
+
+需要指定实例内用户时传 `User: sandbox.Ptr("guest")`。在 envd 0.4.0 之前，省略用户时客户端使用默认用户名，显式传 `sandbox.Ptr("")` 会省略用户名。从 0.4.0 起，未指定用户由实例决定。
+
+下面的命令和交互终端都从实例内的 `/tmp` 启动。
+
+```go
+result, err := sb.Commands.Run(ctx, "pwd", &sandbox.CommandOptions{Cwd: sandbox.Ptr("/tmp")})
+if err != nil { return err }
+fmt.Print(result.Stdout)
+term, err := sb.PTY.Create(ctx, sandbox.PTYSize{Rows: 24, Cols: 80}, &sandbox.PTYOptions{Cwd: sandbox.Ptr("/tmp")})
+if err != nil { return err }
+defer term.Disconnect()
+if err := sb.PTY.SendStdin(ctx, term.PID, []byte("exit\r")); err != nil { return err }
+_, err = term.Wait(ctx)
+return err
+```
+
+### 命令
 
 | 方法 | 入参 | 返回值 |
 | --- | --- | --- |
@@ -29,7 +57,8 @@ fmt.Println(result.Stdout)
 
 | 字段 | 类型 | 默认值或用途 |
 | --- | --- | --- |
-| `Cwd`, `User` | `string` | 空字符串使用实例默认工作目录或用户。 |
+| `Cwd` | `*string` | 实例内的工作目录。传 `nil` 省略，`sandbox.Ptr("")` 提交空字符串，`sandbox.Ptr("/tmp")` 指定目录。 |
+| `User` | `*string` | 未指定时使用实例默认用户。 |
 | `Envs` | `map[string]string` | 本次命令的环境变量。 |
 | `Stdin` | `*bool` | 默认为关闭。显式关闭要求 envd 0.3.0 或更高。 |
 | `Timeout` | `*time.Duration` | 输出连接默认 60 秒。传入指向 `0` 的指针可关闭这一时限。`ctx` 的期限仍然有效。 |
@@ -67,7 +96,7 @@ fmt.Print(result.Stdout)
 
 `Files.Read` 返回 `ReadResult`。省略 `ReadOptions.Format` 或选择 `sandbox.ReadText` 取 `Text`，选择 `sandbox.ReadBinary` 取 `Bytes`，选择 `sandbox.ReadStreaming` 取 `Stream`。
 
-## 交互终端
+### 交互终端
 
 | 方法 | 入参 | 返回值 |
 | --- | --- | --- |
@@ -88,7 +117,18 @@ _, err = h.Wait(ctx)
 return err
 ```
 
-## 文件
+## 文件与目录
+
+文件的 HTTP 上传、下载或健康查询失败时，用 `errors.As(err, &envdErr)` 取得 `*sandbox.EnvdHTTPError`。从 `StatusCode` 读取 HTTP 状态，从 `Message` 读取响应中的 JSON 字符串 `message` 或正文。空正文得到空字符串。健康查询 `IsRunning` 收到 502 时返回 `false, nil`。
+
+```go
+_, err := sb.Files.Read(ctx, "/tmp/report.txt", nil)
+if err != nil {
+    var envdErr *sandbox.EnvdHTTPError
+    if errors.As(err, &envdErr) { fmt.Println(envdErr.StatusCode, envdErr.Message) }
+    return err
+}
+```
 
 `path` 是实例里的路径。`Write` 和 `WriteEntry.Data` 接受文本 `string`、二进制 `[]byte`、已打开的 `io.Reader`。字符串按内容写入。上传本地文件时，通过 `os.Open` 打开文件，在上传完成后关闭它。Base64 数据先用 `base64.StdEncoding.DecodeString` 解码，再将返回的 `[]byte` 传给 `Write`。
 
@@ -119,7 +159,7 @@ return err
 | `sb.Files.Remove` | `ctx context.Context, path string, opts *FileOptions` | `error`，删除文件或目录。 |
 | `sb.Files.WatchDir` | `ctx context.Context, path string, opts *WatchOptions` | `(*WatchHandle, error)`，开始监听目录。 |
 
-所有文件操作的 `opts` 均可传 `nil`。`User string` 可指定实例内用户。`ReadOptions.Gzip` 表示接受 gzip 下载。流式读取的 `StreamIdleTimeout *time.Duration` 限制等待响应头以及每次读取的时间，默认 60 秒，传指向 `0` 的指针可关闭；`ctx` 的期限限制整个下载。`WriteOptions` 的其他字段如下。
+所有文件操作的 `opts` 均可传 `nil`。`User *string` 可指定实例内用户。`ReadOptions.Gzip` 表示接受 gzip 下载。流式读取的 `StreamIdleTimeout *time.Duration` 限制等待响应头以及每次读取的时间，默认 60 秒，传指向 `0` 的指针可关闭；`ctx` 的期限限制整个下载。`WriteOptions` 的其他字段如下。
 
 | 字段 | 类型 | 用途 |
 | --- | --- | --- |
@@ -154,7 +194,7 @@ case <-ctx.Done(): return ctx.Err()
 }
 ```
 
-## 健康检查、端口和文件链接
+### 健康检查、端口和文件链接
 
 | 方法 | 入参 | 返回值 |
 | --- | --- | --- |
@@ -166,7 +206,7 @@ case <-ctx.Done(): return ctx.Err()
 | `sb.DownloadURL` | `path string, opts *FileURLOptions` | `(string, error)`，文件下载 URL，使用 HTTP GET。 |
 | `sb.UploadURL` | `path string, opts *FileURLOptions` | `(string, error)`，文件上传 URL，使用 HTTP POST 和 `multipart/form-data` 的 `file` 字段。 |
 
-`FileURLOptions` 可省略。`User string` 指定实例内用户。`SignatureExpirationSeconds *int64` 设置签名从现在起的有效秒数。受保护实例的网关可能还要求该实例的 `X-Access-Token`。直接用 `sb.Files` 上传或下载时，SDK 会附上实例凭据。
+`FileURLOptions` 可省略。`User *string` 指定实例内用户。`SignatureExpirationSeconds *int64` 设置签名从现在起的有效秒数。受保护实例的网关可能还要求该实例的 `X-Access-Token`。直接用 `sb.Files` 上传或下载时，SDK 会附上实例凭据。
 
 `errors.Is(err, sandbox.ErrDataUnavailable)` 表示实例连接信息不足。请求使用实例未提供的 envd 功能时，可用 `errors.As` 检查 `*sandbox.EnvdVersionError`，读取 `Option`、`Required` 和 `Actual`。
 
@@ -181,45 +221,8 @@ _, err = sb.Files.Write(ctx, "/tmp/hello.txt", content, nil)
 return err
 ```
 
-## 调用和返回示例
-
-以下结果来自 Go 数据客户端连接现行杭州服务中的真实实例。
-
-下面的值来自一次杭州实例调用。`dir` 是该次使用的临时目录，`file := dir + "/payload"`。示例用 `<test-dir>` 和 `<instance>` 代替临时目录名和实例 ID。表中写 `nil` 的方法只返回 `error`。
-
-| 调用 | 实际返回或读取的字段 |
-| --- | --- |
-| `sb.IsRunning(ctx)` | `true, nil` |
-| `sb.GetHost(8080)` | `"8080-<instance>.cn-hangzhou.e2b.fc.aliyuncs.com", nil` |
-| `sb.Commands.Run(ctx, "printf go-stdout; printf go-stderr >&2; exit 7", nil)` | `Stdout="go-stdout"`，`Stderr="go-stderr"`，`ExitCode=7`，`*Error="exit status 7"`。错误类型为 `*sandbox.CommandExitError`。 |
-| `run, err := sb.Commands.Run(ctx, "cat", &sandbox.CommandOptions{Background: true, Stdin: sandbox.Ptr(true)})` | `run.Handle.PID == 559`，`err == nil`。下面四次命令调用使用这个 PID。 |
-| `sb.Commands.List(ctx)` | 在 `[]sandbox.ProcessInfo` 中读到 `PID=559`、`Cmd="/bin/bash"`、`Args=[]string{"-l", "-c", "cat"}`。 |
-| `sb.Commands.Connect(ctx, 559, nil)` | 返回的 `*sandbox.CommandHandle` 的 `PID` 为 `559`。 |
-| `sb.Commands.SendStdin(ctx, 559, []byte("go-stdin"))` | `nil` |
-| `sb.Commands.CloseStdin(ctx, 559)` | `nil`。随后 `h.Wait(ctx)` 返回 `Stdout="go-stdin"`、`Stderr=""`、`ExitCode=0`、`Error=nil`。 |
-| `sb.Commands.Kill(ctx, process.PID)` | 对另一个运行中的 `sleep 60` 进程返回 `true, nil`。 |
-| `term, err := sb.PTY.Create(ctx, sandbox.PTYSize{Rows: 24, Cols: 80}, opts)` | `term.PID == 567`，`err == nil`。`opts.Output` 接收终端字节。 |
-| `sb.PTY.Resize(ctx, 567, sandbox.PTYSize{Rows: 28, Cols: 90})` | `nil` |
-| `sb.PTY.Connect(ctx, 567, nil)` | 返回的终端句柄 `PID` 为 `567`。 |
-| `sb.PTY.SendStdin(ctx, 567, []byte("printf '%s' terminal-result > " + dir + "/pty; exit\r"))` | `nil`。等待退出后，`sb.Files.Read(ctx, dir+"/pty", nil)` 读到 `"terminal-result"`。 |
-| `sb.PTY.Kill(ctx, otherTerm.PID)` | 对另一个仍在运行的终端返回 `true, nil`。 |
-| 文件调用 | 实际返回或读取的字段 |
-| --- | --- |
-| `sb.Files.MakeDir(ctx, dir, nil)` | `true, nil` |
-| `sb.Files.WatchDir(ctx, dir, opts)` | 提供 `opts.OnEvent` 后，回调收到相应文件的事件。`watch.Stop(ctx)` 结束监听。 |
-| `w, err := sb.Files.WatchDir(ctx, dir, nil)` | 返回 `*sandbox.WatchHandle`。写文件后调用 `w.GetNewEvents(ctx)`，其中一项为 `Name="payload"`、`Type="write"`、`Entry=nil`。`w.Stop(ctx)` 返回 `nil`。 |
-| `sb.Files.Write(ctx, file, bytes.NewReader([]byte{'G', 'o', 0, 255, '\r', '\n'}), nil)` | `Name="payload"`、`Path="/tmp/<test-dir>/payload"`、`*Type="file"`。 |
-| `sb.Files.WriteFiles(ctx, []sandbox.WriteEntry{{Path: dir+"/a", Data: strings.NewReader("a")}, {Path: dir+"/b", Data: strings.NewReader("b")}}, nil)` | 返回两个 `WriteInfo`。`Name` 依次为 `"a"`、`"b"`，`Path` 为 `dir+"/a"`、`dir+"/b"`，`*Type` 均为 `"file"`。 |
-| `sb.Files.Read(ctx, dir+"/a", nil)` | `result.Text == "a"` |
-| `sb.Files.Read(ctx, file, &sandbox.ReadOptions{Format: sandbox.ReadBinary})` | `result.Bytes == []byte{0x47, 0x6f, 0x00, 0xff, 0x0d, 0x0a}` |
-| `result, err := sb.Files.Read(ctx, file, &sandbox.ReadOptions{Format: sandbox.ReadStreaming, Gzip: true})` | `io.ReadAll(result.Stream)` 读出 `[]byte{0x47, 0x6f, 0x00, 0xff, 0x0d, 0x0a}`。 |
-| `sb.Files.GetInfo(ctx, file, nil)` | `Name="payload"`、`Size=6`、`Mode=420`（八进制 `0644`）、`Permissions="-rw-r--r--"`、`Owner="user"`、`Group="user"`、`ModifiedTime=2026-12-08T09:08:36.841652327Z`、`SymlinkTarget=nil`。 |
-| `sb.Files.Exists(ctx, file, nil)` | `true, nil` |
-| `sb.Files.List(ctx, dir, nil)` | 本次三个 `EntryInfo` 的名称和字节数依次为 `("a", 1)`、`("b", 1)`、`("payload", 6)`。 |
-| `sb.DownloadURL(file, nil)` | 返回签名 URL。该次 GET 携带实例令牌后下载的内容为 `47 6f 00 ff 0d 0a`（十六进制）。 |
-| `sb.UploadURL(dir+"/signed", nil)` | 返回签名 URL。该次 multipart POST 后，从 `dir+"/signed"` 读回 `47 6f 00 ff 0d 0a`（十六进制）。 |
-| `sb.Files.Rename(ctx, file, dir+"/moved", nil)` | `Name="moved"`、`Path="/tmp/<test-dir>/moved"`、`Size=6`。 |
-| `sb.Files.Remove(ctx, dir+"/moved", nil)` | `nil`。随后 `sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。 |
 
 
-`sandbox.FileContent.FromPath(path)` 和 `FromBase64(value)` 以 `[]byte` 返回原字节。第二个参数可给文本编码名，如 `"utf-8"`、`"latin-1"`，也可以传入实现 `golang.org/x/text/encoding.Encoding` 的解码器，结果为 `string`。`sandbox.FileContent.Open(path)` 返回由调用方关闭的文件流。
+## 手动指定已有实例的连接信息
+
+已有服务的实例回执时，用 `client.Sandbox.FromConnection(receipt, sandbox.DataConnection{URL: envdURL, Version: envdVersion})` 建立本机句柄。另有外部文件地址时可传 `DirectURL`。标准地域会从回执的实例版本或实例本身取得版本，连接信息不足时实例内方法会返回 `sandbox.ErrDataUnavailable`。[连接参数](configuration.md#从已有连接回执构造实例) · [实例方法和本地工具](data-examples.md)

@@ -1,12 +1,16 @@
 package sandbox
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -34,10 +38,37 @@ func (e *EnvdVersionError) Error() string {
 type EnvdHTTPError struct {
 	StatusCode int
 	Operation  string
+	// Message holds the returned JSON message, or the text body when it has none.
+	// Error does not include the response body.
+	Message string
 }
 
 func (e *EnvdHTTPError) Error() string {
 	return fmt.Sprintf("envd %s returned HTTP %d", e.Operation, e.StatusCode)
+}
+
+func envdHTTPError(resp *http.Response, operation string) *EnvdHTTPError {
+	result := &EnvdHTTPError{StatusCode: resp.StatusCode, Operation: operation}
+	var reader io.Reader = resp.Body
+	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		gz, err := gzip.NewReader(reader)
+		if err != nil {
+			return result
+		}
+		defer gz.Close()
+		reader = gz
+	}
+	body, _ := io.ReadAll(reader)
+	var response struct {
+		Message *string `json:"message"`
+	}
+	if json.Unmarshal(body, &response) == nil && response.Message != nil {
+		result.Message = *response.Message
+	} else {
+		decoded, _ := decodeEnvdText(bytes.NewReader(body), resp.Header.Get("Content-Type"))
+		result.Message = string(decoded)
+	}
+	return result
 }
 
 // Runtime provides the data operations on one sandbox. Contexts belong to individual calls.
@@ -193,11 +224,14 @@ func (r *Runtime) require(option, version string) error {
 	}
 	return nil
 }
-func (r *Runtime) userOrDefault(user string) string {
-	if user == "" && !r.supports("0.4.0") {
+func (r *Runtime) userOrDefault(user *string) string {
+	if user != nil {
+		return *user
+	}
+	if !r.supports("0.4.0") {
 		return "user"
 	}
-	return user
+	return ""
 }
 func (r *Runtime) headers(h http.Header) {
 	if r.token != "" {
@@ -209,7 +243,7 @@ func (r *Runtime) headers(h http.Header) {
 	h.Set("E2b-Sandbox-Id", r.instanceID)
 	h.Set("E2b-Sandbox-Port", "49983")
 }
-func dataRequest[T any](r *Runtime, msg *T, user string, asUser, keepAlive bool) *connect.Request[T] {
+func dataRequest[T any](r *Runtime, msg *T, user *string, asUser, keepAlive bool) *connect.Request[T] {
 	req := connect.NewRequest(msg)
 	r.headers(req.Header())
 	req.Header().Del("User-Agent")
@@ -246,7 +280,7 @@ func (r *Runtime) IsRunning(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false, &EnvdHTTPError{resp.StatusCode, "health"}
+		return false, envdHTTPError(resp, "health")
 	}
 	return true, nil
 }
@@ -283,7 +317,7 @@ func (r *Runtime) TrafficAccessToken() string { return r.trafficToken }
 
 // FileURLOptions selects a sandbox user and optional signature lifetime in seconds.
 type FileURLOptions struct {
-	User                       string
+	User                       *string
 	SignatureExpirationSeconds *int64
 }
 
