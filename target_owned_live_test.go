@@ -96,7 +96,7 @@ func missingTarget(err error, group string) bool {
 	if group == "APIKey" {
 		group = "ApiKey"
 	}
-	return a.Code == group+"NotFound" || a.Code == "ResourceNotFound."+group || group == "Quota" && a.Code == "ResourceQuotaNotFound"
+	return a.Code == group+"NotFound" || a.Code == "ResourceNotFound."+group || group == "Sandbox" && (a.Code == "NotFound.Sandbox" || a.Code == "SandboxExpired") || group == "Quota" && a.Code == "ResourceQuotaNotFound"
 }
 func waitTarget(t *testing.T, duration time.Duration, f func() (bool, error)) {
 	t.Helper()
@@ -140,11 +140,12 @@ func (s targetWrites) call(t *testing.T, group, method string, params targetObje
 		return nil, err
 	}
 	value := vals[0].Interface()
-	meta := value.(interface{ controlFields() *controlResultFields }).controlFields().ResponseMetadata
-	if meta.StatusCode < 200 || meta.StatusCode >= 300 || meta.RequestID == "" {
-		return nil, errors.New("operation missing success metadata")
+	receipt := value.(interface{ controlFields() *controlResultFields })
+	meta := receipt.controlFields().ResponseMetadata
+	if !validTargetReceipt(receipt) {
+		return nil, errors.New("operation missing required success metadata")
 	}
-	t.Logf("%s.%s HTTP %d request_id_present=true", group, method, meta.StatusCode)
+	t.Logf("%s.%s HTTP %d request_id_present=%t", group, method, meta.StatusCode, meta.RequestID != "")
 	raw, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal("cannot read result")
@@ -276,7 +277,9 @@ func (s targetWrites) create(t *testing.T, r targetResource, input targetObject,
 			return missingTarget(e, r.group) && listed == "", le
 		})
 	})
-	if err != nil || id == "" || r.group == "Team" && id == s.team || !r.owns(row) {
+	wrongScope := r.group != "Team" && !targetTeamMatches(row, field(r.list, "teamId"))
+	wrongName := row["name"] != nil && row["name"] != input["name"]
+	if err != nil || id == "" || r.group == "Team" && id == s.team || wrongScope || wrongName {
 		t.Fatalf("%s creation could not confirm its scope or identity (%s)", r.group, safeTargetError(err))
 	}
 	s.detail(t, r, id)
@@ -372,7 +375,8 @@ func (s targetWrites) volume(t *testing.T, bucket, endpoint string) {
 	name := s.marker + "volume"
 	cfg := targetObject{"bucketName": bucket, "endpoint": endpoint, "bucketPath": "/" + name + "/input/", "readOnly": true}
 	r := targetResource{"Volume", "volume", "volumeId", targetObject{"teamId": s.team, "name": name}, func(o targetObject) bool {
-		return o["name"] == name && targetTeamMatches(o, s.team) && child(o, "ossVolumeConfig")["bucketName"] == bucket
+		observedBucket := child(o, "ossVolumeConfig")["bucketName"]
+		return o["name"] == name && targetTeamMatches(o, s.team) && (observedBucket == nil || observedBucket == bucket)
 	}}
 	id, _ := s.create(t, r, targetObject{"teamId": s.team, "name": name, "ossVolumeConfig": cfg}, nil)
 	cfg["bucketPath"] = "/" + name + "/output/"

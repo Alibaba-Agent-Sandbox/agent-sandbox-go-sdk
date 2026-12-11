@@ -185,6 +185,28 @@ func TestTargetOwnedWritesReachEveryOperation(t *testing.T) {
 		default:
 			t.Errorf("unexpected fixture action %s", act)
 		}
+		if group == "Volume" || group == "APIKey" || group == "Snapshot" {
+			if ex.Method == "Create" {
+				sparse := targetObject{idKey: row[idKey]}
+				if group == "APIKey" {
+					sparse["apiKeyValue"] = row["apiKeyValue"]
+				}
+				response[entity] = sparse
+			}
+			if ex.Method == "GetInfo" {
+				sparse := maps.Clone(row)
+				delete(sparse, "teamId")
+				response[entity] = sparse
+			}
+			if ex.Method == "List" {
+				rows := response[entity+"s"].([]targetObject)
+				for i, o := range rows {
+					sparse := maps.Clone(o)
+					delete(sparse, "teamId")
+					rows[i] = sparse
+				}
+			}
+		}
 		if group == "Sandbox" && (ex.Method == "GetInfo" || ex.Method == "Update") {
 			detail := maps.Clone(row)
 			delete(detail, "accessToken")
@@ -389,5 +411,53 @@ func TestTargetVolumeReconcilesUncertainAndForeignCreateReceipts(t *testing.T) {
 				t.Fatalf("create attempts=%d owned deletes=%d residual=%t", creates, removed, row != nil)
 			}
 		})
+	}
+}
+
+func TestTargetRegionalListReceiptsWithoutRequestIDs(t *testing.T) {
+	for _, op := range examplesByOperation(t) {
+		if op.Method != "List" {
+			continue
+		}
+		t.Run(op.Service, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reply := maps.Clone(op.Payload)
+				delete(reply, "requestId")
+				w.Header().Set("Content-Type", "application/json")
+				if err := json.NewEncoder(w).Encode(reply); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			client, e := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+			if e != nil {
+				t.Fatal(e)
+			}
+			scope := targetWrites{client, "t", "local"}
+			var args targetObject
+			if err := json.Unmarshal(op.Input, &args); err != nil {
+				t.Fatal(err)
+			}
+			_, err := scope.call(t, op.Service, "List", args)
+			if op.Service == "Sandbox" {
+				var contract *ContractError
+				if !errors.As(err, &contract) {
+					t.Fatal("missing required Sandbox request ID was accepted")
+				}
+			} else if err != nil {
+				t.Fatalf("an otherwise valid optional-ID page was rejected (%T)", err)
+			}
+		})
+	}
+}
+
+func TestTargetOwnershipAcceptsOmittedTeamOnlyInScopedRequests(t *testing.T) {
+	for _, fixture := range []struct {
+		row  targetObject
+		want bool
+	}{{targetObject{}, true}, {targetObject{"teamId": "ours"}, true}, {targetObject{"teamId": "other"}, false}, {targetObject{"teamId": nil}, false}} {
+		if targetTeamMatches(fixture.row, "ours") != fixture.want {
+			t.Fatal("incorrect Team scope decision")
+		}
 	}
 }

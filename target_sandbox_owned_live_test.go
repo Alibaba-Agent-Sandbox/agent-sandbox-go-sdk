@@ -101,7 +101,7 @@ func (s targetWrites) sandboxLifecycle(t *testing.T, template string) {
 		name := s.marker + "snap"
 		q := targetObject{"teamId": s.team, "sandboxId": sb.SandboxID, "name": name}
 		r := targetResource{"Snapshot", "snapshot", "snapshotId", q, func(o targetObject) bool {
-			return o["name"] == name && o["sourceSandboxId"] == sb.SandboxID && o["teamId"] == s.team
+			return o["name"] == name && o["sourceSandboxId"] == sb.SandboxID && targetTeamMatches(o, s.team)
 		}}
 		id, _ := s.create(t, r, q, nil)
 		waitTarget(t, 4*time.Minute, func() (bool, error) {

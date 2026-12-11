@@ -201,10 +201,23 @@ func checkTargetRead(t *testing.T, result interface{ controlFields() *controlRes
 		t.Fatalf("regional read failed: %s", safeTargetError(err))
 	}
 	meta := result.controlFields().ResponseMetadata
-	if meta.StatusCode < 200 || meta.StatusCode >= 300 || meta.RequestID == "" {
+	if !validTargetReceipt(result) {
 		t.Fatalf("incomplete read receipt: HTTP %d, request_id_present=%t", meta.StatusCode, meta.RequestID != "")
 	}
-	t.Logf("HTTP %d, request_id_present=true", meta.StatusCode)
+	t.Logf("HTTP %d, request_id_present=%t", meta.StatusCode, meta.RequestID != "")
+}
+
+// The target contract permits the request ID to be absent from six pagination envelopes.
+func validTargetReceipt(result interface{ controlFields() *controlResultFields }) bool {
+	meta := result.controlFields().ResponseMetadata
+	if meta.StatusCode < 200 || meta.StatusCode >= 300 {
+		return false
+	}
+	switch result.(type) {
+	case *TeamPage, *QuotaPage, *APIKeyPage, *TemplatePage, *SnapshotPage, *VolumePage:
+		return true
+	}
+	return meta.RequestID != ""
 }
 
 // Exercise the regional runner itself against independent response fixtures. The
