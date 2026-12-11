@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/unicode"
 	"io"
 	"log/slog"
 	"net"
@@ -340,6 +341,13 @@ func TestFileContentEncodingPresenceAndUnicodeByteOrder(t *testing.T) {
 		{"UTF-32 native without BOM", binary.NativeEndian.AppendUint32(nil, 0xfffd), "utf-32", "�"},
 		{"cp1252 malformed", []byte{0x81}, "cp1252", nil},
 		{"cp1252 alias", []byte{0x80}, "cp1252", "€"},
+		{"Windows 1255 undefined byte", []byte{0xca}, "windows-1255", nil},
+		{"cp1255 undefined byte", []byte{0xca}, "CP1255", nil},
+		{"1255 numeric alias", []byte{0xcb}, "1255", "ֻ"},
+		{"custom Windows1255 mapping", []byte{0xca}, charmap.Windows1255, "ֺ"},
+		{"custom decoder replacement policy", []byte{0x81}, charmap.Windows1252, "�"},
+		{"custom decoder error policy", []byte{0xfd, 0xff}, unicode.UTF16(unicode.LittleEndian, unicode.ExpectBOM), nil},
+		{"custom UTF-16 decoder", []byte{0xfd, 0xff}, unicode.UTF16(unicode.LittleEndian, unicode.UseBOM), "�"},
 		{"invalid UTF-16 surrogate", []byte{0xfe, 0xff, 0xd8, 0}, "utf-16", nil},
 		{"truncated UTF-32", []byte{0, 0, 0xfe, 0xff, 0, 0}, "utf-32", nil},
 	} {

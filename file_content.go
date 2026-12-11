@@ -70,7 +70,12 @@ func localContent(data []byte, encoding []any) (any, error) {
 	var enc xencoding.Encoding
 	switch v := encoding[0].(type) {
 	case xencoding.Encoding:
-		enc = v
+		// The caller's decoder owns replacement characters and error handling.
+		decoded, err := v.NewDecoder().Bytes(data)
+		if err != nil {
+			return nil, err
+		}
+		return string(decoded), nil
 	case string:
 		name := strings.ToLower(strings.ReplaceAll(v, "_", "-"))
 		switch name {
@@ -106,10 +111,16 @@ func localContent(data []byte, encoding []any) (any, error) {
 		case "utf-32-be", "utf-32be":
 			enc = utf32.UTF32(utf32.BigEndian, utf32.IgnoreBOM)
 		default:
-			if len(name) == len("cp1252") && strings.HasPrefix(name, "cp125") && name[5] >= '0' && name[5] <= '8' {
-				name = "windows-" + name[2:]
+			codePage := strings.TrimPrefix(name, "cp")
+			if len(codePage) == 4 && strings.HasPrefix(codePage, "125") && codePage[3] >= '0' && codePage[3] <= '8' {
+				name = "windows-" + codePage
 			}
 			enc, _ = ianaindex.IANA.Encoding(name)
+			// The published Microsoft CP1255 table leaves 0xCA undefined.
+			// x/text maps it to U+05BA.
+			if enc == charmap.Windows1255 && bytes.IndexByte(data, 0xca) >= 0 {
+				return nil, fmt.Errorf("undefined Windows-1255 byte 0xCA")
+			}
 		}
 		if enc == nil {
 			return nil, fmt.Errorf("unknown text encoding %q", v)
