@@ -37,6 +37,23 @@ for _, team := range page.Teams {
 
 同源的 `client.Sandbox.GetMetrics` 与实例的 `GetMetrics` 使用此 HTTP 客户端的请求头、Cookie 和超时。按次传入的 `RequestTimeout` 可覆盖超时。显式 `Proxy` 使用指定代理。查询另一个端点时请传入该端点的 Team API Key，原端点的客户端和 Cookie 仅用于原端点。
 
+### 配置代理
+
+`APIParams.Proxy` 和 `VolumeAPIParams.Proxy` 使用 `*ProxyConfig`。普通地址可以写成 `sandbox.ProxyURL("http://proxy.example:8080")`。需要独立认证和请求头时可同时指定 `URL`、`Auth` 和 `Headers`。将 `Proxy` 填入 `GetMetricsOptions.APIParams` 可以为一次查询选择代理。
+
+```go
+proxy := &sandbox.ProxyConfig{
+    URL: "http://proxy.example:8080",
+    Auth: url.UserPassword(os.Getenv("PROXY_USER"), os.Getenv("PROXY_PASSWORD")),
+    Headers: http.Header{"X-Proxy-Route": {"metrics"}},
+}
+config, err := sandbox.NewConnectionConfig(sandbox.ConnectionConfigOptions{
+    APIParams: sandbox.APIParams{Proxy: proxy},
+})
+```
+
+对于 HTTPS 目标，HTTP 代理在 CONNECT 握手收到代理认证和请求头，业务端在隧道内收到自己的请求头。对于明文 HTTP，本跳认证和请求头由转发代理消费，请使用独立的代理头名称。SOCKS5/SOCKS5H 使用协议自身的用户名密码认证，握手没有 HTTP 请求头。构造 `APIClient` 时可复用 `*http.Transport` 的源站 TLS 配置。按次指定代理，会使用可配置的 HTTP 连接池。完全自定义的 RoundTripper 自行管理代理和请求头。
+
 ## E2B 配置方法
 
 | 方法 | 输入和结果 |

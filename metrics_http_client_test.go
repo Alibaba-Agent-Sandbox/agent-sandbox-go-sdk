@@ -90,7 +90,7 @@ func TestAPIClientMetricsRespectOriginViewsAndExplicitOverrides(t *testing.T) {
 	if _, err := read("other"); err != nil {
 		t.Fatal(err)
 	}
-	opts.APIURL, opts.APIKey, opts.Proxy = &server.URL, Ptr("team-one"), &proxy.URL
+	opts.APIURL, opts.APIKey, opts.Proxy = &server.URL, Ptr("team-one"), ProxyURL(proxy.URL)
 	if _, err := read("proxy"); err != nil {
 		t.Fatal(err)
 	}

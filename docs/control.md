@@ -4749,7 +4749,8 @@ fmt.Println(token != "")
 | `Headers`、`APIHeaders` | `http.Header` | 非必填 | 附加请求头，同名时 APIHeaders 优先。 |
 | `RequestTimeout`、`Retries` | `*time.Duration`、`*int` | 非必填 | 零时限保留 context 取消。限流响应有有效 Retry-After 时可重试，显式 0 禁用。 |
 | `Debug`、`ValidateAPIKey` | `*bool` | 非必填 | Debug 返回空列表。固定上游保留 ValidateAPIKey 选项并停用格式校验。 |
-| `Proxy`、`SandboxURL` | `*string` | 非必填 | 代理作用于指标请求。SandboxURL 用于实例数据路由。 |
+| `Proxy` | `*sandbox.ProxyConfig` | 非必填 | 用 `sandbox.ProxyURL(address)` 设置代理地址。需要代理认证或自定义代理头时可填写 `URL`、`Auth` 和 `Headers`。 |
+| `SandboxURL` | `*string` | 非必填 | 实例数据路由。 |
 
 **出参**　返回 `([]sandbox.SandboxMetrics, error)`。各项含 `Timestamp`、`CPUCount`、`CPUUsedPct`、`MemUsed`、`MemTotal`、`MemCache`、`DiskUsed`、`DiskTotal`。内存和磁盘以字节计，磁盘及页缓存的实际含义取决于地域服务。查询窗口内可能没有采样。
 

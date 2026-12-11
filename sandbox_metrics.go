@@ -122,7 +122,7 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 		}
 		baseParams.RequestTimeout, baseParams.APIHeaders = c.connection.RequestTimeout, c.headers
 		if c.connection.Proxy != "" {
-			baseParams.Proxy = &c.connection.Proxy
+			baseParams.Proxy = ProxyURL(c.connection.Proxy)
 		}
 	} else {
 		view.baseHTTP = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -146,7 +146,26 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 	if useViewTimeout {
 		view.connection.RequestTimeout = nil
 	}
-	view.connection.Proxy = overrideValue(settings.Proxy, "")
+	view.connection.Proxy = "" // The resolved proxy (including auth and headers) is applied once below.
+	if settings.Proxy != nil && settings.Proxy.URL != "" {
+		source := *view.baseHTTP
+		if scoped {
+			// Preserve the injected pool's origin TLS and dial settings where possible.
+			if injected, ok := view.apiClient.state.Load().source.Transport.(*http.Transport); ok {
+				source.Transport = injected
+			}
+		}
+		if _, ok := source.Transport.(*http.Transport); !ok {
+			// Opaque caller transports cannot switch proxies for an individual call.
+			source.Transport = nil
+		}
+		source.Transport, err = settings.Proxy.transport(source.Transport)
+		if err != nil {
+			return nil, err
+		}
+		defer source.CloseIdleConnections()
+		view.baseHTTP = &source
+	}
 	view.headers = nil
 	// Validate the caller's additional headers independently of library-owned User-Agent fields.
 	headers, err := view.WithAPIHeaders(settings.Headers)
@@ -157,12 +176,11 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 	if err := view.configureHTTP(); err != nil {
 		return nil, err
 	}
-	if scoped && settings.Proxy != nil && *settings.Proxy != "" {
+	if scoped && settings.Proxy != nil && settings.Proxy.URL != "" {
 		view.apiClient, err = view.apiClient.withProxyTransport(view.httpClient.Transport)
 		if err != nil {
 			return nil, err
 		}
-		defer view.httpClient.CloseIdleConnections()
 	}
 	query := url.Values{}
 	for field, t := range map[string]*time.Time{"start": opts.Start, "end": opts.End} {

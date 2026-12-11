@@ -24,7 +24,7 @@ type APIParams struct {
 	Domain         *string
 	APIURL         *string
 	Debug          *bool
-	Proxy          *string
+	Proxy          *ProxyConfig
 	SandboxURL     *string
 }
 
@@ -37,15 +37,16 @@ type ConnectionConfigOptions struct {
 // ResolvedAPIParams is a copy of the options for one call. It can contain
 // sensitive values such as an API key or proxy credentials.
 type ResolvedAPIParams struct {
-	APIKey            *string
-	ValidateAPIKey    *bool
-	APIURL, Domain    string
-	Debug             bool
-	RequestTimeout    *time.Duration
-	Headers           http.Header
-	Proxy, SandboxURL *string
-	Logger            *slog.Logger
-	Retries           int
+	APIKey         *string
+	ValidateAPIKey *bool
+	APIURL, Domain string
+	Debug          bool
+	RequestTimeout *time.Duration
+	Headers        http.Header
+	Proxy          *ProxyConfig
+	SandboxURL     *string
+	Logger         *slog.Logger
+	Retries        int
 }
 
 type ConnectionConfig struct {
@@ -160,7 +161,7 @@ func NewConnectionConfig(options ConnectionConfigOptions) (*ConnectionConfig, er
 	return &ConnectionConfig{
 		params: ResolvedAPIParams{
 			Domain: domain, Debug: debug, APIKey: key, ValidateAPIKey: cloneValue(o.ValidateAPIKey),
-			APIURL: fallbackEnv(o.APIURL, "E2B_API_URL", apiURL), SandboxURL: explicitURL, Proxy: cloneValue(o.Proxy),
+			APIURL: fallbackEnv(o.APIURL, "E2B_API_URL", apiURL), SandboxURL: explicitURL, Proxy: o.Proxy.clone(),
 			RequestTimeout: resolveConfigTimeout(&timeout, o.RequestTimeout), Headers: headers, Retries: retries, Logger: options.Logger,
 		}, source: source, builtUserAgent: built, sandboxHeaders: mergeConfigHeaders(http.Header{"User-Agent": headers.Values("User-Agent")}, options.ExtraSandboxHeaders),
 	}, nil
@@ -176,7 +177,7 @@ func (c *ConnectionConfig) GetRequestTimeout(override *time.Duration) *time.Dura
 func (c *ConnectionConfig) GetAPIParams(o APIParams) ResolvedAPIParams {
 	p := c.params
 	p.Domain, p.Debug, p.APIURL = overrideValue(o.Domain, p.Domain), overrideValue(o.Debug, p.Debug), overrideValue(o.APIURL, p.APIURL)
-	p.APIKey, p.Proxy, p.SandboxURL = optionPointer(o.APIKey, p.APIKey), optionPointer(o.Proxy, p.Proxy), optionPointer(o.SandboxURL, p.SandboxURL)
+	p.APIKey, p.Proxy, p.SandboxURL = optionPointer(o.APIKey, p.APIKey), selectProxy(o.Proxy, p.Proxy), optionPointer(o.SandboxURL, p.SandboxURL)
 	p.ValidateAPIKey = optionPointer(o.ValidateAPIKey, p.ValidateAPIKey)
 	p.Retries = overrideValue(o.Retries, p.Retries)
 	overrides := mergeConfigHeaders(o.Headers, o.APIHeaders)
@@ -230,16 +231,18 @@ func (c *ConnectionConfig) GetSandboxURL(sandboxID, sandboxDomain string) string
 // VolumeAPIParams configures a volume content connection independently of the
 // regional POP Volume resource.
 type VolumeAPIParams struct {
-	Domain, APIURL, Token, Proxy *string
-	Debug                        *bool
-	RequestTimeout               *time.Duration
-	Headers                      http.Header
-	Logger                       *slog.Logger
+	Domain, APIURL, Token *string
+	Proxy                 *ProxyConfig
+	Debug                 *bool
+	RequestTimeout        *time.Duration
+	Headers               http.Header
+	Logger                *slog.Logger
 }
 
 type ResolvedVolumeAPIParams struct {
 	Domain, APIURL string
-	Token, Proxy   *string
+	Token          *string
+	Proxy          *ProxyConfig
 	Debug          bool
 	RequestTimeout *time.Duration
 	Headers        http.Header
@@ -258,7 +261,7 @@ func NewVolumeConnectionConfig(o VolumeAPIParams) *VolumeConnectionConfig {
 	headers := mergeConfigHeaders(o.Headers)
 	headers.Set("User-Agent", "agent-sandbox-go-sdk")
 	return &VolumeConnectionConfig{ResolvedVolumeAPIParams{
-		Domain: domain, APIURL: fallbackEnv(o.APIURL, "E2B_VOLUME_API_URL", apiURL), Token: cloneValue(o.Token), Proxy: cloneValue(o.Proxy), Debug: debug,
+		Domain: domain, APIURL: fallbackEnv(o.APIURL, "E2B_VOLUME_API_URL", apiURL), Token: cloneValue(o.Token), Proxy: o.Proxy.clone(), Debug: debug,
 		Headers: headers, Logger: o.Logger, RequestTimeout: resolveConfigTimeout(&timeout, o.RequestTimeout),
 	}}
 }
@@ -270,7 +273,7 @@ func (c *VolumeConnectionConfig) GetRequestTimeout(override *time.Duration) *tim
 func (c *VolumeConnectionConfig) GetAPIParams(o VolumeAPIParams) ResolvedVolumeAPIParams {
 	p := c.params
 	p.Domain, p.Debug, p.APIURL = overrideValue(o.Domain, p.Domain), overrideValue(o.Debug, p.Debug), overrideValue(o.APIURL, p.APIURL)
-	p.Token, p.Proxy = optionPointer(o.Token, p.Token), optionPointer(o.Proxy, p.Proxy)
+	p.Token, p.Proxy = optionPointer(o.Token, p.Token), selectProxy(o.Proxy, p.Proxy)
 	p.Headers = mergeConfigHeaders(p.Headers, o.Headers)
 	if o.Logger != nil {
 		p.Logger = o.Logger
