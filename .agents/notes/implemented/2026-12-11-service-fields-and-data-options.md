@@ -4,7 +4,7 @@ The Go SDK exposes the same business parameters and responses as the matching Py
 
 ## Requests
 
-Commands.Run and PTY.Create use a *string for Cwd. A nil pointer omits the optional protobuf field. A pointer to an empty string sends a present, empty field.
+Commands.Run and PTY.Create use a *string for Cwd. Optional User fields also preserve omission and an explicit empty name. A nil pointer omits the optional protobuf field. A pointer to an empty string sends a present, empty field.
 
 ## Responses
 
@@ -13,6 +13,8 @@ APIError.Code exposes the service code as text. RawCode keeps the original strin
 ## Compatibility
 
 Callers setting Cwd can use Ptr("/work"). Existing calls omitting Cwd still omit the field. Resource methods and their business input counts stay the same.
+
+Quota.Update requires the usage object declared by the target service. A missing or null object is a response contract error. A zero-valued field remains zero.
 
 Each multipart or compressed upload in a batch receives the per-request transport deadline. Multipart filenames preserve the encoding used by E2B for quotation marks and line breaks.
 
