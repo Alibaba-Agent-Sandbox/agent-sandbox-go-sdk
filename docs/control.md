@@ -4174,33 +4174,61 @@ fmt.Println(row.Name, row.Path)
 
 #### FileContent.FromPath
 
-**入参**　`path string` 是本机路径。省略编码或传 `nil` 时返回原字节。另传 `"utf-8"` 或 `"cp1252"` 可取得文本。
+**入参**
 
-**出参**　`(any, error)`。默认返回的具体类型为 `[]byte`。
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `path` | `string` | 必填 | 本机文件路径。 |
+| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | 文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`。 |
+
+**出参**　`(any, error)`。省略编码或传 `nil` 时返回 `[]byte`，指定编码时返回 `string`。读取或解码失败时返回错误。
+
+**调用**　示例的本地文件包含 UTF-8 编码的“你好”，末尾没有换行。
 
 ```go
-content, err := sandbox.FileContent.FromPath(localPath)
+raw, err := sandbox.FileContent.FromPath(localPath)
 if err != nil { return err }
-fmt.Printf("%T\n", content)
+text, err := sandbox.FileContent.FromPath(localPath, "cp65001")
+if err != nil { return err }
+fmt.Printf("% x\n%s\n", raw, text)
+```
+
+**实际输出**
+
+```text
+e4 bd a0 e5 a5 bd
+你好
 ```
 
 #### FileContent.FromBase64
 
-`Files.Write` 的字符串参数表示文件正文。上传本地文件时，用 `os.Open` 得到流，传给 `Files.Write` 并在上传结束后关闭。已知内容是标准 Base64 时可用 `sandbox.FileContent.FromBase64` 得到原始字节，再传给 `Files.Write`。此函数要求正确的填充，拒绝空白和换行。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `value` | `string` 或 `[]byte` | 必填 | 标准 Base64 内容，填充须正确。空白和换行会导致解码错误。 |
+| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | Base64 解码后使用的文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`。 |
+
+**出参**　`(any, error)`。省略编码或传 `nil` 时返回原始 `[]byte`，指定编码时返回解码后的 `string`。Base64 或文本解码失败时返回错误。
+
+**调用**
 
 ```go
-content, err := sandbox.FileContent.FromBase64("aGVsbG8K")
+raw, err := sandbox.FileContent.FromBase64("5L2g5aW9")
 if err != nil { return err }
-fmt.Printf("%q\n", content)
-_, err = sb.Files.Write(ctx, "/tmp/hello.txt", content, nil)
-return err
+text, err := sandbox.FileContent.FromBase64([]byte("5L2g5aW9"), "cp65001")
+if err != nil { return err }
+fmt.Printf("% x\n%s\n", raw, text)
 ```
 
-解码得到的内容
+**实际输出**
 
 ```text
-"hello\n"
+e4 bd a0 e5 a5 bd
+你好
 ```
+
+将返回的字节或文本传给 `sb.Files.Write(ctx, remotePath, content, nil)` 可上传到实例。直接传给 `Files.Write` 的字符串会作为文件正文写入。
 
 #### FileContent.Open
 

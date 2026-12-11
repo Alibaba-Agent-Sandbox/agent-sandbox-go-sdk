@@ -333,6 +333,9 @@ func TestFileContentEncodingPresenceAndUnicodeByteOrder(t *testing.T) {
 		want     any
 	}{
 		{"explicit nil", []byte{0, 255}, nil, []byte{0, 255}},
+		{"cp65001 text", []byte("你好"), "cp65001", "你好"},
+		{"uppercase CP65001 with BOM", []byte("\ufeffA"), "CP65001", "\ufeffA"},
+		{"cp65001 invalid UTF-8", []byte{0xff}, "cp65001", nil},
 		{"UTF-16 BOM", []byte{0xfe, 0xff, 0xff, 0xfd}, "utf-16", "�"},
 		{"UTF-16 little endian BOM", []byte{0xff, 0xfe, 0xfd, 0xff}, "utf-16", "�"},
 		{"UTF-32 BOM", []byte{0, 0, 0xfe, 0xff, 0, 0, 0xff, 0xfd}, "utf-32", "�"},
