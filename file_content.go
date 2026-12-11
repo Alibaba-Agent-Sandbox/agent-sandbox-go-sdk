@@ -82,7 +82,7 @@ func localContent(data []byte, encoding []any) (any, error) {
 		case "utf-8-sig":
 			data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 			fallthrough
-		case "utf-8", "utf8":
+		case "utf-8", "utf8", "cp65001":
 			if !utf8.Valid(data) {
 				return nil, fmt.Errorf("invalid UTF-8 file content")
 			}

@@ -72,14 +72,14 @@ fmt.Println(out.Stdout)
 
 | 输入 | 结果 |
 | --- | --- |
-| 省略 `CPU` 和 `MemorySize` | 传物理 ID 时直接使用该档。按受管公开名称时使用已核实的默认档。 |
+| 省略 `CPU` 和 `MemorySize` | 传物理 ID 时直接启动该档，无需读取模板。成功查到受管公开名称时使用该模板的默认档。 |
 | 同时传两项 | 按 ID 或名称查询云模板，选择 CPU 和内存都匹配的一档，启动一台实例。单规格模板也须匹配。没有匹配档时返回错误，列出可选规格。 |
 | 只传一项 | 返回参数错误，不发送云请求。 |
 | 用 `SnapshotID` 或 `SnapshotName` 恢复 | 使用快照规格，不能指定 CPU 或内存。 |
 
 SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档暂时不可见时返回 `*sandbox.TemplateOperationError`。其他档暂时缺失、构建失败或规格发生变化时，仍可启动已核实的目标档。若同一真实 ID 出现在不同规格且涉及目标档，SDK 会在创建实例前报错。
 
-如果 `TemplateID` 是实例服务支持的模板别名，POP 查询可能返回 `TemplateNotFound`。省略规格时，SDK 将传入的标识提交给实例服务一次，返回创建结果或服务错误。指定规格时，SDK 需要查到模板，查询失败会直接返回该错误。
+省略规格且使用 `TemplateName` 时，`名称:构建标签` 会直接交给实例服务。对于不带构建标签的名称，SDK 尝试在该 Team 查找受管模板。如果没有匹配项、没有可用的 RAM 凭据，或查询返回 HTTP 401、403，SDK 按原名向实例服务请求一次。其他查询错误直接返回。指定 CPU 和内存时必须能读到匹配的模板规格。
 
 `sb.SandboxID` 是新实例 ID。已核实多规格模板时，`*sb.Result.Sandbox.TemplateID` 是默认档 ID，选择其他档仅影响本次启动。省略规格并按真实 ID 直接启动时，`sb.Result.Sandbox.TemplateID` 取自服务回执，可能是云模板名，也可能为 `nil`。可用 Team 内唯一的 `TemplateName` 代替 `TemplateID`。按实例 ID 查询或重连只需要 Team Key，返回实例服务提供的模板标识。
 
@@ -165,10 +165,10 @@ for _, p := range info.Template.Profiles {
 | 创建多规格模板 | `sandbox:ListTemplates`、`sandbox:CreateTemplate` |
 | 创建部分失败后清理已确认创建的档 | `sandbox:DeleteTemplate` |
 | 列出模板、按共同标签筛选 | `sandbox:ListTemplates` |
-| 按模板名启动实例 | `sandbox:ListTemplates`。指定规格且列表缺少 CPU 或内存时，还需 `sandbox:GetTemplate` |
+| 按受管公开名称查默认档或指定规格 | `sandbox:ListTemplates`。指定规格且列表缺少 CPU 或内存时，还需 `sandbox:GetTemplate` |
 | 按 ID 查询、选规格或筛选实例，模板只有一档（含用 `[]` 创建的默认档） | `sandbox:GetTemplate` |
 | 用默认档 ID 并指定默认规格启动 | `sandbox:GetTemplate` |
-| 只用已配置的 Team API Key，直接传真实模板 ID 并省略规格 | 无须模板 RAM 权限，使用该 ID 对应的规格 |
+| 传真实模板 ID 或带构建标签的名称，省略规格直接启动 | 使用所属 Team 的 API Key，无须模板读取权限 |
 | 两档及以上，按 ID 查询所有档、从非默认档 ID 选档、从默认档 ID 启动另一档或筛选实例 | `sandbox:GetTemplate`、`sandbox:ListTemplates` |
 | 指定 `PhysicalOnly: true` 更新或删除单个云模板 ID | `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate` |
 | 按 ID 更新或删除整个模板 | `sandbox:GetTemplate`，以及 `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate`。两档及以上还需 `sandbox:ListTemplates` |
