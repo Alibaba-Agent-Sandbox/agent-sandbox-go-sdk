@@ -232,6 +232,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
 | `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
 | `Sandbox.TemplateID` | `*string` | 可缺 | 已核实多规格模板时返回默认档的真实 ID。其他情况取服务回执，可能为云模板名或缺省 |
 | `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
@@ -332,6 +333,7 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes[].Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
 | `Sandboxes[].Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandboxes[].Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Sandboxes[].Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
 | `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
 | `Sandboxes[].TemplateID` | `*string` | 可缺 | 按模板筛选时为固定模板或默认档的真实 ID。未按模板筛选时取服务返回的模板标识 |
 | `Sandboxes[].TemplateName` | `*string` | 可缺 | 模板名称 |
@@ -502,7 +504,7 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `AutoResume` | `*bool` | HTTP 204 时为 nil | 是否允许访问流量自动恢复已完整暂停的实例 |
 | `IdleTimeout` | `*int64` | HTTP 204 时为 nil | 空闲超时，单位秒。 |
 | `PausedRetention` | `*int64` | HTTP 204 时为 nil | 暂停后的保留时长，单位秒。 |
-| `VolumeMounts` | `[]SandboxVolumeMountInfo` | HTTP 204 时为 nil | 实例当前挂载的卷。服务省略时为 nil，返回空数组时长度为 0。 |
+| `VolumeMounts` | `[]SandboxVolumeMountInfo` | HTTP 204 时为 nil | 此响应没有卷条目。查询 `Sandbox.GetInfo` 可读取卷名和实例内的路径。 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -660,6 +662,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
 | `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
 | `Sandbox.TemplateID` | `*string` | 可缺 | 实例服务返回的模板标识，可能为云模板名或缺省 |
 | `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
@@ -989,7 +992,9 @@ for _, size := range result.Template.Profiles {
 | `Templates[].BuildConfig.NetworkConfig.SecurityGroupID` | `*string` | 可缺 | 安全组 ID |
 | `Templates[].BuildConfig.OSType` | `*string` | 可缺 | 操作系统和架构 |
 | `Templates[].BuildConfig.ACRInstanceID` | `*string` | 可缺 | 服务返回的源 ACR 企业版实例 ID。 |
+| `Templates[].BuildConfig.EnvdInject` | `*TemplateEnvdInjectConfigInfo` | 可缺 | 读取此模板的 envd 注入配置。 |
 | `Templates[].BuildConfig.EnvdInject.Enabled` | `*bool` | 可缺 | 是否启用 envd 注入 |
+| `Templates[].BuildConfig.Copy` | `*TemplateImageCopyStatusInfo` | 可缺 | 读取镜像复制配置与目标镜像信息。 |
 | `Templates[].BuildConfig.Copy.Enabled` | `*bool` | 可缺 | 是否启用镜像复制 |
 | `Templates[].BuildConfig.Copy.Image` | `*string` | 可缺 | 目标镜像地址 |
 | `Templates[].BuildConfig.Copy.RegistryType` | `*string` | 可缺 | 目标仓库类型 |
@@ -1094,7 +1099,9 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Template.BuildConfig.NetworkConfig.SecurityGroupID` | `*string` | 可缺 | 安全组 ID |
 | `Template.BuildConfig.OSType` | `*string` | 可缺 | 操作系统和架构 |
 | `Template.BuildConfig.ACRInstanceID` | `*string` | 可缺 | 服务返回的源 ACR 企业版实例 ID。 |
+| `Template.BuildConfig.EnvdInject` | `*TemplateEnvdInjectConfigInfo` | 可缺 | 读取此模板的 envd 注入配置。 |
 | `Template.BuildConfig.EnvdInject.Enabled` | `*bool` | 可缺 | 是否启用 envd 注入 |
+| `Template.BuildConfig.Copy` | `*TemplateImageCopyStatusInfo` | 可缺 | 读取镜像复制配置与目标镜像信息。 |
 | `Template.BuildConfig.Copy.Enabled` | `*bool` | 可缺 | 是否启用镜像复制 |
 | `Template.BuildConfig.Copy.Image` | `*string` | 可缺 | 目标镜像地址 |
 | `Template.BuildConfig.Copy.RegistryType` | `*string` | 可缺 | 目标仓库类型 |
@@ -2872,7 +2879,8 @@ if result.Snapshot.Status != nil {
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `TotalCount` | `*int64` | 可缺 | 本页响应给出的总数。nil 表示省略，显式返回 0 时指针有值。 |
-| `Code`、`Message` | `*string` | 可缺 | 本页的业务码和说明。 |
+| `Code` | `*string` | 可缺 | 本页响应正文中的业务码。服务省略时为 `nil`。 |
+| `Message` | `*string` | 可缺 | 本页响应正文中的说明。服务省略时为 `nil`。 |
 | `RequestID` | `*string` | 可缺 | 本页请求 ID，正文省略时取响应头。 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |

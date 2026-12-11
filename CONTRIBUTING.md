@@ -6,7 +6,7 @@ Organize the user guide and method reference by the same tasks as the [Python SD
 
 Run these commands with Go 1.25 or newer. The generation check also uses Python 3 and gofmt during development.
 
-Run `python3 /path/to/matching-python-sdk/scripts/check_user_guide_parity.py /path/to/matching-python-sdk .` to compare user tasks, documented methods, examples and request IDs across both guides. Use the same service version.
+Run `python3 /path/to/matching-python-sdk/scripts/check_user_guide_parity.py /path/to/matching-python-sdk .` to compare user tasks, documented methods, examples and request IDs across both guides. Use the same service version. Run `python3 /path/to/matching-python-sdk/scripts/check_user_guide_fields.py /path/to/matching-python-sdk .` to compare each control method’s parameter and response-field tables.
 
 ```sh
 go mod verify
