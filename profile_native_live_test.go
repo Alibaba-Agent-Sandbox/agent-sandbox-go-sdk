@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"strings"
@@ -23,6 +24,62 @@ func liveProfileReady(actual, expected, state string) (bool, error) {
 		return false, errors.New("template build failed")
 	}
 	return actual == expected && state == "ready", nil
+}
+
+// A temporarily incomplete list is retryable only when it still matches this
+// creation receipt. Conflicting IDs, failed writes, or cloud errors end the wait.
+func isPendingLiveProfileRead(err error, defaultID string, accepted map[TemplateSize]string) bool {
+	var partial *TemplateOperationError
+	if !errors.As(err, &partial) {
+		var api *APIError
+		return errors.As(err, &api) && api.StatusCode == 404 && api.Code == "TemplateNotFound"
+	}
+	if !errors.Is(err, errProfileSizeNotVisible) || partial.TemplateID != defaultID ||
+		len(partial.MissingSizes) == 0 || len(partial.MissingSizes) >= len(accepted) ||
+		partial.FailedTemplateID != "" || len(partial.TemplateWrites) != 0 {
+		return false
+	}
+	visible := maps.Clone(accepted)
+	for _, size := range partial.MissingSizes {
+		if visible[size] == "" || visible[size] == defaultID {
+			return false
+		}
+		delete(visible, size)
+	}
+	expectedIDs := make(map[string]bool, len(visible))
+	for _, id := range visible {
+		expectedIDs[id] = true
+	}
+	for _, id := range partial.RemainingTemplateIDs {
+		if !expectedIDs[id] {
+			return false
+		}
+		delete(expectedIDs, id)
+	}
+	return len(expectedIDs) == 0
+}
+
+func TestPendingLiveProfileReadMatchesCreate(t *testing.T) {
+	sizes := map[TemplateSize]string{{2, 4096}: "default", {4, 8192}: "large"}
+	partial := &TemplateOperationError{TemplateID: "default", RemainingTemplateIDs: []string{"default"}, MissingSizes: []TemplateSize{{4, 8192}}, Cause: errProfileSizeNotVisible}
+	if !isPendingLiveProfileRead(partial, "default", sizes) || !isPendingLiveProfileRead(&APIError{StatusCode: 404, Code: "TemplateNotFound"}, "default", sizes) {
+		t.Fatal("lost temporary visibility")
+	}
+	for _, change := range []func(*TemplateOperationError){
+		func(p *TemplateOperationError) { p.TemplateID = "replacement" },
+		func(p *TemplateOperationError) { p.RemainingTemplateIDs = []string{"different"} },
+		func(p *TemplateOperationError) { p.MissingSizes = []TemplateSize{{1, 2048}} },
+		func(p *TemplateOperationError) { p.MissingSizes = []TemplateSize{{2, 4096}} },
+		func(p *TemplateOperationError) { p.FailedTemplateID = "failed" },
+		func(p *TemplateOperationError) { p.TemplateWrites = []TemplateWriteReceipt{{}} },
+		func(p *TemplateOperationError) { p.Cause = errors.New("name conflict") },
+	} {
+		candidate := *partial
+		change(&candidate)
+		if isPendingLiveProfileRead(&candidate, "default", sizes) {
+			t.Fatal("retrying a different template or error")
+		}
+	}
 }
 
 func TestProfileReadinessChecksCreationReceipt(t *testing.T) {
@@ -230,8 +287,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 		for {
 			info, err := reader.Template.GetInfo(readiness, GetTemplateRequest{TeamID: team, TemplateID: lookup})
 			if err != nil {
-				var api *APIError
-				if !errors.As(err, &api) || api.StatusCode != 404 || api.Code != "TemplateNotFound" {
+				if !isPendingLiveProfileRead(err, defaultID, received) {
 					t.Fatalf("Template.GetInfo: %v", popLiveError(err))
 				}
 			} else {

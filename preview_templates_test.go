@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
@@ -145,5 +148,66 @@ func TestPreviewCurrentInputRejectionAndSafeURL(t *testing.T) {
 	var validation *ControlValidationError
 	if !errors.As(err, &validation) {
 		t.Fatalf("expected local validation, got %v", err)
+	}
+}
+
+func TestTemplateDeletionEnvelope(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		success  bool
+		embedded int
+		denied   bool
+	}{
+		{"success", true, 200, false}, {"unsuccessful", false, 200, true}, {"embedded-error", true, 409, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.Method == http.MethodGet && r.Header.Get("x-acs-action") == "GetTemplate" {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprint(w, `{"teamID":"t","templateID":"owned","name":"owned"}`)
+					return
+				}
+				if r.Method != http.MethodDelete || r.Header.Get("x-acs-action") != "DeleteTemplate" {
+					t.Error("unexpected template operation")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{"requestId":"template-receipt","code":"200","message":"fixture","success":%t,"httpStatusCode":%d}`, tc.success, tc.embedded)
+			}))
+			defer server.Close()
+			client, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := client.Template.Delete(t.Context(), DeleteTemplateRequest{TeamID: "t", TemplateID: "owned", PhysicalOnly: true})
+			if calls != 1 {
+				t.Fatalf("sent %d requests", calls)
+			}
+			direct, directErr := (controlRequest{action: "DeleteTemplate", path: map[string]string{"teamId": "t", "templateId": "owned"}}).physical(t.Context(), client)
+			if !tc.denied && (directErr != nil || direct.Metadata.RequestID != "template-receipt" || direct.Body["success"] != true) {
+				t.Fatalf("physical receipt: %v", directErr)
+			}
+			if tc.denied && directErr == nil {
+				t.Fatal("physical deletion accepted rejected receipt")
+			}
+
+			if tc.denied {
+				var api *APIError
+				if !errors.As(err, &api) || api.RequestID != "template-receipt" || api.StatusCode != 200 || result != nil {
+					t.Fatalf("rejected receipt: result=%v err=%v", result, err)
+				}
+				return
+			}
+			if err != nil || result.ResponseMetadata.RequestID != "template-receipt" || result.ExtraFields["success"] != true {
+				t.Fatalf("successful receipt: %v, %v", result, err)
+			}
+			status, ok := numberAsInt(result.ExtraFields["httpStatusCode"])
+			if !ok || status != int64(tc.embedded) {
+				t.Fatalf("missing returned embedded status %v", status)
+			}
+		})
 	}
 }

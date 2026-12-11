@@ -26,8 +26,8 @@ type Commands struct {
 // Timeout defaults to one minute. A pointer to zero leaves the stream subject to ctx alone.
 type CommandOptions struct {
 	Background              bool
-	User                    string
-	Cwd                     string
+	User                    *string
+	Cwd                     *string
 	Envs                    map[string]string
 	Stdin                   *bool
 	Timeout, RequestTimeout *time.Duration
@@ -63,7 +63,7 @@ func (c *Commands) List(ctx context.Context) ([]ProcessInfo, error) {
 	if err := c.r.available(); err != nil {
 		return nil, err
 	}
-	resp, err := c.rpc.List(ctx, dataRequest(c.r, &proc.ListRequest{}, "", false, false))
+	resp, err := c.rpc.List(ctx, dataRequest(c.r, &proc.ListRequest{}, nil, false, false))
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (c *Commands) Kill(ctx context.Context, pid uint32) (bool, error) {
 	if err := c.r.available(); err != nil {
 		return false, err
 	}
-	_, err := c.rpc.SendSignal(ctx, dataRequest(c.r, &proc.SendSignalRequest{Process: processSelector(pid), Signal: proc.Signal_SIGNAL_SIGKILL}, "", false, false))
+	_, err := c.rpc.SendSignal(ctx, dataRequest(c.r, &proc.SendSignalRequest{Process: processSelector(pid), Signal: proc.Signal_SIGNAL_SIGKILL}, nil, false, false))
 	if connect.CodeOf(err) == connect.CodeNotFound {
 		return false, nil
 	}
@@ -112,7 +112,7 @@ func (c *Commands) send(ctx context.Context, pid uint32, input *proc.ProcessInpu
 	if err := c.r.available(); err != nil {
 		return err
 	}
-	_, err := c.rpc.SendInput(ctx, dataRequest(c.r, &proc.SendInputRequest{Process: processSelector(pid), Input: input}, "", false, false))
+	_, err := c.rpc.SendInput(ctx, dataRequest(c.r, &proc.SendInputRequest{Process: processSelector(pid), Input: input}, nil, false, false))
 	return err
 }
 
@@ -121,7 +121,7 @@ func (c *Commands) CloseStdin(ctx context.Context, pid uint32) error {
 	if err := c.r.require("closing standard input", "0.5.2"); err != nil {
 		return err
 	}
-	_, err := c.rpc.CloseStdin(ctx, dataRequest(c.r, &proc.CloseStdinRequest{Process: processSelector(pid)}, "", false, false))
+	_, err := c.rpc.CloseStdin(ctx, dataRequest(c.r, &proc.CloseStdinRequest{Process: processSelector(pid)}, nil, false, false))
 	return err
 }
 
@@ -156,10 +156,7 @@ func (c *Commands) startCommand(ctx context.Context, cmd string, options *Comman
 		return nil, &EnvdVersionError{"disabling stdin", "0.3.0", c.r.version}
 	}
 	stdin := options.Stdin != nil && *options.Stdin
-	msg := &proc.StartRequest{Process: &proc.ProcessConfig{Cmd: "/bin/bash", Args: []string{"-l", "-c", cmd}, Envs: options.Envs}, Stdin: &stdin}
-	if options.Cwd != "" {
-		msg.Process.Cwd = &options.Cwd
-	}
+	msg := &proc.StartRequest{Process: &proc.ProcessConfig{Cmd: "/bin/bash", Args: []string{"-l", "-c", cmd}, Envs: options.Envs, Cwd: options.Cwd}, Stdin: &stdin}
 	return c.start(ctx, msg, options.User, options.Timeout, options.RequestTimeout, &ProcessOutput{Stdout: options.Stdout, Stderr: options.Stderr}, false)
 }
 
@@ -208,7 +205,7 @@ func openCommandStream(ctx context.Context, timeout, requestTimeout *time.Durati
 	}
 	return handle, nil
 }
-func (c *Commands) start(ctx context.Context, msg *proc.StartRequest, user string, timeout, requestTimeout *time.Duration, out *ProcessOutput, pty bool) (*CommandHandle, error) {
+func (c *Commands) start(ctx context.Context, msg *proc.StartRequest, user *string, timeout, requestTimeout *time.Duration, out *ProcessOutput, pty bool) (*CommandHandle, error) {
 	return openCommandStream(ctx, timeout, c.r.streamTimeout(ctx, requestTimeout), func(streamCtx context.Context, cancel context.CancelFunc) (*CommandHandle, error) {
 		stream, err := c.rpc.Start(streamCtx, dataRequest(c.r, msg, user, true, true))
 		if err != nil {
@@ -225,7 +222,7 @@ func (c *Commands) attach(ctx context.Context, pid uint32, options *ConnectOptio
 		options = &ConnectOptions{}
 	}
 	return openCommandStream(ctx, options.Timeout, c.r.streamTimeout(ctx, options.RequestTimeout), func(streamCtx context.Context, cancel context.CancelFunc) (*CommandHandle, error) {
-		stream, err := c.rpc.Connect(streamCtx, dataRequest(c.r, &proc.ConnectRequest{Process: processSelector(pid)}, "", false, true))
+		stream, err := c.rpc.Connect(streamCtx, dataRequest(c.r, &proc.ConnectRequest{Process: processSelector(pid)}, nil, false, true))
 		if err != nil {
 			return nil, err
 		}

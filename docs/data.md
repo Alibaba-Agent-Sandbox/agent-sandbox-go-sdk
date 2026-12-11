@@ -25,6 +25,22 @@ fmt.Print(result.Stdout)
 
 ## 命令与终端
 
+需要指定实例内用户时传 `User: sandbox.Ptr("guest")`。在 envd 0.4.0 之前，省略用户时客户端使用默认用户名，显式传 `sandbox.Ptr("")` 会省略用户名。从 0.4.0 起，未指定用户由实例决定。
+
+下面的命令和交互终端都从实例内的 `/tmp` 启动。
+
+```go
+result, err := sb.Commands.Run(ctx, "pwd", &sandbox.CommandOptions{Cwd: sandbox.Ptr("/tmp")})
+if err != nil { return err }
+fmt.Print(result.Stdout)
+term, err := sb.PTY.Create(ctx, sandbox.PTYSize{Rows: 24, Cols: 80}, &sandbox.PTYOptions{Cwd: sandbox.Ptr("/tmp")})
+if err != nil { return err }
+defer term.Disconnect()
+if err := sb.PTY.SendStdin(ctx, term.PID, []byte("exit\r")); err != nil { return err }
+_, err = term.Wait(ctx)
+return err
+```
+
 `GetHost`、`UploadURL` 和 `DownloadURL` 返回 `(string, error)`。命令、文件和终端操作都接受 `ctx`。
 
 | Go 调用 | 用途和结果 |
@@ -39,6 +55,8 @@ fmt.Print(result.Stdout)
 | `sb.PTY.Create(ctx, size, opts)`、`sb.PTY.Connect(ctx, pid, opts)` | 创建或连接交互终端并返回句柄。尺寸使用 `sandbox.PTYSize{Rows: 24, Cols: 80}`。创建时用 `PTYOptions.Output` 接收终端字节，重新连接时用 `ConnectOptions.Output.PTY`。 |
 | `sb.PTY.Resize(ctx, pid, size)`、`sb.PTY.SendStdin(ctx, pid, data)`、`sb.PTY.Kill(ctx, pid)` | 调整终端尺寸、向终端发送字节或关闭进程。 |
 
+实例内的工作目录。传 `nil` 省略，`sandbox.Ptr("")` 提交空字符串，`sandbox.Ptr("/tmp")` 指定目录。该选项适用于 `Commands.Run` 和 `PTY.Create`。
+
 后台命令和终端都返回句柄。`handle.Wait(ctx)` 等待进程结束，`handle.Disconnect()` 断开输出，`handle.Kill(ctx)` 结束进程。断开输出后，进程可以继续运行。
 
 | 操作 | 后台命令 | 交互终端 |
@@ -51,6 +69,17 @@ fmt.Print(result.Stdout)
 后台命令仍在运行时，可以用同一个 `sb` 调用 `sb.Commands.List(ctx)`，按 `handle.PID` 找到该进程，也可以继续读写实例里的文件。
 
 ## 文件与目录
+
+文件的 HTTP 上传、下载或健康查询失败时，用 `errors.As(err, &envdErr)` 取得 `*sandbox.EnvdHTTPError`。从 `StatusCode` 读取 HTTP 状态，从 `Message` 读取响应中的 JSON 字符串 `message` 或正文。空正文得到空字符串。健康查询 `IsRunning` 收到 502 时返回 `false, nil`。
+
+```go
+_, err := sb.Files.Read(ctx, "/tmp/report.txt", nil)
+if err != nil {
+    var envdErr *sandbox.EnvdHTTPError
+    if errors.As(err, &envdErr) { fmt.Println(envdErr.StatusCode, envdErr.Message) }
+    return err
+}
+```
 
 极速版支持上传文件内容，目前不支持为文件设置自定义元数据。[阿里云 E2B 兼容说明](https://help.aliyun.com/zh/agent-sandbox/e2b-compatibility-explanation)
 

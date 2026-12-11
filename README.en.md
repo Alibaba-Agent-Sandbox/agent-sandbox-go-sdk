@@ -4,7 +4,9 @@
 
 Create an Alibaba Cloud Agent Sandbox Express instance from a template, then run commands, work with files, or open a terminal inside it from Go.
 
-## Install
+<a id="install"></a>
+
+## Install from source
 
 Use Go 1.25 or later. In the directory containing your project's `go.mod`, install the SDK.
 
@@ -16,7 +18,7 @@ go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
 
 Set `SANDBOX_TEAM_ID` to your Hangzhou team ID. Set `SANDBOX_TEMPLATE_ID` to the ID of a ready Linux template in that team that includes Python 3, or leave it unset to use `base`. You can also create your own template. [Create a template in Go (Chinese)](docs/control.md#templatecreate) · [Console instructions](https://help.aliyun.com/en/agent-sandbox/console-management-custom-templates)
 
-If you have a Team API key, set `SANDBOX_API_KEY` to its value. You can also use a RAM identity with permission to read the template and retrieve the team's single active, unexpired key. The example uses Hangzhou by default. Set `SANDBOX_ENDPOINT` to use another region. [Credential setup (Chinese)](docs/configuration.md#配置-team-api-key)
+If you have a Team API key, set `SANDBOX_API_KEY` to its value. You can also use a RAM identity with permission to find and retrieve the team's single active, unexpired key. The example uses Hangzhou by default. Set `SANDBOX_ENDPOINT` to use another region. [Credential setup (Chinese)](docs/configuration.md#配置-team-api-key)
 
 Run the example from your Go module.
 

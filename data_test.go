@@ -92,7 +92,7 @@ func TestDataRoutesAndSignatures(t *testing.T) {
 		op   string
 		make func(string, *FileURLOptions) (string, error)
 	}{{"read", rt.DownloadURL}, {"write", rt.UploadURL}} {
-		s, err := v.make("/tmp/a +", &FileURLOptions{User: "guest", SignatureExpirationSeconds: &exp})
+		s, err := v.make("/tmp/a +", &FileURLOptions{User: Ptr("guest"), SignatureExpirationSeconds: &exp})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -501,7 +501,7 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 		t.Fatal(err)
 	}
 	depth := uint32(2)
-	if rows, err := f.List(ctx, "/", &ListOptions{User: "guest", Depth: Some(depth)}); err != nil || len(rows) != 1 || rows[0].Name != "f" {
+	if rows, err := f.List(ctx, "/", &ListOptions{User: Ptr("guest"), Depth: Some(depth)}); err != nil || len(rows) != 1 || rows[0].Name != "f" {
 		t.Fatal(rows, err)
 	}
 	if ok, err := f.MakeDir(ctx, "/new", nil); err != nil || !ok {

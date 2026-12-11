@@ -251,13 +251,15 @@ func (s *nativeTemplateSet) allTags(filters []map[string]string) bool {
 	return true
 }
 
+var errProfileSizeNotVisible = errors.New("one or more template sizes are not visible")
+
 func (s *nativeTemplateSet) project(r wireResponse) (wireResponse, error) {
 	if s.rows[0] == nil {
 		return r, profileOperationError(s.members, errors.New("default template is not visible"))
 	}
 	for _, member := range s.members {
 		if member.TemplateID == "" {
-			return r, profileOperationError(s.members, errors.New("one or more template sizes are not visible"))
+			return r, profileOperationError(s.members, errProfileSizeNotVisible)
 		}
 	}
 	row := maps.Clone(s.rows[0])
