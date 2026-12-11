@@ -4,11 +4,13 @@ The Go SDK exposes the same business parameters and responses as the matching Py
 
 ## Requests
 
-Commands.Run and PTY.Create use a *string for Cwd. Optional User fields also preserve omission and an explicit empty name. A nil pointer omits the optional protobuf field. A pointer to an empty string sends a present, empty field.
+Commands.Run and PTY.Create use a *string for Cwd. A nil Cwd omits the protobuf field. A pointer to an empty string sends an explicitly empty working directory. Optional User fields preserve the distinction between an omitted and empty username for the relevant envd headers and file URLs.
 
 ## Responses
 
 APIError.Code exposes the service code as text. RawCode keeps the original string or JSON number. The HTTP status, headers and request ID belong to the same failed request. Filesystem HTTP errors expose the service message through EnvdHTTPError.Message. Its Error method reports the operation and status.
+
+Missing required response fields use the name supplied by the schema validator. The contract error retains the response status and request ID.
 
 ## Compatibility
 
