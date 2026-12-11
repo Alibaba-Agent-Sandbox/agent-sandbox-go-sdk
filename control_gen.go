@@ -5,29 +5,41 @@ package sandbox
 import "context"
 
 type Resources struct {
-	APIKey   APIKeyService
-	Quota    QuotaService
-	Sandbox  SandboxService
-	Snapshot SnapshotService
-	Team     TeamService
-	Template TemplateService
-	Volume   VolumeService
+	APIKey        APIKeyService
+	CustomDomain  CustomDomainService
+	Metrics       MetricsService
+	Quota         QuotaService
+	ResourceGroup ResourceGroupService
+	ResourceUsage ResourceUsageService
+	Sandbox       SandboxService
+	Snapshot      SnapshotService
+	Team          TeamService
+	Template      TemplateService
+	Volume        VolumeService
 }
 
 func newResources(c *Client) Resources {
 	return Resources{
-		APIKey:   APIKeyService{c},
-		Quota:    QuotaService{c},
-		Sandbox:  SandboxService{c},
-		Snapshot: SnapshotService{c},
-		Team:     TeamService{c},
-		Template: TemplateService{c},
-		Volume:   VolumeService{c},
+		APIKey:        APIKeyService{c},
+		CustomDomain:  CustomDomainService{c},
+		Metrics:       MetricsService{c},
+		Quota:         QuotaService{c},
+		ResourceGroup: ResourceGroupService{c},
+		ResourceUsage: ResourceUsageService{c},
+		Sandbox:       SandboxService{c},
+		Snapshot:      SnapshotService{c},
+		Team:          TeamService{c},
+		Template:      TemplateService{c},
+		Volume:        VolumeService{c},
 	}
 }
 
 type APIKeyService struct{ c *Client }
+type CustomDomainService struct{ c *Client }
+type MetricsService struct{ c *Client }
 type QuotaService struct{ c *Client }
+type ResourceGroupService struct{ c *Client }
+type ResourceUsageService struct{ c *Client }
 type SandboxService struct{ c *Client }
 type SnapshotService struct{ c *Client }
 type TeamService struct{ c *Client }
@@ -395,6 +407,78 @@ func (s SandboxService) AppendMounts(ctx context.Context, req AppendSandboxMount
 	return fetchControlPage[OperationSuccessResult](ctx, s.c, p, "")
 }
 
+// List calls ListCustomDomains for the selected resource.
+func (s CustomDomainService) List(ctx context.Context, req ListCustomDomainsRequest) (*CustomDomainPage, error) {
+	p, err := prepareControl("ListCustomDomains", req, false)
+	if err != nil {
+		return nil, err
+	}
+	return newPager[CustomDomainPage](s.c, p).nextPage(ctx)
+}
+
+// Create calls CreateCustomDomain for the selected resource.
+func (s CustomDomainService) Create(ctx context.Context, req CreateCustomDomainRequest) (*CustomDomainCreateResult, error) {
+	p, err := prepareControl("CreateCustomDomain", req, false)
+	if err != nil {
+		return nil, err
+	}
+	return fetchControlPage[CustomDomainCreateResult](ctx, s.c, p, "")
+}
+
+// GetInfo calls GetCustomDomain for the selected resource.
+func (s CustomDomainService) GetInfo(ctx context.Context, req GetCustomDomainRequest) (*CustomDomainGetResult, error) {
+	p, err := prepareControl("GetCustomDomain", req, false)
+	if err != nil {
+		return nil, err
+	}
+	return fetchControlPage[CustomDomainGetResult](ctx, s.c, p, "")
+}
+
+// Update calls UpdateCustomDomain for the selected resource.
+func (s CustomDomainService) Update(ctx context.Context, req UpdateCustomDomainRequest) (*CustomDomainUpdateResult, error) {
+	p, err := prepareControl("UpdateCustomDomain", req, false)
+	if err != nil {
+		return nil, err
+	}
+	return fetchControlPage[CustomDomainUpdateResult](ctx, s.c, p, "")
+}
+
+// Delete calls DeleteCustomDomain for the selected resource.
+func (s CustomDomainService) Delete(ctx context.Context, req DeleteCustomDomainRequest) (*CustomDomainDeleteResult, error) {
+	p, err := prepareControl("DeleteCustomDomain", req, false)
+	if err != nil {
+		return nil, err
+	}
+	return fetchControlPage[CustomDomainDeleteResult](ctx, s.c, p, "")
+}
+
+// Change calls ChangeResourceGroup for the selected resource.
+func (s ResourceGroupService) Change(ctx context.Context, req ChangeResourceGroupRequest) (*ResourceGroupChangeResult, error) {
+	p, err := prepareControl("ChangeResourceGroup", req, false)
+	if err != nil {
+		return nil, err
+	}
+	return fetchControlPage[ResourceGroupChangeResult](ctx, s.c, p, "")
+}
+
+// GetInfo calls GetMetricData for the selected resource.
+func (s MetricsService) GetInfo(ctx context.Context, req GetMetricDataRequest) (*MetricsGetResult, error) {
+	p, err := prepareControl("GetMetricData", req, false)
+	if err != nil {
+		return nil, err
+	}
+	return fetchControlPage[MetricsGetResult](ctx, s.c, p, "")
+}
+
+// GetInfo calls GetResourceUsage for the selected resource.
+func (s ResourceUsageService) GetInfo(ctx context.Context, req GetResourceUsageRequest) (*ResourceUsageGetResult, error) {
+	p, err := prepareControl("GetResourceUsage", req, false)
+	if err != nil {
+		return nil, err
+	}
+	return fetchControlPage[ResourceUsageGetResult](ctx, s.c, p, "")
+}
+
 var controlRoutes = map[string]controlOperation{
 	"ListQuota":                 {query: map[string]string{"maxResults": "", "nextToken": ""}, items: "quotas"},
 	"DeleteTeamQuota":           {path: []string{"teamId"}},
@@ -434,6 +518,24 @@ var controlRoutes = map[string]controlOperation{
 	"GetVolume":                 {path: []string{"teamId", "volumeId"}},
 	"UpdateVolume":              {path: []string{"teamId", "volumeId"}, bodyRequired: true},
 	"AppendSandboxMounts":       {path: []string{"sandboxId"}, teamContext: true, bodyRequired: true},
+	"ListCustomDomains":         {regionalMethod: "GET", regionalPath: "/pop/2026-08-20/custom-domains", query: map[string]string{"maxResults": "", "nextToken": "", "pageNumber": "", "pageSize": ""}, items: "customDomains"},
+	"CreateCustomDomain":        {regionalMethod: "POST", regionalPath: "/pop/2026-08-20/custom-domains"},
+	"GetCustomDomain":           {regionalMethod: "GET", regionalPath: "/pop/2026-08-20/custom-domains/{domainName}", path: []string{"domainName"}},
+	"UpdateCustomDomain":        {regionalMethod: "PUT", regionalPath: "/pop/2026-08-20/custom-domains/{domainName}", path: []string{"domainName"}},
+	"DeleteCustomDomain":        {regionalMethod: "DELETE", regionalPath: "/pop/2026-08-20/custom-domains/{domainName}", path: []string{"domainName"}},
+	"ChangeResourceGroup":       {regionalMethod: "PUT", regionalPath: "/pop/2026-08-20/resource-groups", bodyRequired: true},
+	"GetMetricData":             {regionalMethod: "GET", regionalPath: "/pop/2026-08-20/metrics", query: map[string]string{"teamID": "", "templateID": "", "sandboxPlan": "", "groupBy": "json", "metricNames": "json", "sandboxID": "", "period": "", "time": "", "startTime": "", "endTime": ""}},
+	"GetResourceUsage":          {regionalMethod: "GET", regionalPath: "/pop/2026-08-20/resource-usage", query: map[string]string{"teamID": "", "templateID": "", "snapshotID": "", "sandboxPlan": "", "groupBy": "json", "usageNames": "json", "startTime": "", "endTime": "", "granularity": ""}},
+}
+
+var regionalReceipts = map[string]struct {
+	code         string
+	statusFields bool
+}{
+	"ListCustomDomains":  {"200", true},
+	"DeleteCustomDomain": {"200", false},
+	"GetMetricData":      {"200", true},
+	"GetResourceUsage":   {"200", true},
 }
 
 func (v *APIKeyCreateResult) attachControlMetadata(meta ResponseMetadata) {
@@ -466,8 +568,35 @@ func (v *APIKeyUpdateResult) attachControlMetadata(meta ResponseMetadata) {
 		v.RequestID = Ptr(meta.RequestID)
 	}
 }
+func (v *CustomDomainCreateResult) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+}
+func (v *CustomDomainDeleteResult) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
+func (v *CustomDomainGetResult) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+}
+func (v *CustomDomainPage) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
+func (v *CustomDomainUpdateResult) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+}
 func (v *L4EndpointInfo) attachControlMetadata(meta ResponseMetadata) { v.ResponseMetadata = meta }
 func (v *L4EndpointResult) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
+func (v *MetricsGetResult) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {
 		v.RequestID = Ptr(meta.RequestID)
@@ -492,6 +621,18 @@ func (v *QuotaPage) attachControlMetadata(meta ResponseMetadata) {
 	}
 }
 func (v *QuotaUpdateResult) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
+func (v *ResourceGroupChangeResult) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
+func (v *ResourceUsageGetResult) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {
 		v.RequestID = Ptr(meta.RequestID)

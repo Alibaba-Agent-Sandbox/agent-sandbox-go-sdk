@@ -146,7 +146,7 @@ func (c *Client) request(ctx context.Context, method, address string, query url.
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	}
-	return req, raw, nil
+	return c.apiClient.prepare(req, c.connection.RequestTimeout), raw, nil
 }
 
 const algorithm = "ACS3-HMAC-SHA256"
@@ -223,7 +223,7 @@ func (r controlBodyReader) Read(p []byte) (int, error) {
 func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
-	client := c.controlHTTP
+	client, apiState := apiRequestClient(req, c.controlHTTP)
 	_, standardKey := req.Header["Idempotency-Key"]
 	_, alternateKey := req.Header["X-Idempotency-Key"]
 	if (standardKey || alternateKey) && req.Method != http.MethodGet && (req.Body == nil || req.Body == http.NoBody) {
@@ -247,6 +247,9 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		return wireResponse{}, nil, err
 	}
 	defer resp.Body.Close()
+	if apiState != nil && apiState.client.Jar != nil {
+		apiState.client.Jar.SetCookies(req.URL, resp.Cookies())
+	}
 	meta := ResponseMetadata{StatusCode: resp.StatusCode, RequestID: resp.Header.Get("x-acs-request-id"), Headers: http.Header{}}
 	if strings.TrimSpace(meta.RequestID) == "" {
 		meta.RequestID = resp.Header.Get("x-request-id")
@@ -257,7 +260,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		}
 	}
 	var reader io.Reader = resp.Body
-	if c.readTimeout > 0 {
+	if c.readTimeout > 0 && apiState == nil {
 		reader = controlBodyReader{reader, c.readTimeout, cancel}
 	}
 	r := wireResponse{Metadata: meta, nextToken: resp.Header.Get("X-Next-Token")}

@@ -26,6 +26,7 @@ type CredentialProvider interface {
 
 // Client is safe for concurrent use. Resource methods take a context per call.
 type Client struct {
+	apiClient        *APIClient
 	baseHTTP         *http.Client
 	connection       DataConnection
 	retries          int
@@ -127,6 +128,10 @@ func NewClient(config Config) (*Client, error) {
 	if c.sandboxEndpoint == "" && (c.apiKey != "" || c.createKey) {
 		return nil, errors.New("sandbox: set SandboxEndpoint for a custom control origin")
 	}
+	if config.APIClient != nil && !config.APIClient.matchesEndpoint(c.endpoint) && !config.APIClient.matchesEndpoint(c.sandboxEndpoint) {
+		return nil, errors.New("sandbox: APIClient must match a configured control origin")
+	}
+	c.apiClient = config.APIClient
 	c.Resources = newResources(c)
 	return c, nil
 }
@@ -146,7 +151,18 @@ func printableToken(s string) bool {
 // WithAPIHeaders returns a client view that adds application headers to control calls.
 // Credential and transport headers are owned by the SDK. Instance traffic is unaffected.
 func (c *Client) WithAPIHeaders(headers http.Header) (*Client, error) {
-	h := c.headers.Clone()
+	h, err := validatedAPIHeaders(c.headers, headers)
+	if err != nil {
+		return nil, err
+	}
+	view := *c
+	view.headers = h
+	view.Resources = newResources(&view)
+	return &view, nil
+}
+
+func validatedAPIHeaders(current, headers http.Header) (http.Header, error) {
+	h := current.Clone()
 	if h == nil {
 		h = make(http.Header)
 	}
@@ -179,10 +195,7 @@ func (c *Client) WithAPIHeaders(headers http.Header) (*Client, error) {
 		}
 		h.Set(k, value)
 	}
-	view := *c
-	view.headers = h
-	view.Resources = newResources(&view)
-	return &view, nil
+	return h, nil
 }
 
 var headerName = regexp.MustCompile("^[!#$%&'*+.^_\x60|~A-Za-z0-9-]+$")
@@ -248,6 +261,16 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 	}
 	if err := beforeSendCancellation(ctx, action); err != nil {
 		return wireResponse{}, err
+	}
+	if route := controlRoutes[action]; route.regionalMethod != "" {
+		pattern := route.regionalPath
+		for name, id := range path {
+			if id == "" {
+				return wireResponse{}, fmt.Errorf("sandbox: empty path field %s", name)
+			}
+			pattern = strings.ReplaceAll(pattern, "{"+name+"}", escapeID(id))
+		}
+		return c.regionalPOP(ctx, action, route.regionalMethod, pattern, query, body)
 	}
 	switch action {
 	case "CreateSandbox", "ConnectSandbox", "ListSandboxes", "GetSandbox", "UpdateSandbox", "PauseSandbox", "DeleteSandbox", "AllocateSandboxL4Endpoint", "AppendSandboxMounts":

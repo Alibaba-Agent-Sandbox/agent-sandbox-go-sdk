@@ -39,6 +39,14 @@
 
 | 用户操作 | RAM Action | 服务声明的资源范围 |
 | --- | --- | --- |
+| `CustomDomain.List` | `sandbox:ListCustomDomains` | `*` |
+| `CustomDomain.Create` | `sandbox:CreateCustomDomain` | `*` |
+| `CustomDomain.GetInfo` | `sandbox:GetCustomDomain` | `*` |
+| `CustomDomain.Update` | `sandbox:UpdateCustomDomain` | `*` |
+| `CustomDomain.Delete` | `sandbox:DeleteCustomDomain` | `*` |
+| `ResourceGroup.Change` | `sandbox:ChangeResourceGroup` | `acs:sandbox:{regionId}:{accountId}:teams/{TeamID}` |
+| `Metrics.GetInfo` | `sandbox:GetMetricData` | `*` |
+| `ResourceUsage.GetInfo` | `sandbox:GetResourceUsage` | `*` |
 | `APIKey.Create` | `sandbox:CreateApiKey` | `*` |
 | `APIKey.Delete` | `sandbox:DeleteApiKey`。提供 `TeamID` 时还需 `sandbox:DescribeApiKey` | `*` |
 | `APIKey.GetInfo` | `sandbox:DescribeApiKey` | `*` |
@@ -125,14 +133,6 @@ defer sb.Kill(context.Background())
 
 ## 原生 POP 操作
 
-以下任务直接使用阿里云 POP API。
-
-| 任务 | 服务与操作 |
-| --- | --- |
-| 管理自定义域名和证书 | Sandbox 的 `CreateCustomDomain`、`GetCustomDomain`、`ListCustomDomains`、`UpdateCustomDomain` 和 `DeleteCustomDomain`。[Sandbox API](https://api.aliyun.com/product/Sandbox) |
-| 查询指标 | [GetMetricData](https://api.aliyun.com/api/Sandbox/2026-08-20/GetMetricData) |
-| 按时间统计资源用量 | [GetResourceUsage](https://api.aliyun.com/api/Sandbox/2026-08-20/GetResourceUsage) |
-| 将已有 Team 移入资源组 | 使用 Sandbox 的 `ChangeResourceGroup`，传入 `resourceType="Team"`、Team ID（`resourceId`）和目标资源组 ID（`newResourceGroupId`）。[ChangeResourceGroup](https://api.aliyun.com/api/Sandbox/2026-08-20/ChangeResourceGroup) |
-| 管理资源组或独立管理资源标签 | [资源管理 API](https://api.aliyun.com/product/ResourceManager) · [标签 API](https://api.aliyun.com/product/Tag) |
+自定义域名、移动团队资源组、查询监控和资源用量可通过本 SDK 调用。独立的资源组管理和资源标签管理使用相应产品的 API。[资源管理 API](https://api.aliyun.com/product/ResourceManager) · [标签 API](https://api.aliyun.com/product/Tag)
 
 SDK 也支持资源自身的相关字段。`Team.List` 传 `ResourceGroupID` 按资源组筛选团队，`Snapshot.Create` 传 `ResourceTags` 为新快照附上标签，`Quota.GetInfo` 返回该 Team 的配额和服务提供的当前用量。
