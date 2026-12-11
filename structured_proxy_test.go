@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -68,7 +69,7 @@ func TestStructuredProxyOnHTTPSAndHTTP(t *testing.T) {
 				_, _ = io.Copy(conn, upstream)
 			}))
 			defer proxy.Close()
-			selector := &ProxyConfig{URL: proxy.URL, Auth: url.UserPassword("user", "fixture"), Headers: http.Header{"X-Proxy-Route": {"choice"}}}
+			selector := &ProxyConfig{URL: proxy.URL, Auth: url.UserPassword("user", "fixture"), Headers: http.Header{"X-Proxy-Route": {"choice"}, "X-Trace-Label": {"proxy-value"}}}
 			cfg, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &origin.URL, APIKey: Ptr("selected-team"), Proxy: selector}})
 			if err != nil {
 				t.Fatal(err)
@@ -82,7 +83,7 @@ func TestStructuredProxyOnHTTPSAndHTTP(t *testing.T) {
 				}
 				p.Headers.Set("X-Proxy-Route", "another")
 			}
-			api, err := NewAPIClient(cfg, APIClientOptions{Transport: origin.Client().Transport})
+			api, err := NewAPIClient(cfg, APIClientOptions{Transport: origin.Client().Transport, Headers: http.Header{"X-Trace-Label": {"direct-value"}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +103,7 @@ func TestStructuredProxyOnHTTPSAndHTTP(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = bound.Sandbox.GetMetrics(context.Background(), "id", &GetMetricsOptions{APIParams: APIParams{APIURL: &origin.URL, APIKey: Ptr("selected-team"), Proxy: applied}})
+			_, err = bound.Sandbox.GetMetrics(context.Background(), "id", &GetMetricsOptions{APIParams: APIParams{APIURL: &origin.URL, APIKey: Ptr("selected-team"), Proxy: applied, APIHeaders: http.Header{"x-trace-label": {"method-value"}}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,7 +115,7 @@ func TestStructuredProxyOnHTTPSAndHTTP(t *testing.T) {
 				configured.Auth = nil
 				configured.Headers["proxy-authorization"] = []string{want}
 				ownedConfig, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{
-					APIURL: &origin.URL, APIKey: Ptr("selected-team"), Proxy: configured,
+					APIURL: &origin.URL, APIKey: Ptr("selected-team"), Proxy: configured, APIHeaders: http.Header{"X-Trace-Label": {"configured-value"}},
 				}})
 				if err != nil {
 					t.Fatal(err)
@@ -140,12 +141,20 @@ func TestStructuredProxyOnHTTPSAndHTTP(t *testing.T) {
 				t.Fatalf("proxy=%d origin=%d", len(atProxy), len(atOrigin))
 			}
 			for i, h := range atProxy {
-				if h.Get("Proxy-Authorization") != want || h.Get("X-Proxy-Route") != "choice" || (scheme == "https" && h.Get("X-API-Key") != "") {
+				wantLabel := "proxy-value" // CONNECT has a separate proxy hop.
+				if scheme == "http" {
+					wantLabel = []string{"method-value", "configured-value"}[i]
+					hops := strings.ToLower(strings.Join(h.Values("Connection"), ","))
+					if !strings.Contains(hops, "x-proxy-route") || strings.Contains(hops, "x-trace-label") {
+						t.Fatal("forward proxy marked the wrong hop headers")
+					}
+				}
+				if h.Get("X-Trace-Label") != wantLabel || h.Get("Proxy-Authorization") != want || h.Get("X-Proxy-Route") != "choice" || (scheme == "https" && h.Get("X-API-Key") != "") {
 					t.Fatalf("wrong proxy fields on request %d", i)
 				}
 			}
 			for i, h := range atOrigin {
-				if h.Get("Proxy-Authorization") != "" || h.Get("X-Proxy-Route") != "" || h.Get("X-API-Key") != "selected-team" {
+				if h.Get("X-Trace-Label") != []string{"direct-value", "method-value", "configured-value"}[i] || h.Get("Proxy-Authorization") != "" || h.Get("X-Proxy-Route") != "" || h.Get("X-API-Key") != "selected-team" {
 					t.Fatalf("wrong origin fields on request %d", i)
 				}
 			}
