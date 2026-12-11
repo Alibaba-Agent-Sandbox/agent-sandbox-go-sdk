@@ -1,16 +1,20 @@
-# 控制方法
+# 控制方法、参数与返回值
+
+## 按任务查找方法
 
 方法都接受 `context.Context` 和一个请求结构。模块导入名为 `sandbox`。示例中的 ID、镜像地址 image、OSS 域名 ossEndpoint、存储桶 bucketName 和角色 roleARN 请替换为自己的值。
 
 | 入口 | 用途 | 方法 |
 | --- | --- | --- |
-| `client.Sandbox` | 运行实例 | `Create`, `List`, `GetInfo`, `Update`, `Pause`, `Connect`, `Kill`, `AllocateL4Endpoint` |
-| `client.Template` | 模板 | `Create`, `List`, `GetInfo`, `Update`, `Delete` |
-| `client.Team` | 团队 | `Create`, `List`, `GetInfo`, `Update`, `Delete` |
-| `client.APIKey` | 团队凭据 | `Create`, `List`, `GetInfo`, `Update`, `Reset`, `Delete` |
-| `client.Quota` | 团队配额 | `List`, `GetInfo`, `Update`, `Delete` |
-| `client.Volume` | 挂载卷 | `Create`, `List`, `GetInfo`, `Update`, `Delete` |
-| `client.Snapshot` | 实例快照 | `Create`, `List`, `GetInfo`, `Delete` |
+| `client.Sandbox` | 运行实例 | [Create](#sandboxcreate), [List](#sandboxlist), [GetInfo](#sandboxgetinfo), [Update](#sandboxupdate), [Pause](#sandboxpause), [Connect](#sandboxconnect), [Kill](#sandboxkill), [AllocateL4Endpoint](#sandboxallocatel4endpoint) |
+| `client.Template` | 模板 | [Create](#templatecreate), [List](#templatelist), [GetInfo](#templategetinfo), [Update](#templateupdate), [Delete](#templatedelete) |
+| `client.Team` | 团队 | [Create](#teamcreate), [List](#teamlist), [GetInfo](#teamgetinfo), [Update](#teamupdate), [Delete](#teamdelete) |
+| `client.APIKey` | 团队凭据 | [Create](#apikeycreate), [List](#apikeylist), [GetInfo](#apikeygetinfo), [Update](#apikeyupdate), [Reset](#apikeyreset), [Delete](#apikeydelete) |
+| `client.Quota` | 团队配额 | [List](#quotalist), [GetInfo](#quotagetinfo), [Update](#quotaupdate), [Delete](#quotadelete) |
+| `client.Volume` | 挂载卷 | [Create](#volumecreate), [List](#volumelist), [GetInfo](#volumegetinfo), [Update](#volumeupdate), [Delete](#volumedelete) |
+| `client.Snapshot` | 实例快照 | [Create](#snapshotcreate), [List](#snapshotlist), [GetInfo](#snapshotgetinfo), [Delete](#snapshotdelete) |
+
+## 如何调用资源方法
 
 可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。
 
@@ -18,17 +22,24 @@
 
 调用失败时检查返回的 error。每个结果对象的 `ResponseMetadata` 包含 `StatusCode int`、`RequestID string`、`Headers http.Header` 和 `EnvelopeFields map[string]any`。服务返回的其他允许字段保存在 `ExtraFields map[string]any`。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。
 
+### 读取请求 ID 和公共响应信息
+
+创建或连接实例后读 `sb.Result.ResponseMetadata`。其他成功响应读 `result.ResponseMetadata`，列表首页和续页读 `page.ResponseMetadata`。每次成功响应的 `StatusCode`、`RequestID` 都对应这次 HTTP 请求。
+
+```go
+var apiErr *sandbox.APIError
+if errors.As(err, &apiErr) {
+    fmt.Println(apiErr.StatusCode, apiErr.Code, apiErr.RequestID)
+}
+```
+
+服务已响应但缺少必须字段时，`*sandbox.ContractError` 提供有问题的 `Field` 和收到的 `RequestID`。在发送前发现输入错误时没有云端请求 ID。实例内命令、文件和终端的错误使用相应的数据接口。[实例方法](data-examples.md)
+
 ## Sandbox
 
 ### Sandbox.Create
 
-```go
-sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
-    TeamID: teamID,
-    TemplateID: sandbox.Ptr(templateID),
-    Timeout: sandbox.Ptr(int32(120)),
-})
-```
+**入参**
 
 TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 
@@ -102,6 +113,8 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `LayerTemplateMounts[].LayerTemplates[].LayerTemplateID` | `string` | 必填 | — |
 | `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
 
+**出参**
+
 返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
@@ -155,15 +168,28 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `Sandbox.VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
 | `Sandbox.VolumeMounts[].Name` | `string` | 必返 | 名称 |
 | `Sandbox.VolumeMounts[].Path` | `string` | 必返 | 挂载位置的绝对路径 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
+    TeamID: teamID,
+    TemplateID: sandbox.Ptr(templateID),
+    Timeout: sandbox.Ptr(int32(120)),
+})
+if err != nil { return err }
+fmt.Println(sb.SandboxID)
+fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.RequestID)
+```
 
 ### Sandbox.List
 
-```go
-page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(10),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -175,6 +201,8 @@ page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
 | `ResourceTags` | `[]ResourceTag` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
 | `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
+
+**出参**
 
 返回 `*sandbox.SandboxPage`。
 
@@ -229,20 +257,34 @@ page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
 | `Sandboxes[].EnvdAccessToken` | `Optional[string]` | 可缺 | 访问实例 envd 的令牌 |
 | `MaxResults` | `*int32` | 必返 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
+    TeamID: teamID,
+    MaxResults: sandbox.Ptr(10),
+})
+if err != nil { return err }
+fmt.Println(len(page.Sandboxes))
+fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
+```
 
 ### Sandbox.GetInfo
 
-```go
-result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `SandboxID` | `string` | 必填 | 最少字符 `1` |
+
+**出参**
 
 返回 `*sandbox.SandboxInfo`。
 
@@ -291,17 +333,27 @@ result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{
 | `VolumeMounts[].Name` | `string` | 必返 | 名称 |
 | `VolumeMounts[].Path` | `string` | 必返 | 挂载位置的绝对路径 |
 | `EnvdAccessToken` | `Optional[string]` | 可缺 | 访问实例 envd 的令牌 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{
+    TeamID: teamID,
+    SandboxID: sandboxID,
+})
+if err != nil { return err }
+if result.State != nil { fmt.Println(*result.State) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Sandbox.Update
 
-```go
-result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-    Timeout: sandbox.Ptr(180),
-    IdleTimeout: sandbox.Null[int64](),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -324,6 +376,8 @@ result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
 | `VolumeMounts[].Name` | `string` | 必填 | 名称 |
 | `VolumeMounts[].Path` | `string` | 必填 | 挂载位置的绝对路径 |
 
+**出参**
+
 返回 `*sandbox.SandboxInfo`。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
@@ -371,22 +425,37 @@ result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
 | `VolumeMounts[].Name` | `string` | 必返 | 名称 |
 | `VolumeMounts[].Path` | `string` | 必返 | 挂载位置的绝对路径 |
 | `EnvdAccessToken` | `Optional[string]` | 可缺 | 访问实例 envd 的令牌 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
+    TeamID: teamID,
+    SandboxID: sandboxID,
+    Timeout: sandbox.Ptr(180),
+    IdleTimeout: sandbox.Null[int64](),
+})
+if err != nil { return err }
+if result.State != nil { fmt.Println(*result.State) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Sandbox.Pause
 
-```go
-result, err := client.Sandbox.Pause(ctx, sandbox.PauseSandboxRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-    Memory: sandbox.Ptr(false),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `SandboxID` | `string` | 必填 | 最少字符 `1` |
 | `Memory` | `*bool` | 非必填 | 支持的模板可传 false，仅保存文件系统。服务默认 `true` |
+
+**出参**
 
 返回 `*sandbox.OperationSuccessResult`。
 
@@ -395,17 +464,28 @@ result, err := client.Sandbox.Pause(ctx, sandbox.PauseSandboxRequest{
 | `Code` | `*string` | 必返 | 业务结果码 |
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Sandbox.Pause(ctx, sandbox.PauseSandboxRequest{
+    TeamID: teamID,
+    SandboxID: sandboxID,
+    Memory: sandbox.Ptr(false),
+})
+if err != nil { return err }
+if result.Message != nil { fmt.Println(*result.Message) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Sandbox.Connect
 
-```go
-sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-    Timeout: sandbox.Ptr(180),
-    Memory: sandbox.Ptr(false),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -415,6 +495,8 @@ sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
 | `Memory` | `*bool` | 非必填 | 从仅保留文件系统的暂停状态恢复时传 false。服务默认 `true` |
 | `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
 | `Retries` | `*int` | 非必填 | 同一实例连接的 429 重试次数，要求有效 Retry-After 且在截止时间内。默认 0 |
+
+**出参**
 
 返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
 
@@ -469,20 +551,36 @@ sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
 | `Sandbox.VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
 | `Sandbox.VolumeMounts[].Name` | `string` | 必返 | 名称 |
 | `Sandbox.VolumeMounts[].Path` | `string` | 必返 | 挂载位置的绝对路径 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
+    TeamID: teamID,
+    SandboxID: sandboxID,
+    Timeout: sandbox.Ptr(180),
+    Memory: sandbox.Ptr(false),
+})
+if err != nil { return err }
+fmt.Println(sb.SandboxID)
+fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.RequestID)
+```
 
 ### Sandbox.Kill
 
-```go
-result, err := client.Sandbox.Kill(ctx, sandbox.DeleteSandboxRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `SandboxID` | `string` | 必填 | 最少字符 `1` |
+
+**出参**
 
 返回 `*sandbox.OperationSuccessResult`。
 
@@ -491,17 +589,27 @@ result, err := client.Sandbox.Kill(ctx, sandbox.DeleteSandboxRequest{
 | `Code` | `*string` | 必返 | 业务结果码 |
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Sandbox.Kill(ctx, sandbox.DeleteSandboxRequest{
+    TeamID: teamID,
+    SandboxID: sandboxID,
+})
+if err != nil { return err }
+if result.Message != nil { fmt.Println(*result.Message) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Sandbox.AllocateL4Endpoint
 
-```go
-result, err := client.Sandbox.AllocateL4Endpoint(ctx, sandbox.AllocateSandboxL4EndpointRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-    InternalPort: int32(8080),
-    Protocol: sandbox.Ptr("tcp"),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -509,6 +617,8 @@ result, err := client.Sandbox.AllocateL4Endpoint(ctx, sandbox.AllocateSandboxL4E
 | `SandboxID` | `string` | 必填 | 创建时已设置 ingress_vpc_config 的运行中实例 ID。最少字符 `1` |
 | `InternalPort` | `int32` | 必填 | 不能映射管理端口 49983。≥ `1`，≤ `65535`，格式 `int32` |
 | `Protocol` | `*string` | 非必填 | 仅支持 TCP，大小写均可。服务默认 `tcp` |
+
+**出参**
 
 返回 `*sandbox.L4EndpointInfo`。
 
@@ -518,19 +628,31 @@ result, err := client.Sandbox.AllocateL4Endpoint(ctx, sandbox.AllocateSandboxL4E
 | `Port` | `int32` | 必返 | 对外分配的端口（1–65535） |
 | `InternalPort` | `int32` | 必返 | 实例内的目标端口 |
 | `Protocol` | `string` | 必返 | 传输协议，值为 `tcp` |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Sandbox.AllocateL4Endpoint(ctx, sandbox.AllocateSandboxL4EndpointRequest{
+    TeamID: teamID,
+    SandboxID: sandboxID,
+    InternalPort: int32(8080),
+    Protocol: sandbox.Ptr("tcp"),
+})
+if err != nil { return err }
+fmt.Println(result.Host, result.Port)
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ## Template
 
 ### Template.Create
 
-```go
-result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
-    TeamID: teamID,
-    Name: "report-template",
-    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{CPU: sandbox.Ptr(float32(2)), MemorySize: sandbox.Ptr(int32(4096))}),
-    BuildConfig: sandbox.TemplateBuildConfig{Image: image},
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -575,6 +697,8 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
 | `TemplateType` | `*string` | 非必填 | 默认为 default。创建 layer 时，BuildConfig 只接受 Image、VPCConfig 和 RegistryConfig。可选 `default` |
 | `QoS` | `Optional[string]` | 非必填 | 服务套餐 |
+
+**出参**
 
 返回 `*sandbox.TemplateCreateResult`。
 
@@ -638,15 +762,29 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
 | `Template.TemplateType` | `*string` | 可缺 | 模板类型 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
+    TeamID: teamID,
+    Name: "report-template",
+    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{CPU: sandbox.Ptr(float32(2)), MemorySize: sandbox.Ptr(int32(4096))}),
+    BuildConfig: sandbox.TemplateBuildConfig{Image: image},
+})
+if err != nil { return err }
+fmt.Println(result.Template.TemplateID)
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Template.List
 
-```go
-page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(int32(10)),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -657,6 +795,8 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
 | `Prefix` | `*string` | 非必填 | 按服务返回的模板名区分大小写筛选。省略或空字符串保留全部匹配项，空页仍可有下一页 |
+
+**出参**
 
 返回 `*sandbox.TemplatePage`。
 
@@ -722,20 +862,34 @@ page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
 | `Templates[].TemplateType` | `*string` | 可缺 | 模板类型 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
+    TeamID: teamID,
+    MaxResults: sandbox.Ptr(int32(10)),
+})
+if err != nil { return err }
+fmt.Println(len(page.Templates))
+fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
+```
 
 ### Template.GetInfo
 
-```go
-result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `TemplateID` | `string` | 必填 | 模板 ID |
+
+**出参**
 
 返回 `*sandbox.TemplateGetResult`。
 
@@ -799,16 +953,27 @@ result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
 | `Template.TemplateType` | `*string` | 可缺 | 模板类型 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
+    TeamID: teamID,
+    TemplateID: templateID,
+})
+if err != nil { return err }
+fmt.Println(result.Template.TemplateID)
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Template.Update
 
-```go
-result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeUpdateConfig{MemorySize: sandbox.Some(int32(4096))}),
-})
-```
+**入参**
 
 清除可空配置字段时，显式传 Null 对应类型。
 
@@ -849,6 +1014,8 @@ result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
 | `BuildConfig.Steps[].Args` | `[]string` | 必填 | 参数列表 |
 | `BuildConfig.InstallStorageClients` | `Optional[bool]` | 非必填 | 是否安装存储客户端 |
 | `QoS` | `Optional[string]` | 非必填 | 普通模板套餐。单独传入，null 恢复默认值。可选 `economy`、`default`、`performance` |
+
+**出参**
 
 返回 `*sandbox.TemplateUpdateResult`。
 
@@ -912,20 +1079,35 @@ result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
 | `Template.TemplateType` | `*string` | 可缺 | 模板类型 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
+    TeamID: teamID,
+    TemplateID: templateID,
+    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeUpdateConfig{MemorySize: sandbox.Some(int32(4096))}),
+})
+if err != nil { return err }
+fmt.Println(result.Template.TemplateID)
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Template.Delete
 
-```go
-result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
-    TeamID: teamID,
-    TemplateID: templateID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `TemplateID` | `string` | 必填 | 模板 ID |
+
+**出参**
 
 返回 `*sandbox.OperationSuccessResult`。
 
@@ -934,18 +1116,29 @@ result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
 | `Code` | `*string` | 必返 | 业务结果码 |
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{
+    TeamID: teamID,
+    TemplateID: templateID,
+})
+if err != nil { return err }
+if result.Message != nil { fmt.Println(*result.Message) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ## Team
 
 ### Team.Create
 
-```go
-result, err := client.Team.Create(ctx, sandbox.CreateTeamRequest{
-    Name: sandbox.Ptr("acceptance"),
-    Description: sandbox.Ptr("test group"),
-    QoS: sandbox.Ptr("economy"),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -953,6 +1146,8 @@ result, err := client.Team.Create(ctx, sandbox.CreateTeamRequest{
 | `Description` | `*string` | 非必填 | 说明 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `QoS` | `*string` | 非必填 | 服务套餐。可选 `economy`、`default`、`performance` |
+
+**出参**
 
 返回 `*sandbox.TeamCreateResult`。
 
@@ -974,14 +1169,28 @@ result, err := client.Team.Create(ctx, sandbox.CreateTeamRequest{
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
 | `Team.Plan` | `*string` | 可缺 | 套餐 |
 | `Team.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Team.Create(ctx, sandbox.CreateTeamRequest{
+    Name: sandbox.Ptr("acceptance"),
+    Description: sandbox.Ptr("test group"),
+    QoS: sandbox.Ptr("economy"),
+})
+if err != nil { return err }
+if result.Team.TeamID != nil { fmt.Println(*result.Team.TeamID) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Team.List
 
-```go
-page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{
-    MaxResults: sandbox.Ptr(int32(10)),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -990,6 +1199,8 @@ page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{
 | `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，≥ `1`，≤ `100`，格式 `int32` |
 | `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null`，最少字符 `1` |
 | `QoS` | `*string` | 非必填 | 服务套餐。可选 `economy`、`default`、`performance` |
+
+**出参**
 
 返回 `*sandbox.TeamPage`。
 
@@ -1014,18 +1225,32 @@ page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `Total` | `*int32` | 可缺 | 匹配查询的团队总数 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{
+    MaxResults: sandbox.Ptr(int32(10)),
+})
+if err != nil { return err }
+fmt.Println(len(page.Teams))
+fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
+```
 
 ### Team.GetInfo
 
-```go
-result, err := client.Team.GetInfo(ctx, sandbox.GetTeamRequest{
-    TeamID: teamID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
+
+**出参**
 
 返回 `*sandbox.TeamGetResult`。
 
@@ -1047,17 +1272,26 @@ result, err := client.Team.GetInfo(ctx, sandbox.GetTeamRequest{
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
 | `Team.Plan` | `*string` | 可缺 | 套餐 |
 | `Team.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Team.GetInfo(ctx, sandbox.GetTeamRequest{
+    TeamID: teamID,
+})
+if err != nil { return err }
+if result.Team.TeamID != nil { fmt.Println(*result.Team.TeamID) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Team.Update
 
-```go
-result, err := client.Team.Update(ctx, sandbox.UpdateTeamRequest{
-    TeamID: teamID,
-    Description: sandbox.Ptr("updated group"),
-    Name: sandbox.Ptr("updated"),
-    QoS: sandbox.Ptr("default"),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1066,6 +1300,8 @@ result, err := client.Team.Update(ctx, sandbox.UpdateTeamRequest{
 | `Name` | `*string` | 非必填 | 名称 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `QoS` | `*string` | 非必填 | 服务套餐。可选 `economy`、`default`、`performance` |
+
+**出参**
 
 返回 `*sandbox.TeamUpdateResult`。
 
@@ -1087,18 +1323,35 @@ result, err := client.Team.Update(ctx, sandbox.UpdateTeamRequest{
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
 | `Team.Plan` | `*string` | 可缺 | 套餐 |
 | `Team.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Team.Update(ctx, sandbox.UpdateTeamRequest{
+    TeamID: teamID,
+    Description: sandbox.Ptr("updated group"),
+    Name: sandbox.Ptr("updated"),
+    QoS: sandbox.Ptr("default"),
+})
+if err != nil { return err }
+if result.Team.TeamID != nil { fmt.Println(*result.Team.TeamID) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Team.Delete
 
-```go
-result, err := client.Team.Delete(ctx, sandbox.DeleteTeamRequest{
-    TeamID: teamID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
+
+**出参**
 
 返回 `*sandbox.OperationSuccessResult`。
 
@@ -1107,18 +1360,28 @@ result, err := client.Team.Delete(ctx, sandbox.DeleteTeamRequest{
 | `Code` | `*string` | 必返 | 业务结果码 |
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Team.Delete(ctx, sandbox.DeleteTeamRequest{
+    TeamID: teamID,
+})
+if err != nil { return err }
+if result.Message != nil { fmt.Println(*result.Message) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ## APIKey
 
 ### APIKey.Create
 
-```go
-result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{
-    TeamID: teamID,
-    Name: sandbox.Ptr("demo"),
-    IPWhitelist: []sandbox.IPConfig{sandbox.IPConfig{IPAddress: sandbox.Ptr("192.0.2.4/32"), Description: sandbox.Ptr("office")}},
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1132,6 +1395,8 @@ result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{
 | `IPBlacklist[].IPAddress` | `*string` | 非必填 | IPv4 地址或 IPv4 CIDR 网段 |
 | `IPBlacklist[].Description` | `*string` | 非必填 | 说明 |
 | `AllowedVPCs` | `Optional[[]string]` | 非必填 | 省略、传 null 或 [] 均允许从任意 VPC 使用 |
+
+**出参**
 
 返回 `*sandbox.APIKeyCreateResult`。
 
@@ -1165,15 +1430,28 @@ result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
 | `APIKey.TeamPlan` | `*string` | 可缺 | 所属 Team 的套餐 |
 | `APIKey.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{
+    TeamID: teamID,
+    Name: sandbox.Ptr("demo"),
+    IPWhitelist: []sandbox.IPConfig{sandbox.IPConfig{IPAddress: sandbox.Ptr("192.0.2.4/32"), Description: sandbox.Ptr("office")}},
+})
+if err != nil { return err }
+if result.APIKey.APIKeyID != nil { fmt.Println(*result.APIKey.APIKeyID) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### APIKey.List
 
-```go
-page, err := client.APIKey.List(ctx, sandbox.ListAPIKeysRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(int32(10)),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1184,6 +1462,8 @@ page, err := client.APIKey.List(ctx, sandbox.ListAPIKeysRequest{
 | `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `UserID` | `*string` | 非必填 | 团队所属用户 ID |
+
+**出参**
 
 返回 `*sandbox.APIKeyPage`。
 
@@ -1219,20 +1499,34 @@ page, err := client.APIKey.List(ctx, sandbox.ListAPIKeysRequest{
 | `APIKeys[].LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+page, err := client.APIKey.List(ctx, sandbox.ListAPIKeysRequest{
+    TeamID: teamID,
+    MaxResults: sandbox.Ptr(int32(10)),
+})
+if err != nil { return err }
+fmt.Println(len(page.APIKeys))
+fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
+```
 
 ### APIKey.GetInfo
 
-```go
-result, err := client.APIKey.GetInfo(ctx, sandbox.DescribeAPIKeyRequest{
-    TeamID: teamID,
-    APIKeyID: apiKeyID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `APIKeyID` | `string` | 必填 | API Key ID |
+
+**出参**
 
 返回 `*sandbox.APIKeyGetResult`。
 
@@ -1266,16 +1560,27 @@ result, err := client.APIKey.GetInfo(ctx, sandbox.DescribeAPIKeyRequest{
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
 | `APIKey.TeamPlan` | `*string` | 可缺 | 所属 Team 的套餐 |
 | `APIKey.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.APIKey.GetInfo(ctx, sandbox.DescribeAPIKeyRequest{
+    TeamID: teamID,
+    APIKeyID: apiKeyID,
+})
+if err != nil { return err }
+if result.APIKey.APIKeyID != nil { fmt.Println(*result.APIKey.APIKeyID) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### APIKey.Update
 
-```go
-result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{
-    TeamID: teamID,
-    APIKeyID: apiKeyID,
-    Name: sandbox.Ptr("reports-reader"),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1292,6 +1597,8 @@ result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{
 | `IPBlacklist[].Description` | `*string` | 非必填 | 说明 |
 | `AllowedVPCs` | `Optional[[]string]` | 非必填 | 省略或传 null 保留，[] 清空 |
 | `EmptyBody` | `bool` | 非必填 | 设为 true 并省略更新字段，显式提交空对象 |
+
+**出参**
 
 返回 `*sandbox.APIKeyUpdateResult`。
 
@@ -1325,20 +1632,35 @@ result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
 | `APIKey.TeamPlan` | `*string` | 可缺 | 所属 Team 的套餐 |
 | `APIKey.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{
+    TeamID: teamID,
+    APIKeyID: apiKeyID,
+    Name: sandbox.Ptr("reports-reader"),
+})
+if err != nil { return err }
+if result.APIKey.APIKeyID != nil { fmt.Println(*result.APIKey.APIKeyID) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### APIKey.Reset
 
-```go
-result, err := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{
-    TeamID: teamID,
-    APIKeyID: apiKeyID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `APIKeyID` | `string` | 必填 | API Key ID |
+
+**出参**
 
 返回 `*sandbox.APIKeyResetResult`。
 
@@ -1372,20 +1694,34 @@ result, err := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
 | `APIKey.TeamPlan` | `*string` | 可缺 | 所属 Team 的套餐 |
 | `APIKey.LastModifiedTime` | `*string` | 可缺 | 最后修改时间 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
 
-### APIKey.Delete
+**调用**
 
 ```go
-result, err := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{
+result, err := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{
     TeamID: teamID,
     APIKeyID: apiKeyID,
 })
+if err != nil { return err }
+if result.APIKey.APIKeyID != nil { fmt.Println(*result.APIKey.APIKeyID) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
 ```
+
+### APIKey.Delete
+
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `APIKeyID` | `string` | 必填 | API Key ID |
+
+**出参**
 
 返回 `*sandbox.OperationSuccessResult`。
 
@@ -1394,21 +1730,36 @@ result, err := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{
 | `Code` | `*string` | 必返 | 业务结果码 |
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{
+    TeamID: teamID,
+    APIKeyID: apiKeyID,
+})
+if err != nil { return err }
+if result.Message != nil { fmt.Println(*result.Message) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ## Quota
 
 ### Quota.List
 
-```go
-page, err := client.Quota.List(ctx, sandbox.ListQuotaRequest{
-    MaxResults: sandbox.Ptr(int32(10)),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，格式 `int32` |
 | `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
+
+**出参**
 
 返回 `*sandbox.QuotaPage`。
 
@@ -1429,18 +1780,32 @@ page, err := client.Quota.List(ctx, sandbox.ListQuotaRequest{
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+page, err := client.Quota.List(ctx, sandbox.ListQuotaRequest{
+    MaxResults: sandbox.Ptr(int32(10)),
+})
+if err != nil { return err }
+fmt.Println(len(page.Quotas))
+fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
+```
 
 ### Quota.GetInfo
 
-```go
-result, err := client.Quota.GetInfo(ctx, sandbox.GetTeamQuotaRequest{
-    TeamID: teamID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
+
+**出参**
 
 返回 `*sandbox.QuotaGetResult`。
 
@@ -1468,17 +1833,26 @@ result, err := client.Quota.GetInfo(ctx, sandbox.GetTeamQuotaRequest{
 | `RequestID` | `*string` | 必返 | 请求 ID |
 | `Code` | `*string` | 必返 | 业务结果码 |
 | `Message` | `*string` | 必返 | 结果说明 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Quota.GetInfo(ctx, sandbox.GetTeamQuotaRequest{
+    TeamID: teamID,
+})
+if err != nil { return err }
+if result.Quota.CPU != nil { fmt.Println(*result.Quota.CPU) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Quota.Update
 
-```go
-result, err := client.Quota.Update(ctx, sandbox.UpdateTeamQuotaRequest{
-    TeamID: teamID,
-    CPU: sandbox.Ptr(float32(2)),
-    MemorySize: sandbox.Ptr(int32(4096)),
-    InstanceCount: sandbox.Ptr(int32(0)),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1491,6 +1865,8 @@ result, err := client.Quota.Update(ctx, sandbox.UpdateTeamQuotaRequest{
 | `PauseConcurrency` | `*int32` | 非必填 | 格式 `int32` |
 | `ResumeConcurrency` | `*int32` | 非必填 | 格式 `int32` |
 | `CreateSandboxConcurrency` | `*int32` | 非必填 | 格式 `int32` |
+
+**出参**
 
 返回 `*sandbox.QuotaUpdateResult`。
 
@@ -1518,18 +1894,35 @@ result, err := client.Quota.Update(ctx, sandbox.UpdateTeamQuotaRequest{
 | `RequestID` | `*string` | 必返 | 请求 ID |
 | `Code` | `*string` | 必返 | 业务结果码 |
 | `Message` | `*string` | 必返 | 结果说明 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Quota.Update(ctx, sandbox.UpdateTeamQuotaRequest{
+    TeamID: teamID,
+    CPU: sandbox.Ptr(float32(2)),
+    MemorySize: sandbox.Ptr(int32(4096)),
+    InstanceCount: sandbox.Ptr(int32(0)),
+})
+if err != nil { return err }
+if result.Quota.CPU != nil { fmt.Println(*result.Quota.CPU) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Quota.Delete
 
-```go
-result, err := client.Quota.Delete(ctx, sandbox.DeleteTeamQuotaRequest{
-    TeamID: teamID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
+
+**出参**
 
 返回 `*sandbox.OperationSuccessResult`。
 
@@ -1538,19 +1931,28 @@ result, err := client.Quota.Delete(ctx, sandbox.DeleteTeamQuotaRequest{
 | `Code` | `*string` | 必返 | 业务结果码 |
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Quota.Delete(ctx, sandbox.DeleteTeamQuotaRequest{
+    TeamID: teamID,
+})
+if err != nil { return err }
+if result.Message != nil { fmt.Println(*result.Message) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ## Volume
 
 ### Volume.Create
 
-```go
-result, err := client.Volume.Create(ctx, sandbox.CreateVolumeRequest{
-    TeamID: teamID,
-    Name: "work",
-    OSSVolumeConfig: &sandbox.OSSVolumeConfig{BucketName: bucketName, Endpoint: ossEndpoint},
-    Role: sandbox.Ptr(roleARN),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1582,6 +1984,8 @@ result, err := client.Volume.Create(ctx, sandbox.CreateVolumeRequest{
 | `AgenticFSVolumeConfig.ServerAddr` | `string` | 必填 | 文件系统挂载地址 |
 | `AgenticFSVolumeConfig.UserID` | `*int32` | 非必填 | 团队所属用户 ID |
 | `AgenticFSVolumeConfig.GroupID` | `*int32` | 非必填 | 文件访问使用的 POSIX 组 ID |
+
+**出参**
 
 返回 `*sandbox.VolumeCreateResult`。
 
@@ -1629,15 +2033,29 @@ result, err := client.Volume.Create(ctx, sandbox.CreateVolumeRequest{
 | `Volume.JuiceFSVolumeConfig.RemoteDir` | `*string` | 可缺 | 卷对应的远端目录 |
 | `Volume.JuiceFSVolumeConfig.Args` | `[]string` | 可缺 | 参数列表 |
 | `Volume.UserID` | `*string` | 可缺 | 团队所属用户 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Volume.Create(ctx, sandbox.CreateVolumeRequest{
+    TeamID: teamID,
+    Name: "work",
+    OSSVolumeConfig: &sandbox.OSSVolumeConfig{BucketName: bucketName, Endpoint: ossEndpoint},
+    Role: sandbox.Ptr(roleARN),
+})
+if err != nil { return err }
+if result.Volume.VolumeID != nil { fmt.Println(*result.Volume.VolumeID) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Volume.List
 
-```go
-page, err := client.Volume.List(ctx, sandbox.ListVolumesRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(int32(10)),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1649,6 +2067,8 @@ page, err := client.Volume.List(ctx, sandbox.ListVolumesRequest{
 | `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，≥ `1`，≤ `100`，格式 `int32` |
 | `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
 | `StorageClass` | `*string` | 非必填 | 存储类型。可选 `OSS`、`AGENTIC_BUCKET`、`AGENTIC_FS`、`JUICE_FS` |
+
+**出参**
 
 返回 `*sandbox.VolumePage`。
 
@@ -1698,20 +2118,34 @@ page, err := client.Volume.List(ctx, sandbox.ListVolumesRequest{
 | `Volumes[].UserID` | `*string` | 可缺 | 团队所属用户 ID |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+page, err := client.Volume.List(ctx, sandbox.ListVolumesRequest{
+    TeamID: teamID,
+    MaxResults: sandbox.Ptr(int32(10)),
+})
+if err != nil { return err }
+fmt.Println(len(page.Volumes))
+fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
+```
 
 ### Volume.GetInfo
 
-```go
-result, err := client.Volume.GetInfo(ctx, sandbox.GetVolumeRequest{
-    TeamID: teamID,
-    VolumeID: volumeID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `VolumeID` | `string` | 必填 | 存储卷 ID |
+
+**出参**
 
 返回 `*sandbox.VolumeGetResult`。
 
@@ -1759,17 +2193,27 @@ result, err := client.Volume.GetInfo(ctx, sandbox.GetVolumeRequest{
 | `Volume.JuiceFSVolumeConfig.RemoteDir` | `*string` | 可缺 | 卷对应的远端目录 |
 | `Volume.JuiceFSVolumeConfig.Args` | `[]string` | 可缺 | 参数列表 |
 | `Volume.UserID` | `*string` | 可缺 | 团队所属用户 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Volume.GetInfo(ctx, sandbox.GetVolumeRequest{
+    TeamID: teamID,
+    VolumeID: volumeID,
+})
+if err != nil { return err }
+if result.Volume.VolumeID != nil { fmt.Println(*result.Volume.VolumeID) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Volume.Update
 
-```go
-result, err := client.Volume.Update(ctx, sandbox.UpdateVolumeRequest{
-    TeamID: teamID,
-    VolumeID: volumeID,
-    OSSVolumeConfig: &sandbox.OSSVolumeConfig{BucketName: bucketName, Endpoint: ossEndpoint},
-    Role: sandbox.Some(roleARN),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1801,6 +2245,8 @@ result, err := client.Volume.Update(ctx, sandbox.UpdateVolumeRequest{
 | `AgenticFSVolumeConfig.ServerAddr` | `string` | 必填 | 文件系统挂载地址 |
 | `AgenticFSVolumeConfig.UserID` | `*int32` | 非必填 | 团队所属用户 ID |
 | `AgenticFSVolumeConfig.GroupID` | `*int32` | 非必填 | 文件访问使用的 POSIX 组 ID |
+
+**出参**
 
 返回 `*sandbox.VolumeUpdateResult`。
 
@@ -1848,20 +2294,36 @@ result, err := client.Volume.Update(ctx, sandbox.UpdateVolumeRequest{
 | `Volume.JuiceFSVolumeConfig.RemoteDir` | `*string` | 可缺 | 卷对应的远端目录 |
 | `Volume.JuiceFSVolumeConfig.Args` | `[]string` | 可缺 | 参数列表 |
 | `Volume.UserID` | `*string` | 可缺 | 团队所属用户 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Volume.Update(ctx, sandbox.UpdateVolumeRequest{
+    TeamID: teamID,
+    VolumeID: volumeID,
+    OSSVolumeConfig: &sandbox.OSSVolumeConfig{BucketName: bucketName, Endpoint: ossEndpoint},
+    Role: sandbox.Some(roleARN),
+})
+if err != nil { return err }
+if result.Volume.VolumeID != nil { fmt.Println(*result.Volume.VolumeID) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Volume.Delete
 
-```go
-result, err := client.Volume.Delete(ctx, sandbox.DeleteVolumeRequest{
-    TeamID: teamID,
-    VolumeID: volumeID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `VolumeID` | `string` | 必填 | 存储卷 ID |
+
+**出参**
 
 返回 `*sandbox.OperationSuccessResult`。
 
@@ -1870,20 +2332,29 @@ result, err := client.Volume.Delete(ctx, sandbox.DeleteVolumeRequest{
 | `Code` | `*string` | 必返 | 业务结果码 |
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Volume.Delete(ctx, sandbox.DeleteVolumeRequest{
+    TeamID: teamID,
+    VolumeID: volumeID,
+})
+if err != nil { return err }
+if result.Message != nil { fmt.Println(*result.Message) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ## Snapshot
 
 ### Snapshot.Create
 
-```go
-result, err := client.Snapshot.Create(ctx, sandbox.CreateSnapshotRequest{
-    TeamID: teamID,
-    SandboxID: sandboxID,
-    SnapshotRetention: sandbox.Ptr(int64(86400)),
-    Name: sandbox.Ptr("daily"),
-    ResourceTags: []sandbox.CreateSnapshotResourceTagsItem{sandbox.CreateSnapshotResourceTagsItem{TagKey: sandbox.Ptr("env"), TagValue: sandbox.Ptr("blue & green")}},
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1895,6 +2366,8 @@ result, err := client.Snapshot.Create(ctx, sandbox.CreateSnapshotRequest{
 | `ResourceTags` | `[]CreateSnapshotResourceTagsItem` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
+
+**出参**
 
 返回 `*sandbox.SnapshotCreateResult`。
 
@@ -1920,15 +2393,30 @@ result, err := client.Snapshot.Create(ctx, sandbox.CreateSnapshotRequest{
 | `Snapshot.ResourceTags` | `[]SnapshotInfoResourceTagsItem` | 可缺 | 资源标签 |
 | `Snapshot.ResourceTags[].TagKey` | `*string` | 可缺 | 标签键 |
 | `Snapshot.ResourceTags[].TagValue` | `*string` | 可缺 | 标签值 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Snapshot.Create(ctx, sandbox.CreateSnapshotRequest{
+    TeamID: teamID,
+    SandboxID: sandboxID,
+    SnapshotRetention: sandbox.Ptr(int64(86400)),
+    Name: sandbox.Ptr("daily"),
+    ResourceTags: []sandbox.CreateSnapshotResourceTagsItem{sandbox.CreateSnapshotResourceTagsItem{TagKey: sandbox.Ptr("env"), TagValue: sandbox.Ptr("blue & green")}},
+})
+if err != nil { return err }
+fmt.Println(result.Snapshot.SnapshotID)
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
 
 ### Snapshot.List
 
-```go
-page, err := client.Snapshot.List(ctx, sandbox.ListSnapshotsRequest{
-    TeamID: teamID,
-    MaxResults: sandbox.Ptr(int32(10)),
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -1941,6 +2429,8 @@ page, err := client.Snapshot.List(ctx, sandbox.ListSnapshotsRequest{
 | `ResourceTags` | `[]ListSnapshotsResourceTagsItem` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
+
+**出参**
 
 返回 `*sandbox.SnapshotPage`。
 
@@ -1969,20 +2459,34 @@ page, err := client.Snapshot.List(ctx, sandbox.ListSnapshotsRequest{
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 | `TotalCount` | `*int64` | 可缺 | 匹配记录总数 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+page, err := client.Snapshot.List(ctx, sandbox.ListSnapshotsRequest{
+    TeamID: teamID,
+    MaxResults: sandbox.Ptr(int32(10)),
+})
+if err != nil { return err }
+fmt.Println(len(page.Snapshots))
+fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
+```
 
 ### Snapshot.GetInfo
 
-```go
-result, err := client.Snapshot.GetInfo(ctx, sandbox.GetSnapshotRequest{
-    TeamID: teamID,
-    SnapshotID: snapshotID,
-})
-```
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `SnapshotID` | `string` | 必填 | 快照 ID |
+
+**出参**
 
 返回 `*sandbox.SnapshotGetResult`。
 
@@ -2008,20 +2512,34 @@ result, err := client.Snapshot.GetInfo(ctx, sandbox.GetSnapshotRequest{
 | `Snapshot.ResourceTags` | `[]SnapshotInfoResourceTagsItem` | 可缺 | 资源标签 |
 | `Snapshot.ResourceTags[].TagKey` | `*string` | 可缺 | 标签键 |
 | `Snapshot.ResourceTags[].TagValue` | `*string` | 可缺 | 标签值 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
 
-### Snapshot.Delete
+**调用**
 
 ```go
-result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
+result, err := client.Snapshot.GetInfo(ctx, sandbox.GetSnapshotRequest{
     TeamID: teamID,
     SnapshotID: snapshotID,
 })
+if err != nil { return err }
+fmt.Println(result.Snapshot.SnapshotID)
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
 ```
+
+### Snapshot.Delete
+
+**入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `SnapshotID` | `string` | 必填 | 快照 ID |
+
+**出参**
 
 返回 `*sandbox.OperationSuccessResult`。
 
@@ -2030,3 +2548,24 @@ result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
 | `Code` | `*string` | 必返 | 业务结果码 |
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
+| `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 服务返回的额外公共响应信息 |
+| `ExtraFields` | `map[string]any` | 可缺 | 正文中额外返回的字段 |
+
+**调用**
+
+```go
+result, err := client.Snapshot.Delete(ctx, sandbox.DeleteSnapshotRequest{
+    TeamID: teamID,
+    SnapshotID: snapshotID,
+})
+if err != nil { return err }
+if result.Message != nil { fmt.Println(*result.Message) }
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
+
+## 嵌套输入字段
+
+每个资源方法的入参表按父对象列出可填写的子字段，`[]` 表示列表项。网络、身份和卷挂载见 [Sandbox.Create](#sandboxcreate)，镜像、构建和运行规格见 [Template.Create](#templatecreate)，密钥来源限制见 [APIKey.Update](#apikeyupdate)。
