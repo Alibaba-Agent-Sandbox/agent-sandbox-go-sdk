@@ -155,6 +155,15 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 		}
 		return err
 	})
+	call("Files/Read/missing", func(ctx context.Context) error {
+		_, err := sb.Files.Read(ctx, dir+"/does-not-exist", nil)
+		var failure *EnvdHTTPError
+		if !errors.As(err, &failure) || failure.StatusCode != http.StatusNotFound || failure.Message == "" {
+			return errors.New("missing file did not provide the service status and reason")
+		}
+		output = map[string]any{"http": failure.StatusCode, "service_message_present": true}
+		return nil
+	})
 	call("Files/Read/stream", func(ctx context.Context) error {
 		vOutput, err := sb.Files.Read(ctx, textPath, &ReadOptions{Format: ReadStreaming, Gzip: true})
 		v := vOutput.Stream
