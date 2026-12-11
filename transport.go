@@ -107,7 +107,7 @@ func (c *Client) request(ctx context.Context, method, address string, query url.
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	}
-	return req, raw, nil
+	return c.apiClient.prepare(req, c.connection.RequestTimeout), raw, nil
 }
 
 const algorithm = "ACS3-HMAC-SHA256"
@@ -184,7 +184,7 @@ func (r controlBodyReader) Read(p []byte) (int, error) {
 func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
-	client := c.controlHTTP
+	client, apiState := apiRequestClient(req, c.controlHTTP)
 	_, standardKey := req.Header["Idempotency-Key"]
 	_, alternateKey := req.Header["X-Idempotency-Key"]
 	if (standardKey || alternateKey) && req.Method != http.MethodGet && (req.Body == nil || req.Body == http.NoBody) {
@@ -208,6 +208,9 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		return wireResponse{}, nil, err
 	}
 	defer resp.Body.Close()
+	if apiState != nil && apiState.client.Jar != nil {
+		apiState.client.Jar.SetCookies(req.URL, resp.Cookies())
+	}
 	meta := ResponseMetadata{StatusCode: resp.StatusCode, RequestID: resp.Header.Get("x-acs-request-id"), Headers: http.Header{}}
 	if strings.TrimSpace(meta.RequestID) == "" {
 		meta.RequestID = resp.Header.Get("x-request-id")
@@ -218,7 +221,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		}
 	}
 	var reader io.Reader = resp.Body
-	if c.readTimeout > 0 {
+	if c.readTimeout > 0 && apiState == nil {
 		reader = controlBodyReader{reader, c.readTimeout, cancel}
 	}
 	r := wireResponse{Metadata: meta}
@@ -253,28 +256,35 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		code, rawCode := serviceErrorCode(m)
-		msg := stringField(m, "message")
-		if msg == "" {
-			msg = stringField(m, "Message")
-		}
-		if msg == "" {
-			msg = http.StatusText(resp.StatusCode)
-		}
-		denied := m["accessDeniedDetail"]
-		if denied == nil {
-			denied = m["AccessDeniedDetail"]
-		}
-		details := m["details"]
-		if details == nil {
-			details = m["Details"]
-		}
-		return r, nil, &APIError{StatusCode: resp.StatusCode, Code: code, RawCode: rawCode, Message: msg, RequestID: r.Metadata.RequestID, Headers: r.Metadata.Headers, Details: details, AccessDeniedDetail: denied}
+		return r, nil, newAPIError(r.Metadata, m, http.StatusText(resp.StatusCode))
 	}
 	if err != nil {
 		return r, nil, &ContractError{Action: req.Method, Field: "JSON response"}
 	}
 	return r, data, nil
+}
+
+func newAPIError(meta ResponseMetadata, body map[string]any, fallbackMessage string) *APIError {
+	message := stringField(body, "message")
+	if message == "" {
+		message = stringField(body, "Message")
+	}
+	if message == "" {
+		message = fallbackMessage
+	}
+	details := body["details"]
+	if details == nil {
+		details = body["Details"]
+	}
+	denied := body["accessDeniedDetail"]
+	if denied == nil {
+		denied = body["AccessDeniedDetail"]
+	}
+	code, rawCode := serviceErrorCode(body)
+	return &APIError{
+		RawCode: rawCode, StatusCode: meta.StatusCode, Code: code, Message: message, RequestID: meta.RequestID,
+		Headers: meta.Headers, Details: details, AccessDeniedDetail: denied,
+	}
 }
 
 // serviceErrorCode also accepts numeric business codes used by the instance gateway.

@@ -949,3 +949,81 @@ defer f.Close()
 _, err = sb.Files.Write(ctx, remotePath, f, nil)
 return err
 ```
+
+## MCP 网关、实例指标和本地辅助方法
+
+### `sb.GetMCPURL`
+
+**入参**
+
+从已连接的实例直接调用，无需参数。
+
+**出参**　返回 `(string, error)`。地址包含该实例的 HTTPS 业务域名、50005 端口路由和 `/mcp`。模板须运行兼容网关，受保护的端口还需实例的流量凭据。
+
+```go
+u, err := sb.GetMCPURL()
+if err != nil { return err }
+host, err := sb.GetHost(50005)
+if err != nil { return err }
+fmt.Println(u == "https://" + host + "/mcp")
+```
+
+实际输出为 `true`。
+
+### `sb.GetMCPToken`
+
+**入参**
+
+传入本次调用的 `context.Context`。实例持有 envd 所需连接信息。
+
+**出参**　返回 `(string, error)`。通过 envd 以 root 读取 `/etc/mcp-gateway/.token`，缓存非空值。缺少该文件时返回文件服务错误。
+
+```go
+token, err := sb.GetMCPToken(ctx)
+if err != nil { return err }
+fmt.Println(token != "")
+```
+
+在带令牌文件的实例上，实际输出为 `true`。杭州受保护实例上的测试网关使用此令牌完成了初始化、列出工具和调用工具。网关拒绝错误的 Bearer 令牌时返回 401，平台拒绝缺少流量令牌的请求时返回 403。
+
+### `sb.GetMetrics`
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 取消及调用期限。 |
+| `sandboxID` | `string` | 必填 | 按 ID 调用时填写。 `client.Sandbox.GetMetrics(ctx, sandboxID, options)` 指定目标。实例方法使用当前 ID。 |
+| `options` | `*sandbox.GetMetricsOptions` | 非必填 | 传 nil 采用默认查询窗口。 |
+| `Start`、`End` | `*time.Time` | 非必填 | 查询起止时间，发送 Unix 整秒。 |
+| `APIKey`、`Domain`、`APIURL` | `*string` | 非必填 | 内嵌 APIParams 的 Team Key、地域域名及指标 API 地址。显式 URL 优先。 |
+| `Headers`、`APIHeaders` | `http.Header` | 非必填 | 附加请求头，同名时 APIHeaders 优先。 |
+| `RequestTimeout`、`Retries` | `*time.Duration`、`*int` | 非必填 | 零时限保留 context 取消。限流响应有有效 Retry-After 时可重试，显式 0 禁用。 |
+| `Debug`、`ValidateAPIKey` | `*bool` | 非必填 | Debug 返回空列表。固定上游保留 ValidateAPIKey 选项并停用格式校验。 |
+| `Proxy` | `*sandbox.ProxyConfig` | 非必填 | 用 `sandbox.ProxyURL(address)` 设置代理地址。需要代理认证或自定义代理头时可填写 `URL`、`Auth` 和 `Headers`。 |
+| `SandboxURL` | `*string` | 非必填 | 实例数据路由。 |
+
+**出参**　返回 `([]sandbox.SandboxMetrics, error)`。各项含 `Timestamp`、`CPUCount`、`CPUUsedPct`、`MemUsed`、`MemTotal`、`MemCache`、`DiskUsed`、`DiskTotal`。内存和磁盘以字节计，磁盘及页缓存的实际含义取决于地域服务。查询窗口内可能没有采样。
+
+```go
+end := time.Now()
+start := end.Add(-20*time.Minute)
+samples, err := sb.GetMetrics(ctx, &sandbox.GetMetricsOptions{Start: &start, End: &end})
+if err != nil { return err }
+fmt.Println(len(samples) > 0 && samples[0].CPUCount > 0 && samples[0].MemTotal > 0)
+```
+
+杭州已有采样的实例实际输出为 `true`。查询终止实例可使用 `client.Sandbox.GetMetrics(ctx, sandboxID, options)`。该操作使用目标地域的 Team API Key，可通过 APIParams.APIKey 或 `E2B_API_KEY` 提供。实例入口要求已确认 envd 0.1.5 或更高版本。
+
+### 文件详情与就绪命令
+
+`sandbox.EntryInfoFromMap(payload)` 从文件详情创建 `EntryInfo`。map 包括 `name`、`path`、`type`、`size`、`mode`、`permissions`、`owner`、`group`、`modified_time` 和可选的 `metadata`、`symlink_target`。时间可用 time.Time 或 RFC 3339 字符串，也接受 JSON 的 `modifiedTime`、`symlinkTarget`。上传回执使用 `sandbox.WriteInfoFromMap`。用 `ReadyCmd.GetCmd()` 取得模板就绪命令。
+
+```go
+entry, err := sandbox.EntryInfoFromMap(map[string]any{"name":"a", "path":"/a", "type":"file", "size":3, "mode":420,
+    "permissions":"rw-r--r--", "owner":"user", "group":"user", "modified_time":"2026-12-11T12:00:00Z"})
+if err != nil { return err }
+fmt.Println(entry.Size, sandbox.ReadyCmd("test -f /a").GetCmd())
+```
+
+输出为 `3 test -f /a`。

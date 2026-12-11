@@ -38,7 +38,7 @@ func examplesByOperation(t *testing.T) []controlExample {
 	if err := json.Unmarshal(controlExamples, &examples); err != nil {
 		t.Fatal(err)
 	}
-	if len(examples) != len(controlRoutes) || len(examples) != 37 {
+	if len(examples) != len(controlRoutes) || len(examples) != 45 {
 		t.Fatalf("unexpected coverage: %d", len(examples))
 	}
 	visited := make(map[string]bool)
@@ -61,6 +61,7 @@ func TestExportedResourceMethods(t *testing.T) {
 	}
 	// FromConnection binds an existing receipt and performs no resource operation.
 	expected["Sandbox"]["FromConnection"] = true
+	expected["Sandbox"]["GetMetrics"] = true
 	resources := reflect.TypeFor[Resources]()
 	if resources.NumField() != len(expected) {
 		t.Fatalf("public resources %d, expected %d", resources.NumField(), len(expected))
@@ -84,7 +85,7 @@ func TestTargetControlMethods(t *testing.T) {
 			var calls int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
-				if r.Method != ex.Verb || r.URL.EscapedPath() != ex.Path || r.Header.Get("x-acs-action") != ex.Action || r.Header.Get("x-acs-version") != "2026-12-15" || !strings.HasPrefix(r.Header.Get("Authorization"), "ACS3-HMAC-SHA256 ") {
+				if r.Method != ex.Verb || r.URL.EscapedPath() != ex.Path || r.Header.Get("x-acs-action") != ex.Action || r.Header.Get("x-acs-version") != strings.Split(ex.Path, "/")[2] || !strings.HasPrefix(r.Header.Get("Authorization"), "ACS3-HMAC-SHA256 ") {
 					t.Errorf("incorrect route or signing: %s %s", r.Method, r.URL.EscapedPath())
 				}
 				actual := r.URL.Query()

@@ -104,6 +104,13 @@ type AllocateSandboxL4EndpointRequest struct {
 	Protocol     *string `json:"protocol,omitzero"`
 }
 
+// ChangeResourceGroupRequest supplies the parameters to ChangeResourceGroup.
+type ChangeResourceGroupRequest struct {
+	ResourceType       string `json:"resourceType"`
+	ResourceID         string `json:"resourceId"`
+	NewResourceGroupID string `json:"newResourceGroupId"`
+}
+
 // ConnectSandboxRequest supplies the parameters to ConnectSandbox.
 type ConnectSandboxRequest struct {
 	TeamID     string          `json:"teamId"`
@@ -122,6 +129,14 @@ type CreateAPIKeyRequest struct {
 	IPWhitelist []IPConfig         `json:"ipWhitelist,omitzero"`
 	IPBlacklist []IPConfig         `json:"ipBlacklist,omitzero"`
 	AllowedVPCs Optional[[]string] `json:"allowedVpcs,omitzero"`
+}
+
+// CreateCustomDomainRequest supplies the parameters to CreateCustomDomain.
+type CreateCustomDomainRequest struct {
+	DomainName  *string             `json:"domainName,omitzero"`
+	Description *string             `json:"description,omitzero"`
+	CertConfig  *RegionalCertConfig `json:"certConfig,omitzero"`
+	TLSConfig   *RegionalTLSConfig  `json:"tlsConfig,omitzero"`
 }
 
 // CreateSandboxRequest supplies the parameters to CreateSandbox.
@@ -246,10 +261,70 @@ type CreateVolumeVPCConfig struct {
 	VSwitchIDs      []string `json:"vSwitchIds"`
 }
 
+type CustomDomainCreateResult struct {
+	controlResultFields `json:"-"`
+	DomainName          *string                 `json:"domainName,omitzero"`
+	Description         *string                 `json:"description,omitzero"`
+	CreatedAt           *int64                  `json:"createdAt,omitzero"`
+	UpdatedAt           *int64                  `json:"updatedAt,omitzero"`
+	CertConfig          *RegionalCertConfigInfo `json:"certConfig,omitzero"`
+	TLSConfig           *RegionalTLSConfigInfo  `json:"tlsConfig,omitzero"`
+}
+
+type CustomDomainDeleteResult struct {
+	controlResultFields `json:"-"`
+	Message             *string `json:"message,omitzero"`
+	Code                *string `json:"code,omitzero"`
+	RequestID           *string `json:"requestId,omitzero"`
+}
+
+type CustomDomainGetResult struct {
+	controlResultFields `json:"-"`
+	DomainName          *string                 `json:"domainName,omitzero"`
+	Description         *string                 `json:"description,omitzero"`
+	CreatedAt           *int64                  `json:"createdAt,omitzero"`
+	UpdatedAt           *int64                  `json:"updatedAt,omitzero"`
+	CertConfig          *RegionalCertConfigInfo `json:"certConfig,omitzero"`
+	TLSConfig           *RegionalTLSConfigInfo  `json:"tlsConfig,omitzero"`
+}
+
+type CustomDomainPage struct {
+	controlResultFields                `json:"-"`
+	pageContinuation[CustomDomainPage] `json:"-"`
+	CustomDomains                      []RegionalCustomDomainRespInfo `json:"customDomains,omitzero"`
+	Total                              *int64                         `json:"total,omitzero"`
+	HasMore                            *bool                          `json:"hasMore,omitzero"`
+	NextOffset                         *int32                         `json:"nextOffset,omitzero"`
+	RequestID                          *string                        `json:"requestId,omitzero"`
+	Code                               *string                        `json:"code,omitzero"`
+	Message                            *string                        `json:"message,omitzero"`
+	MaxResults                         *int32                         `json:"maxResults,omitzero"`
+	NextToken                          *string                        `json:"nextToken,omitzero"`
+	PageNumber                         *int                           `json:"pageNumber,omitzero"`
+	PageSize                           *int                           `json:"pageSize,omitzero"`
+	Success                            *bool                          `json:"success,omitzero"`
+	HTTPStatusCode                     *int                           `json:"httpStatusCode,omitzero"`
+}
+
+type CustomDomainUpdateResult struct {
+	controlResultFields `json:"-"`
+	DomainName          *string                 `json:"domainName,omitzero"`
+	Description         *string                 `json:"description,omitzero"`
+	CreatedAt           *int64                  `json:"createdAt,omitzero"`
+	UpdatedAt           *int64                  `json:"updatedAt,omitzero"`
+	CertConfig          *RegionalCertConfigInfo `json:"certConfig,omitzero"`
+	TLSConfig           *RegionalTLSConfigInfo  `json:"tlsConfig,omitzero"`
+}
+
 // DeleteAPIKeyRequest supplies the parameters to DeleteAPIKey.
 type DeleteAPIKeyRequest struct {
 	TeamID   string `json:"teamId"`
 	APIKeyID string `json:"apiKeyId"`
+}
+
+// DeleteCustomDomainRequest supplies the parameters to DeleteCustomDomain.
+type DeleteCustomDomainRequest struct {
+	DomainName string `json:"domainName"`
 }
 
 // DeleteSandboxRequest supplies the parameters to DeleteSandbox.
@@ -290,6 +365,38 @@ type DeleteVolumeRequest struct {
 type DescribeAPIKeyRequest struct {
 	TeamID   string `json:"teamId"`
 	APIKeyID string `json:"apiKeyId"`
+}
+
+// GetCustomDomainRequest supplies the parameters to GetCustomDomain.
+type GetCustomDomainRequest struct {
+	DomainName string `json:"domainName"`
+}
+
+// GetMetricDataRequest supplies the parameters to GetMetricData.
+type GetMetricDataRequest struct {
+	TeamID      *string  `json:"teamID,omitzero"`
+	TemplateID  *string  `json:"templateID,omitzero"`
+	SandboxPlan *string  `json:"sandboxPlan,omitzero"`
+	GroupBy     []string `json:"groupBy,omitzero"`
+	MetricNames []string `json:"metricNames"`
+	SandboxID   *string  `json:"sandboxID,omitzero"`
+	Period      int32    `json:"period"`
+	Time        *string  `json:"time,omitzero"`
+	StartTime   *string  `json:"startTime,omitzero"`
+	EndTime     *string  `json:"endTime,omitzero"`
+}
+
+// GetResourceUsageRequest supplies the parameters to GetResourceUsage.
+type GetResourceUsageRequest struct {
+	TeamID      *string  `json:"teamID,omitzero"`
+	TemplateID  *string  `json:"templateID,omitzero"`
+	SnapshotID  *string  `json:"snapshotID,omitzero"`
+	SandboxPlan *string  `json:"sandboxPlan,omitzero"`
+	GroupBy     []string `json:"groupBy,omitzero"`
+	UsageNames  []string `json:"usageNames"`
+	StartTime   string   `json:"startTime"`
+	EndTime     string   `json:"endTime"`
+	Granularity string   `json:"granularity"`
 }
 
 // GetSandboxRequest supplies the parameters to GetSandbox.
@@ -404,6 +511,14 @@ type ListAPIKeysRequest struct {
 	UserID          *string          `json:"userId,omitzero"`
 }
 
+// ListCustomDomainsRequest supplies the parameters to ListCustomDomains.
+type ListCustomDomainsRequest struct {
+	MaxResults *int32  `json:"maxResults,omitzero"`
+	NextToken  *string `json:"nextToken,omitzero"`
+	PageNumber *int    `json:"pageNumber,omitzero"`
+	PageSize   *int    `json:"pageSize,omitzero"`
+}
+
 // ListQuotaRequest supplies the parameters to ListQuota.
 type ListQuotaRequest struct {
 	MaxResults *int32           `json:"maxResults,omitzero"`
@@ -477,6 +592,16 @@ type ManagedIdentity struct {
 	RoleDomains   []string            `json:"roleDomains,omitzero"`
 	FailStrategy  *string             `json:"failStrategy,omitzero"`
 	OAuth         *OAuthConfiguration `json:"oauth,omitzero"`
+}
+
+type MetricsGetResult struct {
+	controlResultFields `json:"-"`
+	RequestID           *string                 `json:"requestId,omitzero"`
+	Code                *string                 `json:"code,omitzero"`
+	Message             *string                 `json:"message,omitzero"`
+	MetricData          *RegionalMetricDataInfo `json:"metricData,omitzero"`
+	Success             *bool                   `json:"success,omitzero"`
+	HTTPStatusCode      *int                    `json:"httpStatusCode,omitzero"`
 }
 
 type OAuthConfiguration struct {
@@ -694,10 +819,110 @@ type QuotaUsageInfo struct {
 	CreateSandboxConcurrency  *int32   `json:"createSandboxConcurrency,omitzero"`
 }
 
+type RegionalCertConfig struct {
+	CertName    *string `json:"certName,omitzero"`
+	Certificate *string `json:"certificate,omitzero"`
+	PrivateKey  *string `json:"privateKey,omitzero"`
+}
+
+type RegionalCertConfigInfo struct {
+	controlResultFields `json:"-"`
+	CertName            *string `json:"certName,omitzero"`
+	Certificate         *string `json:"certificate,omitzero"`
+	PrivateKey          *string `json:"privateKey,omitzero"`
+}
+
+type RegionalCustomDomainRespInfo struct {
+	controlResultFields `json:"-"`
+	DomainName          *string                 `json:"domainName,omitzero"`
+	Description         *string                 `json:"description,omitzero"`
+	CreatedAt           *int64                  `json:"createdAt,omitzero"`
+	UpdatedAt           *int64                  `json:"updatedAt,omitzero"`
+	CertConfig          *RegionalCertConfigInfo `json:"certConfig,omitzero"`
+	TLSConfig           *RegionalTLSConfigInfo  `json:"tlsConfig,omitzero"`
+}
+
+type RegionalMetricDataInfo struct {
+	controlResultFields `json:"-"`
+	Period              int32                               `json:"period"`
+	Time                *string                             `json:"time,omitzero"`
+	StartTime           *string                             `json:"startTime,omitzero"`
+	EndTime             *string                             `json:"endTime,omitzero"`
+	GroupBy             []string                            `json:"groupBy"`
+	Results             []RegionalMetricDataInfoResultsItem `json:"results"`
+}
+
+type RegionalMetricDataInfoResultsItem struct {
+	controlResultFields `json:"-"`
+	MetricName          string                                        `json:"metricName"`
+	Unit                string                                        `json:"unit"`
+	Series              []RegionalMetricDataInfoResultsItemSeriesItem `json:"series"`
+}
+
+type RegionalMetricDataInfoResultsItemSeriesItem struct {
+	controlResultFields `json:"-"`
+	Dimensions          map[string]string                                       `json:"dimensions"`
+	Points              []RegionalMetricDataInfoResultsItemSeriesItemPointsItem `json:"points"`
+}
+
+type RegionalMetricDataInfoResultsItemSeriesItemPointsItem struct {
+	controlResultFields `json:"-"`
+	Timestamp           string  `json:"timestamp"`
+	Value               float64 `json:"value"`
+}
+
+type RegionalResourceUsageInfo struct {
+	controlResultFields `json:"-"`
+	StartTime           string                                `json:"startTime"`
+	EndTime             string                                `json:"endTime"`
+	Granularity         string                                `json:"granularity"`
+	GroupBy             []string                              `json:"groupBy"`
+	Groups              []RegionalResourceUsageInfoGroupsItem `json:"groups"`
+}
+
+type RegionalResourceUsageInfoGroupsItem struct {
+	controlResultFields `json:"-"`
+	Dimensions          map[string]string                              `json:"dimensions"`
+	Items               []RegionalResourceUsageInfoGroupsItemItemsItem `json:"items"`
+}
+
+type RegionalResourceUsageInfoGroupsItemItemsItem struct {
+	controlResultFields `json:"-"`
+	UsageName           string                                                    `json:"usageName"`
+	Unit                string                                                    `json:"unit"`
+	Total               *float64                                                  `json:"total,omitzero"`
+	Buckets             []RegionalResourceUsageInfoGroupsItemItemsItemBucketsItem `json:"buckets,omitzero"`
+}
+
+type RegionalResourceUsageInfoGroupsItemItemsItemBucketsItem struct {
+	controlResultFields `json:"-"`
+	StartTime           string  `json:"startTime"`
+	EndTime             string  `json:"endTime"`
+	Quantity            float64 `json:"quantity"`
+}
+
+type RegionalTLSConfig struct {
+	MaxVersion   *string  `json:"maxVersion,omitzero"`
+	MinVersion   *string  `json:"minVersion,omitzero"`
+	CipherSuites []string `json:"cipherSuites,omitzero"`
+}
+
+type RegionalTLSConfigInfo struct {
+	controlResultFields `json:"-"`
+	MaxVersion          *string  `json:"maxVersion,omitzero"`
+	MinVersion          *string  `json:"minVersion,omitzero"`
+	CipherSuites        []string `json:"cipherSuites,omitzero"`
+}
+
 // ResetAPIKeyRequest supplies the parameters to ResetAPIKey.
 type ResetAPIKeyRequest struct {
 	TeamID   string `json:"teamId"`
 	APIKeyID string `json:"apiKeyId"`
+}
+
+type ResourceGroupChangeResult struct {
+	controlResultFields `json:"-"`
+	RequestID           *string `json:"requestId,omitzero"`
 }
 
 type ResourceTag struct {
@@ -709,6 +934,16 @@ type ResourceTagInfo struct {
 	controlResultFields `json:"-"`
 	TagKey              string `json:"tagKey"`
 	TagValue            string `json:"tagValue"`
+}
+
+type ResourceUsageGetResult struct {
+	controlResultFields `json:"-"`
+	RequestID           *string                    `json:"requestId,omitzero"`
+	Code                *string                    `json:"code,omitzero"`
+	Message             *string                    `json:"message,omitzero"`
+	ResourceUsage       *RegionalResourceUsageInfo `json:"resourceUsage,omitzero"`
+	Success             *bool                      `json:"success,omitzero"`
+	HTTPStatusCode      *int                       `json:"httpStatusCode,omitzero"`
 }
 
 type SandboxConnectionInfo struct {
@@ -1074,6 +1309,14 @@ type UpdateAPIKeyRequest struct {
 	AllowedVPCs Optional[[]string]   `json:"allowedVpcs,omitzero"`
 	// EmptyBody sends {} when no update fields are set.
 	EmptyBody bool `json:"-"`
+}
+
+// UpdateCustomDomainRequest supplies the parameters to UpdateCustomDomain.
+type UpdateCustomDomainRequest struct {
+	DomainName  string              `json:"domainName"`
+	Description *string             `json:"description,omitzero"`
+	CertConfig  *RegionalCertConfig `json:"certConfig,omitzero"`
+	TLSConfig   *RegionalTLSConfig  `json:"tlsConfig,omitzero"`
 }
 
 // UpdateSandboxRequest supplies the parameters to UpdateSandbox.

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -27,11 +28,12 @@ func TestLiveTargetReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := map[string]string{
-		"Template": os.Getenv("SANDBOX_TEMPLATE_ID"),
-		"Sandbox":  os.Getenv("SANDBOX_GO_FIXTURE_SANDBOX_ID"),
-		"APIKey":   os.Getenv("SANDBOX_GO_FIXTURE_KEY_ID"),
-		"Snapshot": os.Getenv("SANDBOX_GO_FIXTURE_SNAPSHOT_ID"),
-		"Volume":   os.Getenv("SANDBOX_GO_FIXTURE_VOLUME_ID"),
+		"Template":     os.Getenv("SANDBOX_TEMPLATE_ID"),
+		"Sandbox":      os.Getenv("SANDBOX_GO_FIXTURE_SANDBOX_ID"),
+		"APIKey":       os.Getenv("SANDBOX_GO_FIXTURE_KEY_ID"),
+		"Snapshot":     os.Getenv("SANDBOX_GO_FIXTURE_SNAPSHOT_ID"),
+		"Volume":       os.Getenv("SANDBOX_GO_FIXTURE_VOLUME_ID"),
+		"CustomDomain": os.Getenv("SANDBOX_GO_FIXTURE_DOMAIN_NAME"),
 	}
 	runTargetReads(t, client, os.Getenv("SANDBOX_TEAM_ID"), ids)
 }
@@ -70,6 +72,47 @@ func runTargetReads(t *testing.T, client *Client, team string, ids map[string]st
 		return unknown
 	}
 	limit := Ptr(int32(1))
+
+	run("CustomDomain.List", false, func(t *testing.T, ctx context.Context) {
+		r, err := client.CustomDomain.List(ctx, ListCustomDomainsRequest{PageNumber: Ptr(1), PageSize: Ptr(1)})
+		checkTargetRead(t, r, err)
+		t.Logf("items=%d", len(r.CustomDomains))
+		if ids["CustomDomain"] == "" && len(r.CustomDomains) > 0 {
+			ids["CustomDomain"] = pointerValue(r.CustomDomains[0].DomainName)
+		}
+	})
+	run("CustomDomain.GetInfo", false, func(t *testing.T, ctx context.Context) {
+		name := fixture(t, "CustomDomain")
+		if ids["CustomDomain"] == "" {
+			name = unknown + ".invalid"
+		}
+		r, err := client.CustomDomain.GetInfo(ctx, GetCustomDomainRequest{DomainName: name})
+		checkTargetRead(t, r, err)
+		if pointerValue(r.DomainName) != name {
+			t.Fatal("detail response did not confirm the queried domain name")
+		}
+	})
+	run("Metrics.GetInfo", true, func(t *testing.T, ctx context.Context) {
+		r, err := client.Metrics.GetInfo(ctx, GetMetricDataRequest{
+			TeamID: &team, MetricNames: []string{"cpuUsedCores"}, Period: 60,
+		})
+		checkTargetRead(t, r, err)
+		if r.MetricData == nil || len(r.MetricData.Results) != 1 {
+			t.Fatal("missing metric result")
+		}
+	})
+	run("ResourceUsage.GetInfo", true, func(t *testing.T, ctx context.Context) {
+		end := time.Now().UTC().Truncate(time.Hour)
+		r, err := client.ResourceUsage.GetInfo(ctx, GetResourceUsageRequest{
+			TeamID: &team, UsageNames: []string{"activeVCPU"}, Granularity: "Hour",
+			StartTime: end.Add(-2 * time.Hour).Format(time.RFC3339), EndTime: end.Format(time.RFC3339),
+		})
+		checkTargetRead(t, r, err)
+		if r.ResourceUsage == nil || r.ResourceUsage.Granularity != "Hour" {
+			t.Fatal("missing hourly usage result")
+		}
+		t.Logf("groups=%d", len(r.ResourceUsage.Groups))
+	})
 
 	run("Team.List", false, func(t *testing.T, ctx context.Context) {
 		r, err := client.Team.List(ctx, ListTeamsRequest{MaxResults: limit})
@@ -207,14 +250,14 @@ func checkTargetRead(t *testing.T, result interface{ controlFields() *controlRes
 	t.Logf("HTTP %d, request_id_present=%t", meta.StatusCode, meta.RequestID != "")
 }
 
-// The target contract permits the request ID to be absent from six pagination envelopes.
+// Both contracts allow request IDs to be absent from these list envelopes.
 func validTargetReceipt(result interface{ controlFields() *controlResultFields }) bool {
 	meta := result.controlFields().ResponseMetadata
 	if meta.StatusCode < 200 || meta.StatusCode >= 300 {
 		return false
 	}
 	switch result.(type) {
-	case *TeamPage, *QuotaPage, *APIKeyPage, *TemplatePage, *SnapshotPage, *VolumePage:
+	case *TeamPage, *QuotaPage, *APIKeyPage, *TemplatePage, *SnapshotPage, *VolumePage, *CustomDomainPage:
 		return true
 	}
 	return meta.RequestID != ""
@@ -233,7 +276,7 @@ func TestTargetReadRunnerCoversPublicReads(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		action := r.Header.Get("X-Acs-Action")
 		ex, ok := expected[action]
-		if !ok || r.Method != http.MethodGet || ex.Path != r.URL.EscapedPath() {
+		if !ok || r.Method != http.MethodGet || ex.Path != r.URL.EscapedPath() || r.Header.Get("x-acs-version") != strings.Split(ex.Path, "/")[2] {
 			t.Errorf("unexpected read %s for %s", r.Method, action)
 			w.WriteHeader(http.StatusBadRequest)
 			return

@@ -1288,5 +1288,432 @@
         }
       }
     }
+  },
+  {
+    "action": "ListCustomDomains",
+    "service": "CustomDomain",
+    "method": "List",
+    "verb": "GET",
+    "path": "/pop/2026-08-20/custom-domains",
+    "input": {
+      "maxResults": 8,
+      "nextToken": "incoming",
+      "pageNumber": 2,
+      "pageSize": 1
+    },
+    "query": {
+      "maxResults": [
+        "8"
+      ],
+      "nextToken": [
+        "incoming"
+      ],
+      "pageNumber": [
+        "2"
+      ],
+      "pageSize": [
+        "1"
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "customDomains": [
+        {
+          "domainName": "sample.example.com",
+          "description": "sample",
+          "createdAt": 5,
+          "updatedAt": 6,
+          "tlsConfig": {
+            "maxVersion": "TLSv1.3",
+            "minVersion": "TLSv1.2",
+            "cipherSuites": [
+              "cipher"
+            ]
+          },
+          "certConfig": {
+            "certName": "local",
+            "certificate": "public-test-data"
+          }
+        }
+      ],
+      "total": 2,
+      "hasMore": false,
+      "nextOffset": 0,
+      "maxResults": 8,
+      "pageNumber": 2,
+      "pageSize": 1,
+      "success": true,
+      "httpStatusCode": 200
+    }
+  },
+  {
+    "action": "CreateCustomDomain",
+    "service": "CustomDomain",
+    "method": "Create",
+    "verb": "POST",
+    "path": "/pop/2026-08-20/custom-domains",
+    "input": {
+      "domainName": "sample.example.com",
+      "description": "sample",
+      "certConfig": {
+        "certName": "local",
+        "certificate": "public-test-data",
+        "privateKey": "synthetic-test-input"
+      },
+      "tlsConfig": {
+        "maxVersion": "TLSv1.3",
+        "minVersion": "TLSv1.2",
+        "cipherSuites": [
+          "cipher"
+        ]
+      }
+    },
+    "query": {},
+    "body": {
+      "domainName": "sample.example.com",
+      "description": "sample",
+      "certConfig": {
+        "certName": "local",
+        "certificate": "public-test-data",
+        "privateKey": "synthetic-test-input"
+      },
+      "tlsConfig": {
+        "maxVersion": "TLSv1.3",
+        "minVersion": "TLSv1.2",
+        "cipherSuites": [
+          "cipher"
+        ]
+      }
+    },
+    "status": 200,
+    "payload": {
+      "domainName": "sample.example.com",
+      "description": "sample",
+      "createdAt": 5,
+      "updatedAt": 6,
+      "tlsConfig": {
+        "maxVersion": "TLSv1.3",
+        "minVersion": "TLSv1.2",
+        "cipherSuites": [
+          "cipher"
+        ]
+      },
+      "certConfig": {
+        "certName": "local",
+        "certificate": "public-test-data"
+      }
+    }
+  },
+  {
+    "action": "GetCustomDomain",
+    "service": "CustomDomain",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-08-20/custom-domains/sample.example.com",
+    "input": {
+      "domainName": "sample.example.com"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "domainName": "sample.example.com",
+      "description": "sample",
+      "createdAt": 5,
+      "updatedAt": 6,
+      "tlsConfig": {
+        "maxVersion": "TLSv1.3",
+        "minVersion": "TLSv1.2",
+        "cipherSuites": [
+          "cipher"
+        ]
+      },
+      "certConfig": {
+        "certName": "local",
+        "certificate": "public-test-data"
+      }
+    }
+  },
+  {
+    "action": "UpdateCustomDomain",
+    "service": "CustomDomain",
+    "method": "Update",
+    "verb": "PUT",
+    "path": "/pop/2026-08-20/custom-domains/sample.example.com",
+    "input": {
+      "domainName": "sample.example.com",
+      "description": "",
+      "certConfig": {
+        "certName": "local",
+        "certificate": "public-test-data",
+        "privateKey": "synthetic-test-input"
+      },
+      "tlsConfig": {
+        "maxVersion": "TLSv1.3",
+        "minVersion": "TLSv1.2",
+        "cipherSuites": [
+          "cipher"
+        ]
+      }
+    },
+    "query": {},
+    "body": {
+      "description": "",
+      "certConfig": {
+        "certName": "local",
+        "certificate": "public-test-data",
+        "privateKey": "synthetic-test-input"
+      },
+      "tlsConfig": {
+        "maxVersion": "TLSv1.3",
+        "minVersion": "TLSv1.2",
+        "cipherSuites": [
+          "cipher"
+        ]
+      }
+    },
+    "status": 200,
+    "payload": {
+      "domainName": "sample.example.com",
+      "description": "sample",
+      "createdAt": 5,
+      "updatedAt": 6,
+      "tlsConfig": {
+        "maxVersion": "TLSv1.3",
+        "minVersion": "TLSv1.2",
+        "cipherSuites": [
+          "cipher"
+        ]
+      },
+      "certConfig": {
+        "certName": "local",
+        "certificate": "public-test-data"
+      }
+    }
+  },
+  {
+    "action": "DeleteCustomDomain",
+    "service": "CustomDomain",
+    "method": "Delete",
+    "verb": "DELETE",
+    "path": "/pop/2026-08-20/custom-domains/sample.example.com",
+    "input": {
+      "domainName": "sample.example.com"
+    },
+    "query": {},
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "ChangeResourceGroup",
+    "service": "ResourceGroup",
+    "method": "Change",
+    "verb": "PUT",
+    "path": "/pop/2026-08-20/resource-groups",
+    "input": {
+      "resourceType": "Team",
+      "resourceId": "t",
+      "newResourceGroupId": "rg-example"
+    },
+    "query": {},
+    "body": {
+      "resourceType": "Team",
+      "resourceId": "t",
+      "newResourceGroupId": "rg-example"
+    },
+    "status": 200,
+    "payload": {
+      "requestId": "body-request"
+    }
+  },
+  {
+    "action": "GetMetricData",
+    "service": "Metrics",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-08-20/metrics",
+    "input": {
+      "metricNames": [
+        "cpuUsedCores"
+      ],
+      "period": 60,
+      "teamID": "t",
+      "sandboxID": "s",
+      "templateID": "tp",
+      "sandboxPlan": "economy",
+      "groupBy": [
+        "teamID"
+      ],
+      "startTime": "2026-12-01T00:00:00Z",
+      "endTime": "2026-12-01T00:02:00Z",
+      "time": "2026-12-01T00:00:00Z"
+    },
+    "query": {
+      "metricNames": [
+        "[\"cpuUsedCores\"]"
+      ],
+      "period": [
+        "60"
+      ],
+      "teamID": [
+        "t"
+      ],
+      "sandboxID": [
+        "s"
+      ],
+      "templateID": [
+        "tp"
+      ],
+      "sandboxPlan": [
+        "economy"
+      ],
+      "groupBy": [
+        "[\"teamID\"]"
+      ],
+      "startTime": [
+        "2026-12-01T00:00:00Z"
+      ],
+      "endTime": [
+        "2026-12-01T00:02:00Z"
+      ],
+      "time": [
+        "2026-12-01T00:00:00Z"
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "success": true,
+      "httpStatusCode": 200,
+      "metricData": {
+        "period": 60,
+        "time": "2026-12-01T00:00:00Z",
+        "groupBy": [
+          "teamID"
+        ],
+        "startTime": "2026-12-01T00:00:00Z",
+        "endTime": "2026-12-01T00:02:00Z",
+        "results": [
+          {
+            "metricName": "cpuUsedCores",
+            "unit": "Core",
+            "series": [
+              {
+                "dimensions": {
+                  "teamID": "t"
+                },
+                "points": [
+                  {
+                    "timestamp": "2026-12-01T00:00:00Z",
+                    "value": 0.25
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "action": "GetResourceUsage",
+    "service": "ResourceUsage",
+    "method": "GetInfo",
+    "verb": "GET",
+    "path": "/pop/2026-08-20/resource-usage",
+    "input": {
+      "usageNames": [
+        "vCpuSeconds"
+      ],
+      "startTime": "2026-12-01T00:00:00Z",
+      "endTime": "2026-12-01T01:00:00Z",
+      "granularity": "Hour",
+      "groupBy": [
+        "teamID"
+      ],
+      "teamID": "t",
+      "templateID": "tp",
+      "snapshotID": "snap",
+      "sandboxPlan": "economy"
+    },
+    "query": {
+      "usageNames": [
+        "[\"vCpuSeconds\"]"
+      ],
+      "startTime": [
+        "2026-12-01T00:00:00Z"
+      ],
+      "endTime": [
+        "2026-12-01T01:00:00Z"
+      ],
+      "granularity": [
+        "Hour"
+      ],
+      "groupBy": [
+        "[\"teamID\"]"
+      ],
+      "teamID": [
+        "t"
+      ],
+      "templateID": [
+        "tp"
+      ],
+      "snapshotID": [
+        "snap"
+      ],
+      "sandboxPlan": [
+        "economy"
+      ]
+    },
+    "body": null,
+    "status": 200,
+    "payload": {
+      "code": "200",
+      "message": "ok",
+      "requestId": "body-request",
+      "success": true,
+      "httpStatusCode": 200,
+      "resourceUsage": {
+        "startTime": "2026-12-01T00:00:00Z",
+        "endTime": "2026-12-01T01:00:00Z",
+        "granularity": "Hour",
+        "groupBy": [
+          "teamID"
+        ],
+        "groups": [
+          {
+            "dimensions": {
+              "teamID": "t"
+            },
+            "items": [
+              {
+                "usageName": "vCpuSeconds",
+                "unit": "seconds",
+                "total": 2.125,
+                "buckets": [
+                  {
+                    "startTime": "2026-12-01T00:00:00Z",
+                    "endTime": "2026-12-01T01:00:00Z",
+                    "quantity": 2.125
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
   }
 ]
