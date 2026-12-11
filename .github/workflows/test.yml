@@ -37,6 +37,7 @@ jobs:
       - run: python -m pip install uv==0.11.28
       - name: Compare controls and installed data method signatures
         run: |
+          python .ci-python-contract/scripts/check_user_guide_parity.py .ci-python-contract "$GITHUB_WORKSPACE"
           python scripts/check_python_parity.py .ci-python-contract
           cd .ci-python-contract
           uv sync --locked --no-dev

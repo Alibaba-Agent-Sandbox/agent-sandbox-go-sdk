@@ -134,8 +134,8 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `*sandbox.ControlValidationError` | 请求参数或返回字段不符合方法约定 | `Operation`、`Direction`、`Field`。请求阶段报错时尚未产生云端请求 ID |
 | `*sandbox.TemplateOperationError` | 多规格模板操作未完成 | 普通错误表示整次操作失败。需要核对云资源时读取 `TemplateID`（已知默认档）、`RemainingTemplateIDs`、`FailedTemplateID`、`MissingSizes`、`CreationMarker` 和 `RequestIDs`。可用 `errors.As` 检查 `Cause` 中保留的服务错误 |
 | `*sandbox.TeamKeyError` | 无法为 Team 选取可用的 API Key | `Reason` |
-| `*sandbox.ContractError` | 服务响应不符合约定 | `Action`、`Field`、`SandboxID`。创建回执无法完整解码但已确认 `SandboxID` 时，可用该 ID 核对实例 |
-| `*sandbox.PaginationError` | 分页契约错误 | `Action`、`Reason`、`LastResult`（服务返回的该页）。原因包括缺少条目列表、游标不是字符串、游标重复、达到页数上限仍有未读记录 |
+| `*sandbox.ContractError` | 服务响应不符合约定 | `Action`、`Field`、`SandboxID`、`StatusCode`、`RequestID`。创建回执无法完整解码但已确认 `SandboxID` 时，可用该 ID 核对实例 |
+| `*sandbox.PaginationError` | 分页契约错误 | `Action`、`Reason`、`RequestID`、`LastResult`（服务返回的该页）。原因包括缺少条目列表、游标不是字符串、游标重复、达到页数上限仍有未读记录 |
 | `*sandbox.CommandExitError` | 命令以非零状态退出 | `Result`（同一份输出和退出码） |
 | `*sandbox.EnvdVersionError` | 实例 envd 不支持所请求功能 | `Option`、`Required`、`Actual` |
 
@@ -245,6 +245,8 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
 | `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
 
+本次 HTTP 状态码和请求 ID 分别读取 `sb.Result.ResponseMetadata.StatusCode`、`sb.Result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -337,6 +339,8 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `Sandboxes[].ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
 
+本次 HTTP 状态码和请求 ID 分别读取 `page.ResponseMetadata.StatusCode`、`page.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -409,6 +413,8 @@ TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的�
 | `ExtraFields["envdAccessToken"]` | `any` | 可缺 | 本次详情实际返回的实例令牌 |
 | `Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 返回的目标主机和请求头规则 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -456,6 +462,8 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 
 按实例 ID 修改超时时间时，服务可返回 HTTP 204。实例字段可能为 `nil`。所有可读业务字段与 [Sandbox.GetInfo](#sandboxgetinfo) 相同，公共响应信息在 `result.ResponseMetadata`。
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -493,10 +501,20 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Timeout == nil)
 
 ```go
 result, err := sb.AppendMounts(ctx, sandbox.AppendSandboxMountsRequest{
-    NamedVolumeMounts: []sandbox.SandboxVolumeMount{{Name: "reports", Path: "/mnt/reports"}},
+    NamedVolumeMounts: []sandbox.SandboxVolumeMount{{Name: volumeName, Path: mountPath}},
 })
-if err != nil { return err }
+if err != nil {
+    var apiErr *sandbox.APIError
+    if errors.As(err, &apiErr) { fmt.Println(apiErr.StatusCode, apiErr.Message) }
+    return err
+}
 fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
+
+当实例缺少所请求 OSS 存储所需的执行角色时，这次调用返回了下面的错误。服务提供请求 ID 时从 `apiErr.RequestID` 读取。先给实例配置可访问相应存储的执行角色，再追加挂载。
+
+```text
+409 FC Function execution Role is required for the requested storage
 ```
 
 ### Sandbox.Pause
@@ -520,6 +538,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -592,6 +612,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
 | `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
 
+本次 HTTP 状态码和请求 ID 分别读取 `sb.Result.ResponseMetadata.StatusCode`、`sb.Result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -626,6 +648,8 @@ true 200
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -664,6 +688,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Message == nil)
 | `Port` | `int32` | 必返 | 对外分配的端口（1–65535） |
 | `InternalPort` | `int32` | 必返 | 实例内的目标端口 |
 | `Protocol` | `string` | 必返 | 传输协议，值为 `tcp` |
+
+本次 HTTP 状态码和请求 ID 分别读取 `endpoint.ResponseMetadata.StatusCode`、`endpoint.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -786,6 +812,8 @@ fmt.Println(endpoint.Host, endpoint.Port)
 | `Template.Profiles[].TemplateID` | `string` | 多规格模板 | 创建该档返回的真实 ID |
 | `Template.Profiles[].Status` | `*PublicTemplateStatusInfo` | 始终为 nil | 构建状态由 `Template.GetInfo` 返回 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 本例将 `AGENT_SANDBOX_TEMPLATE_PROFILES` 设为 `[{"cpu":4,"memory_size":12288},{"cpu":2,"memory_size":4096}]`。`templateName` 是新模板名称，`image` 是该地域可拉取的镜像。默认档为 2 核、4096 MB。
@@ -894,6 +922,8 @@ for _, size := range result.Template.Profiles {
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `MaxResults` | `*int32` | 必返 | 服务返回的本页上限。服务省略时，使用发起查询时的每页上限；合并后的实际条数由模板列表长度给出。 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `page.ResponseMetadata.StatusCode`、`page.ResponseMetadata.RequestID`。
+
 **调用**
 
 本例依次打印 HTTP 状态码、本页模板数、是否收到了请求 ID。把前缀从 `e2` 改为 `E2` 后没有匹配项。
@@ -997,6 +1027,8 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Template.Profiles[].Status.FinishedAt` | `*string` | 多规格模板 | 服务返回的完成时间，可能缺省 |
 | `Template.Profiles[].Status.Reason.Step` | `*string` | 多规格模板 | 服务返回的构建步骤，Reason 可能为空 |
 | `Template.Profiles[].Status.Reason.Message` | `*string` | 多规格模板 | 服务返回的原因，可能缺省 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -1102,6 +1134,8 @@ for _, size := range result.Template.Profiles {
 | `Template.TemplateID` | `string` | 必返 | 模板 ID |
 | `Template.Name` | `*string` | 可缺 | 名称 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 本例将单规格模板的内存改为 3072 MB。
@@ -1168,6 +1202,10 @@ if errors.As(updateErr, &apiErr) { fmt.Println(apiErr.StatusCode, apiErr.Code) }
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 | `ResponseMetadata.TemplateWrites` | `[]TemplateWriteReceipt` | 多规格写入有回执时 | 每条含 Action、已取得的 TemplateID、服务返回的 RequestID 和 StatusCode。部分失败从 TemplateOperationError.TemplateWrites 读取 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
+服务若在正文返回 `success`、`httpStatusCode`，可从 `result.ExtraFields["success"]`、`result.ExtraFields["httpStatusCode"]` 读取。实际 HTTP 状态在 `result.ResponseMetadata.StatusCode`。
+
 **调用**
 
 ```go
@@ -1223,6 +1261,8 @@ if result.Message != nil {
 | `Team.QoS` | `*string` | 可缺 | 服务套餐 |
 | `Team.Plan` | `*string` | 可缺 | 服务返回的原始套餐，可取 `eco`、`std`、`pro`、`ent`。 |
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -1280,6 +1320,8 @@ if result.Team.TeamID != nil && result.Team.Status != nil {
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `Total` | `*int32` | 可缺 | 匹配查询的团队总数 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `page.ResponseMetadata.StatusCode`、`page.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -1350,6 +1392,8 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Teams), match, page.Respo
 | `Team.Plan` | `*string` | 可缺 | 服务返回的原始套餐，可取 `eco`、`std`、`pro`、`ent`。 |
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -1403,6 +1447,8 @@ if result.Team.Name != nil && result.Team.ReadOnly != nil {
 | `Team.Plan` | `*string` | 可缺 | 服务返回的原始套餐，可取 `eco`、`std`、`pro`、`ent`。 |
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -1438,6 +1484,8 @@ if result.Team.Description != nil {
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -1508,6 +1556,8 @@ if result.Message != nil {
 | `APIKey.IPBlacklist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
 | `APIKey.IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -1582,6 +1632,8 @@ CreateApiKey: request does not match the contract at $.path.teamId
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `page.ResponseMetadata.StatusCode`、`page.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -1643,6 +1695,8 @@ active 0 0
 | `APIKey.IPBlacklist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
 | `APIKey.IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -1715,6 +1769,8 @@ active true
 | `APIKey.IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -1780,6 +1836,8 @@ UpdateApiKey: request does not match the contract at $.path.apiKeyId
 | `APIKey.IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKey.AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -1821,6 +1879,8 @@ ResetApiKey: request does not match the contract at $.path.apiKeyId
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -1874,6 +1934,8 @@ DeleteApiKey: request does not match the contract at $.path.apiKeyId
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `page.ResponseMetadata.StatusCode`、`page.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -1924,6 +1986,8 @@ fmt.Println(len(page.Quotas))
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -1988,6 +2052,8 @@ if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -2021,6 +2087,8 @@ if result.Quota.InstanceCount != nil {
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -2125,6 +2193,8 @@ if result.Message != nil {
 | `Volume.JuiceFSVolumeConfig.RemoteDir` | `*string` | 可缺 | 卷对应的远端目录 |
 | `Volume.JuiceFSVolumeConfig.Args` | `[]string` | 可缺 | 参数列表 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 本例把已有 OSS Bucket 下的目录挂载为只读卷。
@@ -2133,7 +2203,7 @@ if result.Message != nil {
 result, err := client.Volume.Create(ctx, sandbox.CreateVolumeRequest{
     TeamID: teamID, Name: volumeName,
     OSSVolumeConfig: &sandbox.OSSVolumeConfig{
-        BucketName: bucketName, Endpoint: ossEndpoint,
+        BucketName: bucketName, Endpoint: sandbox.Ptr(ossEndpoint),
         BucketPath: sandbox.Ptr("/" + marker + "/input/"), ReadOnly: sandbox.Ptr(true),
     },
 })
@@ -2217,6 +2287,8 @@ if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `page.ResponseMetadata.StatusCode`、`page.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -2293,6 +2365,8 @@ for _, v := range page.Volumes {
 | `Volume.JuiceFSVolumeConfig.Token` | `*string` | 可缺 | 仅在服务回包提供时可读。 |
 | `Volume.JuiceFSVolumeConfig.RemoteDir` | `*string` | 可缺 | 卷对应的远端目录 |
 | `Volume.JuiceFSVolumeConfig.Args` | `[]string` | 可缺 | 参数列表 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -2398,13 +2472,15 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `Volume.JuiceFSVolumeConfig.RemoteDir` | `*string` | 可缺 | 卷对应的远端目录 |
 | `Volume.JuiceFSVolumeConfig.Args` | `[]string` | 可缺 | 参数列表 |
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
 result, err := client.Volume.Update(ctx, sandbox.UpdateVolumeRequest{
     TeamID: teamID, VolumeID: volumeID,
     OSSVolumeConfig: &sandbox.OSSVolumeConfig{
-        BucketName: bucketName, Endpoint: ossEndpoint,
+        BucketName: bucketName, Endpoint: sandbox.Ptr(ossEndpoint),
         BucketPath: sandbox.Ptr("/" + marker + "/output/"), ReadOnly: sandbox.Ptr(true),
     },
 })
@@ -2439,6 +2515,8 @@ if mount != nil && mount.BucketPath != nil && mount.ReadOnly != nil {
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -2502,6 +2580,8 @@ if result.Message != nil {
 
 若服务正文带有 `success`（`bool`）或 `httpStatusCode`（`json.Number`），可用 `result.ResponseMetadata.EnvelopeFields` 按原键读取。实际 HTTP 状态在 `result.ResponseMetadata.StatusCode`。
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -2562,6 +2642,8 @@ if result.Snapshot.Status != nil {
 | `TotalCount` | `*int64` | 可缺 | 本页响应给出的总数。nil 表示省略，显式返回 0 时指针有值。 |
 | `Code`、`Message` | `*string` | 可缺 | 本页的业务码和说明。 |
 | `RequestID` | `*string` | 可缺 | 本页请求 ID，正文省略时取响应头。 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `page.ResponseMetadata.StatusCode`、`page.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -2636,6 +2718,8 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Snapshots),
 
 若服务正文带有 `success`（`bool`）或 `httpStatusCode`（`json.Number`），可用 `result.ResponseMetadata.EnvelopeFields` 按原键读取。实际 HTTP 状态在 `result.ResponseMetadata.StatusCode`。
 
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
 **调用**
 
 ```go
@@ -2670,6 +2754,8 @@ if result.Snapshot.CPUCount != nil && result.Snapshot.MemoryMB != nil {
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `RequestID` | `*string` | 可缺 | 请求 ID |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
 
 **调用**
 
@@ -3720,6 +3806,16 @@ case <-ctx.Done(): return ctx.Err()
 
 `RunCmd` 可以再传一个用户名或 UID。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetUser` 同时指定组时用 `name:name` 或 `uid:gid`。`SetEnvs` 接受环境变量名到值的映射，空映射保留已有步骤。命令和文本须非空且不含 NUL，启动和就绪命令不超过 16 KiB。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
 
+### 上传回执
+
+`sandbox.WriteInfoFromMap` 将已有上传响应解析成 `WriteInfo`。正常的单个、批量文件写入均已返回类型化结果。
+
+```go
+row, err := sandbox.WriteInfoFromMap(map[string]any{"name": "a", "path": "/a", "type": "file"})
+if err != nil { return err }
+fmt.Println(row.Name, row.Path)
+```
+
 ### 从本地路径或 Base64 取得内容
 
 `Files.Write` 的字符串参数表示文件正文。上传本地文件时，用 `os.Open` 得到流，传给 `Files.Write` 并在上传结束后关闭。已知内容是标准 Base64 时可用 `sandbox.FileContent.FromBase64` 得到原始字节，再传给 `Files.Write`。此函数要求正确的填充，拒绝空白和换行。
@@ -3737,6 +3833,8 @@ return err
 ```text
 "hello\n"
 ```
+
+本地路径可用 `sandbox.FileContent.FromPath(path)` 取得字节，`sandbox.FileContent.Open(path)` 返回使用后须关闭的文件流。两种内存转换都可显式指定文本编码。 [在实例中读写文件](data.md)
 
 ## 嵌套输入字段
 

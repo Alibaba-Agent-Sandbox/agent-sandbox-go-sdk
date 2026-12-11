@@ -86,7 +86,7 @@ client, err := sandbox.NewClient(sandbox.Config{
 
 更新、重置或删除 Key 时，SDK 先调用一次 `DescribeApiKey` 核对 Key 所属的 Team，再提交写请求。这三种操作都需要 `sandbox:DescribeApiKey` 和对应写操作的权限。
 
-仅有 Team Key 时，可传真实模板 ID 并省略 `CPU`、`MemorySize`，直接启动该档。按 ID 选规格需要 `sandbox:GetTemplate`。如果要从其他档找到默认档，或从默认档找到另一档，还需 `sandbox:ListTemplates`。按模板名称启动需要 `sandbox:ListTemplates`，列表中缺少所选规格的字段时还需 `sandbox:GetTemplate`。[多规格模板与权限](template-profiles.md)
+仅有 Team Key 时，可传真实模板 ID 并省略 `CPU`、`MemorySize`，直接启动该档。按 ID 选规格需要 `sandbox:GetTemplate`。如果要从其他档找到默认档，或从默认档找到另一档，还需 `sandbox:ListTemplates`。只按名称启动时，若没有模板读取权限，SDK 将该名称交给实例服务解析。按受管名称选择 CPU 和内存时需要 `sandbox:ListTemplates`，列表缺少目标规格时还需 `sandbox:GetTemplate`。[多规格模板与权限](template-profiles.md)
 
 实例内的命令、文件和 PTY 使用创建或重连回执中的实例令牌。通过受保护的业务端口发送 HTTP 请求时使用 `sb.TrafficAccessToken()`，请求头为 `e2b-traffic-access-token`。请将返回的令牌保存在需要访问实例的一方。
 

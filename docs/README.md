@@ -15,7 +15,7 @@
 
 运行前，设置目标 Team 的 ID（`SANDBOX_TEAM_ID`）和该 Team 中已就绪的 Linux 模板 ID（`SANDBOX_TEMPLATE_ID`）。Team ID 可以向管理员获取，也可以用 `client.Team.List` 查询。已有这个 Team 的 API Key 时，通过运行环境设置 `SANDBOX_API_KEY`。
 
-此例仅配置 RAM 时，按模板 ID 读取模板需要 `sandbox:GetTemplate`，在 Team 中查找已有 Key 需要 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。SDK 会尝试使用唯一有效且能读取完整值的 Key。找不到、找到多个或只能读到掩码时，请配置所选的 Key。[配置 Team API Key](configuration.md)
+本例按模板 ID 启动并省略 CPU 和内存，不需要模板读取权限。仅配置 RAM 时，在 Team 中查找已有 Key 需要 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。SDK 会尝试使用唯一有效且能读取完整值的 Key。找不到、找到多个或只能读到掩码时，请配置所选的 Key。[配置 Team API Key](configuration.md)
 
 ```go
 teamID := os.Getenv("SANDBOX_TEAM_ID")
@@ -68,7 +68,7 @@ if err != nil { return err }
 if info.Snapshot.Status != nil { fmt.Println(*info.Snapshot.Status) }
 ```
 
-状态为 `Available` 后，可以用快照全名创建另一个实例。
+状态为 `Available` 后，可以分别按快照 ID 或名称恢复。按 ID 时传 `SnapshotID: sandbox.Ptr(snapshotID)`，按名称时传 `SnapshotName: sandbox.Ptr(teamName + "/" + marker)`。创建时只传其中一项。下例使用名称。
 
 ```go
 copy, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
