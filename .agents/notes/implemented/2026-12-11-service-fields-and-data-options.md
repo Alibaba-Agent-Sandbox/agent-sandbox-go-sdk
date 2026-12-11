@@ -4,7 +4,7 @@ The Go SDK exposes the same business parameters and responses as the matching Py
 
 ## Requests
 
-Commands.Run and PTY.Create use a *string for Cwd. A nil pointer omits the optional protobuf field. A pointer to an empty string sends a present, empty field.
+Commands.Run and PTY.Create use a *string for Cwd. Optional User fields also preserve omission and an explicit empty name. A nil pointer omits the optional protobuf field. A pointer to an empty string sends a present, empty field.
 
 ## Responses
 
