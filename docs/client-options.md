@@ -52,7 +52,7 @@ config, err := sandbox.NewConnectionConfig(sandbox.ConnectionConfigOptions{
 })
 ```
 
-对于 HTTPS 目标，HTTP 代理在 CONNECT 握手收到代理认证和请求头，业务端在隧道内收到自己的请求头。对于明文 HTTP，本跳认证和请求头由转发代理消费，请使用独立的代理头名称。SOCKS5/SOCKS5H 使用协议自身的用户名密码认证，握手没有 HTTP 请求头。构造 `APIClient` 时，显式传入的 `Transport` 使用自身的路由和代理配置；省略它时由 SDK 按 `Proxy` 建立连接池。单次 `GetMetrics` 明确传入 `Proxy` 时，可以改用该代理，并复用可配置的 `*http.Transport` 的源站 TLS 设置。可以使用 `api.GetHTTPClient().CloseIdleConnections()` 回收 SDK 创建的代理池中的空闲连接。借入连接池的派生视图由原所有者回收连接。
+对于 HTTPS 目标，HTTP 代理在 CONNECT 握手收到代理认证和请求头，业务端在隧道内收到自己的请求头。对于明文 HTTP，合规的转发代理会移除代理专属头。源请求与代理配置有同名普通头时，源请求的值会送达业务端。这也适用于指标查询，修正了 E2B 2.51.0 指标传输可能用代理值覆盖源值的行为。SOCKS5/SOCKS5H 使用协议自身的用户名密码认证，握手没有 HTTP 请求头。构造 `APIClient` 时，显式传入的 `Transport` 使用自身的路由和代理配置；省略它时由 SDK 按 `Proxy` 建立连接池。单次 `GetMetrics` 明确传入 `Proxy` 时，可以改用该代理，并复用可配置的 `*http.Transport` 的源站 TLS 设置。可以使用 `api.GetHTTPClient().CloseIdleConnections()` 回收 SDK 创建的代理池中的空闲连接。借入连接池的派生视图由原所有者回收连接。
 
 ## E2B 配置方法
 

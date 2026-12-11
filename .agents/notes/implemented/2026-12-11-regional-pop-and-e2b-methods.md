@@ -12,7 +12,7 @@ Connection and volume connection options mirror the pinned upstream parameter se
 
 ## Compatibility and verification
 
-The SDK builds usable derived HTTP client views and a working file-detail constructor. These differ from the pinned Python upstream's TypeError for the same calls. Go uses a concurrent HTTP client for both Python getter/setter pairs. Direct E2B fork still requires its upstream service operation. Snapshot creation has a separate cloud resource and receipt.
+The SDK builds usable derived HTTP client views and a working file-detail constructor. On forwarded HTTP requests an explicitly supplied origin header takes precedence over a proxy header with the same name. The pinned E2B metrics transport can expose the proxy value to the origin. Proxy-only headers are marked for consumption by a conforming intermediary. These differ from the pinned Python upstream's TypeError for the same calls. Go uses a concurrent HTTP client for both Python getter/setter pairs. Direct E2B fork still requires its upstream service operation. Snapshot creation has a separate cloud resource and receipt.
 
 Generated regional fields, the two language-specific entry points, request and response behavior and failure handling are checked by the SDK regression suite and cross-language CI. In Hangzhou the two SDKs ran Git through envd, read instance sampling and accessed the POP read operations. The public DNS proof for a successful domain create/update/delete lifecycle requires a delegated wildcard. Real create reached CNAME validation.
 

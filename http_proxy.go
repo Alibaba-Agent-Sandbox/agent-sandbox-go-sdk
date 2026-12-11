@@ -83,12 +83,16 @@ func (t *proxyHeaderTransport) RoundTrip(r *http.Request) (*http.Response, error
 		return t.Transport.RoundTrip(r)
 	}
 	forward := r.Clone(r.Context())
+	sourceFields := make(map[string]bool, len(r.Header))
+	for name := range r.Header {
+		sourceFields[http.CanonicalHeaderKey(name)] = true
+	}
 	for key, values := range t.headers {
 		if strings.EqualFold(key, "Connection") || strings.EqualFold(key, "Proxy-Authorization") {
 			continue
 		}
-		if _, used := forward.Header[http.CanonicalHeaderKey(key)]; used {
-			return nil, errors.New("sandbox: HTTP proxy header conflicts with an origin header; use HTTPS for separate headers")
+		if sourceFields[http.CanonicalHeaderKey(key)] {
+			continue // The application value belongs to the origin, including across this hop.
 		}
 		forward.Header[http.CanonicalHeaderKey(key)] = append([]string(nil), values...)
 		forward.Header.Add("Connection", key)
