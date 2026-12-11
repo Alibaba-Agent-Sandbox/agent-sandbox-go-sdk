@@ -26,6 +26,22 @@ fmt.Printf("%x\n", result.Bytes)
 
 ## 命令与终端
 
+需要指定实例内用户时传 `User: sandbox.Ptr("guest")`。在 envd 0.4.0 之前，省略用户时客户端使用默认用户名，显式传 `sandbox.Ptr("")` 会省略用户名。从 0.4.0 起，未指定用户由实例决定。
+
+下面的命令和交互终端都从实例内的 `/tmp` 启动。
+
+```go
+result, err := sb.Commands.Run(ctx, "pwd", &sandbox.CommandOptions{Cwd: sandbox.Ptr("/tmp")})
+if err != nil { return err }
+fmt.Print(result.Stdout)
+term, err := sb.PTY.Create(ctx, sandbox.PTYSize{Rows: 24, Cols: 80}, &sandbox.PTYOptions{Cwd: sandbox.Ptr("/tmp")})
+if err != nil { return err }
+defer term.Disconnect()
+if err := sb.PTY.SendStdin(ctx, term.PID, []byte("exit\r")); err != nil { return err }
+_, err = term.Wait(ctx)
+return err
+```
+
 ### 命令
 
 | 方法 | 入参 | 返回值 |
@@ -41,7 +57,8 @@ fmt.Printf("%x\n", result.Bytes)
 
 | 字段 | 类型 | 默认值或用途 |
 | --- | --- | --- |
-| `Cwd`, `User` | `string` | 空字符串使用实例默认工作目录或用户。 |
+| `Cwd` | `*string` | 实例内的工作目录。传 `nil` 省略，`sandbox.Ptr("")` 提交空字符串，`sandbox.Ptr("/tmp")` 指定目录。 |
+| `User` | `*string` | 未指定时使用实例默认用户。 |
 | `Envs` | `map[string]string` | 本次命令的环境变量。 |
 | `Stdin` | `*bool` | 默认为关闭。显式关闭要求 envd 0.3.0 或更高。 |
 | `Timeout` | `*time.Duration` | 输出连接默认 60 秒。传入指向 `0` 的指针可关闭这一时限。`ctx` 的期限仍然有效。 |
@@ -102,6 +119,17 @@ return err
 
 ## 文件与目录
 
+文件的 HTTP 上传、下载或健康查询失败时，用 `errors.As(err, &envdErr)` 取得 `*sandbox.EnvdHTTPError`。从 `StatusCode` 读取 HTTP 状态，从 `Message` 读取响应中的 JSON 字符串 `message` 或正文。空正文得到空字符串。健康查询 `IsRunning` 收到 502 时返回 `false, nil`。
+
+```go
+_, err := sb.Files.Read(ctx, "/tmp/report.txt", nil)
+if err != nil {
+    var envdErr *sandbox.EnvdHTTPError
+    if errors.As(err, &envdErr) { fmt.Println(envdErr.StatusCode, envdErr.Message) }
+    return err
+}
+```
+
 `path` 是实例里的路径。`Write` 和 `WriteEntry.Data` 接受文本 `string`、二进制 `[]byte`、已打开的 `io.Reader`。字符串按内容写入。上传本地文件时，通过 `os.Open` 打开文件，在上传完成后关闭它。Base64 数据先用 `base64.StdEncoding.DecodeString` 解码，再将返回的 `[]byte` 传给 `Write`。
 
 ```go
@@ -131,7 +159,7 @@ return err
 | `sb.Files.Remove` | `ctx context.Context, path string, opts *FileOptions` | `error`，删除文件或目录。 |
 | `sb.Files.WatchDir` | `ctx context.Context, path string, opts *WatchOptions` | `(*WatchHandle, error)`，开始监听目录。 |
 
-所有文件操作的 `opts` 均可传 `nil`。`User string` 可指定实例内用户。`ReadOptions.Gzip` 表示接受 gzip 下载。流式读取的 `StreamIdleTimeout *time.Duration` 限制等待响应头以及每次读取的时间，默认 60 秒，传指向 `0` 的指针可关闭；`ctx` 的期限限制整个下载。`WriteOptions` 的其他字段如下。
+所有文件操作的 `opts` 均可传 `nil`。`User *string` 可指定实例内用户。`ReadOptions.Gzip` 表示接受 gzip 下载。流式读取的 `StreamIdleTimeout *time.Duration` 限制等待响应头以及每次读取的时间，默认 60 秒，传指向 `0` 的指针可关闭；`ctx` 的期限限制整个下载。`WriteOptions` 的其他字段如下。
 
 | 字段 | 类型 | 用途 |
 | --- | --- | --- |
@@ -178,7 +206,7 @@ case <-ctx.Done(): return ctx.Err()
 | `sb.DownloadURL` | `path string, opts *FileURLOptions` | `(string, error)`，文件下载 URL，使用 HTTP GET。 |
 | `sb.UploadURL` | `path string, opts *FileURLOptions` | `(string, error)`，文件上传 URL，使用 HTTP POST 和 `multipart/form-data` 的 `file` 字段。 |
 
-`FileURLOptions` 可省略。`User string` 指定实例内用户。`SignatureExpirationSeconds *int64` 设置签名从现在起的有效秒数。受保护实例的网关可能还要求该实例的 `X-Access-Token`。直接用 `sb.Files` 上传或下载时，SDK 会附上实例凭据。
+`FileURLOptions` 可省略。`User *string` 指定实例内用户。`SignatureExpirationSeconds *int64` 设置签名从现在起的有效秒数。受保护实例的网关可能还要求该实例的 `X-Access-Token`。直接用 `sb.Files` 上传或下载时，SDK 会附上实例凭据。
 
 `errors.Is(err, sandbox.ErrDataUnavailable)` 表示实例连接信息不足。请求使用实例未提供的 envd 功能时，可用 `errors.As` 检查 `*sandbox.EnvdVersionError`，读取 `Option`、`Required` 和 `Actual`。
 

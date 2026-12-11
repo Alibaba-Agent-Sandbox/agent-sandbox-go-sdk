@@ -6,6 +6,18 @@
 
 默认超时可以在客户端或单次 context 设置。读取二进制文件时选 `sandbox.ReadBinary`，流式读取选 `sandbox.ReadStreaming` 并在使用后关闭流。运行后台命令时保存 `run.Handle`，操作现有命令与终端时使用各自的 PID。
 
+### 参数和返回对象
+
+需要指定实例内用户时传 `User: sandbox.Ptr("guest")`。在 envd 0.4.0 之前，省略用户时客户端使用默认用户名，显式传 `sandbox.Ptr("")` 会省略用户名。从 0.4.0 起，未指定用户由实例决定。
+
+| 参数 | Go 类型与约定 |
+| --- | --- |
+| 路径、命令、工作目录 | 实例路径和命令使用 `string`。命令和 PTY 的 `Cwd *string` 可以区分省略与空字符串。 |
+| 进程、端口、终端尺寸 | 进程用 `PID uint32`。端口用整数，终端用 `sandbox.PTYSize{Rows: 24, Cols: 80}`。 |
+| 执行、事件和超时 | 前台读取 `RunResult` 的输出和退出码，后台保留 `Handle`。输出可传 `io.Writer`。命令或监听使用 `Timeout`、`RequestTimeout` 和调用的 `context.Context`。 |
+| 文件内容 | 写入可用 `string`、`[]byte` 或 `io.Reader`。读取的 `ReadResult` 按格式提供 `Text`、`Bytes` 或须关闭的 `Stream`。 |
+| 文件和目录信息 | 写入取得 `WriteInfo`。列目录或查询详情取得 `EntryInfo`，其中可读取名称、路径和类型。 |
+
 ### `sb.IsRunning`
 
 **入参**
@@ -36,7 +48,7 @@ fmt.Println(result)
 | --- | --- | --- | --- |
 | `path` | `string` | 必填 | 实例内的路径 |
 | `opts` | `*FileURLOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 访问文件的实例内用户 |
+| `opts.User` | `*string` | 非必填 | 访问文件的实例内用户 |
 | `opts.SignatureExpirationSeconds` | `*int64` | 非必填 | 签名的有效时长，单位为秒。省略时不指定过期时间 |
 
 **出参**
@@ -212,8 +224,8 @@ if err != nil { return err }
 | `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
 | `cmd` | `string` | 必填 | 在实例中运行的 shell 命令 |
 | `opts` | `*CommandOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
-| `opts.Cwd` | `string` | 非必填 | 进程在实例内的工作目录 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
+| `opts.Cwd` | `*string` | 非必填 | 实例内的工作目录。传 `nil` 省略，`sandbox.Ptr("")` 提交空字符串，`sandbox.Ptr("/tmp")` 指定目录 |
 | `opts.Envs` | `map[string]string` | 非必填 | 进程环境变量 |
 | `opts.Stdin` | `*bool` | 非必填 | 是否开启标准输入，默认关闭。显式传 false 要求 envd 0.3.0 或更高 |
 | `opts.Timeout` | `*time.Duration` | 非必填 | 输出连接的总时限，默认 60 秒。指向 0 时仅受调用方时限约束 |
@@ -339,8 +351,8 @@ if err != nil { return err }
 | `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
 | `size` | `PTYSize` | 必填 | `Rows` 和 `Cols` 的类型均为 `uint32`，单位为字符格。传 0 时由实例的 envd 决定是否接受 |
 | `opts` | `*PTYOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
-| `opts.Cwd` | `string` | 非必填 | 进程在实例内的工作目录 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
+| `opts.Cwd` | `*string` | 非必填 | 实例内的工作目录。传 `nil` 省略，`sandbox.Ptr("")` 提交空字符串，`sandbox.Ptr("/tmp")` 指定目录 |
 | `opts.Envs` | `map[string]string` | 非必填 | 进程环境变量 |
 | `opts.Timeout` | `*time.Duration` | 非必填 | 输出连接的总时限，默认 60 秒。指向 0 时仅受调用方时限约束 |
 | `opts.RequestTimeout` | `*time.Duration` | 非必填 | 等待服务确认启动或连接的时限，默认 60 秒。指向 0 时由 `ctx` 和 `Timeout` 限制 |
@@ -412,121 +424,6 @@ if err != nil { return err }
 
 **实际返回**　`nil`
 
-### `sb.Files.Exists`
-
-**入参**
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
-| `path` | `string` | 必填 | 实例内的路径 |
-| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
-
-**出参**
-
-`(bool, error)`。路径存在时为 `true, nil`，未找到时为 `false, nil`。
-
-**调用示例**
-
-```go
-result, err := sb.Files.Exists(ctx, file, nil)
-if err != nil { return err }
-fmt.Println(result)
-```
-
-**实际返回**　`true, nil`
-
-### `sb.Files.GetInfo`
-
-**入参**
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
-| `path` | `string` | 必填 | 实例内的路径 |
-| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
-
-**出参**
-
-`(EntryInfo, error)`。字段同 [Files.List](#sbfileslist) 中的单个条目。
-
-**调用示例**
-
-```go
-result, err := sb.Files.GetInfo(ctx, file, nil)
-if err != nil { return err }
-fmt.Println(result.Name, result.Size, result.Mode, result.Permissions)
-```
-
-**实际返回**　`Name="payload"`、`Size=6`、`Mode=420`（八进制 `0644`）、`Permissions="-rw-r--r--"`、`Owner="user"`、`Group="user"`、`ModifiedTime=2026-12-08T09:08:36.841652327Z`、`SymlinkTarget=nil`。
-
-### `sb.Files.List`
-
-**入参**
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
-| `path` | `string` | 必填 | 实例内的路径 |
-| `opts` | `*ListOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
-| `opts.Depth` | `Optional[uint32]` | 非必填 | 默认一层。`sandbox.Some(uint32(n))` 查询正数 `n` 层，`sandbox.Null[uint32]()` 查询全部层级 |
-
-**出参**
-
-`([]EntryInfo, error)`。每项是一个文件、目录或符号链接。
-
-| 出参字段 | Go 类型 | 含义 |
-| --- | --- | --- |
-| `Name` | `string` | 文件名 |
-| `Path` | `string` | 实例内的完整路径 |
-| `Type` | `*FileType` | 条目类型，可为 `nil` |
-| `Metadata` | `map[string]string` | 文件属性，服务未提供时为 `nil` |
-| `Size` | `int64` | 字节数 |
-| `Mode` | `uint32` | 文件模式 |
-| `Permissions` | `string` | 文件权限 |
-| `Owner` | `string` | 所属用户 |
-| `Group` | `string` | 所属组 |
-| `ModifiedTime` | `time.Time` | 上次修改时间 |
-| `SymlinkTarget` | `*string` | 符号链接指向的路径，可为 `nil` |
-
-**调用示例**
-
-```go
-result, err := sb.Files.List(ctx, dir, nil)
-if err != nil { return err }
-for _, entry := range result { fmt.Println(entry.Name, entry.Size) }
-```
-
-**实际返回**　本次三个 `EntryInfo` 的名称和字节数依次为 `("a", 1)`、`("b", 1)`、`("payload", 6)`。
-
-### `sb.Files.MakeDir`
-
-**入参**
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
-| `path` | `string` | 必填 | 实例内的路径 |
-| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
-
-**出参**
-
-`(bool, error)`。成功创建目录时为 `true`。服务报告目录已存在时为 `false`。envd 0.5.2 对已存在目录可能仍返回 `true`。
-
-**调用示例**
-
-```go
-result, err := sb.Files.MakeDir(ctx, dir, nil)
-if err != nil { return err }
-fmt.Println(result)
-```
-
-**实际返回**　`true, nil`
-
 ### `sb.Files.Read`
 
 **入参**
@@ -536,7 +433,7 @@ fmt.Println(result)
 | `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
 | `path` | `string` | 必填 | 实例内的路径 |
 | `opts` | `*ReadOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
 | `opts.Gzip` | `bool` | 非必填 | 接受 gzip 下载，服务也可能返回未压缩内容 |
 | `opts.Format` | `ReadFormat` | 非必填 | 默认文本。ReadBinary 读取全部字节，ReadStreaming 持续读取 |
 | `opts.StreamIdleTimeout` | `*time.Duration` | 非必填 | 流式读取时等待响应头或下一个数据块的时限 |
@@ -578,102 +475,6 @@ fmt.Printf("%x\n", contents)
 
 **实际返回**　`io.ReadAll(result.Stream)` 读出 `[]byte{0x47, 0x6f, 0x00, 0xff, 0x0d, 0x0a}`。
 
-### `sb.Files.Remove`
-
-**入参**
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
-| `path` | `string` | 必填 | 实例内的路径 |
-| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
-
-**出参**
-
-`error`。删除成功时为 `nil`。
-
-**调用示例**
-
-```go
-err := sb.Files.Remove(ctx, dir+"/moved", nil)
-if err != nil { return err }
-```
-
-**实际返回**　`nil`。随后 `sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。
-
-### `sb.Files.Rename`
-
-**入参**
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
-| `oldPath` | `string` | 必填 | 实例内的原路径 |
-| `newPath` | `string` | 必填 | 实例内的新路径 |
-| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
-
-**出参**
-
-`(EntryInfo, error)`。`Name` 和 `Path` 是移动后的值。[完整字段](#sbfileslist)
-
-**调用示例**
-
-```go
-result, err := sb.Files.Rename(ctx, file, dir+"/moved", nil)
-if err != nil { return err }
-fmt.Println(result.Name, result.Path)
-```
-
-**实际返回**　`Name="moved"`、`Path="/tmp/<test-dir>/moved"`、`Size=6`。
-
-### `sb.Files.WatchDir`
-
-**入参**
-
-| 入参 | Go 类型 | 填写条件 | 含义和取值 |
-| --- | --- | --- | --- |
-| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
-| `path` | `string` | 必填 | 实例内的路径 |
-| `opts` | `*WatchOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
-| `opts.Recursive` | `bool` | 非必填 | 是否同时监听子目录，启用时要求 envd 0.1.4 或更高 |
-| `opts.IncludeEntry` | `bool` | 非必填 | 是否返回条目详情，启用时要求 envd 0.6.3 或更高 |
-| `opts.AllowNetworkMounts` | `bool` | 非必填 | 是否监听网络挂载，启用时要求 envd 0.6.4 或更高 |
-| `opts.OnEvent` | `func(FilesystemEvent) error` | 非必填 | 提供时接收事件推送，省略时调用 GetNewEvents 轮询 |
-| `opts.OnExit` | `func(error)` | 非必填 | 收到 OnEvent 流的结束或错误 |
-| `opts.Timeout` | `*time.Duration` | 非必填 | 事件推送流的生命周期 |
-| `opts.RequestTimeout` | `*time.Duration` | 非必填 | 轮询监听的创建期限或等待推送流首个确认的期限 |
-
-**出参**
-
-`(*WatchHandle, error)`。用 `GetNewEvents(ctx)` 读取事件，用 `Stop(ctx)` 停止监听。[目录事件](#目录监听句柄)
-
-**调用示例**
-
-```go
-opts := &sandbox.WatchOptions{OnEvent: func(e sandbox.FilesystemEvent) error {
-    fmt.Println(e.Name, e.Type)
-    return nil
-}}
-result, err := sb.Files.WatchDir(ctx, dir, opts)
-if err != nil { return err }
-defer result.Stop(ctx)
-```
-
-**实际返回**　提供 `opts.OnEvent` 后，回调收到相应文件的事件。`watch.Stop(ctx)` 结束监听。
-
-**调用示例**
-
-```go
-w, err := sb.Files.WatchDir(ctx, dir, nil)
-if err != nil { return err }
-defer w.Stop(ctx)
-```
-
-**实际返回**　返回 `*sandbox.WatchHandle`。写文件后调用 `w.GetNewEvents(ctx)`，其中一项为 `Name="payload"`、`Type="write"`、`Entry=nil`。`w.Stop(ctx)` 返回 `nil`。
-
 ### `sb.Files.Write`
 
 **入参**
@@ -684,7 +485,7 @@ defer w.Stop(ctx)
 | `path` | `string` | 必填 | 实例内的路径 |
 | `data` | `any` | 必填 | 文本 `string`、二进制 `[]byte` 或 `io.Reader`。字符串是文件内容，本地文件可用 `os.Open` 打开后传入 |
 | `opts` | `*WriteOptions` | 非必填 | 传 `nil` 使用默认设置 |
-| `opts.User` | `string` | 非必填 | 执行操作的实例内用户 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
 | `opts.OctetStream` | `*bool` | 非必填 | 逐文件发送二进制。envd 0.5.7 起，传入 `io.Reader` 或开启 gzip 时默认启用，其他情况默认使用 multipart |
 | `opts.Gzip` | `bool` | 非必填 | 使用 gzip 压缩上传。早于 envd 0.5.7 时使用未压缩的 multipart |
 | `opts.Metadata` | `map[string]string` | 非必填 | 随内容上传的文件属性。设置非空属性要求 envd 0.6.2 或更高。批量上传时各文件使用同一份属性 |
@@ -736,19 +537,262 @@ for _, entry := range result { fmt.Println(entry.Name, entry.Path) }
 
 **实际返回**　返回两个 `WriteInfo`。`Name` 依次为 `"a"`、`"b"`，`Path` 为 `dir+"/a"`、`dir+"/b"`，`*Type` 均为 `"file"`。
 
+### `sb.Files.List`
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*ListOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
+| `opts.Depth` | `Optional[uint32]` | 非必填 | 默认一层。`sandbox.Some(uint32(n))` 查询正数 `n` 层，`sandbox.Null[uint32]()` 查询全部层级 |
+
+**出参**
+
+`([]EntryInfo, error)`。每项是一个文件、目录或符号链接。
+
+| 出参字段 | Go 类型 | 含义 |
+| --- | --- | --- |
+| `Name` | `string` | 文件名 |
+| `Path` | `string` | 实例内的完整路径 |
+| `Type` | `*FileType` | 条目类型，可为 `nil` |
+| `Metadata` | `map[string]string` | 文件属性，服务未提供时为 `nil` |
+| `Size` | `int64` | 字节数 |
+| `Mode` | `uint32` | 文件模式 |
+| `Permissions` | `string` | 文件权限 |
+| `Owner` | `string` | 所属用户 |
+| `Group` | `string` | 所属组 |
+| `ModifiedTime` | `time.Time` | 上次修改时间 |
+| `SymlinkTarget` | `*string` | 符号链接指向的路径，可为 `nil` |
+
+**调用示例**
+
+```go
+result, err := sb.Files.List(ctx, dir, nil)
+if err != nil { return err }
+for _, entry := range result { fmt.Println(entry.Name, entry.Size) }
+```
+
+**实际返回**　本次三个 `EntryInfo` 的名称和字节数依次为 `("a", 1)`、`("b", 1)`、`("payload", 6)`。
+
+### `sb.Files.Exists`
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
+
+**出参**
+
+`(bool, error)`。路径存在时为 `true, nil`，未找到时为 `false, nil`。
+
+**调用示例**
+
+```go
+result, err := sb.Files.Exists(ctx, file, nil)
+if err != nil { return err }
+fmt.Println(result)
+```
+
+**实际返回**　`true, nil`
+
+### `sb.Files.GetInfo`
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
+
+**出参**
+
+`(EntryInfo, error)`。字段同 [Files.List](#sbfileslist) 中的单个条目。
+
+**调用示例**
+
+```go
+result, err := sb.Files.GetInfo(ctx, file, nil)
+if err != nil { return err }
+fmt.Println(result.Name, result.Size, result.Mode, result.Permissions)
+```
+
+**实际返回**　`Name="payload"`、`Size=6`、`Mode=420`（八进制 `0644`）、`Permissions="-rw-r--r--"`、`Owner="user"`、`Group="user"`、`ModifiedTime=2026-12-08T09:08:36.841652327Z`、`SymlinkTarget=nil`。
+
+### `sb.Files.Remove`
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
+
+**出参**
+
+`error`。删除成功时为 `nil`。
+
+**调用示例**
+
+```go
+err := sb.Files.Remove(ctx, dir+"/moved", nil)
+if err != nil { return err }
+```
+
+**实际返回**　`nil`。随后 `sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。
+
+### `sb.Files.Rename`
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `oldPath` | `string` | 必填 | 实例内的原路径 |
+| `newPath` | `string` | 必填 | 实例内的新路径 |
+| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
+
+**出参**
+
+`(EntryInfo, error)`。`Name` 和 `Path` 是移动后的值。[完整字段](#sbfileslist)
+
+**调用示例**
+
+```go
+result, err := sb.Files.Rename(ctx, file, dir+"/moved", nil)
+if err != nil { return err }
+fmt.Println(result.Name, result.Path)
+```
+
+**实际返回**　`Name="moved"`、`Path="/tmp/<test-dir>/moved"`、`Size=6`。
+
+### `sb.Files.MakeDir`
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
+
+**出参**
+
+`(bool, error)`。成功创建目录时为 `true`。服务报告目录已存在时为 `false`。envd 0.5.2 对已存在目录可能仍返回 `true`。
+
+**调用示例**
+
+```go
+result, err := sb.Files.MakeDir(ctx, dir, nil)
+if err != nil { return err }
+fmt.Println(result)
+```
+
+**实际返回**　`true, nil`
+
+### `sb.Files.WatchDir`
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*WatchOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
+| `opts.Recursive` | `bool` | 非必填 | 是否同时监听子目录，启用时要求 envd 0.1.4 或更高 |
+| `opts.IncludeEntry` | `bool` | 非必填 | 是否返回条目详情，启用时要求 envd 0.6.3 或更高 |
+| `opts.AllowNetworkMounts` | `bool` | 非必填 | 是否监听网络挂载，启用时要求 envd 0.6.4 或更高 |
+| `opts.OnEvent` | `func(FilesystemEvent) error` | 非必填 | 提供时接收事件推送，省略时调用 GetNewEvents 轮询 |
+| `opts.OnExit` | `func(error)` | 非必填 | 收到 OnEvent 流的结束或错误 |
+| `opts.Timeout` | `*time.Duration` | 非必填 | 事件推送流的生命周期 |
+| `opts.RequestTimeout` | `*time.Duration` | 非必填 | 轮询监听的创建期限或等待推送流首个确认的期限 |
+
+**出参**
+
+`(*WatchHandle, error)`。用 `GetNewEvents(ctx)` 读取事件，用 `Stop(ctx)` 停止监听。[目录事件](#目录监听句柄)
+
+**调用示例**
+
+```go
+opts := &sandbox.WatchOptions{OnEvent: func(e sandbox.FilesystemEvent) error {
+    fmt.Println(e.Name, e.Type)
+    return nil
+}}
+result, err := sb.Files.WatchDir(ctx, dir, opts)
+if err != nil { return err }
+defer result.Stop(ctx)
+```
+
+**实际返回**　提供 `opts.OnEvent` 后，回调收到相应文件的事件。`watch.Stop(ctx)` 结束监听。
+
+**调用示例**
+
+```go
+w, err := sb.Files.WatchDir(ctx, dir, nil)
+if err != nil { return err }
+defer w.Stop(ctx)
+```
+
+**实际返回**　返回 `*sandbox.WatchHandle`。写文件后调用 `w.GetNewEvents(ctx)`，其中一项为 `Name="payload"`、`Type="write"`、`Entry=nil`。`w.Stop(ctx)` 返回 `nil`。
+
 ## 数据对象与本地辅助方法
 
 ### 命令句柄
 
 `Commands.Run` 的后台结果字段 `Handle`、`Commands.Connect`、`PTY.Create`、`PTY.Connect` 返回 `*sandbox.CommandHandle`。
 
-| 调用 | 返回类型与用途 | 示例结果 |
-| --- | --- | --- |
-| `result, err := h.Wait(ctx)` | `(CommandResult, error)`，读取输出直到进程退出 | 对上例的 `cat` 写入 `"go-stdin"` 并关闭标准输入后，`result.Stdout == "go-stdin"`、`result.ExitCode == 0` |
-| `err := h.SendStdin(ctx, []byte("handle-input"))` | `error`，向启用了标准输入的命令发送文本或字节 | `nil` |
-| `err := h.CloseStdin(ctx)` | `error`，向命令发送 EOF | `nil`。随后 `h.Wait(ctx)` 得到 `Stdout == "handle-input"`、`ExitCode == 0` |
-| `err := h.Disconnect()` | `error`，释放本地输出连接 | `nil`。随后还能通过 `sb.Commands.List(ctx)` 查到该 `sleep 60` 进程的 `h.PID` |
-| `killed, err := h.Kill(ctx)` | `(bool, error)`，终止该 PID 的进程 | 对上一步断开输出的进程返回 `true, nil` |
+#### CommandHandle.Disconnect
+
+**调用**　`err := h.Disconnect()`
+
+**出参**　`error`，释放本地输出连接
+
+**示例结果**　`nil`。随后还能通过 `sb.Commands.List(ctx)` 查到该 `sleep 60` 进程的 `h.PID`
+
+#### CommandHandle.Wait
+
+**调用**　`result, err := h.Wait(ctx)`
+
+**出参**　`(CommandResult, error)`，读取输出直到进程退出
+
+**示例结果**　对上例的 `cat` 写入 `"go-stdin"` 并关闭标准输入后，`result.Stdout == "go-stdin"`、`result.ExitCode == 0`
+
+#### CommandHandle.Kill
+
+**调用**　`killed, err := h.Kill(ctx)`
+
+**出参**　`(bool, error)`，终止该 PID 的进程
+
+**示例结果**　对上一步断开输出的进程返回 `true, nil`
+
+#### CommandHandle.SendStdin
+
+**调用**　`err := h.SendStdin(ctx, []byte("handle-input"))`
+
+**出参**　`error`，向启用了标准输入的命令发送文本或字节
+
+**示例结果**　`nil`
+
+#### CommandHandle.CloseStdin
+
+**调用**　`err := h.CloseStdin(ctx)`
+
+**出参**　`error`，向命令发送 EOF
+
+**示例结果**　`nil`。随后 `h.Wait(ctx)` 得到 `Stdout == "handle-input"`、`ExitCode == 0`
 
 `h.PID` 是 `uint32`。向 PTY 发送字节请使用 `sb.PTY.SendStdin(ctx, h.PID, data)`。
 
@@ -758,10 +802,17 @@ for _, entry := range result { fmt.Println(entry.Name, entry.Path) }
 
 `Files.WatchDir` 返回 `*sandbox.WatchHandle`，用于轮询目录事件。
 
-| 方法 | 返回值 |
-| --- | --- |
-| `events, err := watch.GetNewEvents(ctx)` | `([]FilesystemEvent, error)`。上例写文件后，读到一项 `Name="payload"`、`Type="write"`、`Entry=nil`。每项有 `Name string`、`Type string` 和 `Entry *EntryInfo`。事件类型为 `create`、`write`、`remove`、`rename`、`chmod`。 |
-| `err := watch.Stop(ctx)` | `error`。上例释放监听器后返回 `nil`。 |
+#### WatchHandle.Stop
+
+**调用**　`err := watch.Stop(ctx)`
+
+**出参**　`error`。上例释放监听器后返回 `nil`。
+
+#### WatchHandle.GetNewEvents
+
+**调用**　`events, err := watch.GetNewEvents(ctx)`
+
+**出参**　`([]FilesystemEvent, error)`。上例写文件后，读到一项 `Name="payload"`、`Type="write"`、`Entry=nil`。每项有 `Name string`、`Type string` 和 `Entry *EntryInfo`。事件类型为 `create`、`write`、`remove`、`rename`、`chmod`。
 
 传入 `WatchOptions.OnEvent` 后，SDK 按到达次序把事件送入回调。`OnExit(error)` 收到结束状态或首个错误。`RequestTimeout` 控制首次确认，`Timeout` 控制流时长。调用 `Stop(ctx)` 结束监听。
 
@@ -783,9 +834,13 @@ case <-ctx.Done(): return ctx.Err()
 
 ### 文件读取流
 
+#### io.ReadCloser.Close
+
 `ReadResult.Stream` 的类型为 `io.ReadCloser`。对于 [Files.Read](#sbfilesread) 示例中的六字节文件，`data, err := io.ReadAll(r)` 得到 `47 6f 00 ff 0d 0a` 和 `nil`。读取完成后调用 `err = r.Close()` 释放连接，正常关闭返回 `nil`。`ctx` 的期限限制整个下载，`ReadOptions.StreamIdleTimeout` 限制等待响应头和每次读取的时间。
 
 ### 上传回执
+
+#### sandbox.WriteInfoFromMap
 
 `sandbox.WriteInfoFromMap` 将一份已有的上传响应解析为 `WriteInfo`。正常的 `Files.Write` 和 `WriteFiles` 已返回这些对象。
 
@@ -795,24 +850,75 @@ if err != nil { return err }
 fmt.Println(row.Name, row.Path)
 ```
 
-### TemplateBuildConfig
+<a id="templatebuildconfig"></a>
+
+### 模板构建配方
 
 `sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 都须非空，原样传递。各方法在配置的副本上追加一步并返回 `(TemplateBuildConfig, error)`，不修改原配置。
 
-| 调用示例（每一步先检查 `err`） | 结果对象中的值 |
-| --- | --- |
-| `cfg, err := sandbox.FromImage("registry.example.com/reports:1")` | `cfg.Image == "registry.example.com/reports:1"` |
-| `cfg, err = cfg.RunCmd("pip install pandas")` | 新步骤的 `Type` 为 `"RUN"`，`Args` 为 `[]string{"pip install pandas"}` |
-| `cfg, err = cfg.RunCmd([]string{"mkdir -p /work", "chmod 755 /work"})` | 新增一个 `"RUN"` 步骤，`Args` 为 `[]string{"mkdir -p /work && chmod 755 /work"}` |
-| `cfg, err = cfg.SetWorkdir("/work")` | 新增 `"WORKDIR"` 步骤，`Args` 为 `[]string{"/work"}` |
-| `cfg, err = cfg.SetUser("user:user")` | 新增 `"USER"` 步骤，`Args` 为 `[]string{"user:user"}` |
-| `cfg, err = cfg.SetEnvs(map[string]string{"MODE": "report"})` | 新增 `"ENV"` 步骤，`Args` 为 `[]string{"MODE", "report"}` |
-| `cfg, err = cfg.SetStartCmd("python -m http.server 8080", "curl -fsS localhost:8080")` | `*cfg.StartCommand` 和 `*cfg.ReadyCommand` 分别为这两条命令 |
-| `cfg, err = cfg.SetReadyCmd("curl -fsS localhost:8080/health")` | `*cfg.ReadyCommand == "curl -fsS localhost:8080/health"` |
+#### sandbox.FromImage
+
+**调用**　`cfg, err := sandbox.FromImage("registry.example.com/reports:1")`
+
+**出参**　`cfg.Image == "registry.example.com/reports:1"`
+
+#### TemplateBuildConfig.RunCmd
+
+**调用**　`cfg, err = cfg.RunCmd("pip install pandas")`
+
+**出参**　新步骤的 `Type` 为 `"RUN"`，`Args` 为 `[]string{"pip install pandas"}`
+
+**调用**　`cfg, err = cfg.RunCmd([]string{"mkdir -p /work", "chmod 755 /work"})`
+
+**出参**　新增一个 `"RUN"` 步骤，`Args` 为 `[]string{"mkdir -p /work && chmod 755 /work"}`
+
+#### TemplateBuildConfig.SetUser
+
+**调用**　`cfg, err = cfg.SetUser("user:user")`
+
+**出参**　新增 `"USER"` 步骤，`Args` 为 `[]string{"user:user"}`
+
+#### TemplateBuildConfig.SetWorkdir
+
+**调用**　`cfg, err = cfg.SetWorkdir("/work")`
+
+**出参**　新增 `"WORKDIR"` 步骤，`Args` 为 `[]string{"/work"}`
+
+#### TemplateBuildConfig.SetEnvs
+
+**调用**　`cfg, err = cfg.SetEnvs(map[string]string{"MODE": "report"})`
+
+**出参**　新增 `"ENV"` 步骤，`Args` 为 `[]string{"MODE", "report"}`
+
+#### TemplateBuildConfig.SetStartCmd
+
+**调用**　`cfg, err = cfg.SetStartCmd("python -m http.server 8080", "curl -fsS localhost:8080")`
+
+**出参**　`*cfg.StartCommand` 和 `*cfg.ReadyCommand` 分别为这两条命令
+
+#### TemplateBuildConfig.SetReadyCmd
+
+**调用**　`cfg, err = cfg.SetReadyCmd("curl -fsS localhost:8080/health")`
+
+**出参**　`*cfg.ReadyCommand == "curl -fsS localhost:8080/health"`
 
 `RunCmd` 可以再传一个用户名或 UID。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetUser` 同时指定组时用 `name:name` 或 `uid:gid`。`SetEnvs` 接受环境变量名到值的映射，空映射保留已有步骤。命令和文本须非空且不含 NUL，启动和就绪命令不超过 16 KiB。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
 
 ### 从本地路径或 Base64 取得内容
+
+#### FileContent.FromPath
+
+**入参**　`path string` 是本机路径。可另传 `"utf-8"` 或 `"ascii"` 取得文本。
+
+**出参**　`(any, error)`。默认返回的具体类型为 `[]byte`。
+
+```go
+content, err := sandbox.FileContent.FromPath(localPath)
+if err != nil { return err }
+fmt.Printf("%T\n", content)
+```
+
+#### FileContent.FromBase64
 
 `Files.Write` 的字符串参数表示文件正文。上传本地文件时，用 `os.Open` 得到流，传给 `Files.Write` 并在上传结束后关闭。已知内容是标准 Base64 时可用 `sandbox.FileContent.FromBase64` 得到原始字节，再传给 `Files.Write`。此函数要求正确的填充，拒绝空白和换行。
 
@@ -830,4 +936,16 @@ return err
 "hello\n"
 ```
 
-`sandbox.FileContent.FromPath(path)` 将小文件读取为字节，`FromBase64(value)` 将标准 Base64 解码为字节。两者可接受额外的文本编码参数。`sandbox.FileContent.Open(path)` 返回 `*os.File`，上传结束后由调用方关闭。
+#### FileContent.Open
+
+**入参**　`path string` 是本机路径。
+
+**出参**　`(*os.File, error)`。上传结束后用 `Close` 释放本地文件。
+
+```go
+f, err := sandbox.FileContent.Open(localPath)
+if err != nil { return err }
+defer f.Close()
+_, err = sb.Files.Write(ctx, remotePath, f, nil)
+return err
+```
