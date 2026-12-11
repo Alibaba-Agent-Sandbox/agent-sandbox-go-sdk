@@ -50,7 +50,14 @@ NOTES = {
         "DeleteApiKey": "删除前须将状态设为 inactive。",
     },
     "target": {
-        "CreateCustomDomain": "杭州服务要求使用已配置 DNS CNAME 的通配符域名（如 `*.sandbox.example.com`），并提供该域名的 PEM 证书和私钥。请先从平台取得当前账号和地域对应的 CNAME 目标，在自己的 DNS 服务完成配置。",
+        "CreateCustomDomain": """以 `sandbox.example.com` 为基础域名时，在 DNS 服务中添加两条 CNAME 记录。
+
+| DNS 记录名 | CNAME 目标 |
+| --- | --- |
+| `api.sandbox.example.com` | 平台为本地域分配的控制链路 CNAME |
+| `*.sandbox.example.com` | 平台为本账号、本地域分配的数据链路 CNAME |
+
+创建时填写非空证书名，提供覆盖通配符域名的 PEM 证书链和匹配的未加密 RSA 私钥。下例省略 `TLSConfig`，使用服务默认配置。[阿里云自定义域名说明](https://help.aliyun.com/zh/agent-sandbox/custom-domain-name)""",
         "CreateSandbox": "TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。",
         "UpdateTemplate": "清除可空配置字段时，显式传 Null 对应类型。",
     },
@@ -77,8 +84,33 @@ def required_output_paths(shape, schemas, go_name, prefix=""):
 
 
 REGIONAL_OBSERVATIONS = {
-    "ListCustomDomains": "在杭州读取第 1 页、每页 1 条时，调用返回 HTTP 200。本页有 0 个域名，请求 ID 有值。",
-    "GetCustomDomain": "在杭州查询一个未注册的域名时，调用返回 HTTP 404，异常类型为 `*sandbox.APIError`，服务错误码为 `NotFound`，请求 ID 有值。",
+    "CreateCustomDomain": """```text
+api.sandbox.example.com 示例域名
+200 true
+```""",
+    "ListCustomDomains": """```text
+api.sandbox.example.com 示例域名
+200 true
+```
+
+本次创建后首次查询列表尚未找到该域名，随后用相同条件在第 1 页读到了它。要继续读取，请使用 `page.NextPage(ctx)`。杭州另一次按每页 1 条读取第 1 页时得到 HTTP 200，列表为空，请求 ID 有值。""",
+    "GetCustomDomain": """```text
+api.sandbox.example.com 示例域名
+200 true
+```
+
+杭州查询一个未注册的域名时返回 HTTP 404，错误类型为 `*sandbox.APIError`，`Code` 为 `NotFound`，`RequestID` 有值。""",
+    "UpdateCustomDomain": """```text
+api.sandbox.example.com 更新后的示例域名
+200 true
+```
+
+用创建时的通配符域名再次调用 `GetInfo`，读到了更新后的描述。""",
+    "DeleteCustomDomain": """```text
+200 true
+```
+
+删除后再次查询该域名得到 HTTP 404 和 `NotFound`，随后查列表也找不到该域名。DNS 记录仍由域名持有者管理。""",
     "GetMetricData": "在杭州按一个 Team 查询 `cpuUsedCores`、设置 60 秒周期时，调用返回 HTTP 200，包含 1 个指标结果，请求 ID 有值。",
     "GetResourceUsage": "在杭州按一个 Team 查询最近两个已结束的 UTC 整点小时，指定 `activeVCPU` 和 `Hour` 时，调用返回 HTTP 200。该时段有 0 个用量分组，请求 ID 有值。",
 }
@@ -131,12 +163,15 @@ def example_call(models, resource, method, action, req, args, mode, allowed):
         values = {k: v for k, v in values.items() if k in ("teamId", "maxResults")}
     if resource == "CustomDomain":
         if method == "List":
-            values = {"pageNumber": 1, "pageSize": 1}
+            values = {"pageNumber": 1, "pageSize": 50}
         elif method == "Create":
-            values = {"domainName": "example", "certConfig": {"certificate": "cert", "privateKey": "key"}}
+            values = {
+                "domainName": "example", "description": "示例域名",
+                "certConfig": {"certName": "sdk-domain-acceptance", "certificate": "cert", "privateKey": "key"},
+            }
         elif method == "Update":
-            values = {"domainName": "example", "description": "业务入口"}
-        ids.update(domainName="domainName", certificate="certificatePEM", privateKey="privateKeyPEM")
+            values = {"domainName": "example", "description": "更新后的示例域名"}
+        ids.update(domainName="domainName", certificate="string(certificatePEM)", privateKey="string(privateKeyPEM)")
     if resource == "Metrics":
         values = {"teamID": "t", "metricNames": ["cpuUsedCores"], "period": 60}
     if resource == "ResourceUsage":
@@ -197,16 +232,14 @@ def example_call(models, resource, method, action, req, args, mode, allowed):
                 + "}"
             )
         if t in models.structs:
-            return (
-                qualified
-                + "{"
-                + ", ".join(
-                    go + ": " + render_value(typ, k, value[k])
-                    for go, typ, k, _ in models.structs[t]
-                    if k in value
-                )
-                + "}"
-            )
+            members = [
+                go + ": " + render_value(typ, k, value[k])
+                for go, typ, k, _ in models.structs[t]
+                if k in value
+            ]
+            if t == "RegionalCertConfig":
+                return qualified + "{\n        " + ",\n        ".join(members) + ",\n    }"
+            return qualified + "{" + ", ".join(members) + "}"
         if t.startswith("map[string]"):
             return (
                 t
@@ -292,6 +325,8 @@ def render(root, models, ops, mode, schemas, go_name):
     for action, resource, method, req, ret, fields in order:
         if resource != current:
             lines += [f"## {resource}", ""]
+            if resource == "CustomDomain":
+                lines.extend(["以下 Go 示例使用新加坡地域端点 `https://sandbox.ap-southeast-1.aliyuncs.com`。示例以 `*.sandbox.example.com` 代替实际提交的通配符域名，描述也已脱敏。在这次调用中，服务返回 `api.sandbox.example.com`。各段中的 `domainName` 均为创建时提交的通配符域名，输出中的 `true` 表示本次响应带有请求 ID。", ""])
             current = resource
         bound = action in ("CreateSandbox", "ConnectSandbox")
         result = {
@@ -490,12 +525,36 @@ def render(root, models, ops, mode, schemas, go_name):
         ])
         sample = example_call(models, resource, method, action, req, samples[action], mode, params[action])
         obj = "sb.Result" if bound else "page" if method == "List" else "result"
+        if action == "CreateCustomDomain":
+            sample[1:1] = [
+                'domainName := "*.sandbox.example.com" // 替换为自己的通配符域名',
+                'certificatePEM, err := os.ReadFile("fullchain.pem")',
+                "if err != nil { return err }",
+                'privateKeyPEM, err := os.ReadFile("privkey.pem")',
+                "if err != nil { return err }", "",
+            ]
         lines.extend(sample[:-2] + ["if err != nil { return err }"])
         if bound:
             lines.append("fmt.Println(sb.SandboxID)")
+        elif action == "ListCustomDomains":
+            lines.extend([
+                'name := "api." + strings.TrimPrefix(domainName, "*.")',
+                "for _, item := range page.CustomDomains {",
+                "    if item.DomainName != nil && *item.DomainName == name && item.Description != nil {",
+                "        fmt.Println(*item.DomainName, *item.Description)",
+                "    }",
+                "}",
+            ])
+        elif resource == "CustomDomain":
+            if method != "Delete":
+                lines.extend([
+                    "if result.DomainName != nil && result.Description != nil {",
+                    "    fmt.Println(*result.DomainName, *result.Description)",
+                    "}",
+                ])
         elif method == "List":
             lines.append(f"fmt.Println(len(page.{arrays[resource]}))")
-        elif action in {"DeleteCustomDomain", "ChangeResourceGroup"}:
+        elif action == "ChangeResourceGroup":
             lines.append("fmt.Println(result.ResponseMetadata.RequestID)")
         elif resource == "Metrics":
             lines.append("if result.MetricData != nil { fmt.Println(len(result.MetricData.Results)) }")
@@ -509,13 +568,15 @@ def render(root, models, ops, mode, schemas, go_name):
             lines.append("if result.State != nil { fmt.Println(*result.State) }")
         else:
             identity = {"APIKey": "APIKey.APIKeyID", "Quota": "Quota.CPU", "Team": "Team.TeamID",
-                        "Template": "Template.TemplateID", "Volume": "Volume.VolumeID", "Snapshot": "Snapshot.SnapshotID",
-                        "CustomDomain": "DomainName"}[resource]
+                        "Template": "Template.TemplateID", "Volume": "Volume.VolumeID", "Snapshot": "Snapshot.SnapshotID"}[resource]
             if resource in {"Snapshot", "Template"}:
                 lines.append(f"fmt.Println(result.{identity})")
             else:
                 lines.append(f"if result.{identity} != nil {{ fmt.Println(*result.{identity}) }}")
-        lines.extend([f"fmt.Println({obj}.ResponseMetadata.StatusCode, {obj}.ResponseMetadata.RequestID)", "```", ""])
+        request_id = f"{obj}.ResponseMetadata.RequestID"
+        if resource == "CustomDomain":
+            request_id += ' != ""'
+        lines.extend([f"fmt.Println({obj}.ResponseMetadata.StatusCode, {request_id})", "```", ""])
         if action in {"ListCustomDomains", "GetMetricData", "GetResourceUsage", "DeleteCustomDomain"}:
             lines.extend(["", "本操作的业务成功码为字符串 `\"200\"`。服务在 HTTP 200 正文中返回其他非空字符串业务码时，会返回 `*sandbox.APIError`，可读取 `StatusCode`、`Code` 和 `RequestID`。", ""])
         if action in REGIONAL_OBSERVATIONS:
