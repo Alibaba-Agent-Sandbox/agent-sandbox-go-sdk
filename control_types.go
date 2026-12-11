@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
 	"maps"
 	"net/url"
 	"path"
@@ -16,8 +15,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/contract"
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 //go:generate python3 scripts/generate_controls.py
@@ -155,16 +155,14 @@ func validateControl(action, direction string, value any) error {
 	var reason *jsonschema.ValidationError
 	location := "$"
 	if errors.As(err, &reason) {
+		if direction != "request" {
+			return &ContractError{Action: action, Field: contract.ResponsePath(value, reason)}
+		}
 		for len(reason.Causes) == 1 {
 			reason = reason.Causes[0]
 		}
 		if len(reason.InstanceLocation) > 0 {
 			location += "." + strings.Join(reason.InstanceLocation[:min(2, len(reason.InstanceLocation))], ".")
-		}
-		// A required-property error points to its parent. Use the schema's
-		// property order only when the entire parent path is available.
-		if required, ok := reason.ErrorKind.(*kind.Required); ok && direction == "response" && len(reason.InstanceLocation) <= 2 && len(required.Missing) > 0 {
-			location += "." + required.Missing[0]
 		}
 	}
 	if direction != "request" {
