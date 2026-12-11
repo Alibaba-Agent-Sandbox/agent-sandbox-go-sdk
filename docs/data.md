@@ -159,4 +159,4 @@ fmt.Print(result.Stdout)
 `URL` 和 `Version` 必填。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。手动连接只使用已有的实例，需释放自己创建的实例时，调用 `sb.Kill(ctx)`。
 
 
-`sandbox.FileContent.FromPath(path)` 和 `FromBase64(value)` 以 `[]byte` 返回原字节。第二个参数可给文本编码名，如 `"utf-8"`、`"latin-1"`，也可以传入实现 `golang.org/x/text/encoding.Encoding` 的解码器，结果为 `string`。`sandbox.FileContent.Open(path)` 返回由调用方关闭的文件流。
+`sandbox.FileContent.FromPath(path)` 和 `FromBase64(value)` 省略第二个参数或传 `nil` 时返回 `[]byte`。指定文本编码（如 `"utf-8"` 或 `"cp1252"`）或传入实现 `golang.org/x/text/encoding.Encoding` 的解码器时返回 `string`，保留换行。`sandbox.FileContent.Open(path)` 返回由调用方关闭的文件流。
