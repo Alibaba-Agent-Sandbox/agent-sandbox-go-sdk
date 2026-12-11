@@ -320,12 +320,22 @@ func (s targetWrites) teamAndQuota(t *testing.T, withKey bool) {
 	if _, err := s.call(t, "Quota", "GetInfo", q); !missingTarget(err, "Quota") {
 		t.Fatal("new Team must have no quota before the zero-capacity test")
 	}
+	ownsQuota := func(result targetObject) bool {
+		quota := child(result, "quota")
+		return quota["tagValue"] == id && quota["cpu"] == float64(0) && quota["memorySize"] == float64(0) && quota["instanceCount"] == float64(0)
+	}
+	// Quotas have no unique client marker. A failed PUT cannot establish ownership
+	// even if an identical quota becomes visible on this newly created Team.
+	submitted := s.require(t, "Quota", "Update", targetObject{"teamId": id, "cpu": 0, "memorySize": 0, "instanceCount": 0})
+	if !ownsQuota(submitted) {
+		t.Fatal("quota update did not confirm the requested Team and limits")
+	}
 	t.Cleanup(func() {
 		result, e := s.call(t, "Quota", "GetInfo", q)
 		if missingTarget(e, "Quota") {
 			return
 		}
-		if e != nil || child(result, "quota")["tagValue"] != id {
+		if e != nil || !ownsQuota(result) {
 			t.Fatal("quota ownership unconfirmed")
 		}
 		s.require(t, "Quota", "Delete", q)
@@ -337,9 +347,7 @@ func (s targetWrites) teamAndQuota(t *testing.T, withKey bool) {
 			return false, e
 		})
 	})
-	s.require(t, "Quota", "Update", targetObject{"teamId": id, "cpu": 0, "memorySize": 0, "instanceCount": 0})
-	quota := child(s.require(t, "Quota", "GetInfo", q), "quota")
-	if quota["tagValue"] != id || quota["cpu"] != float64(0) || quota["memorySize"] != float64(0) || quota["instanceCount"] != float64(0) {
+	if !ownsQuota(s.require(t, "Quota", "GetInfo", q)) {
 		t.Fatal("zero quota was not applied to the owned Team")
 	}
 }

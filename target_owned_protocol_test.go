@@ -461,3 +461,123 @@ func TestTargetOwnershipAcceptsOmittedTeamOnlyInScopedRequests(t *testing.T) {
 		}
 	}
 }
+
+// Quota has no client-owned marker. Even a matching zero quota does not prove that an
+// ambiguous or explicitly rejected PUT created it. Replacing a confirmed quota also ends ownership.
+func TestTargetQuotaPreservesConcurrentAndUnconfirmedWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name, code       string
+		status           int
+		publish, replace bool
+		wantTeamDeletes  int
+	}{
+		{"definitive conflict leaves matching quota", "AlreadyExists", 409, true, false, 0},
+		{"unknown outcome leaves matching quota", "IdempotencyOutcomeUnknown", 422, true, false, 0},
+		{"empty after a rejection releases owned Team", "AlreadyExists", 409, false, false, 1},
+		{"confirmed quota independently replaced", "", 200, true, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var team, quota targetObject
+			writes, subs, teamDeletes, quotaDeletes, readsAfter := 0, 0, 0, 0, 0
+			peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("x-acs-request-id", "fixture-id")
+				result := targetObject{"code": "200", "requestId": "fixture-id", "message": "ok"}
+				status := 200
+				switch action := r.Header.Get("x-acs-action"); action {
+				case "ListTeams":
+					rows := []targetObject{}
+					if team != nil {
+						rows = append(rows, team)
+					}
+					result["teams"] = rows
+					result["maxResults"] = 1
+				case "CreateTeam":
+					if err := json.NewDecoder(r.Body).Decode(&team); err != nil {
+						t.Error(err)
+					}
+					team["teamId"] = "new"
+					result["team"] = team
+				case "GetTeam":
+					if team == nil {
+						status = 404
+						result["code"] = "TeamNotFound"
+					} else {
+						result["team"] = team
+					}
+				case "UpdateTeam":
+					var fields targetObject
+					if err := json.NewDecoder(r.Body).Decode(&fields); err != nil {
+						t.Error(err)
+					}
+					maps.Copy(team, fields)
+					result["team"] = team
+				case "DeleteTeam":
+					teamDeletes++
+					team = nil
+				case "GetTeamQuota":
+					if writes > 0 {
+						readsAfter++
+						if tc.replace && readsAfter > 1 && quota != nil {
+							quota["instanceCount"] = 5
+							subs++
+						}
+					}
+					if quota == nil {
+						status = 404
+						result["code"] = "QuotaNotFound"
+					} else {
+						result["quota"] = quota
+						result["usage"] = targetObject{}
+					}
+				case "UpdateTeamQuota":
+					writes++
+					var fields targetObject
+					if err := json.NewDecoder(r.Body).Decode(&fields); err != nil {
+						t.Error(err)
+					}
+					if tc.publish {
+						quota = fields
+						quota["tagValue"] = "new"
+					}
+					status = tc.status
+					if status != 200 {
+						result["code"] = tc.code
+					} else {
+						result["quota"] = quota
+						result["usage"] = targetObject{}
+					}
+				case "DeleteTeamQuota":
+					quotaDeletes++
+					quota = nil
+				default:
+					t.Errorf("unexpected call %s", action)
+				}
+				w.WriteHeader(status)
+				json.NewEncoder(w).Encode(result)
+			}))
+			defer peer.Close()
+			bin, e := os.Executable()
+			if e != nil {
+				t.Fatal(e)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, "-test.run=^TestLiveTargetWrites$/^TeamAndQuota$", "-test.v")
+			cmd.Env = []string{"SANDBOX_ENDPOINT=" + peer.URL, "SANDBOX_GO_LIVE_TARGET_WRITES=1", "SANDBOX_TEAM_ID=t", "ALIBABA_CLOUD_ACCESS_KEY_ID=fixture", "ALIBABA_CLOUD_ACCESS_KEY_SECRET=fixture", "HOME=" + t.TempDir()}
+			_, e = cmd.CombinedOutput()
+			var failed *exec.ExitError
+			if !errors.As(e, &failed) || failed.ExitCode() != 1 {
+				t.Fatalf("scenario must report its failure (%T)", e)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if writes != 1 || quotaDeletes != 0 || teamDeletes != tc.wantTeamDeletes || tc.publish != (quota != nil) || tc.replace && subs == 0 {
+				t.Fatalf("writes=%d quota deletes=%d Team deletes=%d quota present=%t", writes, quotaDeletes, teamDeletes, quota != nil)
+			}
+		})
+	}
+}

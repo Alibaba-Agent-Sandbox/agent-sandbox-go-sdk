@@ -24,7 +24,7 @@ Run `SANDBOX_GO_LIVE_TARGET_WRITES=1 go test -count=1 -timeout=20m -run '^TestLi
 
 | Scenario | Additional inputs | Operations and assertions |
 | --- | --- | --- |
-| TeamAndQuota | Permission to create a disposable Team and manage its quota | Create, update and read back the marked Team. Set its previously absent quota to zero, read back the three limits, delete the quota and Team, and verify removal. |
+| TeamAndQuota | Permission to create a disposable Team and manage its quota | Create, update and read back the marked Team. Set its previously absent quota to zero, read back the three limits, delete the quota and Team, and verify removal. The test preserves the Team if it contains a quota whose write or current limits it could not confirm. |
 | APIKey | `SANDBOX_GO_LIVE_KEY_WRITES=1`, explicit authorization to create and rotate a test Key | Create an isolated Team and a short-lived Key. Verify scope, identity, a distinct reset secret, inactive status, then confirm removal in details and lists. Credentials stay in memory. |
 | Template | `SANDBOX_TEAM_ID`, `SANDBOX_GO_TEMPLATE_IMAGE` | Build a tagged second-generation template with 2048 MB, wait for ready, change to 3072 MB, verify ready and release it. |
 | Volume | `SANDBOX_TEAM_ID`, `SANDBOX_GO_OSS_BUCKET`, `SANDBOX_GO_OSS_ENDPOINT` | Create a temporary read-only volume descriptor for an existing bucket. Update its path, read back the settings and delete the descriptor. |
