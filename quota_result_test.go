@@ -15,7 +15,7 @@ func TestUpdateQuotaRequiresUsage(t *testing.T) {
 		usage   any
 		valid   bool
 	}{
-		{"missing", false, nil, false}, {"null", true, nil, false}, {"empty", true, map[string]any{}, true}, {"values", true, map[string]any{"cpu": 1.25, "instanceCount": 0}, true},
+		{"missing", false, nil, false}, {"several missing", false, nil, false}, {"null", true, nil, false}, {"empty", true, map[string]any{}, true}, {"values", true, map[string]any{"cpu": 1.25, "instanceCount": 0}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -25,6 +25,9 @@ func TestUpdateQuotaRequiresUsage(t *testing.T) {
 					t.Error("wrong quota operation")
 				}
 				result := map[string]any{"requestId": "quota-update", "code": "200", "message": "ok", "quota": map[string]any{"tagValue": "team"}}
+				if tc.name == "several missing" {
+					delete(result, "quota")
+				}
 				if tc.include {
 					result["usage"] = tc.usage
 				}
@@ -42,7 +45,11 @@ func TestUpdateQuotaRequiresUsage(t *testing.T) {
 			}
 			if !tc.valid {
 				var contract *ContractError
-				if got != nil || !errors.As(err, &contract) || contract.Action != "UpdateTeamQuota" || contract.RequestID != "quota-update" || contract.StatusCode != 200 {
+				field := "$.usage"
+				if tc.name == "several missing" {
+					field = "$.quota"
+				}
+				if got != nil || !errors.As(err, &contract) || contract.Field != field || contract.Action != "UpdateTeamQuota" || contract.RequestID != "quota-update" || contract.StatusCode != 200 {
 					t.Fatal("an invalid quota usage response was not reported with its actual request ID")
 				}
 				return
