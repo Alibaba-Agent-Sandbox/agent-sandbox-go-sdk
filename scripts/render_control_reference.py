@@ -208,7 +208,7 @@ def render(root, models, ops, mode, schemas, go_name):
         "",
         "可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。",
         "",
-        "`page, err := resource.List(ctx, req)` 返回首页。继续读取请调用 `page.NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每一页可用 context 设置期限。用 `client.WithAPIHeaders(headers)` 设置控制请求头，或用 `page.NextPage(ctx, headers)` 单独覆盖下一页。",
+        "`page, err := resource.List(ctx, req)` 返回首页。继续读取请调用 `page.NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每一页可用 context 设置期限。从 `client.WithAPIHeaders(headers)` 返回的客户端调用 `List`，设置的请求头适用于每一页。用 `page.NextPage(ctx, overrides)` 覆盖本页的同名请求头，其他请求头继续发送。再调用 `NextPage(ctx)` 时沿用该客户端的设置。",
         "",
         "调用失败时检查返回的 error。每个结果对象的 `ResponseMetadata` 包含 `StatusCode int`、`RequestID string`、`Headers http.Header` 和 `EnvelopeFields map[string]any`。服务返回的其他允许字段保存在 `ExtraFields map[string]any`。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。",
         "",
@@ -321,6 +321,8 @@ def render(root, models, ops, mode, schemas, go_name):
                 desc = (
                     params[action].get(wire, "") if root_input else ""
                 ) or labels.get(go, "")
+                if name == "SnapshotInfo" and go == "MemoryMB":
+                    desc = "创建快照时的内存规格"
                 if go == "EmptyBody":
                     desc = "设为 true 并省略更新字段，显式提交空对象。"
                     if mode == "preview":

@@ -10,6 +10,8 @@ Commands.Run and PTY.Create use a *string for Cwd. A nil Cwd omits the protobuf 
 
 APIError.Code exposes the service code as text. RawCode keeps the original string or JSON number. The HTTP status, headers and request ID belong to the same failed request. Filesystem HTTP errors expose the service message through EnvdHTTPError.Message. Its Error method reports the operation and status.
 
+The original instance gateway capacity fields keep their MiB units. POP memory and disk sizes use MB. The reference generator scopes the snapshot memory field description to its own response model.
+
 Missing required response fields use the name supplied by the schema validator. The contract error retains the response status and request ID.
 
 ## Compatibility

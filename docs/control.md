@@ -18,7 +18,7 @@
 
 可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。
 
-`page, err := resource.List(ctx, req)` 返回首页。继续读取请调用 `page.NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每一页可用 context 设置期限。用 `client.WithAPIHeaders(headers)` 设置控制请求头，或用 `page.NextPage(ctx, headers)` 单独覆盖下一页。
+`page, err := resource.List(ctx, req)` 返回首页。继续读取请调用 `page.NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每一页可用 context 设置期限。从 `client.WithAPIHeaders(headers)` 返回的客户端调用 `List`，设置的请求头适用于每一页。用 `page.NextPage(ctx, overrides)` 覆盖本页的同名请求头，其他请求头继续发送。再调用 `NextPage(ctx)` 时沿用该客户端的设置。
 
 调用失败时检查返回的 error。每个结果对象的 `ResponseMetadata` 包含 `StatusCode int`、`RequestID string`、`Headers http.Header` 和 `EnvelopeFields map[string]any`。服务返回的其他允许字段保存在 `ExtraFields map[string]any`。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。
 
@@ -163,8 +163,8 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `Sandbox.EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
 | `Sandbox.AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
 | `Sandbox.UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
-| `Sandbox.MemoryMB` | `Optional[int]` | 可缺 | 内存容量（MB） |
-| `Sandbox.DiskSizeMB` | `Optional[int]` | 可缺 | 磁盘容量（MB） |
+| `Sandbox.MemoryMB` | `Optional[int]` | 可缺 | 实例网关返回的内存容量（MiB） |
+| `Sandbox.DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关返回的磁盘容量（MiB） |
 | `Sandbox.SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
 | `Sandbox.Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
 | `Sandbox.VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
@@ -249,8 +249,8 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 | `Sandboxes[].EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
 | `Sandboxes[].AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
 | `Sandboxes[].UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
-| `Sandboxes[].MemoryMB` | `Optional[int]` | 可缺 | 内存容量（MB） |
-| `Sandboxes[].DiskSizeMB` | `Optional[int]` | 可缺 | 磁盘容量（MB） |
+| `Sandboxes[].MemoryMB` | `Optional[int]` | 可缺 | 实例网关返回的内存容量（MiB） |
+| `Sandboxes[].DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关返回的磁盘容量（MiB） |
 | `Sandboxes[].SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
 | `Sandboxes[].Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
 | `Sandboxes[].VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
@@ -327,8 +327,8 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 | `EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
 | `AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
 | `UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
-| `MemoryMB` | `Optional[int]` | 可缺 | 内存容量（MB） |
-| `DiskSizeMB` | `Optional[int]` | 可缺 | 磁盘容量（MB） |
+| `MemoryMB` | `Optional[int]` | 可缺 | 实例网关返回的内存容量（MiB） |
+| `DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关返回的磁盘容量（MiB） |
 | `SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
 | `Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
 | `VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
@@ -419,8 +419,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
 | `AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
 | `UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
-| `MemoryMB` | `Optional[int]` | 可缺 | 内存容量（MB） |
-| `DiskSizeMB` | `Optional[int]` | 可缺 | 磁盘容量（MB） |
+| `MemoryMB` | `Optional[int]` | 可缺 | 实例网关返回的内存容量（MiB） |
+| `DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关返回的磁盘容量（MiB） |
 | `SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
 | `Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
 | `VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
@@ -546,8 +546,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Sandbox.EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
 | `Sandbox.AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
 | `Sandbox.UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
-| `Sandbox.MemoryMB` | `Optional[int]` | 可缺 | 内存容量（MB） |
-| `Sandbox.DiskSizeMB` | `Optional[int]` | 可缺 | 磁盘容量（MB） |
+| `Sandbox.MemoryMB` | `Optional[int]` | 可缺 | 实例网关返回的内存容量（MiB） |
+| `Sandbox.DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关返回的磁盘容量（MiB） |
 | `Sandbox.SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
 | `Sandbox.Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
 | `Sandbox.VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
@@ -2388,7 +2388,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Snapshot.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshot.Status` | `*string` | 可缺 | 状态 |
 | `Snapshot.CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
-| `Snapshot.MemoryMB` | `*int32` | 可缺 | 内存容量（MB） |
+| `Snapshot.MemoryMB` | `*int32` | 可缺 | 创建快照时的内存规格 |
 | `Snapshot.SourceSandboxID` | `*string` | 可缺 | 源实例 ID |
 | `Snapshot.CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `Snapshot.ExpiredTime` | `*string` | 可缺 | 快照到期时间 |
@@ -2448,7 +2448,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Snapshots[].ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshots[].Status` | `*string` | 可缺 | 状态 |
 | `Snapshots[].CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
-| `Snapshots[].MemoryMB` | `*int32` | 可缺 | 内存容量（MB） |
+| `Snapshots[].MemoryMB` | `*int32` | 可缺 | 创建快照时的内存规格 |
 | `Snapshots[].SourceSandboxID` | `*string` | 可缺 | 源实例 ID |
 | `Snapshots[].CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `Snapshots[].ExpiredTime` | `*string` | 可缺 | 快照到期时间 |
@@ -2507,7 +2507,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 | `Snapshot.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshot.Status` | `*string` | 可缺 | 状态 |
 | `Snapshot.CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
-| `Snapshot.MemoryMB` | `*int32` | 可缺 | 内存容量（MB） |
+| `Snapshot.MemoryMB` | `*int32` | 可缺 | 创建快照时的内存规格 |
 | `Snapshot.SourceSandboxID` | `*string` | 可缺 | 源实例 ID |
 | `Snapshot.CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `Snapshot.ExpiredTime` | `*string` | 可缺 | 快照到期时间 |
