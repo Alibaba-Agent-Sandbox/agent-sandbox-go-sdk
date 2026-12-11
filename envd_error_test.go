@@ -9,16 +9,19 @@ import (
 )
 
 func TestEnvdHTTPErrorMessage(t *testing.T) {
+	longMessage := strings.Repeat("服务原因", 8200) + "尾"
 	for _, tc := range []struct {
-		name, body, want      string
-		code                  int
-		compressed, truncated bool
+		name, body, want string
+		code             int
+		compressed       bool
 	}{
-		{"json", `{"message":"permission denied","unrelated":"private marker"}`, "permission denied", 403, false, false},
-		{"plaintext", "file does not exist", "file does not exist", 404, false, false},
-		{"other-json", `{"error":"unavailable"}`, `{"error":"unavailable"}`, 500, false, false},
-		{"gzip", `{"message":"file does not exist"}`, "file does not exist", 404, true, false},
-		{"bounded", strings.Repeat("x", maxEnvdErrorBytes+100), strings.Repeat("x", maxEnvdErrorBytes), 500, false, true},
+		{"json", `{"message":"permission denied","unrelated":"private marker"}`, "permission denied", 403, false},
+		{"plaintext", "file does not exist", "file does not exist", 404, false},
+		{"other-json", `{"error":"unavailable"}`, `{"error":"unavailable"}`, 500, false},
+		{"gzip", `{"message":"file does not exist"}`, "file does not exist", 404, true},
+		{"long-text", longMessage, longMessage, 500, false},
+		{"long-json", `{"message":"` + longMessage + `"}`, longMessage, 500, false},
+		{"empty", "", "", 404, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rt := localRuntime(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,11 +43,11 @@ func TestEnvdHTTPErrorMessage(t *testing.T) {
 			for operation, err := range map[string]error{"download": readErr, "upload": writeErr, "health": healthErr} {
 				var reported *EnvdHTTPError
 				if !errors.As(err, &reported) || reported.StatusCode != tc.code || reported.Operation != operation ||
-					reported.Message != tc.want || reported.MessageTruncated != tc.truncated {
+					reported.Message != tc.want {
 					t.Errorf("%s: incorrect service error", operation)
 					continue
 				}
-				if strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private marker") {
+				if tc.want != "" && strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private marker") {
 					t.Errorf("%s: logged the response body", operation)
 				}
 			}

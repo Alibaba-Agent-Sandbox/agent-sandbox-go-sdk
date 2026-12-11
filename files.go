@@ -165,15 +165,19 @@ func (f *Files) Read(ctx context.Context, path string, options *ReadOptions) (Re
 		result.Bytes, err = io.ReadAll(reader)
 		return result, err
 	}
+	raw, err := decodeEnvdText(reader, contentType)
+	result.Text = string(raw)
+	return result, err
+}
+
+func decodeEnvdText(reader io.Reader, contentType string) ([]byte, error) {
 	decoder := unicode.UTF8.NewDecoder()
 	if _, attrs, err := mime.ParseMediaType(contentType); err == nil && attrs["charset"] != "" {
 		if enc, err := ianaindex.MIME.Encoding(attrs["charset"]); err == nil && enc != nil {
 			decoder = enc.NewDecoder()
 		}
 	}
-	raw, err := io.ReadAll(decoder.Reader(reader))
-	result.Text = string(raw)
-	return result, err
+	return io.ReadAll(decoder.Reader(reader))
 }
 
 func (f *Files) readStream(ctx context.Context, path string, options *ReadOptions) (io.ReadCloser, error) {
