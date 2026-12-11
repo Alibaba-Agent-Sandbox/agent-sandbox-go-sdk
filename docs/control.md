@@ -3037,7 +3037,14 @@ if result.Message != nil {
 
 **入参**
 
-将通配符域名的 CNAME 指向平台为当前账号和地域给出的目标，准备覆盖该域名的 PEM 证书链和匹配私钥。创建时填写非空证书名。下面使用服务默认 TLS 配置。
+以 `sandbox.example.com` 为基础域名时，在 DNS 服务中添加两条 CNAME 记录。
+
+| DNS 记录名 | CNAME 目标 |
+| --- | --- |
+| `api.sandbox.example.com` | 平台为本地域分配的控制链路 CNAME |
+| `*.sandbox.example.com` | 平台为本账号、本地域分配的数据链路 CNAME |
+
+创建时填写非空证书名，提供覆盖通配符域名的 PEM 证书链和匹配的未加密 RSA 私钥。下例省略 `TLSConfig`，使用服务默认配置。[阿里云自定义域名说明](https://help.aliyun.com/zh/agent-sandbox/custom-domain-name)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
