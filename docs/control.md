@@ -104,6 +104,8 @@ if result.Team.Name != nil {
 
 ### 读取多页结果
 
+从 `client.WithAPIHeaders(headers)` 返回的客户端调用 `List`，设置的请求头适用于每一页。用 `page.NextPage(ctx, overrides)` 覆盖本页的同名请求头，其他请求头继续发送。再调用 `NextPage(ctx)` 时沿用该客户端的设置。
+
 用 `List(ctx, req)` 读取首页，从该页调用 `NextPage(ctx)` 继续读取。读完后返回 `io.EOF`。空页也可能带下一页游标。Team 和 API Key 最多可查询 10000 页；如果最后一页仍有未读记录，返回该页和 `*sandbox.PaginationError`。
 
 本例用同一前缀读完模板列表。第一列是每一页的 HTTP 状态码，第二列是该页匹配的模板数。
@@ -540,7 +542,9 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Timeout == nil)
 | `NamedVolumeMounts` | `[]SandboxVolumeMount` | 非必填 | 新增的已注册卷，每项填写 Name 和实例内目录 Path |
 | `InlineVolumeMounts` | `*InlineVolumeMounts` | 非必填 | 新增的内联挂载，可传 OSS、AgenticFS、AgenticBucket、JuiceFS |
 
-每次只提交新增的挂载。重复提交同一个挂载时可收到服务错误。OSS 的 MountPoints 项含 BucketName、BucketPath、Endpoint、MountDir、ReadOnly。AgenticFS 支持 UserID、GroupID，挂载点含 ServerAddr、MountDir。AgenticBucket 的挂载点还可传 AgenticBucket。JuiceFS 可传 Envs（保留 `BASE_URL` 等键的原始拼写），每个挂载点含 VolumeName、MountDir、RemoteDir、Token、Args。字段是否适用取决于后端和实例权限。[阿里云追加挂载说明](https://help.aliyun.com/zh/agent-sandbox/append-mount-volume)
+创建模板时将 `BuildConfig.InstallStorageClients` 设为 `sandbox.Ptr(true)`，安装存储客户端。给实例配置可访问目标 Bucket 的执行角色，启动实例后即可追加已注册的 OSS 卷。
+
+用 `sb.AppendMounts` 时省略 `TeamID`、`SandboxID` 即可。显式传入与该句柄不符的 ID 会在发请求前返回错误。每次只提交新增的挂载。重复提交同一个挂载时可收到服务错误。OSS 的 MountPoints 项含 BucketName、BucketPath、Endpoint、MountDir、ReadOnly。AgenticFS 支持 UserID、GroupID，挂载点含 ServerAddr、MountDir。AgenticBucket 的挂载点还可传 AgenticBucket。JuiceFS 可传 Envs（保留 `BASE_URL` 等键的原始拼写），每个挂载点含 VolumeName、MountDir、RemoteDir、Token、Args。字段是否适用取决于后端和实例权限。[阿里云追加挂载说明](https://help.aliyun.com/zh/agent-sandbox/append-mount-volume)
 
 **出参**
 
@@ -571,11 +575,15 @@ if err != nil {
 fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
 ```
 
-当实例缺少所请求 OSS 存储所需的执行角色时，这次调用返回了下面的错误。服务提供请求 ID 时从 `apiErr.RequestID` 读取。先给实例配置可访问相应存储的执行角色，再追加挂载。
+**实际输出**
 
 ```text
-409 FC Function execution Role is required for the requested storage
+204 <请求 ID>
 ```
+
+挂载成功后，可用实例的文件接口读取挂载目录中的对象。缺少 OSS 执行角色时，服务曾返回 HTTP 409。模板缺少存储客户端时，服务曾返回 HTTP 400。
+
+实例暂停并重连后，即使详情已显示 `running` 且 envd 健康，追加挂载仍可能返回 HTTP 409 `sandbox must be running`。用 `errors.As` 取得 `*sandbox.APIError` 后，从 `apiErr.RequestID` 读取这次挂载请求的 ID。
 
 ### Sandbox.Pause
 
@@ -745,7 +753,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Message == nil)
 
 **入参**
 
-需要已开通入站 VPC 的团队和已设置入站网络的实例。
+团队需已开通入站 VPC，并在创建实例时配置入站网络。尚未开通的团队创建这类实例时，服务可返回 HTTP 400。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -770,7 +778,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Message == nil)
 | `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可为空 | 该次响应外层提供的额外字段 |
 | `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
 
-本次 HTTP 状态码和请求 ID 分别读取 `endpoint.ResponseMetadata.StatusCode`、`endpoint.ResponseMetadata.RequestID`。
+成功时从 `endpoint.ResponseMetadata.StatusCode`、`endpoint.ResponseMetadata.RequestID` 读取本次 HTTP 状态码和请求 ID。服务报错时，从 `*sandbox.APIError` 的 `RequestID` 读取服务提供的请求 ID。
 
 **调用**
 
@@ -1017,7 +1025,7 @@ for _, size := range result.Template.Profiles {
 | `Templates[].ResourceTags[].TagValue` | `*string` | 可缺 | 标签值 |
 | `Templates[].TemplateType` | `*string` | 可缺 | 模板类型 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
-| `MaxResults` | `*int32` | 必返 | 服务返回的本页上限。服务省略时，使用发起查询时的每页上限；合并后的实际条数由模板列表长度给出。 |
+| `MaxResults` | `*int32` | 可缺 | 服务返回的物理模板页上限，服务省略时为 `nil`。合并后的实际条数用 `len(page.Templates)` 读取。 |
 | `Templates[].Profiles` | `[]TemplateProfile` | 此接口省略，为 nil | 各档 ID 与状态用 Template.GetInfo 读取 |
 | `Templates[].QoS` | `*string` | 此接口省略，为 nil | 模板套餐 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
@@ -1456,9 +1464,9 @@ if result.Team.TeamID != nil && result.Team.Status != nil {
 | `Teams[].QoS` | `*string` | 可缺 | 服务套餐 |
 | `Teams[].Plan` | `*string` | 可缺 | 服务返回的原始套餐，可取 `eco`、`std`、`pro`、`ent`。 |
 | `Teams[].ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
-| `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
+| `MaxResults` | `*int32` | 必返 | 服务返回的每页条数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
-| `Total` | `*int32` | 可缺 | 匹配查询的团队总数 |
+| `Total` | `*int32` | 必返 | 匹配查询的团队总数 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -1701,7 +1709,7 @@ if result.Message != nil {
 | `APIKey.CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `APIKey.ExpireTime` | `*string` | 可缺 | 到期时间 |
 | `APIKey.LastUsedTime` | `*string` | 可缺 | 最近使用时间 |
-| `APIKey.TeamID` | `*string` | 必返 | Team ID |
+| `APIKey.TeamID` | `*string` | 可缺 | 服务返回的 Key 所属 Team ID |
 | `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
@@ -1726,22 +1734,22 @@ if result.Message != nil {
 **调用**
 
 ```go
-result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{TeamID: sandbox.Ptr(teamID), Name: &keyName})
+expires := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+result, err := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{
+    TeamID: &teamID, Name: &keyName, ExpireTime: &expires,
+})
 if err != nil { return err }
-if result.APIKey.APIKeyID != nil {
-    fmt.Println(*result.APIKey.APIKeyID)
+key := result.APIKey
+if key.Status != nil {
+    hasValue := key.APIKeyValue != nil && *key.APIKeyValue != ""
+    fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID, *key.Status, hasValue)
 }
 ```
 
-**本地参数错误的实际输出（未填写 Team ID，请求发送前返回）**
-
-```go
-_, validationErr := client.APIKey.Create(ctx, sandbox.CreateAPIKeyRequest{Name: sandbox.Ptr("reports")})
-fmt.Println(validationErr)
-```
+**实际输出**
 
 ```text
-CreateApiKey: request does not match the contract at $.path.teamId
+200 <请求 ID> active true
 ```
 
 ### APIKey.List
@@ -1793,7 +1801,7 @@ CreateApiKey: request does not match the contract at $.path.teamId
 | `APIKeys[].IPBlacklist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
 | `APIKeys[].IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKeys[].AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
-| `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
+| `MaxResults` | `*int32` | 必返 | 服务返回的每页条数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
@@ -1850,7 +1858,7 @@ active 0 0
 | `APIKey.CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `APIKey.ExpireTime` | `*string` | 可缺 | 到期时间 |
 | `APIKey.LastUsedTime` | `*string` | 可缺 | 最近使用时间 |
-| `APIKey.TeamID` | `*string` | 必返 | Team ID |
+| `APIKey.TeamID` | `*string` | 可缺 | 服务返回的 Key 所属 Team ID |
 | `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
@@ -1928,7 +1936,7 @@ active true
 | `APIKey.CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `APIKey.ExpireTime` | `*string` | 可缺 | 到期时间 |
 | `APIKey.LastUsedTime` | `*string` | 可缺 | 最近使用时间 |
-| `APIKey.TeamID` | `*string` | 必返 | Team ID |
+| `APIKey.TeamID` | `*string` | 可缺 | 服务返回的 Key 所属 Team ID |
 | `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
@@ -1953,22 +1961,19 @@ active true
 **调用**
 
 ```go
-result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{TeamID: sandbox.Ptr(teamID), APIKeyID: apiKeyID, Status: sandbox.Ptr("inactive")})
+result, err := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{
+    TeamID: &teamID, APIKeyID: apiKeyID, Status: sandbox.Ptr("inactive"),
+})
 if err != nil { return err }
 if result.APIKey.Status != nil {
-    fmt.Println(*result.APIKey.Status)
+    fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID, *result.APIKey.Status)
 }
 ```
 
-**本地参数错误的实际输出（未填写 Key ID，请求发送前返回）**
-
-```go
-_, validationErr := client.APIKey.Update(ctx, sandbox.UpdateAPIKeyRequest{TeamID: sandbox.Ptr(teamID), Status: sandbox.Ptr("inactive")})
-fmt.Println(validationErr)
-```
+**实际输出**
 
 ```text
-UpdateApiKey: request does not match the contract at $.path.apiKeyId
+200 <请求 ID> inactive
 ```
 
 ### APIKey.Reset
@@ -2000,7 +2005,7 @@ UpdateApiKey: request does not match the contract at $.path.apiKeyId
 | `APIKey.CreatedTime` | `*string` | 可缺 | 创建时间 |
 | `APIKey.ExpireTime` | `*string` | 可缺 | 到期时间 |
 | `APIKey.LastUsedTime` | `*string` | 可缺 | 最近使用时间 |
-| `APIKey.TeamID` | `*string` | 必返 | Team ID |
+| `APIKey.TeamID` | `*string` | 可缺 | 服务返回的 Key 所属 Team ID |
 | `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
@@ -2025,22 +2030,19 @@ UpdateApiKey: request does not match the contract at $.path.apiKeyId
 **调用**
 
 ```go
-result, err := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{TeamID: sandbox.Ptr(teamID), APIKeyID: apiKeyID})
+result, err := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{TeamID: &teamID, APIKeyID: apiKeyID})
 if err != nil { return err }
-if result.APIKey.APIKeyID != nil {
-    fmt.Println(*result.APIKey.APIKeyID, result.APIKey.APIKeyValue != nil)
+key := result.APIKey
+if key.APIKeyID != nil {
+    hasValue := key.APIKeyValue != nil && *key.APIKeyValue != ""
+    fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID, *key.APIKeyID == apiKeyID, hasValue)
 }
 ```
 
-**本地参数错误的实际输出（未填写 Key ID，请求发送前返回）**
-
-```go
-_, validationErr := client.APIKey.Reset(ctx, sandbox.ResetAPIKeyRequest{TeamID: sandbox.Ptr(teamID)})
-fmt.Println(validationErr)
-```
+**实际输出**
 
 ```text
-ResetApiKey: request does not match the contract at $.path.apiKeyId
+200 <请求 ID> true true
 ```
 
 ### APIKey.Delete
@@ -2074,20 +2076,17 @@ ResetApiKey: request does not match the contract at $.path.apiKeyId
 **调用**
 
 ```go
-result, err := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{TeamID: sandbox.Ptr(teamID), APIKeyID: apiKeyID})
+result, err := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{TeamID: &teamID, APIKeyID: apiKeyID})
 if err != nil { return err }
-fmt.Println(result.ResponseMetadata.StatusCode)
+if result.Message != nil {
+    fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID, *result.Message)
+}
 ```
 
-**本地参数错误的实际输出（未填写 Key ID，请求发送前返回）**
-
-```go
-_, validationErr := client.APIKey.Delete(ctx, sandbox.DeleteAPIKeyRequest{TeamID: sandbox.Ptr(teamID)})
-fmt.Println(validationErr)
-```
+**实际输出**
 
 ```text
-DeleteApiKey: request does not match the contract at $.path.apiKeyId
+200 <请求 ID> success
 ```
 
 ## Quota
@@ -4175,7 +4174,7 @@ fmt.Println(row.Name, row.Path)
 
 #### FileContent.FromPath
 
-**入参**　`path string` 是本机路径。可另传 `"utf-8"` 或 `"ascii"` 取得文本。
+**入参**　`path string` 是本机路径。省略编码或传 `nil` 时返回原字节。另传 `"utf-8"` 或 `"cp1252"` 可取得文本。
 
 **出参**　`(any, error)`。默认返回的具体类型为 `[]byte`。
 

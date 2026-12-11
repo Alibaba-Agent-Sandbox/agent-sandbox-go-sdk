@@ -349,6 +349,15 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 	if !errors.As(err, &failure) || failure.Code != "Denied" || failure.RequestID != "from-gateway" || obj(failure.Details)["authorizations"] == nil || requests[len(requests)-1]["memory"] != false {
 		t.Fatal(err)
 	}
+	before := len(requests)
+	for _, ids := range [][2]string{{"different-team", ""}, {"", "different-instance"}} {
+		_, err := sb.AppendMounts(ctx, AppendSandboxMountsRequest{
+			TeamID: ids[0], SandboxID: ids[1], NamedVolumeMounts: []SandboxVolumeMount{{Name: "existing", Path: "/one"}},
+		})
+		if err == nil || len(requests) != before {
+			t.Fatalf("conflicting bound mount was sent or accepted: %v", err)
+		}
+	}
 	ack, err := sb.AppendMounts(ctx, AppendSandboxMountsRequest{NamedVolumeMounts: []SandboxVolumeMount{{Name: "existing", Path: "/one"}},
 		InlineVolumeMounts: &InlineVolumeMounts{OSS: &InlineOSSMounts{MountPoints: []InlineOSSPoint{{BucketName: Ptr("bucket"), ReadOnly: Ptr(false)}}},
 			AgenticFS:     &InlineAgenticFSMounts{UserID: Ptr(0), GroupID: Ptr(7), MountPoints: []InlineAgenticFSPoint{{ServerAddr: Ptr("access"), MountDir: Ptr("/fs")}}},

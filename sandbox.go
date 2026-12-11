@@ -181,6 +181,9 @@ func (s *Sandbox) GetInfo(ctx context.Context) (*SandboxInfo, error) {
 
 // AppendMounts appends the supplied mounts to this running sandbox.
 func (s *Sandbox) AppendMounts(ctx context.Context, req AppendSandboxMountsRequest) (*OperationSuccessResult, error) {
+	if err := s.checkIDs(req.TeamID, req.SandboxID); err != nil {
+		return nil, err
+	}
 	req.SandboxID, req.TeamID = s.SandboxID, s.TeamID
 	return s.client.Sandbox.AppendMounts(ctx, req)
 }

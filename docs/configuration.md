@@ -40,11 +40,11 @@
 | 用户操作 | RAM Action | 服务声明的资源范围 |
 | --- | --- | --- |
 | `APIKey.Create` | `sandbox:CreateApiKey` | `*` |
-| `APIKey.Delete` | `sandbox:DescribeApiKey`, `sandbox:DeleteApiKey` | `*` |
+| `APIKey.Delete` | `sandbox:DeleteApiKey`。提供 `TeamID` 时还需 `sandbox:DescribeApiKey` | `*` |
 | `APIKey.GetInfo` | `sandbox:DescribeApiKey` | `*` |
 | `APIKey.List` | `sandbox:ListApiKeys` | `*` |
-| `APIKey.Reset` | `sandbox:DescribeApiKey`, `sandbox:ResetApiKey` | `*` |
-| `APIKey.Update` | `sandbox:DescribeApiKey`, `sandbox:UpdateApiKey` | `*` |
+| `APIKey.Reset` | `sandbox:ResetApiKey`。提供 `TeamID` 时还需 `sandbox:DescribeApiKey` | `*` |
+| `APIKey.Update` | `sandbox:UpdateApiKey`。提供 `TeamID` 时还需 `sandbox:DescribeApiKey` | `*` |
 | `Quota.Delete` | `sandbox:DeleteQuota` | `*` |
 | `Quota.GetInfo` | `sandbox:DescribeQuota` | `*` |
 | `Quota.List` | `sandbox:ListQuota` | `*` |
@@ -73,7 +73,7 @@
 
 ## 配置 Team API Key
 
-实例的创建、查询、更新、暂停、重连、释放和 TCP 端点分配使用 Team API Key。在控制台或已有 Key 的创建回执中取得明文。它只用于所属 Team。
+实例的创建、查询、更新、暂停、重连、释放、TCP 端点分配和运行中追加挂载（`Sandbox.AppendMounts`）使用 Team API Key。在控制台或已有 Key 的创建回执中取得明文。它只用于所属 Team。
 
 ```go
 client, err := sandbox.NewClient(sandbox.Config{
@@ -84,7 +84,7 @@ client, err := sandbox.NewClient(sandbox.Config{
 
 只配置 RAM 凭据时，SDK 会查找目标 Team 唯一已启用、未过期并能读取完整值的 Key。Team 内有多把有效 Key，或查询只返回掩码时，传入要使用的明文及 Team ID。自动签发需要显式启用；已有明文和自动签发选项互斥。同一个客户端再次使用自己创建的 Key 时，按 ID 查询详情，只需要 `sandbox:DescribeApiKey` 权限。新客户端会重新查找。停用、重置或删除 Key 会影响使用它的客户端。
 
-更新、重置或删除 Key 时，SDK 先调用一次 `DescribeApiKey` 核对 Key 所属的 Team，再提交写请求。这三种操作都需要 `sandbox:DescribeApiKey` 和对应写操作的权限。
+更新、重置或删除 Key 时，只提供 `APIKeyID` 即可直接调用相应写操作。另传 `TeamID` 时，SDK 先调用 `DescribeApiKey` 核对归属，核对成功后再提交写请求。删除前先用 `client.APIKey.Update` 将状态改为 `inactive`，再调用 `client.APIKey.Delete`。直接删除活动 Key 会收到 `InvalidApiKeyStatus`。[Key 的调用与返回](control.md#apikey)
 
 仅有 Team Key 时，可传真实模板 ID 并省略 `CPU`、`MemorySize`，直接启动该档。按 ID 选规格需要 `sandbox:GetTemplate`。如果要从其他档找到默认档，或从默认档找到另一档，还需 `sandbox:ListTemplates`。只按名称启动时，若没有模板读取权限，SDK 将该名称交给实例服务解析。按受管名称选择 CPU 和内存时需要 `sandbox:ListTemplates`，列表缺少目标规格时还需 `sandbox:GetTemplate`。[多规格模板与权限](template-profiles.md)
 

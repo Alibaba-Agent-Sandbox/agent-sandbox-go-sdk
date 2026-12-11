@@ -51,10 +51,11 @@ type popLive struct {
 var safePOPErrorCode = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,80}$`)
 
 func popLiveError(err error) liveObject {
-	o := liveObject{"errorType": fmt.Sprintf("%T", err)}
+	o := liveObject{"errorType": fmt.Sprintf("%T", err), "request_id_present": false}
 	var api *APIError
 	if errors.As(err, &api) {
 		o["http"] = api.StatusCode
+		o["request_id_present"] = api.RequestID != ""
 		if safePOPErrorCode.MatchString(api.Code) {
 			o["code"] = api.Code
 		}
@@ -63,6 +64,13 @@ func popLiveError(err error) liveObject {
 	if errors.As(err, &c) {
 		o["action"] = c.Action
 		o["field"] = c.Field
+		if c.RequestID != "" {
+			o["request_id_present"] = true
+		}
+	}
+	var page *PaginationError
+	if errors.As(err, &page) && page.RequestID != "" {
+		o["request_id_present"] = true
 	}
 	return o
 }
@@ -125,6 +133,7 @@ func (s popLive) call(t *testing.T, method string, input liveObject) (liveObject
 		value := values[0].Elem()
 		metadata := value.FieldByName("ResponseMetadata").Interface().(ResponseMetadata)
 		event["http"] = metadata.StatusCode
+		event["request_id_present"] = metadata.RequestID != ""
 		event["returnType"] = value.Type().Name()
 		b, e := json.Marshal(value.Interface())
 		if e != nil {
