@@ -675,11 +675,11 @@ type QuotaPage struct {
 
 type QuotaUpdateResult struct {
 	controlResultFields `json:"-"`
-	Quota               QuotaInfo       `json:"quota"`
-	Usage               *QuotaUsageInfo `json:"usage,omitzero"`
-	RequestID           *string         `json:"requestId,omitzero"`
-	Code                *string         `json:"code,omitzero"`
-	Message             *string         `json:"message,omitzero"`
+	Quota               QuotaInfo      `json:"quota"`
+	Usage               QuotaUsageInfo `json:"usage"`
+	RequestID           *string        `json:"requestId,omitzero"`
+	Code                *string        `json:"code,omitzero"`
+	Message             *string        `json:"message,omitzero"`
 }
 
 type QuotaUsageInfo struct {

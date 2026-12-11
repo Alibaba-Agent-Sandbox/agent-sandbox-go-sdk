@@ -1884,7 +1884,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Quota.PauseConcurrency` | `*int32` | 可缺 | 暂停实例的并发数上限 |
 | `Quota.ResumeConcurrency` | `*int32` | 可缺 | 恢复实例的并发数上限 |
 | `Quota.CreateSandboxConcurrency` | `*int32` | 可缺 | 从快照创建实例的并发数上限 |
-| `Usage` | `*QuotaUsageInfo` | 可缺 | 当前已占用的额度 |
+| `Usage` | `QuotaUsageInfo` | 必返 | 当前已占用的额度 |
 | `Usage.CPU` | `*float32` | 可缺 | vCPU 核数 |
 | `Usage.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Usage.InstanceCount` | `*int64` | 可缺 | 实例数配额 |
