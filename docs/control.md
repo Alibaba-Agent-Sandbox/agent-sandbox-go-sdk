@@ -2576,14 +2576,20 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 ## CustomDomain
 
-
 以下 Go 示例使用新加坡地域端点 `https://sandbox.ap-southeast-1.aliyuncs.com`。示例以 `*.sandbox.example.com` 代替实际提交的通配符域名，描述也已脱敏。在这次调用中，服务返回 `api.sandbox.example.com`。各段中的 `domainName` 均为创建时提交的通配符域名，输出中的 `true` 表示本次响应带有请求 ID。
 
 ### CustomDomain.Create
 
 **入参**
 
-将通配符域名的 CNAME 指向平台为当前账号和地域给出的目标，准备覆盖该域名的 PEM 证书链和匹配私钥。创建时填写非空证书名。下面使用服务默认 TLS 配置。
+以 `sandbox.example.com` 为基础域名时，在 DNS 服务中添加两条 CNAME 记录。
+
+| DNS 记录名 | CNAME 目标 |
+| --- | --- |
+| `api.sandbox.example.com` | 平台为本地域分配的控制链路 CNAME |
+| `*.sandbox.example.com` | 平台为本账号、本地域分配的数据链路 CNAME |
+
+创建时填写非空证书名，提供覆盖通配符域名的 PEM 证书链和匹配的未加密 RSA 私钥。下例省略 `TLSConfig`，使用服务默认配置。[阿里云自定义域名说明](https://help.aliyun.com/zh/agent-sandbox/custom-domain-name)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -2632,12 +2638,12 @@ privateKeyPEM, err := os.ReadFile("privkey.pem")
 if err != nil { return err }
 
 result, err := client.CustomDomain.Create(ctx, sandbox.CreateCustomDomainRequest{
-    DomainName:  sandbox.Ptr(domainName),
+    DomainName: sandbox.Ptr(domainName),
     Description: sandbox.Ptr("示例域名"),
     CertConfig: &sandbox.RegionalCertConfig{
-        CertName:    sandbox.Ptr("sdk-domain-acceptance"),
+        CertName: sandbox.Ptr("sdk-domain-acceptance"),
         Certificate: sandbox.Ptr(string(certificatePEM)),
-        PrivateKey:  sandbox.Ptr(string(privateKeyPEM)),
+        PrivateKey: sandbox.Ptr(string(privateKeyPEM)),
     },
 })
 if err != nil { return err }
@@ -2707,10 +2713,9 @@ api.sandbox.example.com 示例域名
 ```go
 page, err := client.CustomDomain.List(ctx, sandbox.ListCustomDomainsRequest{
     PageNumber: sandbox.Ptr(1),
-    PageSize:   sandbox.Ptr(50),
+    PageSize: sandbox.Ptr(50),
 })
 if err != nil { return err }
-
 name := "api." + strings.TrimPrefix(domainName, "*.")
 for _, item := range page.CustomDomains {
     if item.DomainName != nil && *item.DomainName == name && item.Description != nil {
@@ -2719,6 +2724,7 @@ for _, item := range page.CustomDomains {
 }
 fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID != "")
 ```
+
 
 本操作的业务成功码为字符串 `"200"`。服务在 HTTP 200 正文中返回其他非空字符串业务码时，会返回 `*sandbox.APIError`，可读取 `StatusCode`、`Code` 和 `RequestID`。
 
@@ -2830,7 +2836,7 @@ api.sandbox.example.com 示例域名
 
 ```go
 result, err := client.CustomDomain.Update(ctx, sandbox.UpdateCustomDomainRequest{
-    DomainName:  domainName,
+    DomainName: domainName,
     Description: sandbox.Ptr("更新后的示例域名"),
 })
 if err != nil { return err }
@@ -2881,6 +2887,7 @@ result, err := client.CustomDomain.Delete(ctx, sandbox.DeleteCustomDomainRequest
 if err != nil { return err }
 fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID != "")
 ```
+
 
 本操作的业务成功码为字符串 `"200"`。服务在 HTTP 200 正文中返回其他非空字符串业务码时，会返回 `*sandbox.APIError`，可读取 `StatusCode`、`Code` 和 `RequestID`。
 
