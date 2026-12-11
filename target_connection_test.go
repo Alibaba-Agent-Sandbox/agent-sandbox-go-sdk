@@ -117,7 +117,7 @@ func TestOwnedTargetRelease(t *testing.T) {
 					state = tc.state
 					if state == "gone" {
 						w.WriteHeader(404)
-						_, _ = io.WriteString(w, `{"code":"NotFound","message":"gone"}`)
+						_, _ = io.WriteString(w, `{"code":"SandboxNotFound","message":"gone"}`)
 						return
 					}
 				}

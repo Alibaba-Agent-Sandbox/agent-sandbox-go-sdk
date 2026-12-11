@@ -908,7 +908,7 @@ fmt.Println(row.Name, row.Path)
 
 #### FileContent.FromPath
 
-**入参**　`path string` 是本机路径。可另传 `"utf-8"` 或 `"ascii"` 取得文本。
+**入参**　`path string` 是本机路径。省略编码或传 `nil` 时返回原字节。另传 `"utf-8"` 或 `"cp1252"` 可取得文本。
 
 **出参**　`(any, error)`。默认返回的具体类型为 `[]byte`。
 
