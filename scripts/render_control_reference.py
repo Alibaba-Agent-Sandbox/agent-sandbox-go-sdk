@@ -358,6 +358,20 @@ def render(root, models, ops, mode, schemas, go_name):
                     continue
                 if not output and pos == "QoS" and mode == "preview":
                     continue
+                if mode == "target" and root_input and action == "CreateTemplate":
+                    if pos == "TemplateType":
+                        required_text = "普通模板非必填，Layer 模板必填"
+                        desc = "普通模板可省略或传 default，创建 Layer 必须传 layer。Layer 的 BuildConfig 只接受 Image、VPCConfig 和 RegistryConfig"
+                    elif pos == "QoS":
+                        required_text = "仅适用于 Layer 模板，非必填"
+                        desc = "创建 Layer 时可显式传 sandbox.Null[string]()，普通模板应省略"
+                if mode == "target" and output and name == "TemplateInfo":
+                    if go == "QoS":
+                        required_text = "普通模板必返，Layer 模板省略"
+                        desc = "套餐。取值为 economy、default、performance"
+                    elif go == "TemplateType":
+                        required_text = "Layer 模板必返，普通模板可缺"
+                        desc = "模板类型。取值为 default、layer"
                 desc = desc.strip("。").replace("|", r"\|") or "—"
                 lines.append(f"| `{pos}` | `{typ}` | {required_text} | {desc} |")
                 inner = unwrap(typ)

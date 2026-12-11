@@ -697,8 +697,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `ResourceTags` | `[]CreateTemplateResourceTagsItem` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
-| `TemplateType` | `*string` | 非必填 | 默认为 default。创建 layer 时，BuildConfig 只接受 Image、VPCConfig 和 RegistryConfig。可选 `default` |
-| `QoS` | `Optional[string]` | 非必填 | 服务套餐 |
+| `TemplateType` | `*string` | 普通模板非必填，Layer 模板必填 | 普通模板可省略或传 default，创建 Layer 必须传 layer。Layer 的 BuildConfig 只接受 Image、VPCConfig 和 RegistryConfig |
+| `QoS` | `Optional[string]` | 仅适用于 Layer 模板，非必填 | 创建 Layer 时可显式传 sandbox.Null[string]()，普通模板应省略 |
 
 **出参**
 
@@ -710,7 +710,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
 | `Template` | `TemplateInfo` | 必返 | 模板信息 |
-| `Template.QoS` | `*string` | 可缺 | 服务套餐 |
+| `Template.QoS` | `*string` | 普通模板必返，Layer 模板省略 | 套餐。取值为 economy、default、performance |
 | `Template.TemplateID` | `string` | 必返 | 模板 ID |
 | `Template.Name` | `*string` | 必返 | 名称 |
 | `Template.TeamID` | `*string` | 必返 | Team ID |
@@ -763,7 +763,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Template.TemplateType` | `*string` | 可缺 | 模板类型 |
+| `Template.TemplateType` | `*string` | Layer 模板必返，普通模板可缺 | 模板类型。取值为 default、layer |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
 | `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
@@ -808,7 +808,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Code` | `*string` | 可缺 | 业务结果码 |
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `Templates` | `[]TemplateInfo` | 必返 | 本页条目列表，可以为空 |
-| `Templates[].QoS` | `*string` | 可缺 | 服务套餐 |
+| `Templates[].QoS` | `*string` | 普通模板必返，Layer 模板省略 | 套餐。取值为 economy、default、performance |
 | `Templates[].TemplateID` | `string` | 必返 | 模板 ID |
 | `Templates[].Name` | `*string` | 必返 | 名称 |
 | `Templates[].TeamID` | `*string` | 必返 | Team ID |
@@ -861,7 +861,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Templates[].ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Templates[].ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Templates[].ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Templates[].TemplateType` | `*string` | 可缺 | 模板类型 |
+| `Templates[].TemplateType` | `*string` | Layer 模板必返，普通模板可缺 | 模板类型。取值为 default、layer |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
@@ -901,7 +901,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
 | `Template` | `TemplateInfo` | 必返 | 模板信息 |
-| `Template.QoS` | `*string` | 可缺 | 服务套餐 |
+| `Template.QoS` | `*string` | 普通模板必返，Layer 模板省略 | 套餐。取值为 economy、default、performance |
 | `Template.TemplateID` | `string` | 必返 | 模板 ID |
 | `Template.Name` | `*string` | 必返 | 名称 |
 | `Template.TeamID` | `*string` | 必返 | Team ID |
@@ -954,7 +954,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Template.TemplateType` | `*string` | 可缺 | 模板类型 |
+| `Template.TemplateType` | `*string` | Layer 模板必返，普通模板可缺 | 模板类型。取值为 default、layer |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
 | `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
@@ -1027,7 +1027,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Message` | `*string` | 必返 | 结果说明 |
 | `RequestID` | `*string` | 必返 | 请求 ID |
 | `Template` | `TemplateInfo` | 必返 | 模板信息 |
-| `Template.QoS` | `*string` | 可缺 | 服务套餐 |
+| `Template.QoS` | `*string` | 普通模板必返，Layer 模板省略 | 套餐。取值为 economy、default、performance |
 | `Template.TemplateID` | `string` | 必返 | 模板 ID |
 | `Template.Name` | `*string` | 必返 | 名称 |
 | `Template.TeamID` | `*string` | 必返 | Team ID |
@@ -1080,7 +1080,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Template.TemplateType` | `*string` | 可缺 | 模板类型 |
+| `Template.TemplateType` | `*string` | Layer 模板必返，普通模板可缺 | 模板类型。取值为 default、layer |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
 | `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |

@@ -86,7 +86,9 @@ def main():
                     failures.append(f"{origin}: expected a required/optional column in {rows[0]}")
                 for row in rows[2:]:
                     cells = [cell.strip() for cell in row.strip("|").split("|")]
-                    if len(cells) != 4 or cells[2] not in {"必填", "非必填"}:
+                    if len(cells) != 4 or cells[2] not in {
+                        "必填", "非必填", "普通模板非必填，Layer 模板必填", "仅适用于 Layer 模板，非必填",
+                    }:
                         failures.append(f"{origin}: invalid argument row: {row}")
         for raw in re.findall(r"\[[^\]\n]*\]\(([^)\n]+)\)", content):
             destination = raw.strip()
