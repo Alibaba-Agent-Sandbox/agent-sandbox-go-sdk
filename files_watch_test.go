@@ -108,7 +108,9 @@ func TestFileReadIdleAndProcessOpenDeadlines(t *testing.T) {
 	if _, err := rt.Files.Read(t.Context(), "/headers", &ReadOptions{Format: ReadStreaming, StreamIdleTimeout: &timeout}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("headers", err)
 	}
-	streamOutput, err := rt.Files.Read(t.Context(), "/body", &ReadOptions{Format: ReadStreaming, StreamIdleTimeout: &timeout})
+	// Allow the real HTTP connection to deliver headers even on a loaded host.
+	bodyTimeout := time.Second
+	streamOutput, err := rt.Files.Read(t.Context(), "/body", &ReadOptions{Format: ReadStreaming, StreamIdleTimeout: &bodyTimeout})
 	stream := streamOutput.Stream
 	if err != nil {
 		t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -234,8 +235,8 @@ func (f *Files) openRead(ctx context.Context, path string, options *ReadOptions)
 		return nil, "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		resp.Body.Close()
-		return nil, "", &EnvdHTTPError{resp.StatusCode, "download"}
+		defer resp.Body.Close()
+		return nil, "", envdHTTPError(resp, "download")
 	}
 	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
 		reader, err := gzip.NewReader(resp.Body)
@@ -287,7 +288,8 @@ func (f *Files) Write(ctx context.Context, path string, data any, options *Write
 	return rows[0], nil
 }
 
-// WriteFiles uploads the inputs in order. Earlier octet-stream uploads can succeed before a later error.
+// WriteFiles uploads the inputs in order. When files require separate requests,
+// it returns completed uploads with the first error.
 func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *WriteOptions) ([]WriteInfo, error) {
 	if err := f.r.available(); err != nil {
 		return nil, err
@@ -315,11 +317,6 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 		default:
 			return nil, fmt.Errorf("file content must be string, []byte or io.Reader, got %T", file.Data)
 		}
-	}
-	if !hasStream {
-		var cancel context.CancelFunc
-		ctx, cancel = envd.RequestContext(ctx, f.r.requestTimeout)
-		defer cancel()
 	}
 	h, err := uploadHeaders(options.Metadata)
 	if err != nil {
@@ -353,7 +350,8 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 					return gz.Close()
 				})
 			}
-			rows, err := f.upload(ctx, fileParams(f.r, file.Path, options.User), h, body, 1)
+			_, streaming := file.Data.(io.Reader)
+			rows, err := f.upload(ctx, fileParams(f.r, file.Path, options.User), h, body, 1, streaming)
 			if err != nil {
 				return result, err
 			}
@@ -361,8 +359,28 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 		}
 		return result, nil
 	}
-	// Keep the original path in the multipart filename. The single-file path query also
-	// preserves directories on servers that normalize multipart names to their basenames.
+	// With several parts envd must infer each path from its MIME filename.
+	// A literal CR/LF cannot appear in that header, and a percent-encoded name
+	// could be a different POSIX path. Use the explicit path query in this case.
+	if len(files) > 1 && slices.ContainsFunc(files, func(file WriteEntry) bool {
+		return strings.ContainsAny(file.Path, "\r\n")
+	}) {
+		for i := range files {
+			_, streaming := files[i].Data.(io.Reader)
+			rows, err := f.uploadMultipart(ctx, files[i:i+1], readers[i:i+1], h, options.User, streaming)
+			if err != nil {
+				return result, err
+			}
+			result = append(result, rows...)
+		}
+		return result, nil
+	}
+	return f.uploadMultipart(ctx, files, readers, h, options.User, hasStream)
+}
+
+var multipartLineBreaks = strings.NewReplacer("\r", "%0D", "\n", "%0A")
+
+func (f *Files) uploadMultipart(ctx context.Context, files []WriteEntry, readers []io.Reader, h http.Header, user string, streaming bool) ([]WriteInfo, error) {
 	path := ""
 	if len(files) == 1 {
 		path = files[0].Path
@@ -373,7 +391,7 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 	go func() {
 		err := func() error {
 			for i, f := range files {
-				part, err := writer.CreateFormFile("file", f.Path)
+				part, err := writer.CreateFormFile("file", multipartLineBreaks.Replace(f.Path))
 				if err != nil {
 					return err
 				}
@@ -385,15 +403,22 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 		}()
 		output.CloseWithError(err)
 	}()
-	return f.upload(ctx, fileParams(f.r, path, options.User), h, input, len(files))
+	return f.upload(ctx, fileParams(f.r, path, user), h, input, len(files), streaming)
 }
 func pipeUpload(fn func(io.Writer) error) io.ReadCloser {
 	input, output := io.Pipe()
 	go func() { output.CloseWithError(fn(output)) }()
 	return input
 }
-func (f *Files) upload(ctx context.Context, query url.Values, headers http.Header, body io.ReadCloser, count int) ([]WriteInfo, error) {
+func (f *Files) upload(ctx context.Context, query url.Values, headers http.Header, body io.ReadCloser, count int, streaming bool) ([]WriteInfo, error) {
 	defer body.Close()
+	var cancel context.CancelFunc
+	if streaming {
+		ctx, cancel = envd.StreamContext(ctx)
+	} else {
+		ctx, cancel = envd.RequestContext(ctx, f.r.requestTimeout)
+	}
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.r.origin+"/files?"+query.Encode(), body)
 	if err != nil {
 		return nil, err
@@ -406,7 +431,7 @@ func (f *Files) upload(ctx context.Context, query url.Values, headers http.Heade
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &EnvdHTTPError{resp.StatusCode, "upload"}
+		return nil, envdHTTPError(resp, "upload")
 	}
 	var wire []map[string]json.RawMessage
 	if err = json.NewDecoder(resp.Body).Decode(&wire); err != nil {

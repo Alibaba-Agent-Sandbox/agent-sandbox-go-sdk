@@ -253,10 +253,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		code := stringField(m, "code")
-		if code == "" {
-			code = stringField(m, "Code")
-		}
+		code, rawCode := serviceErrorCode(m)
 		msg := stringField(m, "message")
 		if msg == "" {
 			msg = stringField(m, "Message")
@@ -272,12 +269,25 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		if details == nil {
 			details = m["Details"]
 		}
-		return r, nil, &APIError{StatusCode: resp.StatusCode, Code: code, Message: msg, RequestID: r.Metadata.RequestID, Headers: r.Metadata.Headers, Details: details, AccessDeniedDetail: denied}
+		return r, nil, &APIError{StatusCode: resp.StatusCode, Code: code, RawCode: rawCode, Message: msg, RequestID: r.Metadata.RequestID, Headers: r.Metadata.Headers, Details: details, AccessDeniedDetail: denied}
 	}
 	if err != nil {
 		return r, nil, &ContractError{Action: req.Method, Field: "JSON response"}
 	}
 	return r, data, nil
+}
+
+// serviceErrorCode also accepts numeric business codes used by the instance gateway.
+func serviceErrorCode(body map[string]any) (string, any) {
+	for _, key := range []string{"code", "Code"} {
+		switch value := body[key].(type) {
+		case string:
+			return value, value
+		case json.Number:
+			return value.String(), value
+		}
+	}
+	return "", nil
 }
 
 // Pagination tokens are consumed by the relevant adapter before the public header filter.
