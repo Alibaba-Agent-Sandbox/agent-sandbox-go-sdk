@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
 	"net/url"
 	"path"
 	"reflect"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/contract"
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -149,6 +150,9 @@ func validateControl(action, direction string, value any) error {
 	var reason *jsonschema.ValidationError
 	location := "$"
 	if errors.As(err, &reason) {
+		if direction != "request" {
+			return &ContractError{Action: action, Field: contract.ResponsePath(value, reason)}
+		}
 		for len(reason.Causes) == 1 {
 			reason = reason.Causes[0]
 		}
