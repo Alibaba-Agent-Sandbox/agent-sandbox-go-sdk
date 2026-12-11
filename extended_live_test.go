@@ -61,7 +61,12 @@ func TestLiveExtendedSandbox(t *testing.T) {
 			return false, err
 		})
 	})
-	c, sb := ownedLiveSandbox(t)
+	role := os.Getenv("SDK_ACCEPTANCE_MOUNT_ROLE_ARN")
+	sharedRole := ""
+	if mount && !restore && target == "" {
+		sharedRole = role
+	}
+	c, sb := ownedLiveSandboxWithConfig(t, nil, sharedRole)
 	scope = popLive{client: c, team: sb.TeamID, marker: "goe" + hex.EncodeToString(nonce[:])}
 	if target != "" {
 		t.Run("PreviewData", func(t *testing.T) { exerciseLiveEnvd(t, sb) })
@@ -71,7 +76,13 @@ func TestLiveExtendedSandbox(t *testing.T) {
 		t.Run("SnapshotIDAndName", func(t *testing.T) { scope.checkSnapshotRestores(t, sb) })
 	}
 	if mount {
-		t.Run("NamedVolumeRead", func(t *testing.T) { scope.checkMountedObject(t, sb, &ownedVolume) })
+		t.Run("NamedVolumeRead", func(t *testing.T) {
+			mountSource := sb
+			if role != sharedRole {
+				_, mountSource = ownedLiveSandboxWithConfig(t, nil, role)
+			}
+			scope.checkMountedObject(t, mountSource, &ownedVolume)
+		})
 	}
 }
 

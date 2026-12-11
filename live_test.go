@@ -7,8 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -32,10 +35,10 @@ func liveConfig(t *testing.T) (Config, string) {
 
 func ownedLiveSandbox(t *testing.T) (*Client, *Sandbox) {
 	t.Helper()
-	return ownedLiveSandboxWithIngress(t, nil)
+	return ownedLiveSandboxWithConfig(t, nil, "")
 }
 
-func ownedLiveSandboxWithIngress(t *testing.T, ingress *VPCConfig) (*Client, *Sandbox) {
+func ownedLiveSandboxWithConfig(t *testing.T, ingress *VPCConfig, storageRole string) (*Client, *Sandbox) {
 	t.Helper()
 	cfg, team := liveConfig(t)
 	c, err := NewClient(cfg)
@@ -51,16 +54,12 @@ func ownedLiveSandboxWithIngress(t *testing.T, ingress *VPCConfig) (*Client, *Sa
 		t.Fatal(err)
 	}
 	marker := hex.EncodeToString(nonce[:])
-	sb, err := c.Sandbox.Create(t.Context(), CreateSandboxRequest{
-		TeamID: team, TemplateID: &template, Timeout: Ptr(int32(1200)),
-		Metadata: map[string]string{"go-sdk-test": marker}, IngressVPCConfig: ingress,
-		Network: &SandboxNetworkCreate{AllowPublicTraffic: Ptr(false)},
-	})
+	sb, err := c.Sandbox.Create(t.Context(), liveSandboxRequest(team, template, marker, ingress, storageRole))
 	if err != nil {
 		var ce *ContractError
 		if errors.As(err, &ce) && ce.SandboxID != "" {
 			releaseLiveSandbox(t, c, team, ce.SandboxID, marker)
-		} else if ingress != nil && ambiguousLiveCreate(err) {
+		} else if (ingress != nil || storageRole != "") && ambiguousLiveCreate(err) {
 			recoverLiveSandbox(t, c, team, marker)
 		}
 		t.Fatalf("Sandbox.Create: %v", popLiveError(err))
@@ -73,6 +72,51 @@ func ownedLiveSandboxWithIngress(t *testing.T, ingress *VPCConfig) (*Client, *Sa
 		}
 	}
 	return c, sb
+}
+
+func liveSandboxRequest(team, template, marker string, ingress *VPCConfig, storageRole string) CreateSandboxRequest {
+	metadata := map[string]string{"go-sdk-test": marker}
+	if storageRole != "" {
+		metadata["fc.sandbox.auth.role"] = storageRole
+	}
+	return CreateSandboxRequest{
+		TeamID: team, TemplateID: &template, Timeout: Ptr(int32(1200)), Metadata: metadata,
+		IngressVPCConfig: ingress, Network: &SandboxNetworkCreate{AllowPublicTraffic: Ptr(false)},
+	}
+}
+
+func TestLiveFixtureStorageRoleOnWire(t *testing.T) {
+	for name, role := range map[string]string{"ordinary": "", "mount-role": "acs:ram::1234567890123456:role/test-fixture"} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var create struct {
+					Metadata map[string]string `json:"metadata"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&create); err != nil {
+					t.Error(err)
+				}
+				actual, present := create.Metadata["fc.sandbox.auth.role"]
+				if r.Method != http.MethodPost || r.URL.Path != "/sandboxes" || create.Metadata["go-sdk-test"] != "mark" || actual != role || present != (role != "") {
+					t.Error("incorrect mount role or ownership marker on create")
+				}
+				w.Header().Set("X-Request-Id", "case-id")
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprint(w, `{"code":"Forbidden"}`)
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "test-key", APIKeyTeamID: "t"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = c.Sandbox.Create(t.Context(), liveSandboxRequest("t", "fixture-template", "mark", nil, role))
+			var api *APIError
+			if !errors.As(err, &api) || api.StatusCode != 403 || api.RequestID != "case-id" || calls != 1 {
+				t.Fatal("expected one create and its refusal")
+			}
+		})
+	}
 }
 
 func matchesLiveSandbox(info *SandboxInfo, team, id, marker string) bool {

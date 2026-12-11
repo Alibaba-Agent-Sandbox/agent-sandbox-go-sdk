@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -319,5 +321,48 @@ func TestBoundedConnectRetryRejections(t *testing.T) {
 		if attempts != 1 {
 			t.Fatalf("Retry-After %q repeated %d times", value, attempts)
 		}
+	}
+}
+
+func TestFileContentEncodingPresenceAndUnicodeByteOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		data     []byte
+		encoding any
+		want     any
+	}{
+		{"explicit nil", []byte{0, 255}, nil, []byte{0, 255}},
+		{"UTF-16 BOM", []byte{0xfe, 0xff, 0xff, 0xfd}, "utf-16", "�"},
+		{"UTF-16 little endian BOM", []byte{0xff, 0xfe, 0xfd, 0xff}, "utf-16", "�"},
+		{"UTF-32 BOM", []byte{0, 0, 0xfe, 0xff, 0, 0, 0xff, 0xfd}, "utf-32", "�"},
+		{"UTF-32 little endian BOM", []byte{0xff, 0xfe, 0, 0, 0xfd, 0xff, 0, 0}, "utf-32", "�"},
+		{"UTF-16 native without BOM", binary.NativeEndian.AppendUint16(nil, 0xfffd), "utf-16", "�"},
+		{"UTF-32 native without BOM", binary.NativeEndian.AppendUint32(nil, 0xfffd), "utf-32", "�"},
+		{"cp1252 malformed", []byte{0x81}, "cp1252", nil},
+		{"cp1252 alias", []byte{0x80}, "cp1252", "€"},
+		{"invalid UTF-16 surrogate", []byte{0xfe, 0xff, 0xd8, 0}, "utf-16", nil},
+		{"truncated UTF-32", []byte{0, 0, 0xfe, 0xff, 0, 0}, "utf-32", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "input")
+			if err := os.WriteFile(path, tc.data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			for name, run := range map[string]func() (any, error){
+				"path": func() (any, error) { return FileContent.FromPath(path, tc.encoding) },
+				"base64": func() (any, error) {
+					return FileContent.FromBase64(base64.StdEncoding.EncodeToString(tc.data), tc.encoding)
+				},
+			} {
+				got, err := run()
+				if tc.want == nil {
+					if err == nil {
+						t.Errorf("%s accepted malformed data", name)
+					}
+				} else if err != nil || !reflect.DeepEqual(got, tc.want) {
+					t.Errorf("%s: got %#v, err %v, want %#v", name, got, err, tc.want)
+				}
+			}
+		})
 	}
 }

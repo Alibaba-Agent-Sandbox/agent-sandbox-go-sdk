@@ -26,7 +26,7 @@ func TestLivePrivateL4(t *testing.T) {
 	if vpc == "" || sw == "" || sg == "" {
 		t.Fatal("all three private L4 network identifiers are required")
 	}
-	_, sb := ownedLiveSandboxWithIngress(t, &VPCConfig{VPCID: &vpc, SecurityGroupID: &sg, VSwitchIDs: []string{sw}})
+	_, sb := ownedLiveSandboxWithConfig(t, &VPCConfig{VPCID: &vpc, SecurityGroupID: &sg, VSwitchIDs: []string{sw}}, "")
 	nonce := rand.Text()
 	script, portFile := "/tmp/go-sdk-l4-"+nonce+".py", "/tmp/go-sdk-l4-"+nonce+".port"
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)

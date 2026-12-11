@@ -61,7 +61,7 @@ func (fileContent) FromBase64(value any, encoding ...any) (any, error) {
 func (fileContent) Open(path string) (*os.File, error) { return os.Open(path) }
 
 func localContent(data []byte, encoding []any) (any, error) {
-	if len(encoding) == 0 {
+	if len(encoding) == 0 || len(encoding) == 1 && encoding[0] == nil {
 		return data, nil
 	}
 	if len(encoding) != 1 {
@@ -92,26 +92,23 @@ func localContent(data []byte, encoding []any) (any, error) {
 		case "latin-1", "latin1", "iso8859-1", "iso-8859-1":
 			enc = charmap.ISO8859_1
 		case "utf-16", "utf16":
-			order := unicode.LittleEndian
-			if binary.NativeEndian.Uint16([]byte{1, 0}) != 1 {
-				order = unicode.BigEndian
-			}
-			enc = unicode.UTF16(order, unicode.UseBOM)
+			data, enc = fileUnicodeEncoding(data, []byte{0xff, 0xfe}, []byte{0xfe, 0xff},
+				unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM), unicode.UTF16(unicode.BigEndian, unicode.IgnoreBOM))
 		case "utf-16-le", "utf-16le":
 			enc = unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM)
 		case "utf-16-be", "utf-16be":
 			enc = unicode.UTF16(unicode.BigEndian, unicode.IgnoreBOM)
 		case "utf-32", "utf32":
-			order := utf32.LittleEndian
-			if binary.NativeEndian.Uint16([]byte{1, 0}) != 1 {
-				order = utf32.BigEndian
-			}
-			enc = utf32.UTF32(order, utf32.UseBOM)
+			data, enc = fileUnicodeEncoding(data, []byte{0xff, 0xfe, 0, 0}, []byte{0, 0, 0xfe, 0xff},
+				utf32.UTF32(utf32.LittleEndian, utf32.IgnoreBOM), utf32.UTF32(utf32.BigEndian, utf32.IgnoreBOM))
 		case "utf-32-le", "utf-32le":
 			enc = utf32.UTF32(utf32.LittleEndian, utf32.IgnoreBOM)
 		case "utf-32-be", "utf-32be":
 			enc = utf32.UTF32(utf32.BigEndian, utf32.IgnoreBOM)
 		default:
+			if len(name) == len("cp1252") && strings.HasPrefix(name, "cp125") && name[5] >= '0' && name[5] <= '8' {
+				name = "windows-" + name[2:]
+			}
 			enc, _ = ianaindex.IANA.Encoding(name)
 		}
 		if enc == nil {
@@ -132,4 +129,19 @@ func localContent(data []byte, encoding []any) (any, error) {
 		}
 	}
 	return string(decoded), nil
+}
+
+// Return the bytes and their byte order separately so strict decoding can
+// distinguish a genuine U+FFFD from malformed input without inventing a BOM.
+func fileUnicodeEncoding(data, littleBOM, bigBOM []byte, little, big xencoding.Encoding) ([]byte, xencoding.Encoding) {
+	switch {
+	case bytes.HasPrefix(data, littleBOM):
+		return data[len(littleBOM):], little
+	case bytes.HasPrefix(data, bigBOM):
+		return data[len(bigBOM):], big
+	case binary.NativeEndian.Uint16([]byte{1, 0}) == 1:
+		return data, little
+	default:
+		return data, big
+	}
 }
