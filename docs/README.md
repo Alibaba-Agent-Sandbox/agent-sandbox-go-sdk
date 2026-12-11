@@ -73,3 +73,5 @@ return err
 ```
 
 可用 `sandbox.FileContent.FromPath` 将文件读成字节，`sandbox.FileContent.FromBase64` 接收编码后的文件内容。
+
+沙箱内的版本控制见 [Git 方法](git.md)。要配置连接、请求头、Cookie 或借用 HTTP 客户端，请看[客户端选项](client-options.md)。

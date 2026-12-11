@@ -214,7 +214,40 @@
     "EnvironmentVariables": "环境变量",
     "ClientToken": "创建请求的幂等标识",
     "SnapshotName": "快照名称",
-    "ExtraFields": "服务返回的附加字段"
+    "ExtraFields": "服务返回的附加字段",
+    "CustomDomains": "自定义域名。",
+    "DomainName": "自定义域名。",
+    "CertName": "证书名称，用于在控制台标识该证书。",
+    "Certificate": "PEM 格式的证书公钥内容，包含完整的证书链。",
+    "PrivateKey": "服务端加密保存的证书私钥，查询时不返回明文。",
+    "TLSConfig": "域名使用的 TLS 协议配置。",
+    "MaxVersion": "允许的最高 TLS 协议版本。取值示例：TLSv1.2、TLSv1.3。不配置时使用服务端默认值，不要传入空字符串。",
+    "MinVersion": "允许的最低 TLS 协议版本。取值示例：TLSv1.2、TLSv1.3。不配置时使用服务端默认值，不要传入空字符串。",
+    "CipherSuites": "允许使用的 TLS 加密套件列表。不配置时使用服务端默认套件。",
+    "HasMore": "是否有下一页",
+    "NextOffset": "下一页偏移量",
+    "MetricData": "各指标的查询结果。以 QuotaRatio 结尾的指标返回 0～100 的百分数（Percent），例如 25 表示 25%。",
+    "Period": "本次查询使用的数据点间隔，单位为秒。",
+    "Time": "查询的时刻。仅单点查询返回。",
+    "GroupBy": "本次查询使用的分组键。不分组时为空数组。",
+    "Results": "每个请求指标对应一条结果。",
+    "MetricName": "对应请求中的指标名称。",
+    "Unit": "指标值的单位，例如 Core 表示 CPU 核。",
+    "Series": "该指标的各条时间序列。没有数据点时返回空数组。",
+    "Dimensions": "这条序列对应的 Team、模板或其他分组值。",
+    "Points": "按时间先后排列的数据点，只列出有指标值的时刻。",
+    "Timestamp": "指标值对应的时间，使用 UTC 整秒时间。",
+    "ResourceUsage": "查询区间及各组的用量结果。",
+    "Granularity": "本次查询使用的汇总粒度，取值为 All、Hour 或 Day。",
+    "Groups": "各分组的用量。不分组时汇总整个查询范围。没有匹配分组时返回空数组。",
+    "Items": "每个请求用量项在本组中的查询结果。",
+    "UsageName": "请求中指定的用量项名称。",
+    "Buckets": "按时间顺序返回有用量数据的小时或日分段。无可用分段时返回空数组。granularity 为 All 时省略。",
+    "Quantity": "这段时间内的累计用量，单位见 unit。",
+    "PageNumber": "本次返回的数字页号。",
+    "PageSize": "本次返回的数字页长。",
+    "Success": "服务返回的操作结果。",
+    "HTTPStatusCode": "服务正文记录的 HTTP 状态码。"
   },
   "inputs": {
     "preview": {
@@ -689,6 +722,58 @@
       "DeleteVolume": {
         "teamId": "最少字符 `1`",
         "volumeId": ""
+      },
+      "ListCustomDomains": {
+        "maxResults": "每页最多返回的记录数。",
+        "nextToken": "下一页分页标记，供后续查询使用。",
+        "pageNumber": "数字分页的页号，从 1 开始。",
+        "pageSize": "数字分页的每页条数。"
+      },
+      "CreateCustomDomain": {
+        "domainName": "自定义域名。",
+        "description": "自定义域名的描述信息。",
+        "certConfig": "域名使用的 HTTPS 证书配置。",
+        "tlsConfig": "域名使用的 TLS 协议配置。"
+      },
+      "GetCustomDomain": {
+        "domainName": "自定义域名"
+      },
+      "UpdateCustomDomain": {
+        "domainName": "域名。",
+        "description": "自定义域名的新描述信息。",
+        "certConfig": "域名使用的新 HTTPS 证书配置。传入后整体覆盖原有配置。",
+        "tlsConfig": "域名使用的新 TLS 协议配置。传入后整体覆盖原有配置。"
+      },
+      "DeleteCustomDomain": {
+        "domainName": "要删除的域名。"
+      },
+      "ChangeResourceGroup": {
+        "resourceType": "资源类型",
+        "resourceId": "资源 ID",
+        "newResourceGroupId": "新资源组Id"
+      },
+      "GetMetricData": {
+        "teamID": "按 Team 查询时填写。省略时查询当前账号。账号配额和 Team 配额须分别查询。",
+        "templateID": "要查询的模板 ID。请同时填写模板所属的 teamID。",
+        "sandboxPlan": "按沙箱版本查询沙箱数量。仅适用于 sandboxCount，可选 eco、std、pro、ent。",
+        "groupBy": "例如，按 teamID 分组可分别查看各 Team 的指标。可组合最多 4 个不同的分组键，可用键因指标而异。不填时返回查询范围的整体结果。",
+        "metricNames": "每次请求指定 1～16 个不同的指标名称。可选指标及适用范围见监控指标目录。",
+        "sandboxID": "要查询的沙箱 ID。请同时填写所属的 teamID 和 templateID，并选择支持按沙箱查询的指标。",
+        "period": "单点和时序查询均须填写。时序查询中表示相邻数据点的间隔，单位为秒。可选值为 60、300、900、1800、3600、86400。",
+        "time": "单点查询的时刻，填写当前或过去的 UTC 时间，精确到秒。省略 time、startTime 和 endTime 时，查询当前时刻。",
+        "startTime": "时序查询的开始时间，包含此时刻。请按示例填写 UTC 时间，精确到秒，并同时填写 endTime。",
+        "endTime": "时序查询的结束时间，区间不含此时刻。使用 UTC 整秒时间，须晚于 startTime。一次最多查询 7 天。区间须包含至少一个按 period 对齐的时间点，且这些时间点不能晚于当前时间。"
+      },
+      "GetResourceUsage": {
+        "teamID": "按 Team 查询时填写。省略时查询当前账号。",
+        "templateID": "要查询的模板 ID。请同时填写模板所属的 teamID。",
+        "snapshotID": "指定要查询历史用量的快照 ID。",
+        "sandboxPlan": "要查询的沙箱版本，可选 eco、std、pro、ent。",
+        "groupBy": "可按 teamID、templateID、snapshotID、sandboxPlan 的任意组合分组，各键只填一次。不填时按整个查询范围汇总。按 snapshotID 分组时，仅返回关联到快照的用量。",
+        "usageNames": "每次请求指定 1～8 个不同的用量项名称。可选用量项见资源用量指标目录。",
+        "startTime": "查询的开始时间，包含此时刻。请填写 UTC 整点，例如 00:00 UTC。",
+        "endTime": "查询的结束时间，区间不含此时刻。请填写 UTC 整点，最晚可填当前小时的起点。一次可查询最多 7 天，结束时间须晚于开始时间。",
+        "granularity": "选 All 可查看整个查询区间的累计用量。选 Hour 按小时查看。选 Day 从 startTime 起每 24 小时汇总，最后一段可不足 24 小时。"
       }
     }
   },

@@ -12,12 +12,14 @@ from render_control_reference import render
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = json.loads((ROOT / "contracts/control-2026-12-15.json").read_text())
-SCHEMAS = SPEC["components"]["schemas"]
+REGIONAL = json.loads((ROOT / "contracts/regional-operations-2026-08-20.json").read_text())
+SCHEMAS = {**SPEC["components"]["schemas"], **REGIONAL["schemas"]}
 OUTPUT_SCHEMAS = copy.deepcopy(SCHEMAS)
 for name, properties in json.loads((ROOT / "contracts/response-extensions.json").read_text())["schemas"].items():
     OUTPUT_SCHEMAS[name]["properties"].update(properties)
 EXCLUDE = {"CustomDomain", "ResourceGroup", "ResourceTag", "Metric", "ResourceUsage"}
 METHODS = {
+    "ChangeResourceGroup": "Change",
     "DeleteSandbox": "Kill",
     "ConnectSandbox": "Connect",
     "PauseSandbox": "Pause",
@@ -166,12 +168,12 @@ def method_name(action):
 
 
 def ops():
-    for path, methods in SPEC["paths"].items():
+    for path, methods in {**SPEC["paths"], **REGIONAL["paths"]}.items():
         for verb, o in methods.items():
             if (
                 verb == "parameters"
                 or o.get("x-sandbox-sdk-expose") is False
-                or o["tags"][0] in EXCLUDE
+                or (o["tags"][0] in EXCLUDE and path not in REGIONAL["paths"])
             ):
                 continue
             fields = {}
@@ -442,6 +444,8 @@ def generate():
         query_keys = {k: v[3] for k, v in fs.items() if v[0] == "query"}
         counts.update(v[0] for v in fs.values())
         spec = [f"method:{jsonlit(verb)}, pattern:{jsonlit(path)},success:{code}"]
+        if path in REGIONAL["paths"]:
+            spec.append("version:" + jsonlit(REGIONAL["version"]))
         if path_keys:
             spec.append("path: []string{" + ",".join(map(jsonlit, path_keys)) + "}")
         if query_keys:
@@ -534,6 +538,14 @@ def generate():
             ]
         lines += ["}"]
     lines += ["", "var controlRoutes=map[string]controlOperation{", *table, "}", ""]
+    lines.append("var regionalReceipts = map[string]struct {code string; statusFields bool}{")
+    for methods in REGIONAL["paths"].values():
+        for operation in methods.values():
+            if "x-sdk-success-code" in operation:
+                schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
+                has_status = "true" if "success" in schema.get("properties", {}) else "false"
+                lines.append(f'{json.dumps(operation["operationId"])}: {{{json.dumps(operation["x-sdk-success-code"])}, {has_status}}},')
+    lines.extend(["}", ""])
     for r in sorted(w.responses):
         fallback = (
             'if v.RequestID==nil && meta.RequestID!="" {v.RequestID=Ptr(meta.RequestID)}'

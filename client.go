@@ -26,6 +26,7 @@ type CredentialProvider interface {
 
 // Client is safe for concurrent use. Resource methods take a context per call.
 type Client struct {
+	apiClient        *APIClient
 	baseHTTP         *http.Client
 	connection       DataConnection
 	retries          int
@@ -90,6 +91,11 @@ func NewClient(config Config) (*Client, error) {
 	if m := regionalPOP.FindStringSubmatch(u.Host); u.Scheme == "https" && len(m) > 0 {
 		c.region = m[1]
 	}
+	metricsEndpoint, _, _ := c.metricBinding()
+	if config.APIClient != nil && !config.APIClient.matchesEndpoint(c.endpoint) && !config.APIClient.matchesEndpoint(metricsEndpoint) {
+		return nil, errors.New("sandbox: APIClient must match a configured control origin")
+	}
+	c.apiClient = config.APIClient
 	c.Resources = newResources(c)
 	return c, nil
 }
@@ -109,7 +115,18 @@ func printableToken(s string) bool {
 // WithAPIHeaders returns a client view that adds application headers to control calls.
 // Credential and transport headers are owned by the SDK. Instance traffic is unaffected.
 func (c *Client) WithAPIHeaders(headers http.Header) (*Client, error) {
-	h := c.headers.Clone()
+	h, err := validatedAPIHeaders(c.headers, headers)
+	if err != nil {
+		return nil, err
+	}
+	view := *c
+	view.headers = h
+	view.Resources = newResources(&view)
+	return &view, nil
+}
+
+func validatedAPIHeaders(current, headers http.Header) (http.Header, error) {
+	h := current.Clone()
 	if h == nil {
 		h = make(http.Header)
 	}
@@ -126,7 +143,7 @@ func (c *Client) WithAPIHeaders(headers http.Header) (*Client, error) {
 		switch lower {
 		case "authorization", "proxy-authorization", "host", "cookie", "content-type", "content-length",
 			"transfer-encoding", "connection", "x-api-key", "x-access-token", "e2b-traffic-access-token",
-			"x-acs-action", "x-acs-version", "x-acs-date", "x-acs-security-token", "x-acs-accesskey-id",
+			"e2b-sandbox-id", "e2b-sandbox-port", "x-acs-action", "x-acs-version", "x-acs-date", "x-acs-security-token", "x-acs-accesskey-id",
 			"x-acs-bearer-token", "x-acs-credentials-provider", "x-acs-zero-trust-idtoken", "x-acs-ram-auth-context":
 			return nil, errors.New("sandbox: reserved control header")
 		}
@@ -141,10 +158,7 @@ func (c *Client) WithAPIHeaders(headers http.Header) (*Client, error) {
 		}
 		h.Set(k, value)
 	}
-	view := *c
-	view.headers = h
-	view.Resources = newResources(&view)
-	return &view, nil
+	return h, nil
 }
 
 var headerName = regexp.MustCompile("^[!#$%&'*+.^_\x60|~A-Za-z0-9-]+$")
@@ -209,6 +223,9 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 		return c.connectAttempts(ctx, func(current context.Context) (wireResponse, error) {
 			return c.pop(current, action, "2026-12-15", method, pattern, query, body)
 		})
+	}
+	if controlRoutes[action].version == regionalPOPVersion {
+		return c.regionalPOP(ctx, action, method, pattern, query, body)
 	}
 	return c.pop(ctx, action, "2026-12-15", method, pattern, query, body)
 

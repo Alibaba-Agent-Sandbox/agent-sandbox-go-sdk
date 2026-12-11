@@ -1,0 +1,788 @@
+{
+  "version": "2026-08-20",
+  "catalogSha256": "7a3ff40f9c51cad661611f24a7acb08d54cca3f2fab8c0f488cddf5bb5a778c1",
+  "paths": {
+    "/pop/2026-08-20/custom-domains": {
+      "get": {
+        "operationId": "ListCustomDomains",
+        "tags": [
+          "CustomDomain"
+        ],
+        "parameters": [
+          {
+            "name": "maxResults",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "nextToken",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageNumber",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customDomains": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RegionalCustomDomainResp"
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "nextOffset": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "maxResults": {
+                      "type": "integer",
+                      "format": "int32"
+                    },
+                    "nextToken": {
+                      "type": "string"
+                    },
+                    "pageNumber": {
+                      "type": "integer"
+                    },
+                    "pageSize": {
+                      "type": "integer"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "httpStatusCode": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-sdk-success-code": "200"
+      },
+      "post": {
+        "operationId": "CreateCustomDomain",
+        "tags": [
+          "CustomDomain"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegionalCreateCustomDomainInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalCustomDomainResp"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pop/2026-08-20/custom-domains/{domainName}": {
+      "get": {
+        "operationId": "GetCustomDomain",
+        "tags": [
+          "CustomDomain"
+        ],
+        "parameters": [
+          {
+            "name": "domainName",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalCustomDomainResp"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "UpdateCustomDomain",
+        "tags": [
+          "CustomDomain"
+        ],
+        "parameters": [
+          {
+            "name": "domainName",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegionalUpdateCustomDomainInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionalCustomDomainResp"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "DeleteCustomDomain",
+        "tags": [
+          "CustomDomain"
+        ],
+        "parameters": [
+          {
+            "name": "domainName",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-sdk-success-code": "200"
+      }
+    },
+    "/pop/2026-08-20/resource-groups": {
+      "put": {
+        "operationId": "ChangeResourceGroup",
+        "tags": [
+          "ResourceGroup"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resourceType": {
+                    "type": "string"
+                  },
+                  "resourceId": {
+                    "type": "string"
+                  },
+                  "newResourceGroupId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "resourceType",
+                  "resourceId",
+                  "newResourceGroupId"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pop/2026-08-20/metrics": {
+      "get": {
+        "operationId": "GetMetricData",
+        "tags": [
+          "Metrics"
+        ],
+        "parameters": [
+          {
+            "name": "teamID",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "templateID",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sandboxPlan",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "groupBy",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "x-cloudspec-parseType": "json"
+          },
+          {
+            "name": "metricNames",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": true,
+            "x-cloudspec-parseType": "json"
+          },
+          {
+            "name": "sandboxID",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "required": true
+          },
+          {
+            "name": "time",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "startTime",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "endTime",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "metricData": {
+                      "$ref": "#/components/schemas/RegionalMetricData"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "httpStatusCode": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-sdk-success-code": "200"
+      }
+    },
+    "/pop/2026-08-20/resource-usage": {
+      "get": {
+        "operationId": "GetResourceUsage",
+        "tags": [
+          "ResourceUsage"
+        ],
+        "parameters": [
+          {
+            "name": "teamID",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "templateID",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "snapshotID",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sandboxPlan",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "groupBy",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "x-cloudspec-parseType": "json"
+          },
+          {
+            "name": "usageNames",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "required": true,
+            "x-cloudspec-parseType": "json"
+          },
+          {
+            "name": "startTime",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "endTime",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "resourceUsage": {
+                      "$ref": "#/components/schemas/RegionalResourceUsage"
+                    },
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "httpStatusCode": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-sdk-success-code": "200"
+      }
+    }
+  },
+  "schemas": {
+    "RegionalCertConfig": {
+      "type": "object",
+      "properties": {
+        "certName": {
+          "type": "string"
+        },
+        "certificate": {
+          "type": "string"
+        },
+        "privateKey": {
+          "type": "string"
+        }
+      }
+    },
+    "RegionalTLSConfig": {
+      "type": "object",
+      "properties": {
+        "maxVersion": {
+          "type": "string"
+        },
+        "minVersion": {
+          "type": "string"
+        },
+        "cipherSuites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "RegionalCustomDomainResp": {
+      "type": "object",
+      "properties": {
+        "domainName": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "updatedAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "certConfig": {
+          "$ref": "#/components/schemas/RegionalCertConfig"
+        },
+        "tlsConfig": {
+          "$ref": "#/components/schemas/RegionalTLSConfig"
+        }
+      }
+    },
+    "RegionalCreateCustomDomainInput": {
+      "type": "object",
+      "properties": {
+        "domainName": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "certConfig": {
+          "$ref": "#/components/schemas/RegionalCertConfig"
+        },
+        "tlsConfig": {
+          "$ref": "#/components/schemas/RegionalTLSConfig"
+        }
+      }
+    },
+    "RegionalUpdateCustomDomainInput": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "certConfig": {
+          "$ref": "#/components/schemas/RegionalCertConfig"
+        },
+        "tlsConfig": {
+          "$ref": "#/components/schemas/RegionalTLSConfig"
+        }
+      }
+    },
+    "RegionalMetricData": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "time": {
+          "type": "string"
+        },
+        "startTime": {
+          "type": "string"
+        },
+        "endTime": {
+          "type": "string"
+        },
+        "groupBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "metricName": {
+                "type": "string"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "dimensions": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "points": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "timestamp": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "number",
+                            "format": "double"
+                          }
+                        },
+                        "required": [
+                          "timestamp",
+                          "value"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "dimensions",
+                    "points"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "metricName",
+              "unit",
+              "series"
+            ]
+          }
+        }
+      },
+      "required": [
+        "period",
+        "groupBy",
+        "results"
+      ]
+    },
+    "RegionalResourceUsage": {
+      "type": "object",
+      "properties": {
+        "startTime": {
+          "type": "string"
+        },
+        "endTime": {
+          "type": "string"
+        },
+        "granularity": {
+          "type": "string"
+        },
+        "groupBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "dimensions": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "usageName": {
+                      "type": "string"
+                    },
+                    "unit": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number",
+                      "format": "double"
+                    },
+                    "buckets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "startTime": {
+                            "type": "string"
+                          },
+                          "endTime": {
+                            "type": "string"
+                          },
+                          "quantity": {
+                            "type": "number",
+                            "format": "double"
+                          }
+                        },
+                        "required": [
+                          "startTime",
+                          "endTime",
+                          "quantity"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "usageName",
+                    "unit"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "dimensions",
+              "items"
+            ]
+          }
+        }
+      },
+      "required": [
+        "startTime",
+        "endTime",
+        "granularity",
+        "groupBy",
+        "groups"
+      ]
+    }
+  }
+}

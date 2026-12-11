@@ -46,7 +46,10 @@ def check(checkout):
     }
     generated = (ROOT / "control_gen.go").read_text()
     go = GO_METHOD.findall(generated)
-    routes = dict(re.findall(r'^\s*"([^"]+)":\s*\{([^\n]*)\},$', generated, re.M))
+    route_table = re.search(r"^var controlRoutes = map\[string\]controlOperation\{(.*?)^\}", generated, re.M | re.S)
+    if route_table is None:
+        raise ValueError("Cannot find the generated control route map")
+    routes = dict(re.findall(r'^\s*"([^"]+)":\s*\{([^\n]*)\},$', route_table[1], re.M))
     ids = {row[-1] for row in go}
     if len(ids) != len(go) or ids != set(operations):
         raise ValueError(
@@ -55,7 +58,7 @@ def check(checkout):
     # Include methods that do not use the canonical generator signature.
     # A second List alias would otherwise escape the cross-language comparison.
     expected_methods = {(resource, method) for resource, method, *_ in go}
-    expected_methods.add(("Sandbox", "FromConnection"))
+    expected_methods.update({("Sandbox", "FromConnection"), ("Sandbox", "GetMetrics")})
     exported_methods = set()
     for file in ROOT.glob("*.go"):
         if not file.name.endswith("_test.go"):

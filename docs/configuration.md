@@ -40,6 +40,14 @@ client, err := sandbox.NewClient(sandbox.Config{
 
 | Go 方法 | RAM Action | 资源范围 |
 | --- | --- | --- |
+| `CustomDomain.List` | `sandbox:ListCustomDomains` | `*` |
+| `CustomDomain.Create` | `sandbox:CreateCustomDomain` | `*` |
+| `CustomDomain.GetInfo` | `sandbox:GetCustomDomain` | `*` |
+| `CustomDomain.Update` | `sandbox:UpdateCustomDomain` | `*` |
+| `CustomDomain.Delete` | `sandbox:DeleteCustomDomain` | `*` |
+| `ResourceGroup.Change` | `sandbox:ChangeResourceGroup` | `acs:sandbox:{regionId}:{accountId}:teams/{TeamID}` |
+| `Metrics.GetInfo` | `sandbox:GetMetricData` | `*` |
+| `ResourceUsage.GetInfo` | `sandbox:GetResourceUsage` | `*` |
 | `APIKey.Create` | `sandbox:CreateApiKey` | `teams/{teamId}/apikeys/*` |
 | `APIKey.Delete` | `sandbox:DeleteApiKey` | `teams/{teamId}/apikeys/*` |
 | `APIKey.GetInfo` | `sandbox:DescribeApiKey` | `teams/{teamId}/apikeys/*` |

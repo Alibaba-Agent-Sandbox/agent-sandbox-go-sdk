@@ -10,6 +10,10 @@ ORDER = [
     "Quota",
     "Volume",
     "Snapshot",
+    "CustomDomain",
+    "ResourceGroup",
+    "Metrics",
+    "ResourceUsage",
 ]
 METHODS = [
     "Create",
@@ -22,6 +26,7 @@ METHODS = [
     "AllocateL4Endpoint",
     "Reset",
     "Delete",
+    "Change",
 ]
 RESOURCE = {
     "Sandbox": "运行实例",
@@ -31,6 +36,8 @@ RESOURCE = {
     "Quota": "团队配额",
     "Volume": "挂载卷",
     "Snapshot": "实例快照",
+    "CustomDomain": "自定义域名", "ResourceGroup": "移动团队资源组",
+    "Metrics": "监控指标", "ResourceUsage": "资源用量",
 }
 NOTES = {
     "preview": {
@@ -43,6 +50,7 @@ NOTES = {
         "DeleteApiKey": "删除前须将状态设为 inactive。",
     },
     "target": {
+        "CreateCustomDomain": "杭州服务要求使用已配置 DNS CNAME 的通配符域名（如 `*.sandbox.example.com`），并提供该域名的 PEM 证书和私钥。请先从平台取得当前账号和地域对应的 CNAME 目标，在自己的 DNS 服务完成配置。",
         "CreateSandbox": "TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。",
         "UpdateTemplate": "清除可空配置字段时，显式传 Null 对应类型。",
     },
@@ -68,11 +76,50 @@ def required_output_paths(shape, schemas, go_name, prefix=""):
     return keys
 
 
+REGIONAL_OBSERVATIONS = {
+    "ListCustomDomains": "在杭州读取第 1 页、每页 1 条时，调用返回 HTTP 200。本页有 0 个域名，请求 ID 有值。",
+    "GetCustomDomain": "在杭州查询一个未注册的域名时，调用返回 HTTP 404，异常类型为 `*sandbox.APIError`，服务错误码为 `NotFound`，请求 ID 有值。",
+    "GetMetricData": "在杭州按一个 Team 查询 `cpuUsedCores`、设置 60 秒周期时，调用返回 HTTP 200，包含 1 个指标结果，请求 ID 有值。",
+    "GetResourceUsage": "在杭州按一个 Team 查询最近两个已结束的 UTC 整点小时，指定 `activeVCPU` 和 `Hour` 时，调用返回 HTTP 200。该时段有 0 个用量分组，请求 ID 有值。",
+}
+
+DOMAIN_OUTPUT = {
+    "CertConfig": "域名使用的 HTTPS 证书配置",
+    "Description": "自定义域名的描述",
+    "CreatedAt": "域名的创建时间，Unix 时间戳，单位为毫秒",
+    "UpdatedAt": "域名的最后更新时间，Unix 时间戳，单位为毫秒",
+}
+REGIONAL_OUTPUT = {
+    "RegionalResourceUsageInfo": {
+        "StartTime": "请求区间的起点，包含该时刻",
+        "EndTime": "请求区间的终点，不包含该时刻",
+    },
+    "RegionalResourceUsageInfoGroupsItem": {
+        "Dimensions": "本组用量对应的 Team、模板、快照或沙箱版本",
+    },
+    "RegionalResourceUsageInfoGroupsItemItemsItem": {
+        "Unit": "用量单位。CPU 为 CoreSecond（核秒），内存和磁盘为 GiBSecond（GiB 秒）",
+        "Total": "整个查询区间的累计用量，可省略。零表示累计用量为零",
+    },
+    "RegionalResourceUsageInfoGroupsItemItemsItemBucketsItem": {
+        "StartTime": "这段用量统计的开始时间，包含此时刻",
+        "EndTime": "这段用量统计的结束时间，区间不含此时刻",
+    },
+    "RegionalMetricDataInfo": {
+        "StartTime": "时序查询的开始时间，包含此时刻",
+        "EndTime": "时序查询的结束时间，区间不含此时刻",
+    },
+    "CustomDomainPage": {
+        "Total": "匹配查询的域名总数",
+    },
+}
+
 def example_call(models, resource, method, action, req, args, mode, allowed):
     # A request example uses real Go field types. Replace identifiers and service-owned values
     # with variables, so readers do not mistake sample IDs or storage endpoints for live ones.
     ids = {
         "teamId": "teamID",
+        "teamID": "teamID",
         "sandboxId": "sandboxID",
         "templateId": "templateID",
         "snapshotId": "snapshotID",
@@ -82,6 +129,21 @@ def example_call(models, resource, method, action, req, args, mode, allowed):
     values = {k: v for k, v in args.items() if k in allowed and k != "nextToken"}
     if method == "List":
         values = {k: v for k, v in values.items() if k in ("teamId", "maxResults")}
+    if resource == "CustomDomain":
+        if method == "List":
+            values = {"pageNumber": 1, "pageSize": 1}
+        elif method == "Create":
+            values = {"domainName": "example", "certConfig": {"certificate": "cert", "privateKey": "key"}}
+        elif method == "Update":
+            values = {"domainName": "example", "description": "业务入口"}
+        ids.update(domainName="domainName", certificate="certificatePEM", privateKey="privateKeyPEM")
+    if resource == "Metrics":
+        values = {"teamID": "t", "metricNames": ["cpuUsedCores"], "period": 60}
+    if resource == "ResourceUsage":
+        values = {"teamID": "t", "usageNames": ["activeVCPU"], "granularity": "Hour", "startTime": "start", "endTime": "end"}
+        ids.update(startTime="startTime", endTime="endTime")
+    if resource == "ResourceGroup":
+        ids.update(resourceId="teamID", newResourceGroupId="resourceGroupID")
     if action == "CreateTemplate":
         values = {
             "teamId": "t",
@@ -196,6 +258,7 @@ def render(root, models, ops, mode, schemas, go_name):
         "",
         "方法都接受 `context.Context` 和一个请求结构。模块导入名为 `sandbox`。示例中的 ID、镜像地址 image、OSS 域名 ossEndpoint、存储桶 bucketName 和角色 roleARN 请替换为自己的值。",
         "",
+        "域名、资源组变更、指标和资源用量使用所在地域的 Sandbox/2026-08-20 接口。", "",
         "| 入口 | 用途 | 方法 |",
         "| --- | --- | --- |",
     ]
@@ -285,6 +348,7 @@ def render(root, models, ops, mode, schemas, go_name):
                 "Quota": "Quotas",
                 "Volume": "Volumes",
                 "Snapshot": "Snapshots",
+                "CustomDomain": "CustomDomains",
             }
             guaranteed.add(arrays[resource])
 
@@ -321,6 +385,10 @@ def render(root, models, ops, mode, schemas, go_name):
                 desc = (
                     params[action].get(wire, "") if root_input else ""
                 ) or labels.get(go, "")
+                if output:
+                    desc = REGIONAL_OUTPUT.get(name, {}).get(go, desc)
+                    if resource == "CustomDomain":
+                        desc = DOMAIN_OUTPUT.get(go, desc)
                 if name == "SnapshotInfo" and go == "MemoryMB":
                     desc = "创建快照时的内存规格"
                 if go == "EmptyBody":
@@ -427,6 +495,12 @@ def render(root, models, ops, mode, schemas, go_name):
             lines.append("fmt.Println(sb.SandboxID)")
         elif method == "List":
             lines.append(f"fmt.Println(len(page.{arrays[resource]}))")
+        elif action in {"DeleteCustomDomain", "ChangeResourceGroup"}:
+            lines.append("fmt.Println(result.ResponseMetadata.RequestID)")
+        elif resource == "Metrics":
+            lines.append("if result.MetricData != nil { fmt.Println(len(result.MetricData.Results)) }")
+        elif resource == "ResourceUsage":
+            lines.append("if result.ResourceUsage != nil { fmt.Println(len(result.ResourceUsage.Groups)) }")
         elif result == "OperationSuccessResult":
             lines.append("if result.Message != nil { fmt.Println(*result.Message) }")
         elif result == "L4EndpointInfo":
@@ -435,12 +509,17 @@ def render(root, models, ops, mode, schemas, go_name):
             lines.append("if result.State != nil { fmt.Println(*result.State) }")
         else:
             identity = {"APIKey": "APIKey.APIKeyID", "Quota": "Quota.CPU", "Team": "Team.TeamID",
-                        "Template": "Template.TemplateID", "Volume": "Volume.VolumeID", "Snapshot": "Snapshot.SnapshotID"}[resource]
+                        "Template": "Template.TemplateID", "Volume": "Volume.VolumeID", "Snapshot": "Snapshot.SnapshotID",
+                        "CustomDomain": "DomainName"}[resource]
             if resource in {"Snapshot", "Template"}:
                 lines.append(f"fmt.Println(result.{identity})")
             else:
                 lines.append(f"if result.{identity} != nil {{ fmt.Println(*result.{identity}) }}")
         lines.extend([f"fmt.Println({obj}.ResponseMetadata.StatusCode, {obj}.ResponseMetadata.RequestID)", "```", ""])
+        if action in {"ListCustomDomains", "GetMetricData", "GetResourceUsage", "DeleteCustomDomain"}:
+            lines.extend(["", "本操作的业务成功码为字符串 `\"200\"`。服务在 HTTP 200 正文中返回其他非空字符串业务码时，会返回 `*sandbox.APIError`，可读取 `StatusCode`、`Code` 和 `RequestID`。", ""])
+        if action in REGIONAL_OBSERVATIONS:
+            lines.extend(["**实际输出**", "", REGIONAL_OBSERVATIONS[action], ""])
     lines += ["## 嵌套输入字段", "",
               "每个资源方法的入参表按父对象列出可填写的子字段，`[]` 表示列表项。网络、身份和卷挂载见 [Sandbox.Create](#sandboxcreate)，镜像、构建和运行规格见 [Template.Create](#templatecreate)，密钥来源限制见 [APIKey.Update](#apikeyupdate)。", ""]
     return "\n".join(lines)

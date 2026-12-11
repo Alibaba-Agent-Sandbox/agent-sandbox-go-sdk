@@ -48,7 +48,7 @@ func TestTargetOwnedWritesReachEveryOperation(t *testing.T) {
 		cases[operation.Action] = operation
 	}
 	store := map[string]map[string]targetObject{}
-	for _, g := range []string{"Team", "Quota", "APIKey", "Template", "Volume", "Sandbox", "Snapshot"} {
+	for _, g := range []string{"Team", "Quota", "APIKey", "Template", "Volume", "Sandbox", "Snapshot", "CustomDomain"} {
 		store[g] = map[string]targetObject{}
 	}
 	store["Template"]["fixture"] = targetObject{"templateId": "fixture", "teamId": "t", "name": "fixture", "qos": "default", "resourceTags": []any{}, "status": targetObject{"state": "ready"}}
@@ -59,7 +59,7 @@ func TestTargetOwnedWritesReachEveryOperation(t *testing.T) {
 		defer mu.Unlock()
 		act := r.Header.Get("x-acs-action")
 		ex, ok := cases[act]
-		if !ok || r.Header.Get("x-acs-version") != "2026-12-15" || r.Method != ex.Verb || !strings.HasPrefix(r.Header.Get("authorization"), "ACS3-HMAC-SHA256 ") {
+		if !ok || r.Header.Get("x-acs-version") != strings.Split(ex.Path, "/")[2] || r.Method != ex.Verb || !strings.HasPrefix(r.Header.Get("authorization"), "ACS3-HMAC-SHA256 ") {
 			t.Error("unexpected method, signing or API version")
 			w.WriteHeader(400)
 			return
@@ -101,6 +101,51 @@ func TestTargetOwnedWritesReachEveryOperation(t *testing.T) {
 			}
 		}
 		response := targetObject{"code": "200", "message": "ok", "requestId": idHeader}
+		if strings.HasPrefix(ex.Path, "/pop/2026-08-20/") {
+			switch act {
+			case "CreateCustomDomain":
+				name := field(req, "domainName")
+				if name == "" || objects[name] != nil {
+					t.Error("invalid or duplicate domain")
+					w.WriteHeader(400)
+					return
+				}
+				objects[name] = maps.Clone(req)
+				response = objects[name]
+			case "GetCustomDomain", "UpdateCustomDomain", "DeleteCustomDomain":
+				name := parts[len(parts)-1]
+				domain := objects[name]
+				if domain == nil {
+					w.WriteHeader(404)
+					json.NewEncoder(w).Encode(targetObject{"code": "NotFound", "requestId": idHeader})
+					return
+				}
+				switch act {
+				case "UpdateCustomDomain":
+					maps.Copy(domain, req)
+					response = domain
+				case "GetCustomDomain":
+					response = domain
+				case "DeleteCustomDomain":
+					delete(objects, name)
+				}
+			case "ChangeResourceGroup":
+				owner := store["Team"][field(req, "resourceId")]
+				if owner == nil || field(req, "resourceType") != "Team" || field(req, "newResourceGroupId") == "" {
+					t.Error("incorrect resource-group target")
+					w.WriteHeader(400)
+					return
+				}
+				owner["resourceGroupId"] = req["newResourceGroupId"]
+			default:
+				t.Errorf("unexpected regional operation %s", act)
+				w.WriteHeader(400)
+				return
+			}
+			w.WriteHeader(ex.Status)
+			json.NewEncoder(w).Encode(response)
+			return
+		}
 		if ex.Method != "Create" && ex.Method != "List" && row == nil && act != "UpdateTeamQuota" {
 			w.WriteHeader(404)
 			name := group
@@ -233,6 +278,37 @@ func TestTargetOwnedWritesReachEveryOperation(t *testing.T) {
 	t.Run("Template", func(t *testing.T) { s.template(t, "registry.example.test/image:fixture") })
 	t.Run("Volume", func(t *testing.T) { s.volume(t, "fixture-bucket", "https://bucket.example.test") })
 	t.Run("SandboxAndSnapshot", func(t *testing.T) { s.sandboxLifecycle(t, "fixture") })
+
+	t.Run("RegionalDomain", func(t *testing.T) {
+		const name = "*.owned.example"
+		args := targetObject{"domainName": name}
+		create := targetObject{"domainName": name, "description": "initial", "certConfig": targetObject{"certificate": "test", "privateKey": "test"}}
+		s.require(t, "CustomDomain", "Create", create)
+		row := s.require(t, "CustomDomain", "GetInfo", args)
+		if field(row, "domainName") != name || field(row, "description") != "initial" {
+			t.Fatal("domain read did not confirm creation")
+		}
+		s.require(t, "CustomDomain", "Update", targetObject{"domainName": name, "description": "updated"})
+		if field(s.require(t, "CustomDomain", "GetInfo", args), "description") != "updated" {
+			t.Fatal("domain read did not confirm update")
+		}
+		s.require(t, "CustomDomain", "Delete", args)
+		_, err := s.call(t, "CustomDomain", "GetInfo", args)
+		var missing *APIError
+		if !errors.As(err, &missing) || missing.StatusCode != 404 || missing.Code != "NotFound" {
+			t.Fatal("domain remained after deletion")
+		}
+	})
+	t.Run("RegionalResourceGroup", func(t *testing.T) {
+		team := child(s.require(t, "Team", "Create", targetObject{"name": "move-regional-team"}), "team")
+		id := field(team, "teamId")
+		s.require(t, "ResourceGroup", "Change", targetObject{"resourceType": "Team", "resourceId": id, "newResourceGroupId": "rg-owned"})
+		updated := child(s.require(t, "Team", "GetInfo", targetObject{"teamId": id}), "team")
+		if field(updated, "resourceGroupId") != "rg-owned" {
+			t.Fatal("team read did not confirm the resource-group move")
+		}
+		s.require(t, "Team", "Delete", targetObject{"teamId": id})
+	})
 	t.Run("L4", func(t *testing.T) {
 		sb := s.readySource(t, "fixture", &VPCConfig{VPCID: Ptr("vpc-fixture"), SecurityGroupID: Ptr("sg-fixture"), VSwitchIDs: []string{"vsw-fixture"}})
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

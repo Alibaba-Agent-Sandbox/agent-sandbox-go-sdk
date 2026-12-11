@@ -2,6 +2,7 @@
 
 Keep API decisions under `notes/` and designs under `design/`. Report check summaries in the pull request. Save detailed output outside the checkout or as CI artifacts.
 
+- [Production POP operations and supported E2B methods](notes/implemented/2026-12-11-regional-pop-and-e2b-methods.md)
 - [Public file inputs and regional test fixtures](notes/implemented/2026-12-11-public-inputs-and-regional-tests.md)
 - [Service response fields and data options](notes/implemented/2026-12-11-service-fields-and-data-options.md)
 - [Public parameters and cross-language parity](notes/implemented/2026-12-10-public-parameter-parity.md)

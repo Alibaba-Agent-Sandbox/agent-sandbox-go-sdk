@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -109,6 +110,31 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 		return fail("repeated cursor")
 	}
 	if next == "" {
+		if domains, ok := any(page).(*CustomDomainPage); ok {
+			number, size, total := domains.PageNumber, domains.PageSize, domains.Total
+			if number != nil && size != nil && total != nil && *number > 0 && *size > 0 &&
+				*total > 0 && int64(*number) <= (*total-1)/int64(*size) {
+				expected := p.request.query.Get("pageNumber")
+				if expected == "" {
+					expected = "1"
+				}
+				if strconv.Itoa(*number) != expected {
+					return fail("unexpected domain page number")
+				}
+				q := make(url.Values, len(p.request.query))
+				for name, values := range p.request.query {
+					q[name] = append([]string(nil), values...)
+				}
+				q.Set("pageNumber", strconv.Itoa(*number+1))
+				q.Set("pageSize", strconv.Itoa(*size))
+				q.Del("nextToken")
+				p.request.query = q
+				return page, nil
+			}
+			if domains.HasMore != nil && *domains.HasMore {
+				return fail("service reported more domains without a usable next page")
+			}
+		}
 		p.done = true
 	} else {
 		p.seen[next] = true

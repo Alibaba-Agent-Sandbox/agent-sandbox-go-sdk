@@ -76,6 +76,7 @@ func (o *Optional[T]) UnmarshalJSON(b []byte) error {
 }
 
 type controlOperation struct {
+	version      string
 	method       string
 	pattern      string
 	success      int
