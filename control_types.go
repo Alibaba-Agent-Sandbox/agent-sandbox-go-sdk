@@ -75,12 +75,13 @@ func (o *Optional[T]) UnmarshalJSON(b []byte) error {
 }
 
 type controlOperation struct {
-	teamContext  bool
-	optionalTeam bool
-	path         []string
-	query        map[string]string
-	bodyRequired bool
-	items        string
+	regionalMethod, regionalPath string
+	teamContext                  bool
+	optionalTeam                 bool
+	path                         []string
+	query                        map[string]string
+	bodyRequired                 bool
+	items                        string
 }
 
 type controlRequest struct {

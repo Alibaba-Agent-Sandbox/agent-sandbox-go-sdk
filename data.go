@@ -73,10 +73,12 @@ func envdHTTPError(resp *http.Response, operation string) *EnvdHTTPError {
 
 // Runtime provides the data operations on one sandbox. Contexts belong to individual calls.
 type Runtime struct {
+	mcp                                                                    *mcpTokenCache
 	authDisabled                                                           bool
 	requestTimeout                                                         *time.Duration
 	userAgent                                                              string
 	Commands                                                               *Commands
+	Git                                                                    *Git
 	Files                                                                  *Files
 	PTY                                                                    *PTY
 	http                                                                   *http.Client
@@ -139,7 +141,9 @@ func newRuntime(client *http.Client, id, domain, version, origin, token, traffic
 			streamHTTP.Transport = observedTransport{streamHTTP.Transport, log}
 		}
 	}
+	r.mcp = &mcpTokenCache{}
 	r.Commands = &Commands{r: r, rpc: envd.NewProcess(hc, &streamHTTP, r.origin, r.requestTimeout)}
+	r.Git = &Git{commands: r.Commands}
 	r.Files = &Files{r: r, rpc: envd.NewFilesystem(hc, &streamHTTP, r.origin, r.requestTimeout)}
 	r.PTY = &PTY{commands: r.Commands}
 	return r

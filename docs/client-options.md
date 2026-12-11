@@ -1,0 +1,53 @@
+# 配置连接和 HTTP 客户端
+
+用 `ConnectionConfig` 计算 E2B 连接参数，用 `APIClient` 给一个控制端点设置 HTTP 客户端。将它传给 `NewClient` 后，同源 POP 请求使用 SDK 配置的 RAM 凭据签名。实例内的命令、文件、终端使用该实例自己的连接与令牌。
+
+```go
+endpoint := "https://sandbox.cn-hangzhou.aliyuncs.com"
+cfg, err := sandbox.NewConnectionConfig(sandbox.ConnectionConfigOptions{
+    APIParams: sandbox.APIParams{APIURL: &endpoint},
+})
+if err != nil { return err }
+api, err := sandbox.NewAPIClient(cfg, sandbox.APIClientOptions{
+    Headers: http.Header{"X-Trace-Id": {"example-1"}},
+    Cookies: map[string]string{"language": "zh"},
+    Timeout: &sandbox.HTTPTimeout{Connect: sandbox.Ptr(5*time.Second), Read: sandbox.Ptr(20*time.Second)},
+})
+if err != nil { return err }
+client, err := sandbox.NewClient(sandbox.Config{Endpoint: endpoint, APIClient: api})
+if err != nil { return err }
+page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{})
+if err != nil { return err }
+for _, team := range page.Teams {
+    if team.Name != nil { fmt.Println(*team.Name) }
+}
+```
+
+`NewAPIClient(cfg, opts...)` 接受一个连接配置和一份可选的 `APIClientOptions`，其中可设置 `Transport`、`Headers`、`Cookies`、`Timeout`、`FollowRedirects`。自定义 TLS 使用 `http.Transport` 的 TLS 配置。直接使用 HTTP 客户端时可以启用同源重定向。SDK 的签名请求保留服务的原始 HTTP 状态。绑定时 APIURL 的协议、主机和端口须匹配选定的控制端点。
+
+| 方法 | 输入和结果 |
+| --- | --- |
+| `api.GetHTTPClient()` | 返回底层 `*http.Client`，可供多个 goroutine 并发使用。 |
+| `api.SetHTTPClient(client)` | 接受 `*http.Client` 并返回 `api`。同步及并发控制请求均可使用它。应用负责清理由自己提供的连接池。 |
+| `api.WithHeaders(headers)` | 接受 `http.Header`，返回 `(*APIClient, error)`。派生配置覆盖同名业务头，认证和签名头由 SDK 填写。 |
+| `api.WithCookies(cookies)` | 接受 `map[string]string`，返回附加这些 Cookie 的独立连接配置和错误。 |
+| `api.WithTimeout(timeout)` | 接受 `HTTPTimeout`，返回新配置和错误。`Connect`、`Read`、`Write`、`Pool` 各自使用 `*time.Duration`，省略的阶段不设时限。调用上的 `WithRequestTimeout` 优先。 |
+
+标准 HTTP 传输提供连接池等待、拨号、写请求与读取响应的阶段通知。自定义 `RoundTripper` 自行管理连接时，分阶段超时取决于该传输上报的 `net/http/httptrace` 事件和对 context 取消的支持。
+
+同源的 `client.Sandbox.GetMetrics` 与实例的 `GetMetrics` 使用此 HTTP 客户端的请求头、Cookie 和超时。按次传入的 `RequestTimeout` 可覆盖超时。显式 `Proxy` 使用指定代理。查询另一个端点时请传入该端点的 Team API Key，原端点的客户端和 Cookie 仅用于原端点。
+
+## E2B 配置方法
+
+| 方法 | 输入和结果 |
+| --- | --- |
+| `cfg.GetAPIParams(opts)` | `APIParams` 可覆盖 `RequestTimeout`、`Retries`、`Headers`、`APIHeaders`、`APIKey`、`ValidateAPIKey`、`Domain`、`APIURL`、`Debug`、`Proxy`、`SandboxURL`。返回 `ResolvedAPIParams`，其中 `Headers` 合并两组头，同名时优先 `APIHeaders`，另含构造时传入的 `Logger`。`ValidateAPIKey` 保留上游的空操作语义。 |
+| `cfg.GetRequestTimeout(override)` | 返回 `*time.Duration`。传 `nil` 沿用配置，初始默认 60 秒，显式传零返回 `nil`。 |
+| `cfg.GetHost(sandboxID, sandboxDomain, port)` | 返回实例端口主机名。调试模式返回 `localhost:port`。 |
+| `cfg.GetSandboxURL(sandboxID, sandboxDomain)` | 返回 envd 请求地址，显式 `SandboxURL` 优先。 |
+| `cfg.GetSandboxDirectURL(sandboxID, sandboxDomain)` | 返回直连 envd 地址，显式 `SandboxURL` 优先。 |
+| `sandbox.SetIntegration(integration)` | 接受 `*string`，设置自动生成的 `User-Agent` 的集成名，传 `nil` 清除。 |
+| `volume.GetAPIParams(opts)` | 用 `NewVolumeConnectionConfig(VolumeAPIParams{...})` 构造。返回 `ResolvedVolumeAPIParams`，含 `Domain`、`Debug`、`Token`、`APIURL`、`RequestTimeout`、`Headers`、`Proxy`、`Logger`，八项均可单次覆盖。 |
+| `volume.GetRequestTimeout(override)` | 返回卷连接的 `*time.Duration`，传零返回 `nil`。 |
+
+普通连接的 `ConnectionConfigOptions` 还可设置 `ExtraSandboxHeaders` 和 `Logger`。省略地址、域名或调试设置时沿用 E2B 的环境变量和默认值，在极速版使用时请明确选择地域。卷连接辅助方法可单独用于计算本地配置。极速版通过 POP 管理卷，在沙箱内通过挂载点读取文件。

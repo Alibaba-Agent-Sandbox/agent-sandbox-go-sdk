@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -22,11 +23,11 @@ import (
 var controlExamples []byte
 
 type controlExample struct {
-	Action, Service, Method string
-	Input                   json.RawMessage
-	Query                   url.Values
-	Body                    any
-	Payload                 map[string]any
+	Action, Service, Method, Verb, Path string
+	Input                               json.RawMessage
+	Query                               url.Values
+	Body                                any
+	Payload                             map[string]any
 }
 
 func examplesByOperation(t *testing.T) []controlExample {
@@ -58,6 +59,7 @@ func TestExportedResourceMethods(t *testing.T) {
 	}
 	// FromConnection binds an existing receipt and performs no resource operation.
 	expected["Sandbox"]["FromConnection"] = true
+	expected["Sandbox"]["GetMetrics"] = true
 	resources := reflect.TypeFor[Resources]()
 	if resources.NumField() != len(expected) {
 		t.Fatalf("public resources %d, expected %d", resources.NumField(), len(expected))
@@ -577,5 +579,73 @@ func TestControlExplicitGzip(t *testing.T) {
 	page, err := c.Team.List(context.Background(), ListTeamsRequest{})
 	if err != nil || page.ResponseMetadata.RequestID != "compressed-page" || len(page.Teams) != 0 {
 		t.Fatalf("explicit gzip page: %v", err)
+	}
+}
+
+// Run each regional fixture through the public, signed client. The independent
+// fixture describes the production version, including the two JSON array queries.
+func TestRegionalPublicRoutes(t *testing.T) {
+	for _, ex := range examplesByOperation(t) {
+		if !strings.HasPrefix(ex.Path, "/pop/2026-08-20/") {
+			continue
+		}
+		t.Run(ex.Action, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != ex.Verb || r.URL.EscapedPath() != ex.Path || r.Header.Get("x-acs-action") != ex.Action ||
+					r.Header.Get("x-acs-version") != "2026-08-20" || !strings.HasPrefix(r.Header.Get("Authorization"), "ACS3-HMAC-SHA256 ") {
+					t.Error("unexpected regional operation or signature")
+				}
+				if !reflect.DeepEqual(r.URL.Query(), ex.Query) {
+					t.Fatalf("query %v, want %v", r.URL.Query(), ex.Query)
+				}
+				raw, err := io.ReadAll(r.Body)
+				var body any
+				if err != nil {
+					t.Error(err)
+				}
+				if len(raw) > 0 {
+					if err := json.Unmarshal(raw, &body); err != nil {
+						t.Error(err)
+					}
+				}
+				if !reflect.DeepEqual(body, ex.Body) {
+					t.Error("unexpected regional request body")
+				}
+				w.Header().Set("x-acs-request-id", "regional-http")
+				if err := json.NewEncoder(w).Encode(ex.Payload); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			method := reflect.ValueOf(c.Resources).FieldByName(ex.Service).MethodByName(ex.Method)
+			input := reflect.New(method.Type().In(1))
+			if err := json.Unmarshal(ex.Input, input.Interface()); err != nil {
+				t.Fatal(err)
+			}
+			out := method.Call([]reflect.Value{reflect.ValueOf(context.Background()), input.Elem()})
+			if !out[1].IsNil() {
+				t.Fatal(out[1].Interface())
+			}
+			result := out[0].Interface()
+			meta := out[0].Elem().FieldByName("ResponseMetadata").Interface().(ResponseMetadata)
+			if meta.StatusCode != 200 || meta.RequestID == "" {
+				t.Fatal("missing response metadata")
+			}
+			raw, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got any
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, ex.Payload) {
+				t.Error("unexpected typed regional response")
+			}
+		})
 	}
 }
