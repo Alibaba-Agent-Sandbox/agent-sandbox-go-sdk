@@ -30,12 +30,13 @@ type APIClientOptions struct {
 }
 
 type apiClientState struct {
-	source  *http.Client
-	client  *http.Client
-	headers http.Header
-	key     string
-	timeout *HTTPTimeout
-	logger  *slog.Logger
+	ownsTransport bool
+	source        *http.Client
+	client        *http.Client
+	headers       http.Header
+	key           string
+	timeout       *HTTPTimeout
+	logger        *slog.Logger
 }
 
 func NewAPIClient(config *ConnectionConfig, options ...APIClientOptions) (*APIClient, error) {
@@ -56,8 +57,9 @@ func NewAPIClient(config *ConnectionConfig, options ...APIClientOptions) (*APICl
 		return nil, err
 	}
 	raw := &http.Client{Transport: o.Transport}
-	if _, configurable := o.Transport.(*http.Transport); p.Proxy != nil && (o.Transport == nil || configurable) {
-		raw.Transport, err = p.Proxy.transport(o.Transport)
+	ownsTransport := o.Transport == nil && p.Proxy != nil
+	if ownsTransport {
+		raw.Transport, err = p.Proxy.transport(nil)
 		if err != nil {
 			return nil, err
 		}
@@ -70,7 +72,7 @@ func NewAPIClient(config *ConnectionConfig, options ...APIClientOptions) (*APICl
 	if timeout == nil {
 		timeout = uniformHTTPTimeout(p.RequestTimeout)
 	}
-	initial := apiClientState{source: raw, headers: headers, timeout: timeout, key: overrideValue(p.APIKey, ""), logger: p.Logger}
+	initial := apiClientState{ownsTransport: ownsTransport, source: raw, headers: headers, timeout: timeout, key: overrideValue(p.APIKey, ""), logger: p.Logger}
 	return a.view(initial, nil, o.Cookies)
 }
 
@@ -84,7 +86,10 @@ func (a *APIClient) SetHTTPClient(client *http.Client) *APIClient {
 	if client == nil {
 		client = &http.Client{}
 	}
-	a.state.Store(&apiClientState{client: client, source: client})
+	previous := a.state.Swap(&apiClientState{client: client, source: client})
+	if previous != nil && previous.ownsTransport && previous.client != client {
+		previous.client.CloseIdleConnections()
+	}
 	return a
 }
 
@@ -133,7 +138,7 @@ func (a *APIClient) view(state apiClientState, baseJar http.CookieJar, cookies m
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	client.Transport = apiRoundTripper{base: base, origin: a.origin, headers: state.headers, key: state.key, timeout: timeout, logger: state.logger}
+	client.Transport = apiRoundTripper{ownsTransport: state.ownsTransport, base: base, origin: a.origin, headers: state.headers, key: state.key, timeout: timeout, logger: state.logger}
 	state.client = &client
 	view := &APIClient{origin: a.origin}
 	view.state.Store(&state)
@@ -228,12 +233,22 @@ func (j *apiCookieJar) set(u *url.URL, c http.Cookie) {
 }
 
 type apiRoundTripper struct {
-	base    http.RoundTripper
-	origin  *url.URL
-	headers http.Header
-	key     string
-	timeout *HTTPTimeout
-	logger  *slog.Logger
+	ownsTransport bool
+	base          http.RoundTripper
+	origin        *url.URL
+	headers       http.Header
+	key           string
+	timeout       *HTTPTimeout
+	logger        *slog.Logger
+}
+
+// Only the SDK's private pools may be drained through a derived client.
+func (t apiRoundTripper) CloseIdleConnections() {
+	if t.ownsTransport {
+		if pool, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+			pool.CloseIdleConnections()
+		}
+	}
 }
 
 func (t apiRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -350,6 +365,7 @@ func (a *APIClient) withProxyTransport(transport http.RoundTripper) (*APIClient,
 	state := *a.state.Load()
 	raw := *state.source
 	raw.Transport = transport
+	state.ownsTransport = true
 	state.source = &raw
 	derived, err := a.view(state, nil, nil)
 	if err != nil {

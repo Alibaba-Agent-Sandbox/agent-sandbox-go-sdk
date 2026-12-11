@@ -91,9 +91,13 @@ func TestStructuredProxyOnHTTPSAndHTTP(t *testing.T) {
 				t.Fatal(err)
 			}
 			r.Body.Close()
+			mu.Lock()
+			direct := len(atOrigin) == 1 && len(atProxy) == 0
+			mu.Unlock()
+			if !direct {
+				t.Fatal("explicit constructor transport must keep its direct route")
+			}
 			applied := cfg.GetAPIParams(APIParams{}).Proxy
-			// The per-call proxy also works after replacing the API client with a caller-owned pool.
-			api.SetHTTPClient(origin.Client())
 			bound, err := NewClient(Config{Endpoint: origin.URL, Credential: exampleRAM{}, APIClient: api})
 			if err != nil {
 				t.Fatal(err)
@@ -103,9 +107,36 @@ func TestStructuredProxyOnHTTPSAndHTTP(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := "Basic " + base64.StdEncoding.EncodeToString([]byte("user:fixture"))
+			if scheme == "http" {
+				// The constructor configures a proxy when it owns the pool; lowercase
+				// Proxy-Authorization is a valid header even without URL credentials.
+				configured := cfg.GetAPIParams(APIParams{}).Proxy
+				configured.Auth = nil
+				configured.Headers["proxy-authorization"] = []string{want}
+				ownedConfig, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{
+					APIURL: &origin.URL, APIKey: Ptr("selected-team"), Proxy: configured,
+				}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				owned, err := NewAPIClient(ownedConfig)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer owned.GetHTTPClient().CloseIdleConnections()
+				response, err := owned.GetHTTPClient().Get(origin.URL + "/default-proxy")
+				if err != nil {
+					t.Fatal(err)
+				}
+				response.Body.Close()
+			}
 			mu.Lock()
 			defer mu.Unlock()
-			if len(atProxy) != 2 || len(atOrigin) != 2 {
+			expectedProxy := 1
+			if scheme == "http" {
+				expectedProxy++
+			}
+			if len(atProxy) != expectedProxy || len(atOrigin) != expectedProxy+1 {
 				t.Fatalf("proxy=%d origin=%d", len(atProxy), len(atOrigin))
 			}
 			for i, h := range atProxy {
@@ -119,5 +150,70 @@ func TestStructuredProxyOnHTTPSAndHTTP(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAPIClientCloseIdleConnectionsRespectsPoolOwnership(t *testing.T) {
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.RemoteAddr)
+	}))
+	defer peer.Close()
+	cfg, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{
+		APIURL: &peer.URL, Proxy: ProxyURL(peer.URL),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := func(client *http.Client) string {
+		response, err := client.Get(peer.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		b, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	owner, err := NewAPIClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.GetHTTPClient().CloseIdleConnections()
+	sibling, err := owner.WithHeaders(http.Header{"X-Child": {"view"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := address(owner.GetHTTPClient())
+	if got := address(sibling.GetHTTPClient()); got != first {
+		t.Fatal("owned pool was not reused")
+	}
+	sibling.GetHTTPClient().CloseIdleConnections()
+	if got := address(owner.GetHTTPClient()); got == first {
+		t.Fatal("owned idle connection was not closed")
+	}
+
+	raw := peer.Client()
+	borrowed, err := NewAPIClient(cfg, APIClientOptions{Transport: raw.Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first = address(raw)
+	if got := address(borrowed.GetHTTPClient()); got != first {
+		t.Fatal("explicit transport was not reused")
+	}
+	borrowed.GetHTTPClient().CloseIdleConnections()
+	if got := address(raw); got != first {
+		t.Fatal("constructor closed an external transport")
+	}
+	view, err := owner.SetHTTPClient(raw).WithHeaders(http.Header{"X-Child": {"view"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view.GetHTTPClient().CloseIdleConnections()
+	if got := address(raw); got != first {
+		t.Fatal("view closed the client supplied through the setter")
 	}
 }
