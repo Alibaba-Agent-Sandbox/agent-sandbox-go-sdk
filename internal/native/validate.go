@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 //go:embed schemas.json
@@ -61,9 +62,14 @@ func Validate(name string, value map[string]any) (string, error) {
 		for len(bad.Causes) == 1 {
 			bad = bad.Causes[0]
 		}
+		path := ""
 		if len(bad.InstanceLocation) > 0 {
-			return "." + strings.Join(bad.InstanceLocation, "."), err
+			path = "." + strings.Join(bad.InstanceLocation, ".")
 		}
+		if required, ok := bad.ErrorKind.(*kind.Required); ok && strings.HasPrefix(name, "res_") && len(required.Missing) > 0 {
+			path += "." + required.Missing[0]
+		}
+		return path, err
 	}
 	return "", err
 }
