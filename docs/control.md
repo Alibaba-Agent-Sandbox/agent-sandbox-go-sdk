@@ -3031,11 +3031,20 @@ if result.Message != nil {
 
 这些操作使用配置地域的 Sandbox/2026-08-20 接口。服务以 PEM 文本接收域名证书及私钥，权限取决于客户端配置的 RAM 身份。
 
+以下 Go 示例使用新加坡地域端点 `https://sandbox.ap-southeast-1.aliyuncs.com`。示例以 `*.sandbox.example.com` 代替实际提交的通配符域名，描述也已脱敏。在这次调用中，服务返回 `api.sandbox.example.com`。各段中的 `domainName` 均为创建时提交的通配符域名，输出中的 `true` 表示本次响应带有请求 ID。
+
 ### CustomDomain.Create
 
 **入参**
 
-杭州服务要求使用已配置 DNS CNAME 的通配符域名（如 `*.sandbox.example.com`），并提供该域名的 PEM 证书和私钥。请先从平台取得当前账号和地域对应的 CNAME 目标，在自己的 DNS 服务完成配置。
+以 `sandbox.example.com` 为基础域名时，在 DNS 服务中添加两条 CNAME 记录。
+
+| DNS 记录名 | CNAME 目标 |
+| --- | --- |
+| `api.sandbox.example.com` | 平台为本地域分配的控制链路 CNAME |
+| `*.sandbox.example.com` | 平台为本账号、本地域分配的数据链路 CNAME |
+
+创建时填写非空证书名，提供覆盖通配符域名的 PEM 证书链和匹配的未加密 RSA 私钥。下例省略 `TLSConfig`，使用服务默认配置。[阿里云自定义域名说明](https://help.aliyun.com/zh/agent-sandbox/custom-domain-name)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -3077,13 +3086,33 @@ if result.Message != nil {
 **调用**
 
 ```go
+domainName := "*.sandbox.example.com" // 替换为自己的通配符域名
+certificatePEM, err := os.ReadFile("fullchain.pem")
+if err != nil { return err }
+privateKeyPEM, err := os.ReadFile("privkey.pem")
+if err != nil { return err }
+
 result, err := client.CustomDomain.Create(ctx, sandbox.CreateCustomDomainRequest{
-    DomainName: sandbox.Ptr(domainName),
-    CertConfig: &sandbox.RegionalCertConfig{Certificate: sandbox.Ptr(certificatePEM), PrivateKey: sandbox.Ptr(privateKeyPEM)},
+    DomainName:  sandbox.Ptr(domainName),
+    Description: sandbox.Ptr("示例域名"),
+    CertConfig: &sandbox.RegionalCertConfig{
+        CertName:    sandbox.Ptr("sdk-domain-acceptance"),
+        Certificate: sandbox.Ptr(string(certificatePEM)),
+        PrivateKey:  sandbox.Ptr(string(privateKeyPEM)),
+    },
 })
 if err != nil { return err }
-if result.DomainName != nil { fmt.Println(*result.DomainName) }
-fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+if result.DomainName != nil && result.Description != nil {
+    fmt.Println(*result.DomainName, *result.Description)
+}
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID != "")
+```
+
+**实际输出**
+
+```text
+api.sandbox.example.com 示例域名
+200 true
 ```
 
 ### CustomDomain.List
@@ -3139,19 +3168,29 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 ```go
 page, err := client.CustomDomain.List(ctx, sandbox.ListCustomDomainsRequest{
     PageNumber: sandbox.Ptr(1),
-    PageSize: sandbox.Ptr(1),
+    PageSize:   sandbox.Ptr(50),
 })
 if err != nil { return err }
-fmt.Println(len(page.CustomDomains))
-fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
-```
 
+name := "api." + strings.TrimPrefix(domainName, "*.")
+for _, item := range page.CustomDomains {
+    if item.DomainName != nil && *item.DomainName == name && item.Description != nil {
+        fmt.Println(*item.DomainName, *item.Description)
+    }
+}
+fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID != "")
+```
 
 本操作的业务成功码为字符串 `"200"`。服务在 HTTP 200 正文中返回其他非空字符串业务码时，会返回 `*sandbox.APIError`，可读取 `StatusCode`、`Code` 和 `RequestID`。
 
 **实际输出**
 
-在杭州读取第 1 页、每页 1 条时，调用返回 HTTP 200。本页有 0 个域名，请求 ID 有值。
+```text
+api.sandbox.example.com 示例域名
+200 true
+```
+
+本次创建后首次查询列表尚未找到该域名，随后用相同条件在第 1 页读到了它。要继续读取，请使用 `page.NextPage(ctx)`。杭州另一次按每页 1 条读取第 1 页时得到 HTTP 200，列表为空，请求 ID 有值。
 
 ### CustomDomain.GetInfo
 
@@ -3192,13 +3231,20 @@ result, err := client.CustomDomain.GetInfo(ctx, sandbox.GetCustomDomainRequest{
     DomainName: domainName,
 })
 if err != nil { return err }
-if result.DomainName != nil { fmt.Println(*result.DomainName) }
-fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+if result.DomainName != nil && result.Description != nil {
+    fmt.Println(*result.DomainName, *result.Description)
+}
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID != "")
 ```
 
 **实际输出**
 
-在杭州查询一个未注册的域名时，调用返回 HTTP 404，异常类型为 `*sandbox.APIError`，服务错误码为 `NotFound`，请求 ID 有值。
+```text
+api.sandbox.example.com 示例域名
+200 true
+```
+
+杭州查询一个未注册的域名时返回 HTTP 404，错误类型为 `*sandbox.APIError`，`Code` 为 `NotFound`，`RequestID` 有值。
 
 ### CustomDomain.Update
 
@@ -3245,13 +3291,24 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 ```go
 result, err := client.CustomDomain.Update(ctx, sandbox.UpdateCustomDomainRequest{
-    DomainName: domainName,
-    Description: sandbox.Ptr("业务入口"),
+    DomainName:  domainName,
+    Description: sandbox.Ptr("更新后的示例域名"),
 })
 if err != nil { return err }
-if result.DomainName != nil { fmt.Println(*result.DomainName) }
-fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+if result.DomainName != nil && result.Description != nil {
+    fmt.Println(*result.DomainName, *result.Description)
+}
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID != "")
 ```
+
+**实际输出**
+
+```text
+api.sandbox.example.com 更新后的示例域名
+200 true
+```
+
+用创建时的通配符域名再次调用 `GetInfo`，读到了更新后的描述。
 
 ### CustomDomain.Delete
 
@@ -3283,12 +3340,18 @@ result, err := client.CustomDomain.Delete(ctx, sandbox.DeleteCustomDomainRequest
     DomainName: domainName,
 })
 if err != nil { return err }
-fmt.Println(result.ResponseMetadata.RequestID)
-fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID != "")
 ```
 
-
 本操作的业务成功码为字符串 `"200"`。服务在 HTTP 200 正文中返回其他非空字符串业务码时，会返回 `*sandbox.APIError`，可读取 `StatusCode`、`Code` 和 `RequestID`。
+
+**实际输出**
+
+```text
+200 true
+```
+
+删除后再次查询该域名得到 HTTP 404 和 `NotFound`，随后查列表也找不到该域名。DNS 记录仍由域名持有者管理。
 
 ## ResourceGroup
 

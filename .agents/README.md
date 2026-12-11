@@ -2,6 +2,7 @@
 
 The Go SDK maintainers keep designs under `design/` and API decisions under `notes/`. Customer examples and their results belong in [the method guide](../docs/control.md). Record executed checks in the pull request and keep detailed output outside the checkout or as CI artifacts.
 
+- [Custom domain examples and returned names](notes/implemented/2026-12-11-custom-domain-examples.md)
 - [Production POP operations and supported E2B methods](notes/implemented/2026-12-11-regional-pop-and-e2b-methods.md)
 - [Public file inputs and regional test fixtures](notes/implemented/2026-12-11-public-inputs-and-regional-tests.md)
 - [Windows UTF-8 name for local file inputs](notes/implemented/2026-12-11-file-utf8-alias.md)
