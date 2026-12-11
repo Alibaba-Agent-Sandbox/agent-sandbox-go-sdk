@@ -3,7 +3,6 @@ package sandbox
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -199,7 +198,7 @@ func checkTargetRead(t *testing.T, result interface{ controlFields() *controlRes
 		if errors.As(err, &api) {
 			t.Fatalf("service returned HTTP %d, code %s, request_id_present=%t", api.StatusCode, api.Code, api.RequestID != "")
 		}
-		t.Fatalf("regional read failed (%T)", err)
+		t.Fatalf("regional read failed: %s", safeTargetError(err))
 	}
 	meta := result.controlFields().ResponseMetadata
 	if meta.StatusCode < 200 || meta.StatusCode >= 300 || meta.RequestID == "" {
@@ -258,46 +257,23 @@ func ownedLiveSandbox(t *testing.T) (*Client, *Sandbox) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var nonce [16]byte
-	if _, err = rand.Read(nonce[:]); err != nil {
-		t.Fatal(err)
-	}
-	marker := hex.EncodeToString(nonce[:])
-	sb, err := c.Sandbox.Create(t.Context(), CreateSandboxRequest{
-		TeamID: team, TemplateID: Ptr(template), Timeout: Ptr(int32(1200)),
-		Metadata: map[string]string{"go-sdk-test": marker},
-		Network:  &SandboxNetworkCreate{AllowPublicTraffic: Ptr(false)},
-	})
-	cleanup := func(id string) {
-		releaseCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-		defer cancel()
-		if err := releaseOwnedTargetSandbox(releaseCtx, c, team, id, marker); err != nil {
-			t.Errorf("release owned sandbox: %v", err)
-		}
-	}
-	if err != nil {
-		var contract *ContractError
-		if errors.As(err, &contract) && contract.SandboxID != "" {
-			cleanup(contract.SandboxID)
-		}
-		t.Fatalf("Sandbox.Create: %v", err)
-	}
-	t.Cleanup(func() { cleanup(sb.SandboxID) })
-	return c, sb
+	scope := targetWrites{c, team, "sdkgo" + rand.Text()}
+	return c, scope.createSource(t, template, nil)
 }
 
 // A terminated record can remain visible after a successful release.
-func targetReleased(info *SandboxInfo, err error) bool {
-	var api *APIError
-	return (errors.As(err, &api) && api.StatusCode == http.StatusNotFound) ||
-		(err == nil && info != nil && pointerValue(info.State) == "terminated")
+func targetReleased(info *SandboxInfo, err error, team, id, marker string) bool {
+	if err != nil {
+		return missingTarget(err, "Sandbox")
+	}
+	return info != nil && pointerValue(info.State) == "terminated" && pointerValue(info.TeamID) == team && pointerValue(info.SandboxID) == id && info.Metadata["go-sdk-test"] == marker
 }
 
 func releaseOwnedTargetSandbox(ctx context.Context, c *Client, team, id, marker string) error {
 	ref := GetSandboxRequest{TeamID: team, SandboxID: id}
 	info, err := c.Sandbox.GetInfo(ctx, ref)
 	// A create with an incomplete receipt may precede the first visible projection.
-	if err != nil && targetReleased(nil, err) {
+	if err != nil && targetReleased(nil, err, team, id, marker) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -305,7 +281,7 @@ func releaseOwnedTargetSandbox(ctx context.Context, c *Client, team, id, marker 
 		}
 		info, err = c.Sandbox.GetInfo(ctx, ref)
 	}
-	if targetReleased(info, err) {
+	if targetReleased(info, err, team, id, marker) {
 		return nil
 	}
 	if err != nil {
@@ -314,12 +290,12 @@ func releaseOwnedTargetSandbox(ctx context.Context, c *Client, team, id, marker 
 	if pointerValue(info.SandboxID) != id || pointerValue(info.TeamID) != team || info.Metadata["go-sdk-test"] != marker {
 		return errors.New("cannot confirm instance ID, Team and test marker")
 	}
-	if _, err := c.Sandbox.Kill(ctx, DeleteSandboxRequest{TeamID: team, SandboxID: id}); err != nil && !targetReleased(nil, err) {
+	if _, err := c.Sandbox.Kill(ctx, DeleteSandboxRequest{TeamID: team, SandboxID: id}); err != nil && !targetReleased(nil, err, team, id, marker) {
 		return err
 	}
 	for {
 		info, err = c.Sandbox.GetInfo(ctx, ref)
-		if targetReleased(info, err) {
+		if targetReleased(info, err, team, id, marker) {
 			return nil
 		}
 		if err != nil {
