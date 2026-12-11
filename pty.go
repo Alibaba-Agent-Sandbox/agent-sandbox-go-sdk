@@ -17,7 +17,7 @@ type PTYSize struct{ Rows, Cols uint32 }
 
 // PTYOptions selects the shell environment, output writer and connection lifetime.
 type PTYOptions struct {
-	User                    string
+	User                    *string
 	Cwd                     *string
 	Envs                    map[string]string
 	Timeout, RequestTimeout *time.Duration
@@ -54,7 +54,7 @@ func (p *PTY) Resize(ctx context.Context, pid uint32, size PTYSize) error {
 	if err := p.commands.r.available(); err != nil {
 		return err
 	}
-	_, err := p.commands.rpc.Update(ctx, dataRequest(p.commands.r, &proc.UpdateRequest{Process: processSelector(pid), Pty: size.wire()}, "", false, false))
+	_, err := p.commands.rpc.Update(ctx, dataRequest(p.commands.r, &proc.UpdateRequest{Process: processSelector(pid), Pty: size.wire()}, nil, false, false))
 	return err
 }
 

@@ -224,11 +224,14 @@ func (r *Runtime) require(option, version string) error {
 	}
 	return nil
 }
-func (r *Runtime) userOrDefault(user string) string {
-	if user == "" && !r.supports("0.4.0") {
+func (r *Runtime) userOrDefault(user *string) string {
+	if user != nil {
+		return *user
+	}
+	if !r.supports("0.4.0") {
 		return "user"
 	}
-	return user
+	return ""
 }
 func (r *Runtime) headers(h http.Header) {
 	if r.token != "" {
@@ -240,7 +243,7 @@ func (r *Runtime) headers(h http.Header) {
 	h.Set("E2b-Sandbox-Id", r.instanceID)
 	h.Set("E2b-Sandbox-Port", "49983")
 }
-func dataRequest[T any](r *Runtime, msg *T, user string, asUser, keepAlive bool) *connect.Request[T] {
+func dataRequest[T any](r *Runtime, msg *T, user *string, asUser, keepAlive bool) *connect.Request[T] {
 	req := connect.NewRequest(msg)
 	r.headers(req.Header())
 	req.Header().Del("User-Agent")
@@ -314,7 +317,7 @@ func (r *Runtime) TrafficAccessToken() string { return r.trafficToken }
 
 // FileURLOptions selects a sandbox user and optional signature lifetime in seconds.
 type FileURLOptions struct {
-	User                       string
+	User                       *string
 	SignatureExpirationSeconds *int64
 }
 

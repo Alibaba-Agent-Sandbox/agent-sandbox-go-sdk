@@ -134,7 +134,7 @@ func TestCommandsAndPTY(t *testing.T) {
 	ctx := t.Context()
 	enabled := true
 	var std, errOut strings.Builder
-	opts := &CommandOptions{Stdin: &enabled, Cwd: Ptr("/tmp"), Envs: map[string]string{"K": "V"}, User: "guest", Stdout: &std, Stderr: &errOut}
+	opts := &CommandOptions{Stdin: &enabled, Cwd: Ptr("/tmp"), Envs: map[string]string{"K": "V"}, User: Ptr("guest"), Stdout: &std, Stderr: &errOut}
 	v, err := rt.Commands.Run(ctx, "command", opts)
 	var ex *CommandExitError
 	if !errors.As(err, &ex) || v.ExitCode != 7 || v.Stdout != "é" || v.Stderr != "e�" || std.String() != v.Stdout || errOut.String() != v.Stderr {

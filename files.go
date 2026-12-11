@@ -34,25 +34,25 @@ type Files struct {
 // ReadOptions controls the user and compression of a remote download.
 type ReadOptions struct {
 	Format            ReadFormat
-	User              string
+	User              *string
 	Gzip              bool
 	StreamIdleTimeout *time.Duration
 }
 
 // WriteOptions controls upload encoding. OctetStream defaults to true for readers on envd 0.5.7+.
 type WriteOptions struct {
-	User        string
+	User        *string
 	OctetStream *bool
 	Gzip        bool
 	Metadata    map[string]string
 }
 
 // FileOptions sets the sandbox user for a filesystem operation.
-type FileOptions struct{ User string }
+type FileOptions struct{ User *string }
 
 // ListOptions configures a directory listing. Depth defaults to one.
 type ListOptions struct {
-	User  string
+	User  *string
 	Depth Optional[uint32]
 }
 
@@ -62,7 +62,7 @@ type WatchOptions struct {
 	OnEvent                 func(FilesystemEvent) error
 	OnExit                  func(error)
 
-	User                                        string
+	User                                        *string
 	Recursive, IncludeEntry, AllowNetworkMounts bool
 }
 
@@ -106,13 +106,13 @@ type FilesystemEvent struct {
 	Entry *EntryInfo
 }
 
-func fileUser(opts *FileOptions) string {
+func fileUser(opts *FileOptions) *string {
 	if opts == nil {
-		return ""
+		return nil
 	}
 	return opts.User
 }
-func fileParams(r *Runtime, path, user string) url.Values {
+func fileParams(r *Runtime, path string, user *string) url.Values {
 	q := url.Values{}
 	if path != "" {
 		q.Set("path", path)
@@ -384,7 +384,7 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 
 var multipartLineBreaks = strings.NewReplacer("\r", "%0D", "\n", "%0A")
 
-func (f *Files) uploadMultipart(ctx context.Context, files []WriteEntry, readers []io.Reader, h http.Header, user string, streaming bool) ([]WriteInfo, error) {
+func (f *Files) uploadMultipart(ctx context.Context, files []WriteEntry, readers []io.Reader, h http.Header, user *string, streaming bool) ([]WriteInfo, error) {
 	path := ""
 	if len(files) == 1 {
 		path = files[0].Path
@@ -666,7 +666,7 @@ func (f *Files) WatchDir(ctx context.Context, path string, options *WatchOptions
 	if resp.Msg.WatcherId == "" {
 		return nil, errors.New("envd response omitted the directory watcher ID")
 	}
-	return &WatchHandle{files: f, id: resp.Msg.WatcherId, user: options.User}, nil
+	return &WatchHandle{files: f, id: resp.Msg.WatcherId, user: f.r.userOrDefault(options.User)}, nil
 }
 
 // GetNewEvents returns events since the previous poll.
@@ -679,7 +679,7 @@ func (h *WatchHandle) GetNewEvents(ctx context.Context) ([]FilesystemEvent, erro
 	if h.stopped {
 		return nil, errors.New("watcher is stopped")
 	}
-	resp, err := h.files.rpc.GetWatcherEvents(ctx, dataRequest(h.files.r, &fs.GetWatcherEventsRequest{WatcherId: h.id}, h.user, true, false))
+	resp, err := h.files.rpc.GetWatcherEvents(ctx, dataRequest(h.files.r, &fs.GetWatcherEventsRequest{WatcherId: h.id}, &h.user, true, false))
 	if err != nil {
 		return nil, err
 	}
@@ -714,7 +714,7 @@ func (h *WatchHandle) Stop(ctx context.Context) error {
 	if h.stopped {
 		return nil
 	}
-	_, err := h.files.rpc.RemoveWatcher(ctx, dataRequest(h.files.r, &fs.RemoveWatcherRequest{WatcherId: h.id}, h.user, true, false))
+	_, err := h.files.rpc.RemoveWatcher(ctx, dataRequest(h.files.r, &fs.RemoveWatcherRequest{WatcherId: h.id}, &h.user, true, false))
 	if err == nil {
 		h.stopped = true
 	}
