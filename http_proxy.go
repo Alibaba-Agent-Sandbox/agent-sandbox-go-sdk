@@ -57,11 +57,18 @@ func (p *ProxyConfig) transport(base http.RoundTripper) (http.RoundTripper, erro
 	tr := from.Clone()
 	tr.Proxy = http.ProxyURL(u)
 	tr.GetProxyConnectHeader = nil
-	tr.ProxyConnectHeader = p.Headers.Clone()
-	if len(p.Headers) == 0 || strings.HasPrefix(u.Scheme, "socks") {
+	// net/http's Header.Get/Set assume canonical keys; a caller may use a lowercase map literal.
+	headers := make(http.Header)
+	for key, values := range p.Headers {
+		for _, value := range values {
+			headers.Add(key, value)
+		}
+	}
+	tr.ProxyConnectHeader = headers
+	if len(headers) == 0 || strings.HasPrefix(u.Scheme, "socks") {
 		return tr, nil
 	}
-	return &proxyHeaderTransport{Transport: tr, headers: p.Headers.Clone()}, nil
+	return &proxyHeaderTransport{Transport: tr, headers: headers}, nil
 }
 
 // For HTTPS net/http places these fields on CONNECT. HTTP forwarding has one
