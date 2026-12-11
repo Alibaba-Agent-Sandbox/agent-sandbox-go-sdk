@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -38,16 +39,13 @@ type EnvdHTTPError struct {
 	StatusCode int
 	Operation  string
 	// Message holds the returned JSON message, or the text body when it has none.
-	// Responses longer than 64 KiB are capped. Error does not log the response body.
-	Message          string
-	MessageTruncated bool
+	// Error does not include the response body.
+	Message string
 }
 
 func (e *EnvdHTTPError) Error() string {
 	return fmt.Sprintf("envd %s returned HTTP %d", e.Operation, e.StatusCode)
 }
-
-const maxEnvdErrorBytes = 64 << 10
 
 func envdHTTPError(resp *http.Response, operation string) *EnvdHTTPError {
 	result := &EnvdHTTPError{StatusCode: resp.StatusCode, Operation: operation}
@@ -60,18 +58,15 @@ func envdHTTPError(resp *http.Response, operation string) *EnvdHTTPError {
 		defer gz.Close()
 		reader = gz
 	}
-	body, _ := io.ReadAll(io.LimitReader(reader, maxEnvdErrorBytes+1))
-	if len(body) > maxEnvdErrorBytes {
-		result.MessageTruncated = true
-		body = body[:maxEnvdErrorBytes]
-	}
+	body, _ := io.ReadAll(reader)
 	var response struct {
 		Message *string `json:"message"`
 	}
-	if !result.MessageTruncated && json.Unmarshal(body, &response) == nil && response.Message != nil {
+	if json.Unmarshal(body, &response) == nil && response.Message != nil {
 		result.Message = *response.Message
 	} else {
-		result.Message = strings.ToValidUTF8(string(body), "�")
+		decoded, _ := decodeEnvdText(bytes.NewReader(body), resp.Header.Get("Content-Type"))
+		result.Message = string(decoded)
 	}
 	return result
 }
