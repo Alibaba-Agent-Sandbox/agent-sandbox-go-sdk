@@ -298,7 +298,8 @@ func (s TemplateService) uploadBuildFile(ctx context.Context, req BuildTemplateR
 		return ResponseMetadata{}, err
 	}
 	defer archive.Close()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, address, archive)
+	// net/http owns the request body; only this scope removes the temporary archive.
+	request, err := http.NewRequestWithContext(ctx, http.MethodPut, address, io.NopCloser(archive))
 	if err != nil {
 		return ResponseMetadata{}, err
 	}

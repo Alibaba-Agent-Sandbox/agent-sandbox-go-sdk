@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -166,5 +167,102 @@ func TestBuildRecipeFilesAndSources(t *testing.T) {
 	}
 	if _, err = FromDockerfile("FROM base\nFROM other"); err == nil {
 		t.Fatal("multi-stage recipe accepted")
+	}
+}
+
+func TestCopySymlinkTargetsAndArchive(t *testing.T) {
+	dir := t.TempDir()
+	contextDir := filepath.Join(dir, "context")
+	for path, contents := range map[string]string{
+		"context/inside": "same-workspace", "assets/logo": "asset", "assets/sub/config": "conf",
+	} {
+		name := filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(contents), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	links := map[string]string{"in-link": "inside", "asset-link": "../assets/logo", "sub-link": "../assets/sub", "dangling": "missing"}
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(contextDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	builder := NewTemplateRecipe(&RecipeOptions{FileContextPath: contextDir})
+	prepare := func(name string, follow *bool) ([]recipeBuildUpload, error) {
+		recipe, err := builder.FromImage("base")
+		if err != nil {
+			return nil, err
+		}
+		if _, err = recipe.CopyFiles(name, "/app", RecipeCopyOptions{ResolveSymlinks: follow, Gzip: Ptr(false)}); err != nil {
+			return nil, err
+		}
+		_, uploads, err := recipe.prepareBuildRecipe()
+		return uploads, err
+	}
+	for _, follow := range []*bool{nil, Ptr(false), Ptr(true)} {
+		for name, target := range links {
+			uploads, err := prepare(name, follow)
+			if err != nil || len(uploads) != 1 {
+				t.Fatal(name, err)
+			}
+			a, _, err := uploads[0].archive()
+			if pointerValue(follow) && name == "dangling" {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("dangling link should fail when creating its archive: %v", err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			got := map[string]string{}
+			reader := tar.NewReader(a)
+			for {
+				header, err := reader.Next()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch header.Typeflag {
+				case tar.TypeDir:
+					got[header.Name] = "directory"
+				case tar.TypeSymlink:
+					got[header.Name] = "link=" + header.Linkname
+				case tar.TypeReg:
+					data, err := io.ReadAll(reader)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got[header.Name] = string(data)
+				}
+			}
+			if err = a.Close(); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]string{name: "link=" + target}
+			if pointerValue(follow) {
+				want[name] = map[string]string{"in-link": "same-workspace", "asset-link": "asset", "sub-link": "directory"}[name]
+			}
+			if name == "sub-link" {
+				want["sub-link/config"] = "conf"
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("COPY %s, resolve=%v got %v, want %v", name, pointerValue(follow), got, want)
+			}
+		}
+	}
+	logo := filepath.Join(dir, "assets", "logo")
+	if err := os.Chmod(logo, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(logo); errors.Is(err, os.ErrPermission) {
+		if _, err := prepare("asset-link", Ptr(true)); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("expected the file read error, got %v", err)
+		}
 	}
 }

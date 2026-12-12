@@ -182,7 +182,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.MaskRequestHost` | `*string` | 非必填 | 转发到实例时使用的 Host 模板 |
-| `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键的规则列表。服务身份规则可用 `@fc.sandbox.identity` |
+| `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键。同一主机的多条规则按输入顺序提交，也可提交空规则。服务身份规则可用 `@fc.sandbox.identity` |
 | `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
 | `Network.Rules[host][].Transform` | `*HTTPHeaderTransform` | 非必填 | 省略时不发送 transform，传 `&sandbox.HTTPHeaderTransform{}` 时发送空对象 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
@@ -508,7 +508,7 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
 | `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州运行中显式更新端口返回 204，该次网关到实例的连接仍使用 HTTP |
-| `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键的规则列表。服务身份规则可用 `@fc.sandbox.identity` |
+| `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键。同一主机的多条规则按输入顺序提交，也可提交空规则。服务身份规则可用 `@fc.sandbox.identity` |
 | `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
 | `Network.Rules[host][].Transform` | `*HTTPHeaderTransform` | 非必填 | 省略时不发送 transform，传 `&sandbox.HTTPHeaderTransform{}` 时发送空对象 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
@@ -1095,7 +1095,7 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 
 ### Template.Build
 
-提交模板配方并等待构建完成。回调按顺序收到提交消息和服务构建日志。服务报告 ready 且剩余日志读取完毕时，方法返回。 使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因，`APIError.Details` 保留服务返回的步骤、日志和附加字段。
+提交模板配方并等待构建完成。回调按顺序收到提交消息和服务构建日志。服务报告 ready 且剩余日志读取完毕时，方法返回。使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因，`APIError.Details` 保留服务返回的步骤、日志和附加字段。
 
 **入参**
 
@@ -1155,7 +1155,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 
 ### Template.BuildInBackground
 
-提交模板配方。服务受理启动请求后返回模板 ID 和构建 ID，可以用这两个 ID 调用 `Template.GetBuildStatus`。回调在这个方法里接收提交消息。 使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因，`APIError.Details` 保留服务返回的步骤、日志和附加字段。
+提交模板配方。服务受理启动请求后返回模板 ID 和构建 ID，可以用这两个 ID 调用 `Template.GetBuildStatus`。回调在这个方法里接收提交消息。使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因，`APIError.Details` 保留服务返回的步骤、日志和附加字段。
 
 **入参**
 
@@ -2704,6 +2704,8 @@ if result.Message != nil {
 ```
 
 ## Volume
+
+在杭州按真实卷 ID 查询，Team 网关返回卷名和 ID，没有返回 E2B 独立文件服务所需的卷令牌。需要读写卷内文件时，可把命名卷挂到实例，再通过实例的文件方法访问挂载目录。
 
 ### Volume.ListAvailable
 
@@ -5113,6 +5115,8 @@ fmt.Println(row.Name, row.Path)
 | `cfg.CopyItems(items)` | 按顺序追加 `[]sandbox.RecipeCopyItem`。每项含 `Src`、`Dest`，可设置嵌入的 `RecipeCopyOptions`。 |
 | `cfg.AddMCPServer(servers)` | 在 `FromTemplate("mcp-gateway")` 的配方中添加一个或多个服务器名。 |
 | `cfg.BetaDevContainerPrebuild(directory)`、`cfg.BetaSetDevContainerStart(directory)` | 在 `FromTemplate("devcontainer")` 的配方中预构建目录，或设置启动和就绪命令。 |
+
+复制符号链接时，`ResolveSymlinks: sandbox.Ptr(true)` 会读取目标内容，包括当前用户有权限读取的上下文外文件。省略或传 `sandbox.Ptr(false)` 会保留链接本身。选中指向目录的链接时，两种设置都会将目录子项加入归档。悬空链接可保留，要求读取其目标时会在准备上传归档时报文件不存在。
 
 `cfg.ToJSON()` 会为 COPY 读取本机文件并计算哈希。提交构建时 SDK 查询缓存，需要上传时使用地域服务提供的目标地址。杭州一次 COPY 查询返回缓存已存在，随后服务拒绝了构建步骤并返回 400。已启用的构建步骤和可用基础模板由地域服务决定。
 

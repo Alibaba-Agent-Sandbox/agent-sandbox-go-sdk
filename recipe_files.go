@@ -46,9 +46,9 @@ func (b TemplateBuildConfig) prepareBuildRecipe() (portableRecipe, []recipeBuild
 	return recipe, uploads, nil
 }
 
-func (u recipeBuildUpload) files(root *os.Root) ([]string, error) {
+func (u recipeBuildUpload) files(context string) ([]string, error) {
 	ignore := slices.Clone(u.context.FileIgnorePatterns)
-	raw, err := root.ReadFile(".dockerignore")
+	raw, err := os.ReadFile(filepath.Join(context, ".dockerignore"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -59,9 +59,16 @@ func (u recipeBuildUpload) files(root *os.Root) ([]string, error) {
 	}
 	files := map[string]struct{}{}
 	// Upstream selects the source glob, then recursively includes entries of any matched directory.
-	matches, err := doublestar.Glob(root.FS(), filepath.ToSlash(filepath.Clean(u.Source)), doublestar.WithNoFollow())
+	pattern := filepath.ToSlash(filepath.Clean(u.Source))
+	matches, err := doublestar.Glob(os.DirFS(context), pattern, doublestar.WithNoFollow())
 	if err != nil {
 		return nil, err
+	}
+	// An exact dangling symlink matches a COPY even though the glob's stat cannot follow it.
+	if len(matches) == 0 {
+		if entry, err := os.Lstat(filepath.Join(context, u.Source)); err == nil && entry.Mode()&os.ModeSymlink != 0 {
+			matches = append(matches, pattern)
+		}
 	}
 	include := func(name string) (bool, error) {
 		for _, pattern := range ignore {
@@ -81,16 +88,17 @@ func (u recipeBuildUpload) files(root *os.Root) ([]string, error) {
 		if !keep {
 			continue
 		}
-		info, err := root.Stat(filepath.FromSlash(name))
+		selected := filepath.Join(context, filepath.FromSlash(name))
+		info, err := os.Stat(selected)
 		if err != nil || !info.IsDir() {
 			continue
 		} // A dangling symlink is still an archive member.
-		children, err := doublestar.Glob(root.FS(), path.Join(name, "**", "*"), doublestar.WithNoFollow())
+		children, err := doublestar.Glob(os.DirFS(selected), "**/*", doublestar.WithNoFollow())
 		if err != nil {
 			return nil, err
 		}
 		for _, child := range children {
-			if _, err := include(child); err != nil {
+			if _, err := include(path.Join(name, child)); err != nil {
 				return nil, err
 			}
 		}
@@ -106,12 +114,7 @@ func (u recipeBuildUpload) hashAndWrite(archive *tar.Writer) (string, error) {
 	if context == "" {
 		context = "."
 	}
-	root, err := os.OpenRoot(context)
-	if err != nil {
-		return "", err
-	}
-	defer root.Close()
-	files, err := u.files(root)
+	files, err := u.files(context)
 	if err != nil {
 		return "", err
 	}
@@ -119,19 +122,24 @@ func (u recipeBuildUpload) hashAndWrite(archive *tar.Writer) (string, error) {
 	fmt.Fprintf(hash, "COPY %s %s", u.Source, u.destination)
 	for _, name := range files {
 		local := filepath.FromSlash(name)
-		info, err := root.Lstat(local)
+		filename := filepath.Join(context, local)
+		info, err := os.Lstat(filename)
 		if err != nil {
 			return "", err
 		}
 		link := ""
 		if info.Mode()&os.ModeSymlink != 0 {
 			if pointerValue(u.options.ResolveSymlinks) {
-				if target, err := root.Stat(local); err == nil && (target.IsDir() || target.Mode().IsRegular()) {
+				target, err := os.Stat(filename)
+				if err != nil && archive != nil {
+					return "", err
+				}
+				if err == nil && (target.IsDir() || target.Mode().IsRegular()) {
 					info = target
 				}
 			}
 			if info.Mode()&os.ModeSymlink != 0 {
-				link, err = root.Readlink(local)
+				link, err = os.Readlink(filename)
 				if err != nil {
 					return "", err
 				}
@@ -166,7 +174,7 @@ func (u recipeBuildUpload) hashAndWrite(archive *tar.Writer) (string, error) {
 		if header.Typeflag == tar.TypeSymlink {
 			io.WriteString(hash, link)
 		} else if header.Typeflag == tar.TypeReg {
-			file, err := root.Open(local)
+			file, err := os.Open(filename)
 			if err != nil {
 				return "", err
 			}
