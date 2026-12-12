@@ -59,6 +59,8 @@ Output from a Hangzhou instance
 Hello from the sandbox!
 ```
 
+Set defaults for the whole client or override timeouts, proxies, diagnostics, credentials and retry limits for a single call. [Client configuration guide (Chinese)](docs/client-options.md#设置客户端默认值和单次覆盖)
+
 ## Documentation and contributing
 
 - [SDK user guide (Chinese)](docs/README.md)

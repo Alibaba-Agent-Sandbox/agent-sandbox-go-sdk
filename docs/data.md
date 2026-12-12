@@ -142,6 +142,8 @@ if exists, err := sb.Files.Exists(ctx, remote, nil); err == nil && exists {
 476f00ff0d0a
 ```
 
+也可用 `sandbox.GetSignature(path, operation, user, envdAccessToken, expirationInSeconds)` 为实例内的文件路径生成签名。`operation` 使用 `"read"` 或 `"write"`，`user=nil` 表示空用户。成功返回 `FileSignature`，从 `Signature` 和 `Expiration` 读取签名和到期 Unix 秒数，传 `nil` 有效期表示无到期时间。传入该实例自己的非空 envd 令牌，保护实例访问文件时仍须使用所需请求头。
+
 ## 手动指定实例地址
 
 如果使用自定义网关，请向服务提供方获取该实例的 envd 地址和版本。回执含实例 ID 和访问令牌时，即使没有 `Domain`，也可以用 `URL` 检查健康状态、运行命令、操作终端和读写文件。`GetHost(port)` 需要已确认的实例端口域名。有该域名时，SDK 会用它生成签名文件链接。缺少该域名或需要其他文件传输地址时，传入该实例在外部可访问的 `DirectURL`。
@@ -159,4 +161,4 @@ fmt.Print(result.Stdout)
 `URL` 和 `Version` 必填。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。手动连接只使用已有的实例，需释放自己创建的实例时，调用 `sb.Kill(ctx)`。
 
 
-`sandbox.FileContent.FromPath(path)` 和 `FromBase64(value)` 省略第二个参数或传 `nil` 时返回 `[]byte`。指定文本编码（如 `"utf-8"` 或 `"cp1252"`）或传入实现 `golang.org/x/text/encoding.Encoding` 的解码器时返回 `string`，保留换行。`sandbox.FileContent.Open(path)` 返回由调用方关闭的文件流。
+`sandbox.FileContent.FromPath(path)` 和 `FromBase64(value)` 省略第二个参数或传 `nil` 时返回 `[]byte`。指定文本编码（如 `"utf-8"`、`"utf-7"` 或 `"cp1252"`）或传入实现 `golang.org/x/text/encoding.Encoding` 的解码器时返回 `string`，保留换行。`sandbox.FileContent.Open(path)` 返回由调用方关闭的文件流。

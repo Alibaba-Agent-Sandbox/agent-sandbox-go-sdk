@@ -129,13 +129,16 @@ func recipeText(name, value string) error {
 	}
 	return nil
 }
-func (b TemplateBuildConfig) step(kind string, args ...string) TemplateBuildConfig {
+func (b *TemplateBuildConfig) step(kind string, args ...string) (TemplateBuildConfig, error) {
+	if b.recipeFinal {
+		return *b, errors.New("sandbox: append build steps before setting a start or readiness command")
+	}
 	b.Steps = append(slices.Clip(b.Steps), TemplateBuildStep{Type: kind, Args: args})
-	return b
+	return *b, nil
 }
 
 // RunCmd adds one RUN step. An optional user name or UID sets its user.
-func (b TemplateBuildConfig) RunCmd(value any, user ...string) (TemplateBuildConfig, error) {
+func (b *TemplateBuildConfig) RunCmd(value any, user ...string) (TemplateBuildConfig, error) {
 	var command string
 	switch v := value.(type) {
 	case string:
@@ -143,60 +146,63 @@ func (b TemplateBuildConfig) RunCmd(value any, user ...string) (TemplateBuildCon
 	case []string:
 		for _, part := range v {
 			if err := recipeText("command", part); err != nil {
-				return b, err
+				return *b, err
 			}
 		}
 		command = strings.Join(v, " && ")
 	default:
-		return b, errors.New("sandbox: command must be a string or []string")
+		return *b, errors.New("sandbox: command must be a string or []string")
 	}
 	if err := recipeText("command", command); err != nil {
-		return b, err
+		return *b, err
 	}
 	if len(user) > 1 {
-		return b, errors.New("sandbox: a RUN instruction accepts one user")
+		return *b, errors.New("sandbox: a RUN instruction accepts one user")
 	}
 	if len(user) == 0 || user[0] == "" {
-		return b.step("RUN", command), nil
+		return b.step("RUN", command)
 	}
 	if err := recipeText("user", user[0]); err != nil {
-		return b, err
+		return *b, err
 	}
 	if strings.Contains(user[0], ":") {
-		return b, errors.New("sandbox: the RUN user must be a user name or UID")
+		return *b, errors.New("sandbox: the RUN user must be a user name or UID")
 	}
-	return b.step("RUN", command, user[0]), nil
+	return b.step("RUN", command, user[0])
 }
 
-// SetWorkdir adds a WORKDIR step to a copy of the build configuration.
-func (b TemplateBuildConfig) SetWorkdir(path string) (TemplateBuildConfig, error) {
+// SetWorkdir appends a WORKDIR step to the recipe.
+func (b *TemplateBuildConfig) SetWorkdir(path string) (TemplateBuildConfig, error) {
 	if err := recipeText("workdir", path); err != nil {
-		return b, err
+		return *b, err
 	}
-	return b.step("WORKDIR", path), nil
+	return b.step("WORKDIR", path)
 }
 
 // SetUser adds a USER step. Use name:name or uid:gid to include a group.
-func (b TemplateBuildConfig) SetUser(user string) (TemplateBuildConfig, error) {
+func (b *TemplateBuildConfig) SetUser(user string) (TemplateBuildConfig, error) {
 	if err := recipeText("user", user); err != nil {
-		return b, err
+		return *b, err
 	}
 	parts := strings.Split(user, ":")
 	if len(parts) > 2 || parts[0] == "" || (len(parts) == 2 && (parts[1] == "" || numericID.MatchString(parts[0]) != numericID.MatchString(parts[1]))) {
-		return b, errors.New("sandbox: invalid user/group pair")
+		return *b, errors.New("sandbox: invalid user/group pair")
 	}
-	return b.step("USER", user), nil
+	return b.step("USER", user)
 }
 
 // SetEnvs adds an ENV step. A nil or empty map leaves the configuration as is.
-func (b TemplateBuildConfig) SetEnvs(values map[string]string) (TemplateBuildConfig, error) {
+func (b *TemplateBuildConfig) SetEnvs(values map[string]string) (TemplateBuildConfig, error) {
 	if len(values) == 0 {
-		return b, nil
+		if b.recipeFinal {
+			return *b, errors.New("sandbox: append build steps before setting a start or readiness command")
+		}
+		return *b, nil
 	}
 	keys := make([]string, 0, len(values))
 	for k, v := range values {
 		if !envName.MatchString(k) || strings.ContainsAny(v, "\r\n\x00") {
-			return b, errors.New("sandbox: invalid environment name or value")
+			return *b, errors.New("sandbox: invalid environment name or value")
 		}
 		keys = append(keys, k)
 	}
@@ -205,7 +211,7 @@ func (b TemplateBuildConfig) SetEnvs(values map[string]string) (TemplateBuildCon
 	for _, k := range keys {
 		args = append(args, k, values[k])
 	}
-	return b.step("ENV", args...), nil
+	return b.step("ENV", args...)
 }
 
 func templateCommand(name, value string) error {
@@ -218,8 +224,8 @@ func templateCommand(name, value string) error {
 	return nil
 }
 
-// SetStartCmd sets the start and readiness commands together.
-func (b TemplateBuildConfig) SetStartCmd(start, ready string) (TemplateBuildConfig, error) {
+// SetStartCmd sets the startup command and a readiness string or ReadyCmd.
+func (b TemplateBuildConfig) SetStartCmd(start string, ready any) (TemplateBuildConfig, error) {
 	if err := templateCommand("start command", start); err != nil {
 		return b, err
 	}
@@ -231,11 +237,24 @@ func (b TemplateBuildConfig) SetStartCmd(start, ready string) (TemplateBuildConf
 	return b, nil
 }
 
-// SetReadyCmd sets the command used to check that the template is ready.
-func (b TemplateBuildConfig) SetReadyCmd(ready string) (TemplateBuildConfig, error) {
-	if err := templateCommand("ready command", ready); err != nil {
+// SetReadyCmd accepts a shell command string or a local ReadyCmd.
+func (b TemplateBuildConfig) SetReadyCmd(ready any) (TemplateBuildConfig, error) {
+	if b.recipeFinal {
+		return b, errors.New("sandbox: the template recipe is already finalized")
+	}
+	var command string
+	switch value := ready.(type) {
+	case string:
+		command = value
+	case ReadyCmd:
+		command = value.GetCmd()
+	default:
+		return b, errors.New("sandbox: ready command must be a string or ReadyCmd")
+	}
+	if err := templateCommand("ready command", command); err != nil {
 		return b, err
 	}
-	b.ReadyCommand = &ready
+	b.ReadyCommand = &command
+	b.recipeFinal = true
 	return b, nil
 }

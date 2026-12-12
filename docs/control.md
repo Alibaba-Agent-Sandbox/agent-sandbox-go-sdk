@@ -16,6 +16,8 @@ Go 模块 `0.0.1-preview` 的云资源方法通过 `client.Sandbox`、`client.Te
 | 管理存储卷 | `client.Volume` | [Create](#volumecreate)、[List](#volumelist)、[GetInfo](#volumegetinfo)、[Update](#volumeupdate)、[Delete](#volumedelete) |
 | 保存和查询实例快照 | `client.Snapshot` | [Create](#snapshotcreate)、[List](#snapshotlist)、[GetInfo](#snapshotgetinfo)、[Delete](#snapshotdelete) |
 | 创建、查询、更新和删除模板 | `client.Template` | [Create](#templatecreate)、[List](#templatelist)、[GetInfo](#templategetinfo)、[Update](#templateupdate)、[Delete](#templatedelete) |
+| 用 Team Key 查看物理模板清单 | `client.Template` | [Template.ListAvailable](#templatelistavailable) |
+| 用 Team Key 查看卷清单 | `client.Volume` | [Volume.ListAvailable](#volumelistavailable) |
 | 从 VPC 访问沙箱内的 TCP 服务 | `client.Sandbox` | [AllocateL4Endpoint](#sandboxallocatel4endpoint) |
 
 ### 在实例中执行任务
@@ -847,6 +849,45 @@ fmt.Println(endpoint.Host, endpoint.Port)
 ```
 
 ## Template
+
+### Template.ListAvailable
+
+按页读取当前 Team 在该地域可见的物理模板。使用 RAM 模板列表可按公开名称前缀和资源标签筛选，或查看多规格模板。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 可设置取消和超时 |
+| `TeamID` | `string` | 必填 | 当前 Key 绑定的 Team ID。使用 RAM 查找已有 Key 时用于限定 Team |
+| `Limit` | `*int` | 非必填 | 每页条数，默认 100 |
+| `NextToken` | `*string` | 非必填 | 使用上一页返回的游标 |
+
+**出参**　`AvailableResourcePage`。
+
+| 出参字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `page.Items` | `[]map[string]any` | 网关返回的每条记录，保留原字段名及值 |
+| `page.NextToken` | `*string` | 响应中的续页游标。缺省或空串表示已结束 |
+| `page.ResponseMetadata` | `ResponseMetadata` | 本次 HTTP 状态、请求 ID 和公共响应头 |
+
+每项的 `templateID` 可用于启动实例。杭州回包还提供了 `aliases`、`names`、`public`、`cpuCount`、`memoryMB`、`diskSizeMB`、`buildID`、`buildStatus`、`buildCount`、`spawnCount`、`envdVersion`、`createdAt`、`updatedAt`、`lastSpawnedAt`、`createdBy`、`accountID`、`userID`。请按字段是否存在读取。
+
+通过 `page.ResponseMetadata.RequestID` 读取本次请求 ID。
+
+**调用及输出**
+
+```go
+page, err := client.Template.ListAvailable(ctx, sandbox.ListAvailableTemplatesRequest{TeamID: teamID, Limit: sandbox.Ptr(1)})
+if err != nil { return err }
+fmt.Println(len(page.Items), page.NextToken != nil, page.ResponseMetadata.StatusCode)
+```
+
+在杭州运行该示例得到以下输出。
+
+```text
+1 true 200
+```
 
 ### Template.Create
 
@@ -2340,6 +2381,43 @@ if result.Message != nil {
 
 ## Volume
 
+### Volume.ListAvailable
+
+读取当前 Team 在该地域的卷清单。卷类型、挂载配置和资源标签可用 RAM 卷列表查询。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 可设置取消和超时 |
+| `TeamID` | `string` | 必填 | 当前 Key 绑定的 Team ID。使用 RAM 查找已有 Key 时用于限定 Team |
+
+**出参**　`AvailableResourcePage`。
+
+| 出参字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `page.Items` | `[]map[string]any` | 网关返回的每条记录，保留原字段名及值 |
+| `page.NextToken` | `*string` | 响应中的续页游标。缺省或空串表示已结束 |
+| `page.ResponseMetadata` | `ResponseMetadata` | 本次 HTTP 状态、请求 ID 和公共响应头 |
+
+卷条目包含 `volumeID`、`name`。空的 `items` 表示这次查询没有返回卷。
+
+通过 `page.ResponseMetadata.RequestID` 读取本次请求 ID。
+
+**调用及输出**
+
+```go
+page, err := client.Volume.ListAvailable(ctx, sandbox.ListAvailableVolumesRequest{TeamID: teamID})
+if err != nil { return err }
+fmt.Println(len(page.Items), page.ResponseMetadata.StatusCode)
+```
+
+在杭州运行该示例得到以下输出。
+
+```text
+0 200
+```
+
 ### Volume.Create
 
 **入参**
@@ -2803,6 +2881,8 @@ if result.Message != nil {
 
 ### Snapshot.Create
 
+使用已有 Team API Key 时，填写 `SandboxID`、`TeamID`，可附 `Name`。从 `result.Snapshot.SnapshotID` 和 `result.Snapshot.Names` 读取网关回执。要在创建时加资源标签，请用 RAM 身份。
+
 **入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
@@ -2870,6 +2950,8 @@ if result.Snapshot.Status != nil {
 ```
 
 ### Snapshot.List
+
+使用已有 Team API Key 时，可传 `SandboxID`、`Name`、`MaxResults`、`NextToken`。Team 默认为该 Key 绑定的 Team。返回每项的 `SnapshotID` 和 `Names`。资源组或标签筛选需要 RAM 身份。
 
 **入参**
 
@@ -3021,6 +3103,8 @@ if result.Snapshot.CPUCount != nil && result.Snapshot.MemoryMB != nil {
 ```
 
 ### Snapshot.Delete
+
+使用已有 Team API Key 时，请传创建或列表返回的快照 ID。SDK 先从该 Team 的快照清单确认 ID，再删除。新创建的快照尚未出现在清单时，请待其可见后重试。
 
 **入参**
 
@@ -4661,7 +4745,71 @@ fmt.Println(row.Name, row.Path)
 
 ### 模板构建配方
 
-`sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 都须非空，原样传递。各方法在配置的副本上追加一步并返回 `(TemplateBuildConfig, error)`，不修改原配置。
+就绪检查在模板的实例中运行。可以把下面任意一个 `sandbox.ReadyCmd` 直接传给 `cfg.SetReadyCmd(...)` 或 `cfg.SetStartCmd(start, ...)`。
+
+| 就绪条件 | 调用 |
+| --- | --- |
+| 文件存在 | `sandbox.WaitForFile("/srv/ready")` |
+| 监听指定端口 | `sandbox.WaitForPort(8080)` |
+| 进程匹配名称 | `sandbox.WaitForProcess("worker")` |
+| 等待一段时间 | `sandbox.WaitForTimeout(2500)`，毫秒向下取整到秒，最短一秒 |
+| URL 返回指定 HTTP 状态 | `sandbox.WaitForURL("http://localhost:8080/health", sandbox.Ptr(204))`，传 `nil` 时为 200 |
+
+可用 `cmd.GetCmd()` 查看命令。端口、进程、URL 检查分别需要镜像中提供 `ss`、`pgrep`、`curl` 和 `grep`。
+
+`sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 都须非空，原样传递。`RunCmd`、`SetUser`、`SetWorkdir` 和 `SetEnvs` 在当前配方变量上追加步骤，并返回更新后的配置。`SetStartCmd` 和 `SetReadyCmd` 返回可提交的最终配方。如要继续追加步骤，请使用调用这两个方法前的配方变量。
+
+#### 镜像、构建步骤与配方导出
+
+以下方法在本机生成配方。传入镜像标签可以使用镜像仓库提供的其他版本，构建时由构建服务拉取镜像、执行步骤。
+
+| 方法 | 入参和默认值 | 生成结果 |
+| --- | --- | --- |
+| `sandbox.FromDebianImage(variant...)` | 可选字符串，默认 `stable` | `debian:<variant>` |
+| `sandbox.FromUbuntuImage(variant...)` | 可选字符串，默认 `latest` | `ubuntu:<variant>` |
+| `sandbox.FromFedoraImage(variant...)` | 可选字符串，默认 `44` | `fedora:<variant>` |
+| `sandbox.FromAlpineImage(variant...)` | 可选字符串，默认 `3.24` | `alpine:<variant>` |
+| `sandbox.FromArchImage(variant...)` | 可选字符串，默认 `latest` | `archlinux:<variant>` |
+| `sandbox.FromPythonImage(version...)` | 可选字符串，默认 `3` | `python:<version>` |
+| `sandbox.FromNodeImage(variant...)` | 可选字符串，默认 `lts` | `node:<variant>` |
+| `sandbox.FromBunImage(variant...)` | 可选字符串，默认 `latest` | `oven/bun:<variant>` |
+| `sandbox.FromBaseImage()` | 无 | E2B 源镜像 `e2bdev/base` |
+
+先获取 `cfg` 再追加步骤。路径和包名列表可用 `string` 或 `[]string` 表示。每个方法最多接受一个可选配置对象。布尔选项默认 `false`，下表单独注明例外。
+
+| 方法 | 入参和默认值 | 生成结果 |
+| --- | --- | --- |
+| `cfg.Remove(path, opts...)` | `RecipeRemoveOptions{Force, Recursive, User}` | 在镜像内用 `rm` 删除给定路径。 |
+| `cfg.Rename(src, dest, opts...)` | 源和目标路径，`RecipeForceOptions{Force, User}` | 用 `mv` 移动文件或目录。 |
+| `cfg.MakeDir(path, opts...)` | `RecipeDirectoryOptions{Mode, User}`，可传 `0o750` | 用 `mkdir -p` 建目录，可设置 Unix 权限。 |
+| `cfg.MakeSymlink(src, dest, opts...)` | 源和链接路径，`RecipeForceOptions{Force, User}` | 用 `ln -s` 建符号链接。 |
+| `cfg.PipInstall(opts...)` | `PipInstallOptions{Packages, Global}`，省略包使用当前目录，`Global` 默认 true | 全局安装以 root 运行，`Global: sandbox.Ptr(false)` 使用 `pip install --user`。 |
+| `cfg.NPMInstall(opts...)` | `PackageInstallOptions{Packages, Global, Dev}` | 使用 `npm install`。全局安装以 root 运行，开发依赖使用 `--save-dev`。 |
+| `cfg.BunInstall(opts...)` | `PackageInstallOptions{Packages, Global, Dev}` | 使用 `bun install`。开发依赖使用 `--dev`。 |
+| `cfg.APTInstall(packages, opts...)` | 包名必填，`APTInstallOptions{NoInstallRecommends, FixMissing}` | 以 root 更新 apt 索引并安装指定软件包。 |
+| `cfg.GitClone(url, opts...)` | `RecipeGitCloneOptions{Path, Branch, Depth, User}` | 从指定地址克隆，可选择目标目录、单一分支及历史深度。 |
+| `cfg.ToDockerfile()` | 无 | 返回 `(string, error)`，包含 FROM、构建指令和已设置的 ENTRYPOINT。此文本不携带就绪命令、每条 RUN 的用户或镜像仓库凭据。 |
+| `cfg.ToJSON()` | 无 | 返回 `(string, error)`，含镜像、步骤、启动和就绪命令。若提供了镜像仓库密码，此 JSON 会包含明文，请保存在受保护的位置。 |
+
+```go
+cfg, err := sandbox.FromPythonImage("3.12-slim")
+if err != nil { return err }
+if _, err = cfg.MakeDir("/app", sandbox.RecipeDirectoryOptions{Mode: 0o750}); err != nil { return err }
+if _, err = cfg.PipInstall(sandbox.PipInstallOptions{Packages: "httpx"}); err != nil { return err }
+text, err := cfg.ToDockerfile()
+if err != nil { return err }
+fmt.Print(text)
+```
+
+这段本地调用的输出如下。
+
+```dockerfile
+FROM python:3.12-slim
+RUN mkdir -p -m 0750 /app
+RUN pip install httpx
+```
+
+提交模板时，将配方赋给 `sandbox.CreateTemplateRequest{TeamID: &teamID, Name: "my-python", BuildConfig: cfg}`，再调用 `client.Template.Create(ctx, req)`。服务返回的模板 ID 用于查询构建状态。Dockerfile 和 E2B 配方 JSON 供查看或导出，POP 支持的其他原生构建配置可直接填入请求的 `BuildConfig`。
 
 #### sandbox.FromImage
 
@@ -4720,7 +4868,7 @@ fmt.Println(row.Name, row.Path)
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `path` | `string` | 必填 | 本机文件路径。 |
-| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | 文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`。 |
+| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | 文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`，UTF-7 可传 `"utf-7"`。 |
 
 **出参**　`(any, error)`。省略编码或传 `nil` 时返回 `[]byte`，指定编码时返回 `string`。读取或解码失败时返回错误。
 
@@ -4748,7 +4896,7 @@ e4 bd a0 e5 a5 bd
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `value` | `string` 或 `[]byte` | 必填 | 标准 Base64 内容，填充须正确。空白和换行会导致解码错误。 |
-| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | Base64 解码后使用的文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`。 |
+| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | Base64 解码后使用的文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`，UTF-7 可传 `"utf-7"`。 |
 
 **出参**　`(any, error)`。省略编码或传 `nil` 时返回原始 `[]byte`，指定编码时返回解码后的 `string`。Base64 或文本解码失败时返回错误。
 

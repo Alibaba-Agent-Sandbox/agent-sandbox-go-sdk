@@ -26,11 +26,15 @@ type CredentialProvider interface {
 
 // Client is safe for concurrent use. Resource methods take a context per call.
 type Client struct {
-	apiClient        *APIClient
-	baseHTTP         *http.Client
-	connection       DataConnection
-	retries          int
-	envdAuthDisabled bool
+	apiClient           *APIClient
+	baseHTTP            *http.Client
+	connection          DataConnection
+	retries             int
+	retriesSet          bool
+	debug               bool
+	directProxy         bool
+	useTeamKeyResources bool
+	envdAuthDisabled    bool
 	Resources
 	endpoint, region, sandboxEndpoint string
 	httpClient                        *http.Client
@@ -76,7 +80,7 @@ func origin(raw string) (*url.URL, error) {
 
 // NewClient creates a preview client without contacting the service.
 func NewClient(config Config) (*Client, error) {
-	u, err := origin(config.Endpoint)
+	endpoint, gateway, region, err := regionalOrigins(config.Endpoint, config.APIURL, config.SandboxEndpoint, config.Domain)
 	if err != nil {
 		return nil, err
 	}
@@ -86,40 +90,29 @@ func NewClient(config Config) (*Client, error) {
 	}
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	hc.Jar = nil
-	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, credentialGate: make(chan struct{}, 1), apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing, keyState: &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}}
+	c := &Client{
+		endpoint: endpoint, sandboxEndpoint: gateway, region: region,
+		httpClient: &hc, credential: config.Credential, credentialGate: make(chan struct{}, 1),
+		apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing,
+		useTeamKeyResources: config.APIKey != "" && config.Credential == nil,
+		keyState:            &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}},
+		debug:               config.Debug,
+	}
 	c.baseHTTP = &hc
 	c.connection = DataConnection{Proxy: config.Proxy, Logger: config.Logger}
 	c, err = c.connectionView(&DataConnection{APIHeaders: config.APIHeaders, RequestTimeout: config.RequestTimeout}, &config.Retries)
 	if err != nil {
 		return nil, err
 	}
+	// A legacy zero-valued Config preserves each operation's historical defaults.
+	c.retriesSet = config.Retries != 0
 	if c.credential == nil {
 		c.credential, err = credentials.NewCredential(nil)
 		if err != nil {
 			return nil, fmt.Errorf("sandbox: configure RAM credentials: %w", err)
 		}
 	}
-	if m := regionalPOP.FindStringSubmatch(u.Host); u.Scheme == "https" && len(m) > 0 {
-		c.region = m[1]
-		c.sandboxEndpoint = "https://api." + m[1] + ".e2b.fc.aliyuncs.com"
-	}
-	if config.SandboxEndpoint != "" {
-		gw, err := origin(config.SandboxEndpoint)
-		if err != nil {
-			return nil, err
-		}
-		c.sandboxEndpoint = gw.String()
-		if m := regionalGateway.FindStringSubmatch(gw.Host); gw.Scheme == "https" && len(m) > 0 {
-			gatewayRegion := strings.TrimSuffix(m[1], "-vpc")
-			if c.region != "" && c.region != gatewayRegion {
-				return nil, errors.New("sandbox: control endpoints are in different regions")
-			}
-			c.region = gatewayRegion
-		} else {
-			c.region = ""
-		}
-	}
-	if (c.apiKey == "") != (c.keyTeam == "") || c.apiKey != "" && (!printableToken(c.apiKey) || strings.TrimSpace(c.keyTeam) == "") {
+	if !validTeamBinding(c.apiKey, c.keyTeam) {
 		return nil, errors.New("sandbox: configure APIKey and APIKeyTeamID together")
 	}
 	if c.apiKey != "" && c.createKey {
@@ -132,6 +125,11 @@ func NewClient(config Config) (*Client, error) {
 		return nil, errors.New("sandbox: APIClient must match a configured control origin")
 	}
 	c.apiClient = config.APIClient
+	if config.Proxy != "" {
+		if err := c.configureAPIProxy(config.Proxy); err != nil {
+			return nil, err
+		}
+	}
 	c.Resources = newResources(c)
 	return c, nil
 }
@@ -222,6 +220,7 @@ type wireResponse struct {
 	envdAuthDisabled     bool
 	EnvdVersion          string
 	profiles             []TemplateProfile
+	nextTokenPresent     bool
 	nextToken            string
 }
 
@@ -263,6 +262,9 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 	}
 	if err := beforeSendCancellation(ctx, action); err != nil {
 		return wireResponse{}, err
+	}
+	if c.useTeamKeyResources && (action == "CreateSnapshot" || action == "ListSnapshots" || action == "DeleteSnapshot") {
+		return c.teamSnapshot(ctx, action, path, query, body)
 	}
 	if route := controlRoutes[action]; route.regionalMethod != "" {
 		pattern := route.regionalPath

@@ -82,6 +82,8 @@ func TestGitPublicWorkflow(t *testing.T) {
 	}
 	check(git.Init(ctx, repo, &GitInitOptions{GitOptions: base, InitialBranch: "main"}))
 	check(git.Init(ctx, bare, &GitInitOptions{GitOptions: base, InitialBranch: "main", Bare: true}))
+	check(git.Init(ctx, "-reports", &GitInitOptions{GitOptions: base, InitialBranch: "reports", Bare: true}))
+	read(filepath.Join(dir, "-reports", "HEAD"), "ref: refs/heads/reports\n")
 	conf := &GitConfigOptions{GitOptions: base, Scope: "local", Path: repo}
 	check(git.ConfigureUser(ctx, "Author", "dev@example.invalid", conf))
 	check(git.SetConfig(ctx, "demo.value", "two words", conf))

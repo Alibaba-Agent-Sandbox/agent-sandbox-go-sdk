@@ -1,20 +1,22 @@
 # 访问阿里云 Agent Sandbox 极速版
 
-`Endpoint` 必填，填写资源所在地域，例如 `sandbox.cn-hangzhou.aliyuncs.com`。同一个客户端可以供多个 goroutine 使用。
+在 `Endpoint` 或 `APIURL` 填写资源所在地域的 POP 地址，例如 `sandbox.cn-hangzhou.aliyuncs.com`。同一个客户端可以供多个 goroutine 使用。
 
 | 配置 | 类型 | 用途 |
 | --- | --- | --- |
-| `Endpoint` | `string` | 阿里云 Agent Sandbox 地域端点。 |
+| `Endpoint`、`APIURL` | `string` | 阿里云 Agent Sandbox 地域 POP 端点，两者任选其一。 |
 | `Credential` | `CredentialProvider` | RAM 凭据提供者。省略时使用阿里云 Go SDK 的默认凭据链，包括环境中的访问密钥、STS 或实例角色。 |
 | `APIKey`、`APIKeyTeamID` | `string` | 成对填写已有 Team API Key 的明文和它所属的 Team ID。 |
 | `CreateAPIKeyIfMissing` | `bool` | 默认 `false`。显式启用后，若目标 Team 缺少有效 Key，客户端可创建一把长期 Key。需要该 Team 的建 Key 权限。 |
-| `SandboxEndpoint` | `string` | 使用自定义控制地址时填写对应的 Sandbox 网关。标准地域地址可自动确定网关。 |
+| `SandboxEndpoint`、`Domain` | `string` | Team Key 的实例网关。标准地域 POP 地址会自动选用对应地域网关。自定义网关可指定完整地址，或填写基础域名 `Domain` 来使用 `https://api.<domain>`。 |
 | `RequestTimeout` | `*time.Duration` | 控制和实例请求的默认期限。指向 0 关闭设置的期限。可用 `sandbox.WithRequestTimeout(ctx, d)` 逐次覆盖。 |
 | `APIHeaders` | `http.Header` | 附加控制请求头，实例 HTTP 使用其中的 User-Agent。 |
 | `Proxy` | `string` | 控制和实例请求的 HTTP 或 SOCKS5 代理 URL。 |
-| `Logger` | `*slog.Logger` | 接收请求日志。 |
-| `Retries` | `int` | 同一实例限流重连的重试次数，默认 0。 |
+| `Logger`、`Debug` | `*slog.Logger`、`bool` | 记录请求方法、主机名和响应状态。提供 Logger 可按 Debug 日志级别接收。开启 Debug 会以 Info 级别记录，省略 Logger 时使用默认日志器。 |
+| `Retries` | `int` | 读取或实例重连遇到 HTTP 429，且有可用的 `Retry-After` 秒数时，最多追加多少次请求。需要显式关闭模板或指标的默认重试时，用 `CallOptions{Retries: sandbox.Ptr(0)}`。 |
 | `HTTPClient` | `*http.Client` | 可指定 HTTP 传输、代理及 CA 等。自定义 Transport 决定其建连和响应头期限。调用方传入的 Context 可限定整次调用。 |
+
+可通过 `client.WithOptions` 为单个调用或一组调用设置独立选项。配置顺序、分页、代理和日志的示例见[设置客户端默认值和单次覆盖](client-options.md#设置客户端默认值和单次覆盖)。
 
 ## 配置 RAM 凭据
 
@@ -84,6 +86,17 @@
 按普通模板名或资源标签筛选时，SDK 向所选地域发送 RAM 签名的 `ListSandboxes`。请在 RAM 控制台为运行程序的用户或角色授予实例列表读取权限。上表的 Action 和 ARN 来自阿里云的控制台授权说明。该版公开 POP 目录未单列此调用的授权条款。[实例列表的 RAM 授权](https://help.aliyun.com/en/agent-sandbox/authorize-ram-users-to-access-the-console)
 
 ## 配置 Team API Key
+
+要直接使用已有的 Team API Key，请在客户端设置 `APIKey` 和它所属的 `APIKeyTeamID`。客户端同时显式配置 RAM 凭据和 Team Key 时，快照管理使用 RAM。可在单次配置中显式选择已有的 Key，或选择 RAM 凭据。
+
+| 要做什么 | 需要的凭据与范围 |
+| --- | --- |
+| 列举物理模板 `Template.ListAvailable`、卷清单 `Volume.ListAvailable` | 绑定当前 Team 的 Key。也可用 RAM 查找该 Team 的唯一有效 Key，所需权限见上方最小策略 |
+| 从运行实例创建快照 `Snapshot.Create`、按来源或名称列举 `Snapshot.List`、删除快照 `Snapshot.Delete` | 绑定当前 Team 的 Key，或有相应快照权限的 RAM 身份。用 Key 删除时还需能列出这份快照 |
+| 带资源标签创建快照、按标签筛选快照、查询快照完整详情 `Snapshot.GetInfo` | RAM，所需快照 Action 及资源范围见上表 |
+| 按标签列模板与卷、管理多规格模板 `Template.List`、查看卷配置 `Volume.List` | RAM，所需模板或卷 Action 及范围见上表 |
+| 调用 Team、Quota、API Key 管理、域名或资源组方法 | 有相应 Action 权限的 RAM 用户或角色，见上表 |
+
 
 普通实例查询及列表、创建、更新、暂停、重连、释放、TCP 端点分配和运行中追加挂载（`Sandbox.AppendMounts`）使用 Team API Key。在控制台或已有 Key 的创建回执中取得明文。它只用于所属 Team。
 

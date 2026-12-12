@@ -53,6 +53,9 @@ type signingCredential struct {
 }
 
 func (c *Client) credentialForSigning(ctx context.Context, action string) (signingCredential, error) {
+	if c.credential == nil {
+		return signingCredential{}, &unsentControlError{errRAMCredential}
+	}
 	// A provider may reuse its result on its next lookup. Copy the values while
 	// this client and its header views still hold the shared gate.
 	select {
@@ -81,6 +84,15 @@ func (c *Client) credentialForSigning(ctx context.Context, action string) (signi
 }
 
 func (c *Client) pop(ctx context.Context, action, version, method, path string, query url.Values, body map[string]any) (wireResponse, error) {
+	if method == http.MethodGet && c.retries > 0 {
+		return c.readAttempts(ctx, func(attempt context.Context) (wireResponse, error) {
+			return c.popOnce(attempt, action, version, method, path, query, body)
+		})
+	}
+	return c.popOnce(ctx, action, version, method, path, query, body)
+}
+
+func (c *Client) popOnce(ctx context.Context, action, version, method, path string, query url.Values, body map[string]any) (wireResponse, error) {
 	req, raw, err := c.request(ctx, method, c.endpoint+path, query, body)
 	if err != nil {
 		return wireResponse{}, err
@@ -247,6 +259,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		return wireResponse{}, nil, err
 	}
 	defer resp.Body.Close()
+	observeResponse(ctx, req, resp, c.connection.Logger, c.debug)
 	if apiState != nil && apiState.client.Jar != nil {
 		apiState.client.Jar.SetCookies(req.URL, resp.Cookies())
 	}
@@ -263,7 +276,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 	if c.readTimeout > 0 && apiState == nil {
 		reader = controlBodyReader{reader, c.readTimeout, cancel}
 	}
-	r := wireResponse{Metadata: meta, nextToken: resp.Header.Get("X-Next-Token")}
+	r := wireResponse{Metadata: meta, nextToken: resp.Header.Get("X-Next-Token"), nextTokenPresent: len(resp.Header.Values("X-Next-Token")) != 0}
 	// net/http decompresses only when it added Accept-Encoding itself. An explicit
 	// application header is signed and leaves the compressed body to the reader.
 	if !resp.Uncompressed && strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {

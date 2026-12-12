@@ -350,7 +350,7 @@ class Writer:
                 lines.append(f"// {name} supplies the parameters to {name[:-7]}.")
             lines.append(f"type {name} struct {{")
             if name == "TemplateBuildConfig":
-                lines.extend(["explicitEmpty bool", "imagePresent bool"])
+                lines.extend(["explicitEmpty bool", "imagePresent bool", "recipeFinal bool"])
             if name in self.outputs:
                 lines.append('controlResultFields `json:"-"`')
                 if name.endswith("Page"):

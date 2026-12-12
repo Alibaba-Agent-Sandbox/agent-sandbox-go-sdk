@@ -46,7 +46,7 @@ fmt.Print(result.Stdout)
 
 ## 从快照恢复文件
 
-此例需要仍在运行且支持快照的 MicroSandbox 实例 `sb`。`marker` 填新的快照名，`teamName` 填实例所属团队的名称。创建和读取快照需要有 `sandbox:CreateSnapshot` 和 `sandbox:GetSnapshot` 权限的 RAM 身份。
+此例需要仍在运行且支持快照的 MicroSandbox 实例 `sb`。`marker` 填新的快照名，`teamName` 填实例所属团队的名称。本例随后读取快照详情，使用具备 `sandbox:CreateSnapshot` 和 `sandbox:GetSnapshot` 权限的 RAM 身份。仅使用 Team Key 时也可以创建快照、在清单中查找并按 ID 恢复。
 
 ```go
 _, err = sb.Files.Write(ctx, "/tmp/sdk-gen2-roundtrip", "hello from the snapshot\n", nil)

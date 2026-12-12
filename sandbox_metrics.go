@@ -52,7 +52,7 @@ func sameMetricOrigin(a, b string) bool {
 		return false
 	}
 	right, err := origin(b)
-	return err == nil && left.String() == right.String()
+	return err == nil && sameAPIOrigin(left, right)
 }
 
 // GetMetrics reads samples for the given ID, including a terminated instance's retained history.
@@ -117,7 +117,7 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 	baseParams := APIParams{}
 	view := *c
 	if same {
-		if c.retries != 0 {
+		if c.retriesSet {
 			baseParams.Retries = &c.retries
 		}
 		baseParams.RequestTimeout, baseParams.APIHeaders = c.connection.RequestTimeout, c.headers
@@ -127,6 +127,7 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 	} else {
 		view.baseHTTP = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		view.connection = DataConnection{}
+		view.directProxy = false
 	}
 	baseConfig, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: baseParams, Logger: view.connection.Logger})
 	if err != nil {
@@ -148,6 +149,7 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 	}
 	view.connection.Proxy = "" // The resolved proxy (including auth and headers) is applied once below.
 	if settings.Proxy != nil && settings.Proxy.URL != "" {
+		view.directProxy = false
 		source := *view.baseHTTP
 		if scoped {
 			// Preserve the injected pool's origin TLS and dial settings where possible.
@@ -201,7 +203,7 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 	ctx, cancel := envd.RequestContext(ctx, &timeout)
 	defer cancel()
 	var payload any
-	_, err = retryView.connectAttempts(ctx, func(ctx context.Context) (wireResponse, error) {
+	_, err = retryView.readAttempts(ctx, func(ctx context.Context) (wireResponse, error) {
 		req, _, err := view.request(ctx, http.MethodGet, u.String()+"/sandboxes/"+escapeID(id)+"/metrics", query, nil)
 		if err != nil {
 			return wireResponse{}, err

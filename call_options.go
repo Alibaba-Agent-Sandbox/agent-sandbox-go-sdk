@@ -1,0 +1,256 @@
+package sandbox
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"reflect"
+	"strings"
+	"sync"
+	"time"
+)
+
+// CallOptions selects settings for calls made through a derived client.
+// An omitted value inherits the current view. A zero retry count disables
+// retries, a zero timeout removes the SDK deadline, and an empty proxy URL
+// explicitly bypasses configured and environment proxies.
+type CallOptions struct {
+	APIURL, SandboxEndpoint, Domain string
+	Credential                      CredentialProvider
+	APIKey, APIKeyTeamID            string
+	APIHeaders                      http.Header
+	RequestTimeout                  *time.Duration
+	Proxy                           *string
+	Logger                          *slog.Logger
+	Debug                           *bool
+	Retries                         *int
+}
+
+func regionalOrigins(endpoint, apiURL, gateway, domain string) (pop, instance, region string, err error) {
+	if endpoint == "" {
+		endpoint = apiURL
+	}
+	u, err := origin(endpoint)
+	if err != nil {
+		return "", "", "", err
+	}
+	if apiURL != "" && !sameMetricOrigin(apiURL, endpoint) {
+		return "", "", "", errors.New("sandbox: Endpoint and APIURL select different origins")
+	}
+	if m := regionalPOP.FindStringSubmatch(strings.ToLower(u.Hostname())); u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") && len(m) > 0 {
+		region = strings.TrimSuffix(m[1], "-vpc")
+		instance = "https://api." + m[1] + ".e2b.fc.aliyuncs.com"
+	}
+	if domain != "" {
+		if strings.ContainsAny(domain, "/?#@\\ \t\r\n") {
+			return "", "", "", errors.New("sandbox: invalid gateway domain")
+		}
+		fromDomain := "https://api." + domain
+		if gateway != "" && !sameMetricOrigin(gateway, fromDomain) {
+			return "", "", "", errors.New("sandbox: Domain and SandboxEndpoint select different origins")
+		}
+		gateway = fromDomain
+	}
+	if gateway != "" {
+		gw, err := origin(gateway)
+		if err != nil {
+			return "", "", "", err
+		}
+		instance = gw.String()
+		if m := regionalGateway.FindStringSubmatch(strings.ToLower(gw.Hostname())); gw.Scheme == "https" && (gw.Port() == "" || gw.Port() == "443") && len(m) > 0 {
+			gr := strings.TrimSuffix(m[1], "-vpc")
+			if region != "" && region != gr {
+				return "", "", "", errors.New("sandbox: control endpoints are in different regions")
+			}
+			region = gr
+		} else {
+			region = ""
+		}
+	}
+	return u.String(), instance, region, nil
+}
+
+func equalOrEmptyOrigin(a, b string) bool {
+	return a == b || sameMetricOrigin(a, b)
+}
+
+func validTeamBinding(key, team string) bool {
+	return key == "" && team == "" || printableToken(key) && strings.TrimSpace(team) != ""
+}
+
+// Providers are allowed to be noncomparable values. If identity cannot be
+// established, the view starts with fresh credential state.
+func sameCredentialProvider(a, b CredentialProvider) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return reflect.ValueOf(a).Comparable() && reflect.ValueOf(b).Comparable() && a == b
+}
+
+// WithOptions returns an independent client for one call or a group of calls.
+// Its resources, paginators and newly created handles inherit the selected settings.
+func (c *Client) WithOptions(o CallOptions) (*Client, error) {
+	v := *c
+	pop, gw := o.APIURL, o.SandboxEndpoint
+	if pop == "" {
+		pop = c.endpoint
+	}
+	if gw == "" && o.Domain == "" && sameMetricOrigin(pop, c.endpoint) {
+		gw = c.sandboxEndpoint
+	}
+	var err error
+	v.endpoint, v.sandboxEndpoint, v.region, err = regionalOrigins(pop, "", gw, o.Domain)
+	if err != nil {
+		return nil, err
+	}
+	popChanged := !sameMetricOrigin(c.endpoint, v.endpoint)
+	gatewayChanged := !equalOrEmptyOrigin(c.sandboxEndpoint, v.sandboxEndpoint)
+	if popChanged && o.Credential == nil {
+		return nil, errors.New("sandbox: a different POP origin requires an explicit Credential")
+	}
+	if gatewayChanged && (o.SandboxEndpoint != "" || o.Domain != "") && o.APIKey == "" {
+		return nil, errors.New("sandbox: a different explicit sandbox gateway requires its APIKey and APIKeyTeamID")
+	}
+	if !validTeamBinding(o.APIKey, o.APIKeyTeamID) {
+		return nil, errors.New("sandbox: configure APIKey and APIKeyTeamID together")
+	}
+	if popChanged || gatewayChanged || o.Credential != nil {
+		v.apiKey, v.keyTeam = "", ""
+	}
+	if o.APIKey != "" {
+		if v.sandboxEndpoint == "" {
+			return nil, errors.New("sandbox: configure SandboxEndpoint for this Team key")
+		}
+		v.apiKey, v.keyTeam = o.APIKey, o.APIKeyTeamID
+	}
+	if o.Credential != nil {
+		v.credential = o.Credential
+	} else if o.APIKey != "" {
+		// This explicit selector authorizes only the named Team Key.
+		v.credential = nil
+	}
+	newIdentity := v.apiKey != c.apiKey || v.keyTeam != c.keyTeam ||
+		((o.Credential != nil || o.APIKey != "") && !sameCredentialProvider(v.credential, c.credential))
+	if popChanged || gatewayChanged || newIdentity {
+		v.headers, v.apiClient = nil, nil
+		v.createKey = false
+		v.keyState = &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}
+	}
+	if popChanged || gatewayChanged {
+		// A caller-supplied transport may contain origin authentication, including mTLS.
+		v.baseHTTP = &http.Client{CheckRedirect: stopAPIRedirect}
+		v.connection.URL, v.connection.DirectURL, v.connection.Version = "", "", ""
+		v.envdAuthDisabled = false
+	}
+	if o.APIKey != "" || o.Credential != nil {
+		v.useTeamKeyResources = o.APIKey != "" && o.Credential == nil
+	} else if v.apiKey == "" {
+		v.useTeamKeyResources = false
+	}
+	if o.Retries != nil {
+		if *o.Retries < 0 {
+			return nil, errors.New("sandbox: Retries cannot be negative")
+		}
+		v.retries, v.retriesSet = *o.Retries, true
+	}
+	if o.RequestTimeout != nil {
+		if *o.RequestTimeout < 0 {
+			return nil, errors.New("sandbox: RequestTimeout cannot be negative")
+		}
+		v.connection.RequestTimeout = cloneValue(o.RequestTimeout)
+	}
+	if o.APIHeaders != nil {
+		v.headers, err = validatedAPIHeaders(v.headers, o.APIHeaders)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if o.Logger != nil {
+		v.connection.Logger = o.Logger
+	}
+	if o.Debug != nil {
+		v.debug = *o.Debug
+	}
+	if o.Proxy != nil {
+		v.connection.Proxy = *o.Proxy
+		v.directProxy = *o.Proxy == ""
+	}
+	if popChanged || gatewayChanged || o.Proxy != nil || o.RequestTimeout != nil || o.Logger != nil {
+		if err = v.configureHTTP(); err != nil {
+			return nil, err
+		}
+	}
+	if o.Proxy != nil {
+		if err := v.configureAPIProxy(*o.Proxy); err != nil {
+			return nil, err
+		}
+	}
+	v.Resources = newResources(&v)
+	return &v, nil
+}
+
+// WithOptions returns a view of the same instance using the selected control
+// and data transport settings. Its original endpoint and Team identity stay bound.
+func (s *Sandbox) WithOptions(o CallOptions) (*Sandbox, error) {
+	if s == nil || s.client == nil {
+		return nil, errors.New("sandbox: an existing client-bound instance is required")
+	}
+	if s.reconnectMu != nil {
+		s.reconnectMu.Lock()
+		defer s.reconnectMu.Unlock()
+	}
+	c, err := s.client.WithOptions(o)
+	if err != nil {
+		return nil, err
+	}
+	if !sameMetricOrigin(c.endpoint, s.client.endpoint) || !equalOrEmptyOrigin(c.sandboxEndpoint, s.client.sandboxEndpoint) || (o.APIKey != "" && o.APIKeyTeamID != s.TeamID) {
+		return nil, errors.New("sandbox: a bound instance keeps its control origins and Team; reconnect by ID on the selected client")
+	}
+	v := *s
+	v.client, v.reconnectMu = c, new(sync.Mutex)
+	if r := s.Runtime; r != nil {
+		view := newRuntime(c.httpClient, r.instanceID, r.domain, r.version, r.origin, r.token, r.trafficToken, c)
+		view.configDomain, view.directOrigin, view.authDisabled, view.mcp = r.configDomain, r.directOrigin, r.authDisabled, r.mcp
+		v.Runtime = view
+	}
+	return &v, nil
+}
+
+func (c *Client) configureAPIProxy(proxy string) error {
+	if c.apiClient == nil {
+		return nil
+	}
+	transport, err := proxyTransport(c.apiClient.state.Load().source.Transport, proxy)
+	if err != nil {
+		return err
+	}
+	c.apiClient, err = c.apiClient.withProxyTransport(transport)
+	return err
+}
+
+func proxyTransport(base http.RoundTripper, address string) (*http.Transport, error) {
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	tr, ok := base.(*http.Transport)
+	if !ok {
+		return nil, errors.New("sandbox: setting Proxy requires a configurable http.Transport")
+	}
+	var proxy *url.URL
+	if address != "" {
+		var err error
+		proxy, err = url.Parse(address)
+		if err != nil || proxy.Hostname() == "" {
+			return nil, errors.New("sandbox: invalid proxy URL")
+		}
+		switch proxy.Scheme {
+		case "http", "https", "socks5", "socks5h":
+		default:
+			return nil, errors.New("sandbox: unsupported proxy scheme")
+		}
+	}
+	transport := tr.Clone()
+	transport.Proxy = http.ProxyURL(proxy)
+	return transport, nil
+}

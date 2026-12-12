@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math"
 	"net"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -357,8 +358,8 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	req.Header.Set("X-API-Key", key)
 
 	var data any
-	if action == "ConnectSandbox" && c.retries > 0 {
-		r, err = c.connectAttempts(ctx, func(current context.Context) (wireResponse, error) {
+	if (method == http.MethodGet || action == "ConnectSandbox") && c.retries > 0 {
+		r, err = c.readAttempts(ctx, func(current context.Context) (wireResponse, error) {
 			attempt, _, e := c.request(current, method, c.sandboxEndpoint+path, query, body)
 			if e != nil {
 				return wireResponse{}, e

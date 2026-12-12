@@ -1257,6 +1257,7 @@ type TeamUpdateResult struct {
 type TemplateBuildConfig struct {
 	explicitEmpty         bool
 	imagePresent          bool
+	recipeFinal           bool
 	Image                 string                            `json:"image,omitzero"`
 	VPCConfig             *CreateTemplateBuildNetworkConfig `json:"vpcConfig,omitzero"`
 	RegistryConfig        *CreateTemplateRegistryConfig     `json:"registryConfig,omitzero"`

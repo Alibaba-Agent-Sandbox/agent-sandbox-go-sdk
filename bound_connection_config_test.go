@@ -9,6 +9,28 @@ import (
 	"time"
 )
 
+func TestConnectionConfigGeneratedEnvdPort(t *testing.T) {
+	t.Setenv("E2B_SANDBOX_URL", "")
+	for _, tc := range []struct {
+		debug   bool
+		port    int
+		wantURL string
+	}{{false, 0, "https://49983-box.example.test"}, {false, 43123, "https://43123-box.example.test"},
+		{true, 43123, "http://localhost:43123"}} {
+		cfg, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{Debug: &tc.debug}, EnvdPort: tc.port})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if direct, api := cfg.GetSandboxDirectURL("box", "example.test"), cfg.GetSandboxURL("box", "example.test"); direct != tc.wantURL || api != direct {
+			t.Fatalf("port %d: direct %q, API %q", tc.port, direct, api)
+		}
+	}
+	cfg, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{SandboxURL: Ptr("https://explicit.example")}, EnvdPort: 43000})
+	if err != nil || cfg.GetSandboxDirectURL("box", "example.test") != "https://explicit.example" {
+		t.Fatalf("explicit URL with custom port: %v", err)
+	}
+}
+
 func TestBoundConnectionConfig(t *testing.T) {
 	t.Setenv("E2B_API_KEY", "ambient-team-key")
 	t.Setenv("E2B_API_URL", "https://unrelated.example")

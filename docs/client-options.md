@@ -1,5 +1,45 @@
 # 配置连接和 HTTP 客户端
 
+## 设置客户端默认值和单次覆盖
+
+为整个客户端设置默认值时，传入 `sandbox.Config`。需要临时更改时，用 `client.WithOptions` 取得独立客户端，再调用同样的方法。多个 goroutine 可以共用原客户端和派生客户端。下面的列表及后续各页使用同一个跟踪头和 8 秒超时，原客户端继续使用 20 秒。
+
+```go
+client, err := sandbox.NewClient(sandbox.Config{
+    APIURL: "https://sandbox.cn-hangzhou.aliyuncs.com",
+    RequestTimeout: sandbox.Ptr(20*time.Second),
+    Retries: 2,
+})
+if err != nil { return err }
+query, err := client.WithOptions(sandbox.CallOptions{
+    APIHeaders: http.Header{"X-Trace-Id": {"my-list"}},
+    RequestTimeout: sandbox.Ptr(8*time.Second),
+})
+if err != nil { return err }
+page, err := query.Team.List(ctx, sandbox.ListTeamsRequest{MaxResults: sandbox.Ptr(int32(10))})
+for err == nil {
+    fmt.Println(page.ResponseMetadata.RequestID, len(page.Teams))
+    page, err = page.NextPage(ctx)
+}
+if !errors.Is(err, io.EOF) { return err }
+```
+
+方法已有的单次选项优先于派生客户端，派生客户端优先于构造配置。已有实例可用 `scoped, err := sb.WithOptions(sandbox.CallOptions{Debug: sandbox.Ptr(true)})`，再调用 `scoped.GetInfo(ctx)` 或 `scoped.Files`。公开的请求 ID 可通过返回值的 `ResponseMetadata.RequestID` 读取。
+
+| 需要调整的设置 | 在 `CallOptions` 中填写 |
+| --- | --- |
+| POP 地址 | `APIURL` 为地域 POP 地址。切换 POP 地址时同时提供目标的 `Credential`，标准地域 POP 可自动确定新地域的实例网关。 |
+| Sandbox 网关 | `SandboxEndpoint` 为完整网关地址，或用 `Domain` 指定基础域名。显式切换网关时须同时提供对应 `APIKey`、`APIKeyTeamID`。 |
+| 认证 | `Credential` 使用 RAM 签名，Team Key 通过 `APIKey` 和 `APIKeyTeamID` 提供。只向派生客户端提供 Key 和 Team 时，该客户端只使用这把 Key。若还需调用原生 POP，请同时提供 `Credential`，或另取使用 RAM 的客户端。Team Key 适用的操作见[凭据配置](configuration.md#配置-team-api-key)。更换端点或身份时重新填写所需的自定义请求头。已有实例切换地域或 Team 时，使用新客户端按实例 ID 重新连接。 |
+| 超时和附加请求头 | `RequestTimeout` 使用 `*time.Duration`，指向 0 可关闭 SDK 超时，调用的 context 仍可取消。`APIHeaders` 按头名覆盖，认证、签名等专用头由 SDK 设置。 |
+| 代理 | `Proxy: sandbox.Ptr("http://proxy.example:8080")` 设置 HTTP 代理，也支持 HTTPS、SOCKS5、SOCKS5H。传 `sandbox.Ptr("")` 可跳过已配置的代理和环境代理。 |
+| 日志 | `Debug: sandbox.Ptr(true)` 记录 POP、实例网关和 envd 的方法、主机名、状态码，`Logger` 可指定日志器。传 `sandbox.Ptr(false)` 关闭强制诊断。指标方法自己的 `GetMetricsOptions.Debug` 保留 E2B 行为，值为 true 时直接返回空样本。 |
+| 重试 | `Retries: sandbox.Ptr(2)` 允许一次原始 GET 或实例 Connect，加上最多两次限流重试。服务需返回 429 和非负整数秒的 `Retry-After`，等待不得超过本次期限。指向 0 关闭此类重试。创建、更新、删除，以及 envd 命令和上传等写操作只提交一次。 |
+
+`Config.Retries` 的零值保留各操作的既有默认值。要在整个应用中关闭自动重试，将 `client.WithOptions(sandbox.CallOptions{Retries: sandbox.Ptr(0)})` 返回的客户端保存为应用客户端即可。省略单次设置会沿用上层值。
+
+## 自定义 HTTP 客户端
+
 用 `ConnectionConfig` 计算 E2B 连接参数，用 `APIClient` 给一个控制端点设置 HTTP 客户端。将它传给 `NewClient` 后，同源 POP 请求使用 SDK 配置的 RAM 凭据签名。实例内的命令、文件、终端使用该实例自己的连接与令牌。
 
 ```go
@@ -65,8 +105,8 @@ config, err := sandbox.NewConnectionConfig(sandbox.ConnectionConfigOptions{
 | `cfg.GetAPIParams(opts)` | `APIParams` 可覆盖 `RequestTimeout`、`Retries`、`Headers`、`APIHeaders`、`APIKey`、`ValidateAPIKey`、`Domain`、`APIURL`、`Debug`、`Proxy`、`SandboxURL`。返回 `ResolvedAPIParams`，其中 `Headers` 合并两组头，同名时优先 `APIHeaders`，另含构造时传入的 `Logger`。`ValidateAPIKey` 保留上游的空操作语义。 |
 | `cfg.GetRequestTimeout(override)` | 返回 `*time.Duration`。传 `nil` 沿用配置，初始默认 60 秒，显式传零返回 `nil`。 |
 | `cfg.GetHost(sandboxID, sandboxDomain, port)` | 返回实例端口主机名。调试模式返回 `localhost:port`。 |
-| `cfg.GetSandboxURL(sandboxID, sandboxDomain)` | 返回 envd 请求地址，显式 `SandboxURL` 优先。 |
-| `cfg.GetSandboxDirectURL(sandboxID, sandboxDomain)` | 返回直连 envd 地址，显式 `SandboxURL` 优先。 |
+| `cfg.GetSandboxURL(sandboxID, sandboxDomain)` | 返回 envd 请求地址。自定义域名使用生成的直连地址。显式 `SandboxURL` 优先。 |
+| `cfg.GetSandboxDirectURL(sandboxID, sandboxDomain)` | 返回直连 envd 地址。构造时设 `ConnectionConfigOptions.EnvdPort` 可指定生成地址的端口，默认 49983。显式 `SandboxURL` 优先。 |
 | `sandbox.SetIntegration(integration)` | 接受 `*string`，设置自动生成的 `User-Agent` 的集成名，传 `nil` 清除。 |
 | `volume.GetAPIParams(opts)` | 用 `NewVolumeConnectionConfig(VolumeAPIParams{...})` 构造。返回 `ResolvedVolumeAPIParams`，含 `Domain`、`Debug`、`Token`、`APIURL`、`RequestTimeout`、`Headers`、`Proxy`、`Logger`，八项均可单次覆盖。 |
 | `volume.GetRequestTimeout(override)` | 返回卷连接的 `*time.Duration`，传零返回 `nil`。 |

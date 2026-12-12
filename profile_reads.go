@@ -155,6 +155,9 @@ func (p controlRequest) profileRead(ctx context.Context, c *Client) (wireRespons
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
 	}
+	if c.retriesSet {
+		return p.physical(ctx, c)
+	}
 	if c.readTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.readTimeout)

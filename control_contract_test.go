@@ -60,6 +60,8 @@ func TestExportedResourceMethods(t *testing.T) {
 	// FromConnection binds an existing receipt and performs no resource operation.
 	expected["Sandbox"]["FromConnection"] = true
 	expected["Sandbox"]["GetMetrics"] = true
+	expected["Template"]["ListAvailable"] = true
+	expected["Volume"]["ListAvailable"] = true
 	resources := reflect.TypeFor[Resources]()
 	if resources.NumField() != len(expected) {
 		t.Fatalf("public resources %d, expected %d", resources.NumField(), len(expected))

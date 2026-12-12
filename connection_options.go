@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -57,7 +56,7 @@ func (c *Client) connectionView(options *DataConnection, retries *int) (*Client,
 		if *retries < 0 {
 			return nil, errors.New("sandbox: Retries cannot be negative")
 		}
-		view.retries = *retries
+		view.retries, view.retriesSet = *retries, true
 	}
 	if options != nil {
 		d := &view.connection
@@ -110,58 +109,50 @@ func (c *Client) connectionView(options *DataConnection, retries *int) (*Client,
 type observedTransport struct {
 	base   http.RoundTripper
 	logger *slog.Logger
+	debug  bool
+}
+
+func observeResponse(ctx context.Context, req *http.Request, resp *http.Response, logger *slog.Logger, debug bool) {
+	if logger == nil {
+		if !debug {
+			return
+		}
+		logger = slog.Default()
+	}
+	level := slog.LevelDebug
+	if debug {
+		level = slog.LevelInfo
+	}
+	logger.Log(ctx, level, "sandbox HTTP response", "method", req.Method, "host", req.URL.Hostname(), "status", resp.StatusCode)
 }
 
 func (t observedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.base.RoundTrip(req)
 	if resp != nil {
-		t.logger.Debug("sandbox HTTP response", "method", req.Method, "host", req.URL.Hostname(), "status", resp.StatusCode)
+		observeResponse(req.Context(), req, resp, t.logger, t.debug)
 	}
 	return resp, err
 }
 
 func (c *Client) configureHTTP() error {
 	hc := *c.baseHTTP
-	if raw := c.connection.Proxy; raw != "" {
-		proxy, err := url.Parse(raw)
-		if err != nil || proxy.Hostname() == "" {
-			return errors.New("sandbox: invalid proxy URL")
+	if c.connection.Proxy != "" || c.directProxy {
+		transport, err := proxyTransport(hc.Transport, c.connection.Proxy)
+		if err != nil {
+			return err
 		}
-		switch proxy.Scheme {
-		case "http", "https", "socks5", "socks5h":
-		default:
-			return errors.New("sandbox: unsupported proxy scheme")
-		}
-		tr := hc.Transport
-		if tr == nil {
-			tr = http.DefaultTransport
-		}
-		base, ok := tr.(*http.Transport)
-		if !ok {
-			return errors.New("sandbox: setting Proxy requires a configurable http.Transport")
-		}
-		transport := base.Clone()
-		transport.Proxy = http.ProxyURL(proxy)
 		hc.Transport = transport
 	}
 	control, read, err := controlHTTPClient(&hc, c.connection.RequestTimeout)
 	if err != nil {
 		return err
 	}
-	if log := c.connection.Logger; log != nil {
-		base := control.Transport
-		if base == nil {
-			base = http.DefaultTransport
-		}
-		control.Transport = observedTransport{base, log}
-	}
 	c.controlHTTP, c.readTimeout, c.httpClient = control, read, &hc
 	return nil
 }
 
-// A retry is allowed only after the service actually rejected this instance
-// connection with 429 and gave a delta-seconds Retry-After for the same call.
-func (c *Client) connectAttempts(ctx context.Context, send func(context.Context) (wireResponse, error)) (wireResponse, error) {
+// Retry only a confirmed 429 with a valid delta-seconds Retry-After within the remaining call budget.
+func (c *Client) readAttempts(ctx context.Context, send func(context.Context) (wireResponse, error)) (wireResponse, error) {
 	if c.retries == 0 {
 		return send(ctx)
 	}

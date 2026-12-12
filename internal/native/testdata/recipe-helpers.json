@@ -1,0 +1,16 @@
+{
+  "upstream": "e2b==2.51.0",
+  "image_defaults": {
+    "debian": "debian:stable",
+    "ubuntu": "ubuntu:latest",
+    "fedora": "fedora:44",
+    "alpine": "alpine:3.24",
+    "arch": "archlinux:latest",
+    "python": "python:3",
+    "node": "node:lts",
+    "bun": "oven/bun:latest",
+    "base": "e2bdev/base"
+  },
+  "json": "{\n  \"steps\": [\n    {\n      \"type\": \"RUN\",\n      \"args\": [\n        \"rm -r -f '/a b' 'q'\\\"'\\\"'u'\",\n        \"builder\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"RUN\",\n      \"args\": [\n        \"mv 'one file' dest -f\",\n        \"build\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"RUN\",\n      \"args\": [\n        \"mkdir -p -m 0750 '/work one' /two\",\n        \"root\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"RUN\",\n      \"args\": [\n        \"ln -s -f abc /bin/link\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"RUN\",\n      \"args\": [\n        \"pip install .\",\n        \"root\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"RUN\",\n      \"args\": [\n        \"pip install --user toolbox\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"RUN\",\n      \"args\": [\n        \"npm install -g --save-dev one two\",\n        \"root\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"RUN\",\n      \"args\": [\n        \"bun install --dev\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"RUN\",\n      \"args\": [\n        \"apt-get update && DEBIAN_FRONTEND=noninteractive DEBCONF_NOWARNINGS=yes apt-get install -y --no-install-recommends --fix-missing git curl\",\n        \"root\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"RUN\",\n      \"args\": [\n        \"git clone https://example.test/repo.git --branch 'feature one' --single-branch --depth 2 '/work tree'\",\n        \"builder\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"WORKDIR\",\n      \"args\": [\n        \"/app\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"USER\",\n      \"args\": [\n        \"1000:1000\"\n      ],\n      \"force\": false\n    },\n    {\n      \"type\": \"ENV\",\n      \"args\": [\n        \"LANGUAGE\",\n        \"\\u4e2d\\u6587\\ud83e\\udd84<test>\"\n      ],\n      \"force\": false\n    }\n  ],\n  \"force\": false,\n  \"fromImage\": \"test/image:1\",\n  \"fromImageRegistry\": {\n    \"type\": \"registry\",\n    \"username\": \"sample\",\n    \"password\": \"fixture-only\"\n  },\n  \"startCmd\": \"go run .\",\n  \"readyCmd\": \"test -f /ready\"\n}",
+  "dockerfile": "FROM test/image:1\nRUN rm -r -f '/a b' 'q'\"'\"'u'\nRUN mv 'one file' dest -f\nRUN mkdir -p -m 0750 '/work one' /two\nRUN ln -s -f abc /bin/link\nRUN pip install .\nRUN pip install --user toolbox\nRUN npm install -g --save-dev one two\nRUN bun install --dev\nRUN apt-get update && DEBIAN_FRONTEND=noninteractive DEBCONF_NOWARNINGS=yes apt-get install -y --no-install-recommends --fix-missing git curl\nRUN git clone https://example.test/repo.git --branch 'feature one' --single-branch --depth 2 '/work tree'\nWORKDIR /app\nUSER 1000:1000\nENV LANGUAGE=中文🦄<test>\nENTRYPOINT go run .\n"
+}
