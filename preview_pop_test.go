@@ -249,7 +249,6 @@ func TestPreviewRefusesLossyInputBeforeHTTP(t *testing.T) {
 		{"CreateSnapshot", map[string]any{"snapshotRetention": 180}},
 		{"CreateTemplate", map[string]any{"clientToken": "token"}},
 		{"UpdateTemplate", map[string]any{"runtimeConfig": map[string]any{"egressVpcConfig": nil}}},
-		{"UpdateTeam", map[string]any{"qos": "trial"}},
 	} {
 		t.Run(ex.action, func(t *testing.T) {
 			send := func(context.Context, string, string, string, string, url.Values, map[string]any) (wireResponse, error) {
@@ -265,7 +264,7 @@ func TestPreviewRefusesLossyInputBeforeHTTP(t *testing.T) {
 	}
 }
 
-func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
+func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 	ctx := context.Background()
 	var actions []string
 	var bodies []map[string]any
@@ -305,14 +304,14 @@ func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := c.Team.Create(ctx, CreateTeamRequest{Name: Ptr("demo"), Plan: Ptr("ent")})
-	if err != nil || created.Team.Plan == nil || *created.Team.Plan != "ent" {
+	created, err := c.Team.Create(ctx, CreateTeamRequest{Name: Ptr("demo"), QoS: Ptr("ent")})
+	if err != nil || created.Team.QoS == nil || *created.Team.QoS != "ent" {
 		t.Fatal("create plan missing", err)
 	}
-	if _, err := c.Team.Update(ctx, UpdateTeamRequest{TeamID: "team", Plan: Ptr("std")}); err != nil {
+	if _, err := c.Team.Update(ctx, UpdateTeamRequest{TeamID: "team", QoS: Ptr("std")}); err != nil {
 		t.Fatal(err)
 	}
-	page, err := c.Team.List(ctx, ListTeamsRequest{Plan: Ptr("pro"), MaxResults: Ptr(int32(1))})
+	page, err := c.Team.List(ctx, ListTeamsRequest{QoS: Ptr("pro"), MaxResults: Ptr(int32(1))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +319,7 @@ func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
 		if i > 0 {
 			page, err = page.NextPage(ctx)
 		}
-		if err != nil || len(page.Teams) != 1 || page.Teams[0].Plan == nil || *page.Teams[0].Plan != "pro" {
+		if err != nil || len(page.Teams) != 1 || page.Teams[0].QoS == nil || *page.Teams[0].QoS != "pro" {
 			t.Fatal("list plan missing", err)
 		}
 		if queries[2+i].Get("plan") != "pro" || queries[2+i].Get("pageNumber") != strconv.Itoa(i+1) {
@@ -346,7 +345,7 @@ func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
 	}
 	patch := TemplateBuildUpdateConfig{Image: Some("source/image"), ACRInstanceID: source.ACRInstanceID, RegistryType: source.RegistryType, OSType: Ptr("linux-amd64"),
 		Copy: &TemplateImageCopyUpdateConfig{Enabled: Ptr(false), Image: source.Copy.Image, RegistryType: source.Copy.RegistryType, ACRInstanceID: source.Copy.ACRInstanceID, RegistryConfig: dest}}
-	if _, err := c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "team", TemplateID: "tpl", Plan: Ptr("std"), BuildConfig: Some(patch)}); err != nil {
+	if _, err := c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "team", TemplateID: "tpl", QoS: Ptr("std"), BuildConfig: Some(patch)}); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := c.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "team", TemplateID: "tpl"})
@@ -374,8 +373,8 @@ func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
 		t.Fatal("wrong source configuration or template plan")
 	}
 	key, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "k"})
-	if err != nil || key.APIKey.TeamPlan == nil || *key.APIKey.TeamPlan != "pro" {
-		t.Fatal("key TeamPlan missing", err)
+	if err != nil || key.APIKey.TeamQoS == nil || *key.APIKey.TeamQoS != "pro" {
+		t.Fatal("key TeamQoS missing", err)
 	}
 	volume, err := c.Volume.GetInfo(ctx, GetVolumeRequest{TeamID: "team", VolumeID: "v"})
 	if err != nil || volume.Volume.UserID == nil || *volume.Volume.UserID != "owner" {
@@ -500,7 +499,7 @@ func TestPhysicalTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Template.Update(t.Context(), UpdateTemplateRequest{TemplateID: "t1", TeamID: "t", Plan: Ptr("pro"), PhysicalOnly: true,
+	_, err = c.Template.Update(t.Context(), UpdateTemplateRequest{TemplateID: "t1", TeamID: "t", QoS: Ptr("pro"), PhysicalOnly: true,
 		RuntimeConfig: Some(TemplateRuntimeUpdateConfig{AllowedVPCs: Null[[]string]()})})
 	if err != nil {
 		t.Fatal(err)

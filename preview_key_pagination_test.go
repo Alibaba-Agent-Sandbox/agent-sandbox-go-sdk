@@ -146,12 +146,12 @@ func TestPreviewNumberedPageLimit(t *testing.T) {
 			}
 			q := ListTeamsRequest{MaxResults: Ptr(int32(1))}
 			first, err := c.Team.List(t.Context(), q)
-			if err != nil {
+			if err != nil || val(first.NextToken) != "2" {
 				t.Fatal(err)
 			}
-			q.NextToken = Some(strings.TrimSuffix(*first.NextToken, ".2") + ".9999")
+			q.NextToken = Some("9999")
 			before, err := c.Team.List(t.Context(), q)
-			if err != nil || !strings.HasSuffix(val(before.NextToken), ".10000") {
+			if err != nil || val(before.NextToken) != "10000" {
 				t.Fatalf("page 9999: %v, %v", before, err)
 			}
 			last, err := before.NextPage(t.Context())
@@ -167,10 +167,10 @@ func TestPreviewNumberedPageLimit(t *testing.T) {
 			}
 			keys := ListAPIKeysRequest{TeamID: Ptr("team"), MaxResults: Ptr(int32(1))}
 			k, err := c.APIKey.List(t.Context(), keys)
-			if err != nil {
+			if err != nil || val(k.NextToken) != "2" {
 				t.Fatal(err)
 			}
-			keys.NextToken = Some(strings.TrimSuffix(*k.NextToken, ".2") + ".10000")
+			keys.NextToken = Some("10000")
 			got, err := c.APIKey.List(t.Context(), keys)
 			if total == 10_000 && err != nil || total > 10_000 && (!errors.As(err, &limit) || limit.LastResult != got) {
 				t.Fatalf("last key page: %v", err)

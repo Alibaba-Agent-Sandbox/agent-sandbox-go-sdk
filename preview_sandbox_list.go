@@ -30,9 +30,9 @@ func (c *Client) popSandboxList(ctx context.Context, p controlRequest, name stri
 	if name != "" {
 		query.Set("templateName", name)
 	}
-	for _, key := range []string{"maxResults", "nextToken"} {
-		if value := p.query.Get(key); value != "" {
-			query.Set(key, value)
+	for _, key := range []string{"maxResults", "nextToken", "order", "startedAfter"} {
+		if p.query.Has(key) {
+			query.Set(key, p.query.Get(key))
 		}
 	}
 	if !query.Has("maxResults") {

@@ -38,7 +38,6 @@ type APIKeyInfo struct {
 	IPWhitelist         []IPConfigInfo `json:"ipWhitelist,omitzero"`
 	IPBlacklist         []IPConfigInfo `json:"ipBlacklist,omitzero"`
 	AllowedVPCs         []string       `json:"allowedVpcs,omitzero"`
-	TeamPlan            *string        `json:"teamPlan,omitzero"`
 	LastModifiedTime    *string        `json:"lastModifiedTime,omitzero"`
 }
 
@@ -171,6 +170,8 @@ type CreateSandboxRequest struct {
 	SandboxID           *string               `json:"sandboxId,omitzero"`
 	LayerTemplateMounts []LayerTemplateMount  `json:"layerTemplateMounts,omitzero"`
 	Secure              *bool                 `json:"secure,omitzero"`
+	MCP                 map[string]any        `json:"mcp,omitzero"`
+	AutoPauseMemory     *bool                 `json:"autoPauseMemory,omitzero"`
 	CPU                 *float32              `json:"-"`
 	MemorySize          *int32                `json:"-"`
 	Connection          *DataConnection       `json:"-"`
@@ -197,7 +198,6 @@ type CreateTeamRequest struct {
 	Description     *string `json:"description,omitzero"`
 	ResourceGroupID *string `json:"resourceGroupId,omitzero"`
 	QoS             *string `json:"qos,omitzero"`
-	Plan            *string `json:"plan,omitzero"`
 }
 
 type CreateTemplateBuildNetworkConfig struct {
@@ -234,7 +234,6 @@ type CreateTemplateRequest struct {
 	BuildConfig   TemplateBuildConfig              `json:"buildConfig,omitzero"`
 	ResourceTags  []CreateTemplateResourceTagsItem `json:"resourceTags,omitzero"`
 	TemplateType  *string                          `json:"templateType,omitzero"`
-	QoS           Optional[string]                 `json:"qos,omitzero"`
 }
 
 type CreateTemplateResourceTagsItem struct {
@@ -529,10 +528,10 @@ type InlineVolumeMounts struct {
 }
 
 type JuiceFSVolumeConfig struct {
-	Name      string   `json:"name"`
-	BaseURL   string   `json:"baseUrl"`
+	Name      *string  `json:"name,omitzero"`
+	BaseURL   *string  `json:"baseUrl,omitzero"`
 	RemoteDir *string  `json:"remoteDir,omitzero"`
-	Token     string   `json:"token"`
+	Token     *string  `json:"token,omitzero"`
 	Args      []string `json:"args,omitzero"`
 }
 
@@ -605,6 +604,8 @@ type ListSandboxesRequest struct {
 	State        []string          `json:"state,omitzero"`
 	ResourceTags []ResourceTag     `json:"resourceTags,omitzero"`
 	Metadata     map[string]string `json:"metadata,omitzero"`
+	Order        *string           `json:"order,omitzero"`
+	StartedAfter *string           `json:"startedAfter,omitzero"`
 	TemplateName *string           `json:"-"`
 }
 
@@ -631,7 +632,6 @@ type ListTeamsRequest struct {
 	MaxResults      *int32           `json:"maxResults,omitzero"`
 	NextToken       Optional[string] `json:"nextToken,omitzero"`
 	QoS             *string          `json:"qos,omitzero"`
-	Plan            *string          `json:"plan,omitzero"`
 	PageNumber      *int32           `json:"pageNumber,omitzero"`
 }
 
@@ -1042,8 +1042,14 @@ type SandboxConnectionResult struct {
 	Sandbox             SandboxConnectionInfo `json:"sandbox"`
 }
 
+type SandboxIAMToken struct {
+	Audience  string `json:"audience"`
+	TokenType string `json:"tokenType"`
+}
+
 type SandboxIdentity struct {
-	ManagedIdentity *ManagedIdentity `json:"managedIdentity,omitzero"`
+	ManagedIdentity *ManagedIdentity           `json:"managedIdentity,omitzero"`
+	Tokens          map[string]SandboxIAMToken `json:"tokens,omitzero"`
 }
 
 type SandboxInfo struct {
@@ -1081,6 +1087,7 @@ type SandboxNetworkCreate struct {
 	DenyOut             []string                    `json:"denyOut,omitzero"`
 	MaskRequestHost     *string                     `json:"maskRequestHost,omitzero"`
 	Rules               map[string][]HTTPHeaderRule `json:"rules,omitzero"`
+	HTTPSPorts          []int                       `json:"httpsPorts,omitzero"`
 }
 
 type SandboxNetworkInfo struct {
@@ -1106,6 +1113,7 @@ type SandboxNetworkUpdate struct {
 	DenyOut             []string                              `json:"denyOut,omitzero"`
 	AllowInternetAccess *bool                                 `json:"allowInternetAccess,omitzero"`
 	Rules               Optional[map[string][]HTTPHeaderRule] `json:"rules,omitzero"`
+	HTTPSPorts          []int                                 `json:"httpsPorts,omitzero"`
 }
 
 type SandboxPage struct {
@@ -1223,7 +1231,6 @@ type TeamInfo struct {
 	Status              *string `json:"status,omitzero"`
 	QoS                 *string `json:"qos,omitzero"`
 	ReadOnly            *bool   `json:"readOnly,omitzero"`
-	Plan                *string `json:"plan,omitzero"`
 	LastModifiedTime    *string `json:"lastModifiedTime,omitzero"`
 }
 
@@ -1355,7 +1362,6 @@ type TemplateImageCopyUpdateConfig struct {
 type TemplateInfo struct {
 	controlResultFields `json:"-"`
 	Profiles            []TemplateProfile                `json:"-"`
-	QoS                 *string                          `json:"qos,omitzero"`
 	TemplateID          string                           `json:"templateId"`
 	Name                *string                          `json:"name,omitzero"`
 	TeamID              *string                          `json:"teamId,omitzero"`
@@ -1468,7 +1474,6 @@ type UpdateTeamRequest struct {
 	Name            *string `json:"name,omitzero"`
 	ResourceGroupID *string `json:"resourceGroupId,omitzero"`
 	QoS             *string `json:"qos,omitzero"`
-	Plan            *string `json:"plan,omitzero"`
 }
 
 // UpdateTemplateRequest supplies the parameters to UpdateTemplate.
@@ -1477,8 +1482,7 @@ type UpdateTemplateRequest struct {
 	TemplateID    string                                `json:"templateId"`
 	RuntimeConfig Optional[TemplateRuntimeUpdateConfig] `json:"runtimeConfig,omitzero"`
 	BuildConfig   Optional[TemplateBuildUpdateConfig]   `json:"buildConfig,omitzero"`
-	QoS           Optional[string]                      `json:"qos,omitzero"`
-	Plan          *string                               `json:"plan,omitzero"`
+	QoS           *string                               `json:"qos,omitzero"`
 	PhysicalOnly  bool                                  `json:"-"`
 }
 

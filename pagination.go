@@ -170,6 +170,9 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 		for k, vs := range p.request.query {
 			q[k] = append([]string(nil), vs...)
 		}
+		if p.request.action == "ListTeams" || p.request.action == "ListApiKeys" {
+			q.Del("pageNumber")
+		}
 		q.Set("nextToken", next)
 		p.request.query = q
 	}

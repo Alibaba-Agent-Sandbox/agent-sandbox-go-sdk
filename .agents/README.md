@@ -2,6 +2,7 @@
 
 The Go SDK maintainers keep designs under `design/` and API decisions under `notes/`. Customer examples and their results belong in [the method guide](../docs/control.md). Record executed checks in the pull request and keep detailed output outside the checkout or as CI artifacts.
 
+- [Regional QoS, pagination, storage and instance options](notes/implemented/2026-12-12-regional-qos-and-gateway-options.md)
 - [Regional template build inputs](notes/implemented/2026-12-12-template-build-inputs.md)
 - [Sandbox list filters and readable service fields](notes/implemented/2026-12-12-list-filters-and-results.md)
 - [Custom domain examples and returned names](notes/implemented/2026-12-11-custom-domain-examples.md)

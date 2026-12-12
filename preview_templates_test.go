@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,10 +77,11 @@ func TestPreviewNumberedCursorsAndFailingAcknowledgements(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, ok := page.Body["nextToken"].(string)
-	if !ok || next == "" || page.Metadata.EnvelopeFields["total"] != int64(2) {
+	if !ok || next != "2" || page.Metadata.EnvelopeFields["total"] != int64(2) {
 		t.Fatalf("expected cursor and real counters: %v", page)
 	}
-	q.Set("nextToken", next)
+	binding, _ := json.Marshal([]any{"https://one.test", "ListApiKeys", scope, "status=active", 1})
+	q.Set("nextToken", fmt.Sprintf("preview-go.%x.2", sha256.Sum256(binding)))
 	_, err = invokePreviewPOP(context.Background(), send, "https://two.test", "ListApiKeys", scope, q, nil)
 	var unsupported *UnsupportedError
 	if !errors.As(err, &unsupported) || call != 1 {

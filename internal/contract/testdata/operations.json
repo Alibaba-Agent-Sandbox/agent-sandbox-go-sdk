@@ -213,13 +213,13 @@
     "path": "/pop/2026-12-15/teams",
     "input": {
       "name": "acceptance",
-      "qos": "economy",
+      "qos": "eco",
       "description": "test group"
     },
     "query": {},
     "body": {
       "name": "acceptance",
-      "qos": "economy",
+      "qos": "eco",
       "description": "test group"
     },
     "status": 200,
@@ -231,7 +231,7 @@
         "teamId": "t",
         "name": "from-server",
         "readOnly": false,
-        "qos": "performance"
+        "qos": "pro"
       }
     }
   },
@@ -243,7 +243,7 @@
     "path": "/pop/2026-12-15/teams",
     "input": {
       "name": "acceptance",
-      "qos": "economy",
+      "qos": "eco",
       "maxResults": 10,
       "nextToken": "continuation +/=",
       "resourceGroupId": "rg-scope"
@@ -253,7 +253,7 @@
         "acceptance"
       ],
       "qos": [
-        "economy"
+        "eco"
       ],
       "maxResults": [
         "10"
@@ -276,7 +276,7 @@
           "teamId": "t",
           "name": "from-server",
           "readOnly": false,
-          "qos": "performance",
+          "qos": "pro",
           "resourceGroupId": "rg-scope"
         }
       ],
@@ -411,7 +411,7 @@
         "teamId": "t",
         "name": "from-server",
         "readOnly": false,
-        "qos": "performance"
+        "qos": "pro"
       }
     }
   },
@@ -425,13 +425,13 @@
       "teamId": "t",
       "name": "updated",
       "description": "updated group",
-      "qos": "default"
+      "qos": "std"
     },
     "query": {},
     "body": {
       "name": "updated",
       "description": "updated group",
-      "qos": "default"
+      "qos": "std"
     },
     "status": 200,
     "payload": {
@@ -442,7 +442,7 @@
         "teamId": "t",
         "name": "from-server",
         "readOnly": false,
-        "qos": "performance"
+        "qos": "pro"
       }
     }
   },
@@ -831,7 +831,6 @@
         "status": {
           "state": "ready"
         },
-        "qos": "economy",
         "resourceTags": [
           {
             "tagKey": "env",
@@ -879,7 +878,6 @@
           "status": {
             "state": "ready"
           },
-          "qos": "economy",
           "resourceTags": [
             {
               "tagKey": "env",
@@ -934,7 +932,6 @@
         "status": {
           "state": "ready"
         },
-        "qos": "economy",
         "resourceTags": [
           {
             "tagKey": "env",
@@ -953,11 +950,11 @@
     "input": {
       "teamId": "t",
       "templateId": "tpl",
-      "qos": null
+      "qos": "pro"
     },
     "query": {},
     "body": {
-      "qos": null
+      "qos": "pro"
     },
     "status": 200,
     "payload": {
@@ -971,7 +968,6 @@
         "status": {
           "state": "ready"
         },
-        "qos": "economy",
         "resourceTags": [
           {
             "tagKey": "env",
