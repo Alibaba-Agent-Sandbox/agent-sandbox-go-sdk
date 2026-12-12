@@ -55,7 +55,7 @@ func TestPreviewTemplateMixedPagesAndPrivateBuildSettings(t *testing.T) {
 	}
 	first := obj(items[0])
 	build := obj(first["buildConfig"])
-	if !reflect.DeepEqual(build, map[string]any{"image": "example.test/app", "networkConfig": map[string]any{"vpcId": "vpc"}}) {
+	if !reflect.DeepEqual(build, map[string]any{"image": "example.test/app", "registryType": "personal", "networkConfig": map[string]any{"vpcId": "vpc"}}) {
 		t.Error("public result includes private settings or lost network fields")
 	}
 	if query.Get("maxResults") != "2" || query.Has("nextToken") {

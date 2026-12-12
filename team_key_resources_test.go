@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -134,5 +136,36 @@ func TestTeamCatalogHonorsCallTimeout(t *testing.T) {
 	_, err = client.Volume.ListAvailable(ctx, ListAvailableVolumesRequest{TeamID: "team"})
 	if !errors.Is(err, context.DeadlineExceeded) || outer.Err() != nil {
 		t.Fatal("call deadline", err)
+	}
+}
+
+func TestAvailableTemplatePagePassesTheSuppliedLimit(t *testing.T) {
+	var limits []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.Method != "GET" || r.URL.Path != "/templates" || q.Get("teamID") != "team" || r.Header.Get("X-API-Key") != "fixture" {
+			t.Error("unexpected catalog request")
+		}
+		if q.Has("limit") {
+			limits = append(limits, q.Get("limit"))
+		} else {
+			limits = append(limits, "omitted")
+		}
+		w.Header().Set("X-Request-Id", "catalog")
+		_, _ = io.WriteString(w, "[]")
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{APIURL: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []*int{nil, Ptr(0), Ptr(-1), Ptr(1)} {
+		page, err := client.Template.ListAvailable(t.Context(), ListAvailableTemplatesRequest{TeamID: "team", Limit: limit})
+		if err != nil || page.ResponseMetadata.RequestID != "catalog" {
+			t.Fatalf("catalog limit: %v", err)
+		}
+	}
+	if strings.Join(limits, ",") != "omitted,0,-1,1" {
+		t.Fatalf("limits: %v", limits)
 	}
 }

@@ -128,3 +128,35 @@ func TestTemplateBuildCombinationsReachService(t *testing.T) {
 		}
 	}
 }
+
+func TestTemplateCreateForwardsSuppliedACRInstanceID(t *testing.T) {
+	var ids []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		value, ok := obj(obj(body["runtimeConfig"])["sandboxConfig"])["acrInstanceId"].(string)
+		if !ok {
+			t.Error("supplied ACR ID was missing")
+		}
+		ids = append(ids, value)
+		_, _ = w.Write([]byte(`{"templateID":"tpl"}`))
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", "  ", " source "} {
+		_, err = c.Template.Create(t.Context(), CreateTemplateRequest{Name: "fixture", BuildConfig: TemplateBuildConfig{Image: "img", RegistryType: Ptr("acree"), ACRInstanceID: &id}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !reflect.DeepEqual(ids, []string{"", "  ", " source "}) {
+		t.Fatalf("ACR input changed on the wire: %q", ids)
+	}
+}

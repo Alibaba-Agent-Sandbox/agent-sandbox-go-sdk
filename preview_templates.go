@@ -149,7 +149,7 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	sandbox := previewSubset(build, previewBuildFields...)
 	if registryType, ok := build["registryType"]; ok {
 		sandbox["registryType"] = registryType
-		if create && registryType == "acree" && strings.TrimSpace(stringField(sandbox, "acrInstanceId")) == "" {
+		if _, supplied := sandbox["acrInstanceId"]; create && registryType == "acree" && !supplied {
 			return nil, fmt.Errorf("source RegistryType acree requires ACRInstanceID")
 		}
 	}

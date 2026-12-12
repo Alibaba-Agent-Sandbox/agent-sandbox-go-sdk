@@ -860,7 +860,7 @@ fmt.Println(endpoint.Host, endpoint.Port)
 | --- | --- | --- | --- |
 | `ctx` | `context.Context` | 必填 | 可设置取消和超时 |
 | `TeamID` | `string` | 必填 | 当前 Key 绑定的 Team ID。使用 RAM 查找已有 Key 时用于限定 Team |
-| `Limit` | `*int` | 非必填 | 每页条数，默认 100 |
+| `Limit` | `*int` | 非必填 | 可选整数。省略时由网关决定页大小，显式值按原值提交 |
 | `NextToken` | `*string` | 非必填 | 使用上一页返回的游标 |
 
 **出参**　`AvailableResourcePage`。
@@ -919,7 +919,7 @@ fmt.Println(len(page.Items), page.NextToken != nil, page.ResponseMetadata.Status
 | `BuildConfig` | `TemplateBuildConfig` | 非必填 | 源镜像和构建动作。零值省略，`sandbox.EmptyTemplateBuildConfig()` 显式发送空构建对象。普通模板也接受 FromImage 构造的配方 |
 | `BuildConfig.Image` | `string` | 非必填 | 源镜像地址。需要显式发送空字符串时可用 `sandbox.TemplateBuildConfig{}.WithImage("")` |
 | `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
-| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填。 |
+| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填，字符串原值交由服务校验。 |
 | `BuildConfig.Copy` | `*TemplateImageCopyConfig` | 非必填 | 目标镜像仓库的复制配置，凭据、TLS 和网络可与源镜像仓库分别设置。 |
 | `BuildConfig.Copy.Enabled` | `bool` | 必填 | 是否启用镜像复制。传 `false` 明确关闭。 |
 | `BuildConfig.EnvdInject.Enabled` | `bool` | 必填 | 仅在填写 EnvdInject 时必填。是否请求向镜像注入 envd，可显式指定 false |
@@ -1284,7 +1284,7 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig` | `Optional[TemplateBuildUpdateConfig]` | 非必填 | 只设置本次修改的构建字段，不能传 null |
 | `BuildConfig.Image` | `Optional[string]` | 非必填 | 镜像地址 |
 | `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
-| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填。 |
+| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填，字符串原值交由服务校验。 |
 | `BuildConfig.OSType` | `*string` | 非必填 | 更新模板的操作系统类型，例如 `linux-amd64`。 |
 | `BuildConfig.Copy` | `*TemplateImageCopyUpdateConfig` | 非必填 | 按需填写复制字段。省略时不提交此动作，传入 `&sandbox.TemplateImageCopyUpdateConfig{}` 会提交空对象。 |
 | `BuildConfig.Copy.Enabled` | `*bool` | 非必填 | 是否启用镜像复制。传 `false` 明确关闭。 |

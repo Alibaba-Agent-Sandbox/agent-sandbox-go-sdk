@@ -28,14 +28,10 @@ type ListAvailableVolumesRequest struct {
 
 // ListAvailable reads one page of the Team Key physical template catalog.
 func (s TemplateService) ListAvailable(ctx context.Context, req ListAvailableTemplatesRequest) (*AvailableResourcePage, error) {
-	limit := 100
+	query := url.Values{"teamID": {req.TeamID}}
 	if req.Limit != nil {
-		limit = *req.Limit
+		query.Set("limit", strconv.Itoa(*req.Limit))
 	}
-	if limit <= 0 {
-		return nil, errors.New("sandbox: limit must be positive")
-	}
-	query := url.Values{"teamID": {req.TeamID}, "limit": {strconv.Itoa(limit)}}
 	if req.NextToken != nil {
 		query.Set("nextToken", *req.NextToken)
 	}
