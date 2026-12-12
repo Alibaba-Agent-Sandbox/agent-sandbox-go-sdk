@@ -339,6 +339,10 @@ class Writer:
                 lines.append('controlResultFields `json:"-"`')
                 if name.endswith("Page"):
                     lines.append(f'pageContinuation[{name}] `json:"-"`')
+                if name in ("SandboxPage", "SnapshotPage"):
+                    query_type = {"SandboxPage": "ListSandboxesRequest", "SnapshotPage": "ListSnapshotsRequest"}[name]
+                    lines.append("// Query is an independent copy of the caller's original list parameters.")
+                    lines.append(f'Query {query_type} `json:"-"`')
             if name == "TemplateInfo":
                 lines.append('Profiles []TemplateProfile `json:"-"`')
             if name == "OperationSuccessResult":
@@ -371,6 +375,9 @@ def normalized(s, mode, parent=None):
         if "required" in x:
             skip = {"code", "message", "requestId"} | SPARSE.get(parent, set())
             x["required"] = [k for k in x["required"] if k not in skip]
+        if parent == "SandboxPage":
+            # The regional list can return an empty string or null at the end.
+            x["properties"]["nextToken"] = {"type": "string", "nullable": True}
         if parent == "PublicTemplate":
             x.pop("oneOf", None)
             x["properties"]["resourceTags"]["items"].pop("required", None)
@@ -442,6 +449,8 @@ def generate():
             w.structs[req].append(("Connection", "*DataConnection", "-", False))
         if a == "ConnectSandbox":
             w.structs[req].append(("Retries", "*int", "-", False))
+        if a == "ListSandboxes":
+            w.structs[req].append(("TemplateName", "*string", "-", False))
         if a == "UpdateApiKey":
             w.structs[req].append(("EmptyBody", "bool", "-", False))
         code, shape = next(iter(success.items()))
@@ -578,7 +587,8 @@ def generate():
                 [
                     "r,err:=p.execute(ctx,s.c)",
                     "if err!=nil{return nil,err}",
-                    f"return s.c.bindSandbox(r,req.TeamID,{expected})",
+                    (f"sb,err:=s.c.bindSandbox(r,req.TeamID,{expected});return sb,p.receiptError(r,err)"
+                     if a == "CreateSandbox" else f"return s.c.bindSandbox(r,req.TeamID,{expected})"),
                 ]
             )
         elif m == "List":

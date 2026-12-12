@@ -215,12 +215,14 @@ type ResponseMetadata struct {
 	EnvelopeFields map[string]any
 }
 type wireResponse struct {
-	Body             map[string]any
-	Metadata         ResponseMetadata
-	envdAuthDisabled bool
-	EnvdVersion      string
-	profiles         []TemplateProfile
-	nextToken        string
+	regionalSandboxItems bool
+	sourceTemplateID     string
+	Body                 map[string]any
+	Metadata             ResponseMetadata
+	envdAuthDisabled     bool
+	EnvdVersion          string
+	profiles             []TemplateProfile
+	nextToken            string
 }
 
 // APIError identifies an error returned by a cloud service.
@@ -246,9 +248,9 @@ func (e *UnsupportedError) Error() string { return "sandbox: " + e.Action + ": "
 // ContractError reports an invalid service response. A confirmed SandboxID may
 // be used to look up a creation whose response could not be fully decoded.
 type ContractError struct {
-	Action, Field, SandboxID string
-	RequestID                string
-	StatusCode               int
+	Action, Field, SandboxID, TemplateID string
+	RequestID                            string
+	StatusCode                           int
 }
 
 func (e *ContractError) Error() string {

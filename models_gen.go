@@ -605,6 +605,7 @@ type ListSandboxesRequest struct {
 	State        []string          `json:"state,omitzero"`
 	ResourceTags []ResourceTag     `json:"resourceTags,omitzero"`
 	Metadata     map[string]string `json:"metadata,omitzero"`
+	TemplateName *string           `json:"-"`
 }
 
 // ListSnapshotsRequest supplies the parameters to ListSnapshots.
@@ -1070,6 +1071,7 @@ type SandboxInfo struct {
 	IdleTimeout         *int64                   `json:"idleTimeout,omitzero"`
 	PausedRetention     *int64                   `json:"pausedRetention,omitzero"`
 	VolumeMounts        []SandboxVolumeMountInfo `json:"volumeMounts,omitzero"`
+	SandboxDomain       Optional[string]         `json:"sandboxDomain,omitzero"`
 }
 
 type SandboxNetworkCreate struct {
@@ -1083,12 +1085,20 @@ type SandboxNetworkCreate struct {
 
 type SandboxNetworkInfo struct {
 	controlResultFields `json:"-"`
-	AllowPublicTraffic  *bool                                 `json:"allowPublicTraffic,omitzero"`
-	MaskRequestHost     *string                               `json:"maskRequestHost,omitzero"`
-	AllowInternetAccess *bool                                 `json:"allowInternetAccess,omitzero"`
-	AllowOut            []string                              `json:"allowOut,omitzero"`
-	DenyOut             []string                              `json:"denyOut,omitzero"`
-	Rules               Optional[map[string][]map[string]any] `json:"rules,omitzero"`
+	AllowPublicTraffic  *bool                                   `json:"allowPublicTraffic,omitzero"`
+	MaskRequestHost     *string                                 `json:"maskRequestHost,omitzero"`
+	AllowInternetAccess *bool                                   `json:"allowInternetAccess,omitzero"`
+	AllowOut            []string                                `json:"allowOut,omitzero"`
+	DenyOut             []string                                `json:"denyOut,omitzero"`
+	Rules               Optional[map[string][]map[string]any]   `json:"rules,omitzero"`
+	HTTPSPorts          Optional[[]int]                         `json:"httpsPorts,omitzero"`
+	EgressProxy         Optional[SandboxNetworkInfoEgressProxy] `json:"egressProxy,omitzero"`
+}
+
+type SandboxNetworkInfoEgressProxy struct {
+	controlResultFields `json:"-"`
+	Address             Optional[string] `json:"address,omitzero"`
+	Username            Optional[string] `json:"username,omitzero"`
 }
 
 type SandboxNetworkUpdate struct {
@@ -1101,12 +1111,14 @@ type SandboxNetworkUpdate struct {
 type SandboxPage struct {
 	controlResultFields           `json:"-"`
 	pageContinuation[SandboxPage] `json:"-"`
-	Code                          *string       `json:"code,omitzero"`
-	Message                       *string       `json:"message,omitzero"`
-	RequestID                     *string       `json:"requestId,omitzero"`
-	Sandboxes                     []SandboxInfo `json:"sandboxes"`
-	MaxResults                    *int32        `json:"maxResults,omitzero"`
-	NextToken                     *string       `json:"nextToken,omitzero"`
+	// Query is an independent copy of the caller's original list parameters.
+	Query      ListSandboxesRequest `json:"-"`
+	Code       *string              `json:"code,omitzero"`
+	Message    *string              `json:"message,omitzero"`
+	RequestID  *string              `json:"requestId,omitzero"`
+	Sandboxes  []SandboxInfo        `json:"sandboxes"`
+	MaxResults *int32               `json:"maxResults,omitzero"`
+	NextToken  *string              `json:"nextToken,omitzero"`
 }
 
 type SandboxResult struct {
@@ -1160,6 +1172,7 @@ type SnapshotInfo struct {
 	CreatedTime         *string                        `json:"createdTime,omitzero"`
 	ExpiredTime         *string                        `json:"expiredTime,omitzero"`
 	ResourceTags        []SnapshotInfoResourceTagsItem `json:"resourceTags,omitzero"`
+	Names               Optional[[]string]             `json:"names,omitzero"`
 }
 
 type SnapshotInfoResourceTagsItem struct {
@@ -1171,13 +1184,15 @@ type SnapshotInfoResourceTagsItem struct {
 type SnapshotPage struct {
 	controlResultFields            `json:"-"`
 	pageContinuation[SnapshotPage] `json:"-"`
-	Snapshots                      []SnapshotInfo `json:"snapshots"`
-	NextToken                      *string        `json:"nextToken,omitzero"`
-	MaxResults                     *int32         `json:"maxResults,omitzero"`
-	RequestID                      *string        `json:"requestId,omitzero"`
-	Code                           *string        `json:"code,omitzero"`
-	Message                        *string        `json:"message,omitzero"`
-	TotalCount                     *int64         `json:"totalCount,omitzero"`
+	// Query is an independent copy of the caller's original list parameters.
+	Query      ListSnapshotsRequest `json:"-"`
+	Snapshots  []SnapshotInfo       `json:"snapshots"`
+	NextToken  *string              `json:"nextToken,omitzero"`
+	MaxResults *int32               `json:"maxResults,omitzero"`
+	RequestID  *string              `json:"requestId,omitzero"`
+	Code       *string              `json:"code,omitzero"`
+	Message    *string              `json:"message,omitzero"`
+	TotalCount *int64               `json:"totalCount,omitzero"`
 }
 
 type TeamCreateResult struct {
@@ -1529,6 +1544,8 @@ type VolumeInfo struct {
 	AgenticBucketVolumeConfig *AgenticBucketVolumeConfigInfo `json:"agenticBucketVolumeConfig,omitzero"`
 	JuiceFSVolumeConfig       *JuiceFSVolumeConfigInfo       `json:"juiceFsVolumeConfig,omitzero"`
 	UserID                    *string                        `json:"userId,omitzero"`
+	Token                     Optional[string]               `json:"token,omitzero"`
+	Domain                    Optional[string]               `json:"domain,omitzero"`
 }
 
 type VolumeInfoVPCConfig struct {

@@ -196,7 +196,8 @@ func (s SandboxService) Create(ctx context.Context, req CreateSandboxRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	return s.c.bindSandbox(r, req.TeamID, pointerValue(req.SandboxID))
+	sb, err := s.c.bindSandbox(r, req.TeamID, pointerValue(req.SandboxID))
+	return sb, p.receiptError(r, err)
 }
 
 // List calls ListSandboxes for the selected resource.
