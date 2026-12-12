@@ -194,6 +194,13 @@ func TestCallOptionsOriginAndTeamIsolation(t *testing.T) {
 	if err != nil || switched.sandboxEndpoint != "https://api.ap-southeast-1.e2b.fc.aliyuncs.com" {
 		t.Fatal("incorrect regional gateway", err)
 	}
+	keyRegion, err := regional.WithOptions(CallOptions{APIURL: "https://sandbox.ap-southeast-1.aliyuncs.com", APIKey: "singapore-key", APIKeyTeamID: "singapore-team"})
+	if err != nil || keyRegion.sandboxEndpoint != "https://api.ap-southeast-1.e2b.fc.aliyuncs.com" || !keyRegion.useTeamKeyResources || keyRegion.credential != nil || len(keyRegion.headers) != 0 {
+		t.Fatal("a new region and Team Key should select only the destination gateway", err)
+	}
+	if _, err = keyRegion.Team.List(t.Context(), ListTeamsRequest{}); !errors.Is(err, errRAMCredential) {
+		t.Error("key-only regional view attempted native signing")
+	}
 	if _, err = NewClient(Config{Endpoint: source.URL, APIURL: other.URL}); err == nil {
 		t.Error("conflicting origin aliases accepted")
 	}

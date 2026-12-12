@@ -3,7 +3,6 @@ package sandbox
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -156,9 +155,6 @@ func (c *Client) teamSnapshot(ctx context.Context, action string, p map[string]s
 		if id == "" || id == "." || id == ".." {
 			return wireResponse{}, errors.New("sandbox: invalid snapshot ID")
 		}
-		if err := c.checkListedSnapshot(ctx, team, id); err != nil {
-			return wireResponse{}, err
-		}
 		method, path = http.MethodDelete, "/templates/"+escapeID(id)
 	}
 	r, data, err := c.teamResourceHTTP(ctx, team, method, path, query, body)
@@ -217,20 +213,4 @@ func (c *Client) teamSnapshot(ctx context.Context, action string, p map[string]s
 		}
 	}
 	return r, err
-}
-
-func (c *Client) checkListedSnapshot(ctx context.Context, team, id string) error {
-	page, err := c.Snapshot.List(ctx, ListSnapshotsRequest{TeamID: Ptr(team)})
-	for err == nil {
-		for _, row := range page.Snapshots {
-			if row.SnapshotID == id {
-				return nil
-			}
-		}
-		page, err = page.NextPage(ctx)
-	}
-	if errors.Is(err, io.EOF) {
-		return &UnsupportedError{"DeleteSnapshot", "snapshot ID was not found in this Team's snapshot list"}
-	}
-	return err
 }

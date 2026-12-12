@@ -29,42 +29,42 @@ func namedRecipeImage(repository, defaultTag string, tag []string) (TemplateBuil
 	return FromImage(repository + ":" + defaultTag)
 }
 
-// FromDebianImage starts a Debian recipe; the default tag is stable.
+// FromDebianImage starts a Debian recipe with stable as the default tag.
 func FromDebianImage(variant ...string) (TemplateBuildConfig, error) {
 	return namedRecipeImage("debian", "stable", variant)
 }
 
-// FromUbuntuImage starts an Ubuntu recipe; the default tag is latest.
+// FromUbuntuImage starts an Ubuntu recipe with latest as the default tag.
 func FromUbuntuImage(variant ...string) (TemplateBuildConfig, error) {
 	return namedRecipeImage("ubuntu", "latest", variant)
 }
 
-// FromFedoraImage starts a Fedora recipe; the default tag is 44.
+// FromFedoraImage starts a Fedora recipe with 44 as the default tag.
 func FromFedoraImage(variant ...string) (TemplateBuildConfig, error) {
 	return namedRecipeImage("fedora", "44", variant)
 }
 
-// FromAlpineImage starts an Alpine recipe; the default tag is 3.24.
+// FromAlpineImage starts an Alpine recipe with 3 as the default tag.24.
 func FromAlpineImage(variant ...string) (TemplateBuildConfig, error) {
 	return namedRecipeImage("alpine", "3.24", variant)
 }
 
-// FromArchImage starts an Arch Linux recipe; the default tag is latest.
+// FromArchImage starts an Arch Linux recipe with latest as the default tag.
 func FromArchImage(variant ...string) (TemplateBuildConfig, error) {
 	return namedRecipeImage("archlinux", "latest", variant)
 }
 
-// FromPythonImage starts a Python recipe; the default tag is 3.
+// FromPythonImage starts a Python recipe with 3 as the default tag.
 func FromPythonImage(version ...string) (TemplateBuildConfig, error) {
 	return namedRecipeImage("python", "3", version)
 }
 
-// FromNodeImage starts a Node.js recipe; the default tag is lts.
+// FromNodeImage starts a Node.js recipe with lts as the default tag.
 func FromNodeImage(variant ...string) (TemplateBuildConfig, error) {
 	return namedRecipeImage("node", "lts", variant)
 }
 
-// FromBunImage starts a Bun recipe; the default tag is latest.
+// FromBunImage starts a Bun recipe with latest as the default tag.
 func FromBunImage(variant ...string) (TemplateBuildConfig, error) {
 	return namedRecipeImage("oven/bun", "latest", variant)
 }

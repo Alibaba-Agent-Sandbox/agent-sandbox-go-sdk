@@ -91,7 +91,7 @@ func TestPreviewReadReturnedFields(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		vol, err := client.Volume.Create(ctx, CreateVolumeRequest{TeamID: "team", Name: "vol", OSSVolumeConfig: &OSSVolumeConfig{BucketName: "bucket", Endpoint: Ptr("oss.test")}})
+		vol, err := client.Volume.Create(ctx, CreateVolumeRequest{TeamID: "team", Name: "vol", OSSVolumeConfig: &OSSVolumeConfig{BucketName: Ptr("bucket"), Endpoint: Ptr("oss.test")}})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -164,15 +164,22 @@ func (r *Runtime) available() error {
 }
 
 var envdSuffix = regexp.MustCompile(`^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$`)
+var envdPythonPrerelease = regexp.MustCompile(`^(\d+\.\d+\.\d+)(a|b|rc)(\d+)$`)
 
 // The provider checks build aliases before binding. A prerelease precedes its final version.
 func envdVersionParts(v string) ([3]int, bool, bool) {
 	var numbers [3]int
 	var build string
 	var hasBuild bool
+	v = strings.TrimPrefix(v, "v")
 	v, build, hasBuild = strings.Cut(v, "+")
 	if hasBuild && !envdSuffix.MatchString(build) {
 		return numbers, false, false
+	}
+	// The Python SDK also accepts compact prerelease spellings when a caller
+	// supplies an envd version explicitly. Keep their pre-release ordering.
+	if match := envdPythonPrerelease.FindStringSubmatch(v); match != nil {
+		v = match[1] + "-" + match[2] + match[3]
 	}
 	base, suffix, pre := strings.Cut(v, "-")
 	if pre {

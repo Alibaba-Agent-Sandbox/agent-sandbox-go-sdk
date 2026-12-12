@@ -237,7 +237,7 @@ func TestPreviewGatewayCreateAndUpdateInputs(t *testing.T) {
 	base.OnTimeout = Ptr("pause_filesystem")
 	base.AutoResume = Ptr(true)
 	base.Network = &SandboxNetworkCreate{HTTPSPorts: []int{32131}}
-	base.IAM = &SandboxIdentity{Tokens: map[string]SandboxIAMToken{"My_Token": {Audience: "fixture", TokenType: "JWT-SVID"}}, ManagedIdentity: &ManagedIdentity{Name: "fixture"}}
+	base.IAM = &SandboxIdentity{Tokens: map[string]SandboxIAMToken{"My_Token": Secret.IAMToken("fixture", "JWT-SVID")}, ManagedIdentity: &ManagedIdentity{Name: "fixture"}}
 	sb, err := c.Sandbox.Create(t.Context(), base)
 	if err != nil {
 		t.Fatal(err)

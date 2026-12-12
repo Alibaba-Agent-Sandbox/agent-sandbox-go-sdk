@@ -106,8 +106,8 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 	}
 	popChanged := !sameMetricOrigin(c.endpoint, v.endpoint)
 	gatewayChanged := !equalOrEmptyOrigin(c.sandboxEndpoint, v.sandboxEndpoint)
-	if popChanged && o.Credential == nil {
-		return nil, errors.New("sandbox: a different POP origin requires an explicit Credential")
+	if popChanged && o.Credential == nil && o.APIKey == "" {
+		return nil, errors.New("sandbox: a different POP origin requires an explicit Credential or a bound Team key")
 	}
 	if gatewayChanged && (o.SandboxEndpoint != "" || o.Domain != "") && o.APIKey == "" {
 		return nil, errors.New("sandbox: a different explicit sandbox gateway requires its APIKey and APIKeyTeamID")
@@ -178,7 +178,7 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 		v.connection.Proxy = *o.Proxy
 		v.directProxy = *o.Proxy == ""
 	}
-	if popChanged || gatewayChanged || newIdentity || o.Proxy != nil || o.RequestTimeout != nil || o.Logger != nil {
+	if popChanged || gatewayChanged || newIdentity || o.Proxy != nil || o.RequestTimeout != nil {
 		if err = v.configureHTTP(); err != nil {
 			return nil, err
 		}

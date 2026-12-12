@@ -20,6 +20,11 @@ for name, schema in EXTENSIONS["schemas"].items():
         SCHEMAS[name] = schema
 for name, optional in EXTENSIONS["optionalProperties"].items():
     SCHEMAS[name]["required"] = [key for key in SCHEMAS[name]["required"] if key not in optional]
+# The production volume operations receive the supplied backend configuration
+# and report unusable combinations in their own error response.
+for volume_operation in ("CreateVolumeInput", "UpdateVolumeInput"):
+    SCHEMAS[volume_operation].pop("oneOf", None)
+    SCHEMAS[volume_operation].pop("minProperties", None)
 # The regional template create and read operations have no subscription tier field.
 del SCHEMAS["CreateLayerTemplateInput"]["properties"]["qos"]
 del SCHEMAS["PublicTemplate"]["properties"]["qos"]

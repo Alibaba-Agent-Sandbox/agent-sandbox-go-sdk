@@ -69,8 +69,8 @@ type APIKeyUpdateResult struct {
 }
 
 type AgenticBucketVolumeConfig struct {
-	AgenticBucket string  `json:"agenticBucket"`
-	BucketName    string  `json:"bucketName"`
+	AgenticBucket *string `json:"agenticBucket,omitzero"`
+	BucketName    *string `json:"bucketName,omitzero"`
 	BucketPath    *string `json:"bucketPath,omitzero"`
 	Endpoint      *string `json:"endpoint,omitzero"`
 	ReadOnly      *bool   `json:"readOnly,omitzero"`
@@ -249,9 +249,9 @@ type CreateTemplateVPCConfig struct {
 }
 
 type CreateVolumeAgenticFSVolumeConfig struct {
-	ServerAddr string `json:"serverAddr"`
-	UserID     *int32 `json:"userId,omitzero"`
-	GroupID    *int32 `json:"groupId,omitzero"`
+	GroupID    *int32  `json:"groupId,omitzero"`
+	ServerAddr *string `json:"serverAddr,omitzero"`
+	UserID     *int32  `json:"userId,omitzero"`
 }
 
 // CreateVolumeRequest supplies the parameters to CreateVolume.
@@ -267,9 +267,9 @@ type CreateVolumeRequest struct {
 }
 
 type CreateVolumeVPCConfig struct {
-	VPCID           string   `json:"vpcId"`
-	SecurityGroupID string   `json:"securityGroupId"`
-	VSwitchIDs      []string `json:"vSwitchIds"`
+	SecurityGroupID *string  `json:"securityGroupId,omitzero"`
+	VSwitchIDs      []string `json:"vSwitchIds,omitzero"`
+	VPCID           *string  `json:"vpcId,omitzero"`
 }
 
 type CustomDomainCreateResult struct {
@@ -697,7 +697,7 @@ type OAuthProvider struct {
 }
 
 type OSSVolumeConfig struct {
-	BucketName string  `json:"bucketName"`
+	BucketName *string `json:"bucketName,omitzero"`
 	BucketPath *string `json:"bucketPath,omitzero"`
 	Endpoint   *string `json:"endpoint,omitzero"`
 	ReadOnly   *bool   `json:"readOnly,omitzero"`
@@ -705,7 +705,7 @@ type OSSVolumeConfig struct {
 
 type OSSVolumeConfigInfo struct {
 	controlResultFields `json:"-"`
-	BucketName          string  `json:"bucketName"`
+	BucketName          *string `json:"bucketName,omitzero"`
 	BucketPath          *string `json:"bucketPath,omitzero"`
 	Endpoint            *string `json:"endpoint,omitzero"`
 	ReadOnly            *bool   `json:"readOnly,omitzero"`
@@ -835,15 +835,15 @@ type QuotaGetResult struct {
 
 type QuotaInfo struct {
 	controlResultFields       `json:"-"`
-	TagValue                  *string  `json:"tagValue,omitzero"`
-	CPU                       *float32 `json:"cpu,omitzero"`
-	MemorySize                *int64   `json:"memorySize,omitzero"`
-	InstanceCount             *int32   `json:"instanceCount,omitzero"`
-	ScalingCPUPerMinute       *int64   `json:"scalingCpuPerMinute,omitzero"`
-	CreateSnapshotConcurrency *int32   `json:"createSnapshotConcurrency,omitzero"`
-	PauseConcurrency          *int32   `json:"pauseConcurrency,omitzero"`
-	ResumeConcurrency         *int32   `json:"resumeConcurrency,omitzero"`
-	CreateSandboxConcurrency  *int32   `json:"createSandboxConcurrency,omitzero"`
+	TagValue                  *string `json:"tagValue,omitzero"`
+	CPU                       *int32  `json:"cpu,omitzero"`
+	MemorySize                *int64  `json:"memorySize,omitzero"`
+	InstanceCount             *int32  `json:"instanceCount,omitzero"`
+	ScalingCPUPerMinute       *int64  `json:"scalingCpuPerMinute,omitzero"`
+	CreateSnapshotConcurrency *int32  `json:"createSnapshotConcurrency,omitzero"`
+	PauseConcurrency          *int32  `json:"pauseConcurrency,omitzero"`
+	ResumeConcurrency         *int32  `json:"resumeConcurrency,omitzero"`
+	CreateSandboxConcurrency  *int32  `json:"createSandboxConcurrency,omitzero"`
 }
 
 type QuotaPage struct {
@@ -868,7 +868,7 @@ type QuotaUpdateResult struct {
 
 type QuotaUsageInfo struct {
 	controlResultFields       `json:"-"`
-	CPU                       *float32 `json:"cpu,omitzero"`
+	CPU                       *float64 `json:"cpu,omitzero"`
 	MemorySize                *float64 `json:"memorySize,omitzero"`
 	InstanceCount             *int64   `json:"instanceCount,omitzero"`
 	ScalingCPUPerMinute       *float64 `json:"scalingCpuPerMinute,omitzero"`
@@ -1458,7 +1458,7 @@ type UpdateSandboxRequest struct {
 // UpdateTeamQuotaRequest supplies the parameters to UpdateTeamQuota.
 type UpdateTeamQuotaRequest struct {
 	TeamID                    string          `json:"teamId"`
-	CPU                       *float32        `json:"cpu,omitzero"`
+	CPU                       *int32          `json:"cpu,omitzero"`
 	MemorySize                *int64          `json:"memorySize,omitzero"`
 	InstanceCount             *int32          `json:"instanceCount,omitzero"`
 	ScalingCPUPerMinute       Optional[int64] `json:"scalingCpuPerMinute,omitzero"`
@@ -1488,9 +1488,9 @@ type UpdateTemplateRequest struct {
 }
 
 type UpdateVolumeAgenticFSVolumeConfig struct {
-	ServerAddr string `json:"serverAddr"`
-	UserID     *int32 `json:"userId,omitzero"`
-	GroupID    *int32 `json:"groupId,omitzero"`
+	GroupID    *int32  `json:"groupId,omitzero"`
+	ServerAddr *string `json:"serverAddr,omitzero"`
+	UserID     *int32  `json:"userId,omitzero"`
 }
 
 // UpdateVolumeRequest supplies the parameters to UpdateVolume.
@@ -1499,16 +1499,16 @@ type UpdateVolumeRequest struct {
 	VolumeID                  string                             `json:"volumeId"`
 	OSSVolumeConfig           *OSSVolumeConfig                   `json:"ossVolumeConfig,omitzero"`
 	Role                      Optional[string]                   `json:"role,omitzero"`
-	VPCConfig                 Optional[UpdateVolumeVPCConfig]    `json:"vpcConfig,omitzero"`
+	VPCConfig                 *UpdateVolumeVPCConfig             `json:"vpcConfig,omitzero"`
 	AgenticBucketVolumeConfig *AgenticBucketVolumeConfig         `json:"agenticBucketVolumeConfig,omitzero"`
 	JuiceFSVolumeConfig       *JuiceFSVolumeConfig               `json:"juiceFsVolumeConfig,omitzero"`
 	AgenticFSVolumeConfig     *UpdateVolumeAgenticFSVolumeConfig `json:"agenticFsVolumeConfig,omitzero"`
 }
 
 type UpdateVolumeVPCConfig struct {
-	VPCID           string   `json:"vpcId"`
-	SecurityGroupID string   `json:"securityGroupId"`
-	VSwitchIDs      []string `json:"vSwitchIds"`
+	SecurityGroupID *string  `json:"securityGroupId,omitzero"`
+	VSwitchIDs      []string `json:"vSwitchIds,omitzero"`
+	VPCID           *string  `json:"vpcId,omitzero"`
 }
 
 type VPCConfig struct {

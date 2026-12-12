@@ -16,7 +16,6 @@ func TestTeamKeyCatalogAndSnapshotRoutes(t *testing.T) {
 	const snapshotID = "56c52038-095e-4b0a-965b-cbddb99bf060"
 	deleted := 0
 	calls := 0
-	showSnapshot := false
 	denied := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -43,25 +42,20 @@ func TestTeamKeyCatalogAndSnapshotRoutes(t *testing.T) {
 			w.WriteHeader(201)
 			_ = json.NewEncoder(w).Encode(item)
 		case "GET /snapshots":
+			q := r.URL.Query()
+			if q.Get("name") != "snap" || q.Get("sandboxID") != "s1" || q.Get("limit") != "1" {
+				t.Error("snapshot query", q)
+			}
+			_ = json.NewEncoder(w).Encode([]any{item})
+		case "DELETE /templates/missing-id":
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"code":"NotFound"}`)
+		case "DELETE /templates/" + snapshotID:
 			if denied {
 				w.WriteHeader(403)
 				fmt.Fprint(w, `{"message":"denied"}`)
 				return
 			}
-			q := r.URL.Query()
-			if q.Get("name") == "snap" {
-				if q.Get("sandboxID") != "s1" || q.Get("limit") != "1" {
-					t.Error("snapshot query", q)
-				}
-			} else if !showSnapshot || q.Get("nextToken") == "" {
-				if showSnapshot {
-					w.Header().Set("X-Next-Token", "cursor")
-				}
-				fmt.Fprint(w, "[]")
-				return
-			}
-			_ = json.NewEncoder(w).Encode([]any{item})
-		case "DELETE /templates/" + snapshotID:
 			deleted++
 			w.WriteHeader(204)
 		default:
@@ -95,12 +89,13 @@ func TestTeamKeyCatalogAndSnapshotRoutes(t *testing.T) {
 	if err != nil || len(page.Snapshots) != 1 || page.Snapshots[0].SnapshotID != snapshotID {
 		t.Fatal(page, err)
 	}
-	if _, err = c.Snapshot.Delete(ctx, DeleteSnapshotRequest{TeamID: team, SnapshotID: "ordinary-template"}); err == nil || deleted != 0 {
-		t.Fatal("unlisted snapshot accepted", err)
+	beforeDelete := calls
+	_, err = c.Snapshot.Delete(ctx, DeleteSnapshotRequest{TeamID: team, SnapshotID: "missing-id"})
+	if api, ok := err.(*APIError); !ok || api.StatusCode != 404 || api.RequestID != "observed" || calls != beforeDelete+1 {
+		t.Fatal("missing snapshot must report its own DELETE receipt", err)
 	}
-	showSnapshot = true
 	ack, err := c.Snapshot.Delete(ctx, DeleteSnapshotRequest{TeamID: team, SnapshotID: snapshotID})
-	if err != nil || ack.ResponseMetadata.StatusCode != 204 || deleted != 1 {
+	if err != nil || ack.ResponseMetadata.StatusCode != 204 || calls != beforeDelete+2 || deleted != 1 {
 		t.Fatal(ack, err)
 	}
 	before := calls

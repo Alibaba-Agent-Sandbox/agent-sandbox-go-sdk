@@ -2173,7 +2173,7 @@ if result.Message != nil {
 | --- | --- | --- | --- |
 | `Quotas` | `[]QuotaInfo` | 必返 | 本页条目列表，可以为空 |
 | `Quotas[].TagValue` | `*string` | 可缺 | 标签值 |
-| `Quotas[].CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Quotas[].CPU` | `*int32` | 可缺 | vCPU 核数 |
 | `Quotas[].MemorySize` | `*int64` | 可缺 | 内存容量（MB） |
 | `Quotas[].InstanceCount` | `*int32` | 可缺 | 实例数配额 |
 | `Quotas[].ScalingCPUPerMinute` | `*int64` | 可缺 | 每分钟可分配的 vCPU 核数 |
@@ -2224,7 +2224,7 @@ fmt.Println(len(page.Quotas))
 | --- | --- | --- | --- |
 | `Quota` | `QuotaInfo` | 必返 | 团队配额信息 |
 | `Quota.TagValue` | `*string` | 可缺 | 标签值 |
-| `Quota.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Quota.CPU` | `*int32` | 可缺 | vCPU 核数 |
 | `Quota.MemorySize` | `*int64` | 可缺 | 内存容量（MB） |
 | `Quota.InstanceCount` | `*int32` | 可缺 | 实例数配额 |
 | `Quota.ScalingCPUPerMinute` | `*int64` | 可缺 | 每分钟可分配的 vCPU 核数 |
@@ -2233,7 +2233,7 @@ fmt.Println(len(page.Quotas))
 | `Quota.ResumeConcurrency` | `*int32` | 可缺 | 恢复实例的并发数上限 |
 | `Quota.CreateSandboxConcurrency` | `*int32` | 可缺 | 从快照创建实例的并发数上限 |
 | `Usage` | `QuotaUsageInfo` | 必返 | 当前已占用的额度 |
-| `Usage.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Usage.CPU` | `*float64` | 可缺 | vCPU 核数 |
 | `Usage.MemorySize` | `*float64` | 可缺 | 内存容量（MB） |
 | `Usage.InstanceCount` | `*int64` | 可缺 | 实例数配额 |
 | `Usage.ScalingCPUPerMinute` | `*float64` | 可缺 | 每分钟可分配的 vCPU 核数 |
@@ -2277,7 +2277,7 @@ if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `CPU` | `*float32` | 非必填 | vCPU 核数，整数。取消限额时与 `MemorySize` 一起传 `-1` |
+| `CPU` | `*int32` | 非必填 | vCPU 核数，整数。取消限额时与 `MemorySize` 一起传 `-1` |
 | `MemorySize` | `*int64` | 非必填 | MB，正数必须为 1024 的整数倍。取消限额时与 `CPU` 一起传 `-1` |
 | `InstanceCount` | `*int32` | 非必填 | 实例数量配额，取值须在 32 位整数范围内 |
 | `ScalingCPUPerMinute` | `Optional[int64]` | 非必填 | 每分钟允许扩充的 vCPU 核数，最小值为 `-1` |
@@ -2294,7 +2294,7 @@ if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
 | --- | --- | --- | --- |
 | `Quota` | `QuotaInfo` | 必返 | 团队配额信息 |
 | `Quota.TagValue` | `*string` | 可缺 | 标签值 |
-| `Quota.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Quota.CPU` | `*int32` | 可缺 | vCPU 核数 |
 | `Quota.MemorySize` | `*int64` | 可缺 | 内存容量（MB） |
 | `Quota.InstanceCount` | `*int32` | 可缺 | 实例数配额 |
 | `Quota.ScalingCPUPerMinute` | `*int64` | 可缺 | 每分钟可分配的 vCPU 核数 |
@@ -2303,7 +2303,7 @@ if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
 | `Quota.ResumeConcurrency` | `*int32` | 可缺 | 恢复实例的并发数上限 |
 | `Quota.CreateSandboxConcurrency` | `*int32` | 可缺 | 从快照创建实例的并发数上限 |
 | `Usage` | `*QuotaUsageInfo` | 可缺 | 当前已占用的额度 |
-| `Usage.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Usage.CPU` | `*float64` | 可缺 | vCPU 核数 |
 | `Usage.MemorySize` | `*float64` | 可缺 | 内存容量（MB） |
 | `Usage.InstanceCount` | `*int64` | 可缺 | 实例数配额 |
 | `Usage.ScalingCPUPerMinute` | `*float64` | 可缺 | 每分钟可分配的 vCPU 核数 |
@@ -2427,18 +2427,18 @@ fmt.Println(len(page.Items), page.ResponseMetadata.StatusCode)
 | `TeamID` | `string` | 必填 | Team ID |
 | `Name` | `string` | 必填 | 最多字符 `128`，正则 `^[a-zA-Z0-9_-]+$` |
 | `OSSVolumeConfig` | `*OSSVolumeConfig` | 非必填 | OSS 卷配置。各存储类型只选一种 |
-| `OSSVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
+| `OSSVolumeConfig.BucketName` | `*string` | 非必填 | 存放数据的 OSS Bucket 名称 |
 | `OSSVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `OSSVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `OSSVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
 | `Role` | `*string` | 非必填 | 挂载卷使用的角色 |
 | `VPCConfig` | `*CreateVolumeVPCConfig` | 非必填 | 挂载卷使用的网络 |
-| `VPCConfig.VPCID` | `string` | 必填 | VPC ID |
-| `VPCConfig.SecurityGroupID` | `string` | 必填 | 安全组 ID |
-| `VPCConfig.VSwitchIDs` | `[]string` | 必填 | 交换机 ID 列表 |
+| `VPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
+| `VPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
+| `VPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |
 | `AgenticBucketVolumeConfig` | `*AgenticBucketVolumeConfig` | 非必填 | Agentic Bucket 卷配置 |
-| `AgenticBucketVolumeConfig.AgenticBucket` | `string` | 必填 | 关联的 Agentic Bucket 名称 |
-| `AgenticBucketVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
+| `AgenticBucketVolumeConfig.AgenticBucket` | `*string` | 非必填 | 关联的 Agentic Bucket 名称 |
+| `AgenticBucketVolumeConfig.BucketName` | `*string` | 非必填 | 存放数据的 OSS Bucket 名称 |
 | `AgenticBucketVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `AgenticBucketVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
@@ -2449,7 +2449,7 @@ fmt.Println(len(page.Items), page.ResponseMetadata.StatusCode)
 | `JuiceFSVolumeConfig.Token` | `*string` | 非必填 | 访问存储服务的令牌 |
 | `JuiceFSVolumeConfig.Args` | `[]string` | 非必填 | 参数列表 |
 | `AgenticFSVolumeConfig` | `*CreateVolumeAgenticFSVolumeConfig` | 非必填 | Agentic FS 卷配置 |
-| `AgenticFSVolumeConfig.ServerAddr` | `string` | 必填 | 文件系统挂载地址 |
+| `AgenticFSVolumeConfig.ServerAddr` | `*string` | 非必填 | 文件系统挂载地址 |
 | `AgenticFSVolumeConfig.UserID` | `*int32` | 非必填 | 文件访问使用的 POSIX 用户 ID |
 | `AgenticFSVolumeConfig.GroupID` | `*int32` | 非必填 | 文件访问使用的 POSIX 组 ID |
 
@@ -2476,7 +2476,7 @@ fmt.Println(len(page.Items), page.ResponseMetadata.StatusCode)
 | `Volume.CreatedAt` | `*string` | 可缺 | 创建时间 |
 | `Volume.UpdatedAt` | `*string` | 可缺 | 最后更新时间 |
 | `Volume.OSSVolumeConfig` | `*OSSVolumeConfigInfo` | 可缺 | OSS 存储配置 |
-| `Volume.OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
+| `Volume.OSSVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volume.OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
 | `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
@@ -2520,7 +2520,7 @@ fmt.Println(len(page.Items), page.ResponseMetadata.StatusCode)
 result, err := client.Volume.Create(ctx, sandbox.CreateVolumeRequest{
     TeamID: teamID, Name: volumeName,
     OSSVolumeConfig: &sandbox.OSSVolumeConfig{
-        BucketName: bucketName, Endpoint: sandbox.Ptr(ossEndpoint),
+        BucketName: sandbox.Ptr(bucketName), Endpoint: sandbox.Ptr(ossEndpoint),
         BucketPath: sandbox.Ptr("/" + marker + "/input/"), ReadOnly: sandbox.Ptr(true),
     },
 })
@@ -2575,7 +2575,7 @@ if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
 | `Volumes[].CreatedAt` | `*string` | 可缺 | 创建时间 |
 | `Volumes[].UpdatedAt` | `*string` | 可缺 | 最后更新时间 |
 | `Volumes[].OSSVolumeConfig` | `*OSSVolumeConfigInfo` | 可缺 | OSS 存储配置 |
-| `Volumes[].OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
+| `Volumes[].OSSVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volumes[].OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volumes[].OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
 | `Volumes[].OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
@@ -2663,7 +2663,7 @@ for _, v := range page.Volumes {
 | `Volume.CreatedAt` | `*string` | 可缺 | 创建时间 |
 | `Volume.UpdatedAt` | `*string` | 可缺 | 最后更新时间 |
 | `Volume.OSSVolumeConfig` | `*OSSVolumeConfigInfo` | 可缺 | OSS 存储配置 |
-| `Volume.OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
+| `Volume.OSSVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volume.OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
 | `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
@@ -2727,18 +2727,18 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `TeamID` | `string` | 必填 | Team ID |
 | `VolumeID` | `string` | 必填 | 卷 ID |
 | `OSSVolumeConfig` | `*OSSVolumeConfig` | 非必填 | OSS 卷配置 |
-| `OSSVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
+| `OSSVolumeConfig.BucketName` | `*string` | 非必填 | 存放数据的 OSS Bucket 名称 |
 | `OSSVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `OSSVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `OSSVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
 | `Role` | `Optional[string]` | 非必填 | 挂载卷使用的角色 |
 | `VPCConfig` | `Optional[UpdateVolumeVPCConfig]` | 非必填 | 挂载卷使用的网络 |
-| `VPCConfig.VPCID` | `string` | 必填 | VPC ID |
-| `VPCConfig.SecurityGroupID` | `string` | 必填 | 安全组 ID |
-| `VPCConfig.VSwitchIDs` | `[]string` | 必填 | 交换机 ID 列表 |
+| `VPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
+| `VPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
+| `VPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |
 | `AgenticBucketVolumeConfig` | `*AgenticBucketVolumeConfig` | 非必填 | Agentic Bucket 卷配置 |
-| `AgenticBucketVolumeConfig.AgenticBucket` | `string` | 必填 | 关联的 Agentic Bucket 名称 |
-| `AgenticBucketVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
+| `AgenticBucketVolumeConfig.AgenticBucket` | `*string` | 非必填 | 关联的 Agentic Bucket 名称 |
+| `AgenticBucketVolumeConfig.BucketName` | `*string` | 非必填 | 存放数据的 OSS Bucket 名称 |
 | `AgenticBucketVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `AgenticBucketVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
@@ -2749,7 +2749,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `JuiceFSVolumeConfig.Token` | `*string` | 非必填 | 访问存储服务的令牌 |
 | `JuiceFSVolumeConfig.Args` | `[]string` | 非必填 | 参数列表 |
 | `AgenticFSVolumeConfig` | `*UpdateVolumeAgenticFSVolumeConfig` | 非必填 | Agentic FS 卷配置 |
-| `AgenticFSVolumeConfig.ServerAddr` | `string` | 必填 | 文件系统挂载地址 |
+| `AgenticFSVolumeConfig.ServerAddr` | `*string` | 非必填 | 文件系统挂载地址 |
 | `AgenticFSVolumeConfig.UserID` | `*int32` | 非必填 | 文件访问使用的 POSIX 用户 ID |
 | `AgenticFSVolumeConfig.GroupID` | `*int32` | 非必填 | 文件访问使用的 POSIX 组 ID |
 
@@ -2776,7 +2776,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `Volume.CreatedAt` | `*string` | 可缺 | 创建时间 |
 | `Volume.UpdatedAt` | `*string` | 可缺 | 最后更新时间 |
 | `Volume.OSSVolumeConfig` | `*OSSVolumeConfigInfo` | 可缺 | OSS 存储配置 |
-| `Volume.OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
+| `Volume.OSSVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volume.OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
 | `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
@@ -2818,7 +2818,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 result, err := client.Volume.Update(ctx, sandbox.UpdateVolumeRequest{
     TeamID: teamID, VolumeID: volumeID,
     OSSVolumeConfig: &sandbox.OSSVolumeConfig{
-        BucketName: bucketName, Endpoint: sandbox.Ptr(ossEndpoint),
+        BucketName: sandbox.Ptr(bucketName), Endpoint: sandbox.Ptr(ossEndpoint),
         BucketPath: sandbox.Ptr("/" + marker + "/output/"), ReadOnly: sandbox.Ptr(true),
     },
 })
@@ -3104,7 +3104,7 @@ if result.Snapshot.CPUCount != nil && result.Snapshot.MemoryMB != nil {
 
 ### Snapshot.Delete
 
-使用已有 Team API Key 时，请传创建或列表返回的快照 ID。SDK 先从该 Team 的快照清单确认 ID，再删除。新创建的快照尚未出现在清单时，请待其可见后重试。
+使用已有 Team API Key 时，请传创建或列表返回的快照 ID。SDK 将这个 ID 直接提交给网关。该地址也能删除普通模板，传入普通模板 ID 会删除对应模板。
 
 **入参**
 
@@ -4627,6 +4627,14 @@ fmt.Printf("%T\n", w)
 
 `Commands.Run` 的后台结果字段 `Handle`、`Commands.Connect`、`PTY.Create`、`PTY.Connect` 返回 `*sandbox.CommandHandle`。
 
+#### CommandHandle.Progress
+
+**调用**　`progress := h.Progress()`
+
+**出参**　`sandbox.CommandProgress`。用 `progress.Stdout`、`progress.Stderr` 读已接收的文本。envd 发来退出事件后可读 `*progress.ExitCode`，有进程错误说明时可读 `*progress.Error`。两个指针在进程运行期间均为 `nil`。
+
+需要在 `Wait` 前观察进度时，启动后台命令可用 `CommandOptions{Background: true, Stdout: io.Discard}`。SDK 收取输出，`Progress()` 随时读取本地累计值。断开输出后，进程可能仍在运行。
+
 #### CommandHandle.Disconnect
 
 **调用**　`err := h.Disconnect()`
@@ -4857,7 +4865,19 @@ RUN pip install httpx
 
 **出参**　`*cfg.ReadyCommand == "curl -fsS localhost:8080/health"`
 
-`RunCmd` 可以再传一个用户名或 UID。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetUser` 同时指定组时用 `name:name` 或 `uid:gid`。`SetEnvs` 接受环境变量名到值的映射，空映射保留已有步骤。命令和文本须非空且不含 NUL，启动和就绪命令不超过 16 KiB。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
+`RunCmd` 可以再传一个用户名或 UID。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetUser` 同时指定组时用 `name:name` 或 `uid:gid`。`SetEnvs` 接受环境变量名到值的映射，按键名字典序生成参数，空映射保留已有步骤。若需保留特定的 ENV 参数顺序，可按该顺序填写 `TemplateBuildStep.Args` 中的键值对。命令和文本须非空且不含 NUL，启动和就绪命令不超过 16 KiB。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
+
+#### Secret.Fill / Secret.IAMToken
+
+```go
+token := sandbox.Secret.IAMToken("app/a", "JWT-SVID")
+iam := &sandbox.SandboxIdentity{Tokens: map[string]sandbox.SandboxIAMToken{"database": token}}
+placeholder, err := sandbox.Secret.Fill("development.reader")
+```
+
+将示例的 `iam` 交给 Sandbox 创建请求，即可递交受众和令牌类型。实例网关决定是否签发令牌。
+
+示例里的 `placeholder` 为 `${e2b.secrets.development.reader}`。仅在应用运行时能够解析 E2B Secret 占位符时使用。本方法只生成字符串，极速版尚无原生 Secret 管理和运行时替换的验证。名称须非空，并且不能包含花括号或控制字符。
 
 ### 从本地路径或 Base64 取得内容
 

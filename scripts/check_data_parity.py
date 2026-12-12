@@ -301,6 +301,10 @@ def run(markdown):
     for name, (go_name, source, target) in helpers.items():
         assert tuple(inspect.signature(getattr(sdk, name)).parameters) == source, name
         assert tuple(functions[go_name]) == target, go_name
+    assert list(inspect.signature(sdk.Secret.fill).parameters) == ["secret"]
+    assert list(inspect.signature(sdk.Secret.iam_token).parameters) == ["audience", "token_type"]
+    assert functions["secretHelpers.Fill"] == ["name"] and functions["secretHelpers.IAMToken"] == ["audience", "tokenType"]
+    assert set(fields["SandboxIAMToken"]) == {"Audience", "TokenType"}
     if markdown:
         print("| Python 方法 | 同步实参 | 异步实参 | Go 调用 | 参数映射 |\n| --- | --- | --- | --- | --- |")
     count_sync = count_async = 0
@@ -338,7 +342,11 @@ def run(markdown):
                 print("| " + " | ".join(cols) + " |")
     core = {key for key in DATA if key.split(".")[0] in ("sandbox", "commands", "pty", "files")}
     receivers = {name.split(".")[0] for name in used_go if "." in name}
-    attributes = {"Runtime.EnvdAPIURL", "Runtime.EnvdDirectURL", "Runtime.TrafficAccessToken"}
+    progress = {"stdout": "Stdout", "stderr": "Stderr", "exit_code": "ExitCode", "error": "Error"}
+    assert all(isinstance(getattr(AsyncCommandHandle, attr), property) for attr in progress)
+    assert set(fields["CommandProgress"]) == set(progress.values())
+    assert functions["CommandHandle.Progress"] == []
+    attributes = {"Runtime.EnvdAPIURL", "Runtime.EnvdDirectURL", "Runtime.TrafficAccessToken", "CommandHandle.Progress"}
     formatting = {"Runtime.String", "Runtime.GoString"}
     observed = {name for name in functions if "." in name and name.split(".")[0] in receivers}
     expected = {name for name in used_go if "." in name} | attributes | formatting

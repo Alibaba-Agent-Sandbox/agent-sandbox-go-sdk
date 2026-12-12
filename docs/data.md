@@ -100,7 +100,7 @@ if err != nil {
 
 上传普通文本、字节或本地文件时，可直接调用 `Files.Write`。envd 0.5.7 起支持 `octet-stream` 和 gzip 上传。打开的 `io.Reader` 默认优先使用 `octet-stream`，较早版本会使用未压缩的 `multipart`。下载时 `Gzip=true` 表示接受压缩，服务仍可能返回未压缩的内容。
 
-上传总时长可通过 `context.WithTimeout` 设置。已配置的 `HTTPClient.Timeout` 也对每个 HTTP 请求生效。
+上传总时长可通过 `context.WithTimeout` 设置。已配置的 `HTTPClient.Timeout` 也对每个 HTTP 请求生效。`sandbox.WithRequestTimeout` 作用于缓冲文本和字节上传。流式上传遵循调用方 context 的截止时间和 HTTP 客户端时限。
 
 | 上传内容 | 超时如何计算 |
 | --- | --- |
