@@ -145,7 +145,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `*sandbox.CommandExitError` | 命令以非零状态退出 | `Result`（同一份输出和退出码） |
 | `*sandbox.EnvdVersionError` | 实例 envd 不支持所请求功能 | `Option`、`Required`、`Actual` |
 
-多规格模板所需的模板详情、模板列表及按模板筛选实例的读请求遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。权限或参数错误、证书错误和取消会直接返回。SDK 只提交一次写请求。写入结果未知时，先按资源 ID 核实，再决定是否重试。
+未显式设置 `Retries` 时，多规格模板所需的模板详情、模板列表及按模板筛选实例的读请求遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。显式设置后，仅在服务返回 429 且给出有效 `Retry-After` 时，按指定次数重试。权限或参数错误、证书错误和取消会直接返回。SDK 只提交一次模板写请求。写入结果未知时，先按资源 ID 核实，再决定是否重试。
 
 从本次结果的 `ResponseMetadata.EnvelopeFields` 读取服务实际返回的 `success`、`httpStatusCode`，以及 API Key 回包顶层的 `ipWhitelist` 和 `ipBlacklist`。实际 HTTP 状态在 `ResponseMetadata.StatusCode`。
 
@@ -237,10 +237,10 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
-| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 此入口不提供 | 服务实际返回的出站代理资料 |
-| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 此入口不提供 | 代理地址 |
-| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 此入口不提供 | 代理用户名 |
-| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 此入口不提供 | 网关报告的 HTTPS 端口列表 |
+| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 网关返回的出站代理地址及用户名，密码不回显 |
+| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
+| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 可缺 | 代理用户名 |
+| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
 | `Sandbox.Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Sandbox.Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
 | `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
@@ -707,10 +707,10 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
-| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 此入口不提供 | 服务实际返回的出站代理资料 |
-| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 此入口不提供 | 代理地址 |
-| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 此入口不提供 | 代理用户名 |
-| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 此入口不提供 | 网关报告的 HTTPS 端口列表 |
+| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 网关返回的出站代理地址及用户名，密码不回显 |
+| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
+| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 可缺 | 代理用户名 |
+| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
 | `Sandbox.Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Sandbox.Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
 | `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |

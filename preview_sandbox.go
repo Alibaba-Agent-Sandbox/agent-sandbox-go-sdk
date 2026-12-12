@@ -554,32 +554,30 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 		row["volumeMounts"] = public
 	}
 	network := map[string]any{}
+	rawNetwork := obj(m["network"])
 	for _, k := range []string{"allowPublicTraffic", "maskRequestHost", "allowOut", "denyOut"} {
-		if v := obj(m["network"])[k]; v != nil {
+		if v := rawNetwork[k]; v != nil {
 			network[k] = v
 		}
 	}
-	if rules, ok := obj(m["network"])["rules"]; ok {
+	if rules, ok := rawNetwork["rules"]; ok {
 		network["rules"] = rules
 	}
-	if !connection {
-		if domain, present := m["domain"]; present {
-			row["sandboxDomain"] = domain
-		}
-		rawNetwork := obj(m["network"])
-		if ports, present := rawNetwork["httpsPorts"]; present {
-			network["httpsPorts"] = ports
-		}
-		if proxy, present := rawNetwork["egressProxy"]; present {
-			if proxy != nil {
-				fields, ok := proxy.(map[string]any)
-				if !ok {
-					return nil, bad("network.egressProxy")
-				}
-				proxy = previewSubset(fields, "address", "username")
+	if domain, present := m["domain"]; !connection && present {
+		row["sandboxDomain"] = domain
+	}
+	if ports, present := rawNetwork["httpsPorts"]; present {
+		network["httpsPorts"] = ports
+	}
+	if proxy, present := rawNetwork["egressProxy"]; present {
+		if proxy != nil {
+			fields, ok := proxy.(map[string]any)
+			if !ok {
+				return nil, bad("network.egressProxy")
 			}
-			network["egressProxy"] = proxy
+			proxy = previewSubset(fields, "address", "username")
 		}
+		network["egressProxy"] = proxy
 	}
 	if m["allowInternetAccess"] != nil {
 		network["allowInternetAccess"] = m["allowInternetAccess"]
