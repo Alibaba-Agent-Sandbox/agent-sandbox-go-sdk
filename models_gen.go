@@ -386,6 +386,8 @@ type GetCustomDomainRequest struct {
 
 // GetMetricDataRequest supplies the parameters to GetMetricData.
 type GetMetricDataRequest struct {
+	// QoS selects the service's sandboxPlan filter. SandboxPlan remains accepted.
+	QoS         *string  `json:"qos,omitzero"`
 	TeamID      *string  `json:"teamID,omitzero"`
 	TemplateID  *string  `json:"templateID,omitzero"`
 	SandboxPlan *string  `json:"sandboxPlan,omitzero"`
@@ -400,6 +402,8 @@ type GetMetricDataRequest struct {
 
 // GetResourceUsageRequest supplies the parameters to GetResourceUsage.
 type GetResourceUsageRequest struct {
+	// QoS selects the service's sandboxPlan filter. SandboxPlan remains accepted.
+	QoS         *string  `json:"qos,omitzero"`
 	TeamID      *string  `json:"teamID,omitzero"`
 	TemplateID  *string  `json:"templateID,omitzero"`
 	SnapshotID  *string  `json:"snapshotID,omitzero"`
@@ -446,7 +450,7 @@ type GetVolumeRequest struct {
 }
 
 type HTTPHeaderRule struct {
-	Transform HTTPHeaderTransform `json:"transform"`
+	Transform *HTTPHeaderTransform `json:"transform,omitzero"`
 }
 
 type HTTPHeaderTransform struct {
@@ -1042,6 +1046,12 @@ type SandboxConnectionResult struct {
 	Sandbox             SandboxConnectionInfo `json:"sandbox"`
 }
 
+type SandboxEgressProxyConfig struct {
+	Address  *string `json:"address,omitzero"`
+	Username *string `json:"username,omitzero"`
+	Password *string `json:"password,omitzero"`
+}
+
 type SandboxIAMToken struct {
 	Audience  string `json:"audience"`
 	TokenType string `json:"tokenType"`
@@ -1081,20 +1091,21 @@ type SandboxInfo struct {
 }
 
 type SandboxNetworkCreate struct {
-	AllowInternetAccess *bool                       `json:"allowInternetAccess,omitzero"`
-	AllowPublicTraffic  *bool                       `json:"allowPublicTraffic,omitzero"`
-	AllowOut            []string                    `json:"allowOut,omitzero"`
-	DenyOut             []string                    `json:"denyOut,omitzero"`
-	MaskRequestHost     *string                     `json:"maskRequestHost,omitzero"`
-	Rules               map[string][]HTTPHeaderRule `json:"rules,omitzero"`
-	HTTPSPorts          []int                       `json:"httpsPorts,omitzero"`
+	AllowInternetAccess *bool                              `json:"allowInternetAccess,omitzero"`
+	AllowPublicTraffic  *bool                              `json:"allowPublicTraffic,omitzero"`
+	AllowOut            []string                           `json:"allowOut,omitzero"`
+	DenyOut             []string                           `json:"denyOut,omitzero"`
+	MaskRequestHost     *string                            `json:"maskRequestHost,omitzero"`
+	Rules               map[string][]HTTPHeaderRule        `json:"rules,omitzero"`
+	HTTPSPorts          []int                              `json:"httpsPorts,omitzero"`
+	EgressProxy         Optional[SandboxEgressProxyConfig] `json:"egressProxy,omitzero"`
 }
 
 type SandboxNetworkInfo struct {
 	controlResultFields `json:"-"`
 	AllowPublicTraffic  *bool                                   `json:"allowPublicTraffic,omitzero"`
 	MaskRequestHost     *string                                 `json:"maskRequestHost,omitzero"`
-	AllowInternetAccess *bool                                   `json:"allowInternetAccess,omitzero"`
+	AllowInternetAccess Optional[bool]                          `json:"allowInternetAccess,omitzero"`
 	AllowOut            []string                                `json:"allowOut,omitzero"`
 	DenyOut             []string                                `json:"denyOut,omitzero"`
 	Rules               Optional[map[string][]map[string]any]   `json:"rules,omitzero"`
@@ -1114,6 +1125,7 @@ type SandboxNetworkUpdate struct {
 	AllowInternetAccess *bool                                 `json:"allowInternetAccess,omitzero"`
 	Rules               Optional[map[string][]HTTPHeaderRule] `json:"rules,omitzero"`
 	HTTPSPorts          []int                                 `json:"httpsPorts,omitzero"`
+	EgressProxy         Optional[SandboxEgressProxyConfig]    `json:"egressProxy,omitzero"`
 }
 
 type SandboxPage struct {
@@ -1258,6 +1270,7 @@ type TemplateBuildConfig struct {
 	explicitEmpty         bool
 	imagePresent          bool
 	recipeFinal           bool
+	recipe                *buildRecipeState
 	Image                 string                            `json:"image,omitzero"`
 	VPCConfig             *CreateTemplateBuildNetworkConfig `json:"vpcConfig,omitzero"`
 	RegistryConfig        *CreateTemplateRegistryConfig     `json:"registryConfig,omitzero"`

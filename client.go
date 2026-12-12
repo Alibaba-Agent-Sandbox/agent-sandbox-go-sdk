@@ -78,6 +78,15 @@ func origin(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+// An envd connection uses an explicit absolute origin. Regional control
+// endpoints also accept a bare hostname, but data URLs are used with instance tokens.
+func dataOrigin(raw string) (*url.URL, error) {
+	if !strings.Contains(raw, "://") {
+		return nil, errors.New("sandbox: envd URL requires a scheme")
+	}
+	return origin(raw)
+}
+
 // NewClient creates a preview client without contacting the service.
 func NewClient(config Config) (*Client, error) {
 	endpoint, gateway, region, err := regionalOrigins(config.Endpoint, config.APIURL, config.SandboxEndpoint, config.Domain)
@@ -100,12 +109,14 @@ func NewClient(config Config) (*Client, error) {
 	}
 	c.baseHTTP = &hc
 	c.connection = DataConnection{Proxy: config.Proxy, Logger: config.Logger}
-	c, err = c.connectionView(&DataConnection{APIHeaders: config.APIHeaders, RequestTimeout: config.RequestTimeout}, &config.Retries)
+	sandboxURL := config.SandboxURL
+	if sandboxURL == "" && config.APIClient != nil {
+		sandboxURL = config.APIClient.explicitSandboxURL
+	}
+	c, err = c.connectionView(&DataConnection{URL: sandboxURL, DirectURL: sandboxURL, APIHeaders: config.APIHeaders, RequestTimeout: config.RequestTimeout}, config.Retries)
 	if err != nil {
 		return nil, err
 	}
-	// A legacy zero-valued Config preserves each operation's historical defaults.
-	c.retriesSet = config.Retries != 0
 	if c.credential == nil {
 		c.credential, err = credentials.NewCredential(nil)
 		if err != nil {

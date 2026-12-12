@@ -16,7 +16,7 @@ type Config struct {
 	Proxy      string
 	Logger     *slog.Logger
 	// Retries bounds additional attempts for reads and instance reconnects that receive 429 with Retry-After.
-	Retries  int
+	Retries  *int
 	Endpoint string
 	// APIURL is an alternative spelling of the regional POP endpoint.
 	APIURL, Domain        string
@@ -28,4 +28,6 @@ type Config struct {
 	APIKeyTeamID          string
 	CreateAPIKeyIfMissing bool
 	SandboxEndpoint       string
+	// SandboxURL is an explicit default envd origin for instances created or connected by this client.
+	SandboxURL string
 }

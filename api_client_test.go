@@ -275,3 +275,56 @@ func TestAPIClientIsolatesReceivedPathCookies(t *testing.T) {
 		t.Fatal("view deletion changed parent")
 	}
 }
+
+func TestAPIClientContentTypeOnlyAppliesToDirectCalls(t *testing.T) {
+	seen := make(chan string, 3)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Get("Content-Type")
+		http.Error(w, `{"code":"ExampleDenied","message":"denied"}`, http.StatusForbidden)
+	}))
+	defer server.Close()
+	config, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &server.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := NewAPIClient(config, APIClientOptions{Headers: http.Header{"Content-Type": {"text/plain"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := raw.WithCookies(map[string]string{"view": "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, contentType := range []string{"", "text/csv"} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if contentType != "" {
+			request.Header.Set("Content-Type", contentType)
+		}
+		res, err := view.GetHTTPClient().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		want := contentType
+		if want == "" {
+			want = "text/plain"
+		}
+		if got := <-seen; got != want {
+			t.Fatalf("raw content type = %q, want %q", got, want)
+		}
+	}
+	client, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}, APIClient: view})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.Team.Create(t.Context(), CreateTeamRequest{Name: Ptr("content-type-fixture")})
+	if err == nil {
+		t.Fatal("expected service refusal")
+	}
+	if got := <-seen; !strings.HasPrefix(got, "application/json") {
+		t.Fatalf("altered signed Content-Type: %q", got)
+	}
+}

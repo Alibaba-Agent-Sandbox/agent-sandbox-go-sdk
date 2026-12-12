@@ -30,6 +30,9 @@ type templateBuildJSON TemplateBuildConfig
 
 // MarshalJSON preserves an explicitly empty source image.
 func (b TemplateBuildConfig) MarshalJSON() ([]byte, error) {
+	if b.recipe != nil && (b.recipe.source != nil || b.recipe.registry != nil || b.recipe.forceFrom != nil || len(b.recipe.copies) > 0) {
+		return nil, errors.New("sandbox: use Template.Build or BuildInBackground for this build recipe")
+	}
 	if b.imagePresent && b.Image == "" {
 		return json.Marshal(struct {
 			templateBuildJSON

@@ -30,6 +30,9 @@ func (c *Client) popSandboxList(ctx context.Context, p controlRequest, name stri
 	if name != "" {
 		query.Set("templateName", name)
 	}
+	if id := p.query.Get("templateId"); id != "" {
+		query.Set("templateID", id)
+	}
 	for _, key := range []string{"maxResults", "nextToken", "order", "startedAfter"} {
 		if p.query.Has(key) {
 			query.Set(key, p.query.Get(key))
@@ -94,6 +97,9 @@ func (c *Client) popSandboxList(ctx context.Context, p controlRequest, name stri
 		}
 		if name != "" && stringField(source, "templateName") != name {
 			return result, &ContractError{Action: p.action, Field: path + "templateName"}
+		}
+		if id := query.Get("templateID"); id != "" && stringField(source, "templateID") != id {
+			return result, &ContractError{Action: p.action, Field: path + "templateID"}
 		}
 		row, extras := map[string]any{}, map[string]any{}
 		for key, value := range source {
@@ -168,7 +174,7 @@ func (p *pager[T]) executeListPage(ctx context.Context, client *Client) (wireRes
 	if metadata && client.keyTeam != "" && client.keyTeam != team {
 		return wireResponse{}, errors.New("sandbox: Team must match the configured credential")
 	}
-	if req.templateSource == nil && (name != "" || tags && req.query.Has("templateId")) {
+	if req.templateSource == nil && (name != "" || req.query.Has("templateId")) {
 		req.templateSource = &sandboxListSource{}
 	}
 	if name != "" && metadata && !req.query.Has("templateId") {

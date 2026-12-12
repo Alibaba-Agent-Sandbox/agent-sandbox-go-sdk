@@ -60,7 +60,9 @@ func TestExportedResourceMethods(t *testing.T) {
 	// FromConnection binds an existing receipt and performs no resource operation.
 	expected["Sandbox"]["FromConnection"] = true
 	expected["Sandbox"]["GetMetrics"] = true
-	expected["Template"]["ListAvailable"] = true
+	for _, method := range []string{"ListAvailable", "Exists", "AliasExists", "GetTags", "GetBuildStatus", "AssignTags", "RemoveTags", "Build", "BuildInBackground"} {
+		expected["Template"][method] = true
+	}
 	expected["Volume"]["ListAvailable"] = true
 	resources := reflect.TypeFor[Resources]()
 	if resources.NumField() != len(expected) {

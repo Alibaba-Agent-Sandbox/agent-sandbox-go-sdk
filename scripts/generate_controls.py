@@ -32,6 +32,10 @@ del SCHEMAS["PublicTemplate"]["properties"]["qos"]
 del SCHEMAS["PublicUpdateTemplateInput"]["anyOf"]
 # The instance gateway receives explicit pause memory and auto-resume options.
 del SCHEMAS["CreateSandboxRequest"]["not"]
+# The preview instance gateway accepts a list of rules for each host.
+# Its response identifies rejected rule combinations.
+SCHEMAS["NetworkRules"]["additionalProperties"].pop("maxItems", None)
+SCHEMAS["HTTPHeaderTransform"].pop("minProperties", None)
 # August publishes the instruction names and an array of strings. The
 # per-instruction December argument constraints do not apply to this endpoint.
 SCHEMAS["TemplateBuildStep"].pop("oneOf")
@@ -359,8 +363,11 @@ class Writer:
             if name.endswith("Request"):
                 lines.append(f"// {name} supplies the parameters to {name[:-7]}.")
             lines.append(f"type {name} struct {{")
+            if name in ("GetMetricDataRequest", "GetResourceUsageRequest"):
+                lines.extend(["// QoS selects the service's sandboxPlan filter. SandboxPlan remains accepted.",
+                              'QoS *string `json:"qos,omitzero"`'])
             if name == "TemplateBuildConfig":
-                lines.extend(["explicitEmpty bool", "imagePresent bool", "recipeFinal bool"])
+                lines.extend(["explicitEmpty bool", "imagePresent bool", "recipeFinal bool", "recipe *buildRecipeState"])
             if name in self.outputs:
                 lines.append('controlResultFields `json:"-"`')
                 if name.endswith("Page"):

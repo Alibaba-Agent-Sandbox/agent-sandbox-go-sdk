@@ -53,7 +53,7 @@ func TestCallOptionsReadRetriesPaginationAndUnknownWrite(t *testing.T) {
 	defer server.Close()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	base, err := NewClient(Config{APIURL: server.URL, SandboxEndpoint: server.URL, Credential: exampleRAM{}, APIKey: "private-key", APIKeyTeamID: "team", APIHeaders: http.Header{"X-Trace": {"base"}}, Logger: logger, Debug: true, Retries: 1})
+	base, err := NewClient(Config{APIURL: server.URL, SandboxEndpoint: server.URL, Credential: exampleRAM{}, APIKey: "private-key", APIKeyTeamID: "team", APIHeaders: http.Header{"X-Trace": {"base"}}, Logger: logger, Debug: true, Retries: Ptr(1)})
 	if err != nil {
 		t.Fatal(err)
 	}

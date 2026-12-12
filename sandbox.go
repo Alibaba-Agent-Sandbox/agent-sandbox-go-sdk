@@ -27,7 +27,7 @@ func (c *Client) bindSandbox(r wireResponse, team, expected string) (*Sandbox, e
 	raw := obj(r.Body["sandbox"])
 	id := stringField(raw, "sandboxId")
 	actualTeam := stringField(raw, "teamId")
-	if !instanceID.MatchString(id) || expected != "" && expected != id || actualTeam != "" && actualTeam != team {
+	if id == "" || expected != "" && expected != id || actualTeam != "" && actualTeam != team {
 		return nil, &ContractError{Action: "connect", Field: "sandbox identity"}
 	}
 	result, err := c.decodeConnection(r)
@@ -45,7 +45,7 @@ func (c *Client) bindSandbox(r wireResponse, team, expected string) (*Sandbox, e
 	if u, err := origin(c.sandboxEndpoint); err == nil && u.Scheme == "https" && u.Host == "api."+domain {
 		sameDomain = true
 	}
-	if sameDomain {
+	if sameDomain && instanceID.MatchString(id) {
 		verifiedDomain = domain
 		envdURL = "https://49983-" + id + "." + domain
 	}
@@ -95,7 +95,7 @@ func (service SandboxService) FromConnection(connection *SandboxConnectionResult
 		return nil, err
 	}
 	handle.client = view
-	return handle.bindData(data, false)
+	return handle.bindData(view.connection, false)
 }
 
 func (s *Sandbox) bindData(connection DataConnection, allowUnversioned bool) (*Sandbox, error) {
@@ -120,7 +120,7 @@ func (s *Sandbox) bindData(connection DataConnection, allowUnversioned bool) (*S
 
 	matched := false
 	checked := func(raw string, direct bool) (string, error) {
-		u, err := origin(raw)
+		u, err := dataOrigin(raw)
 		if err != nil {
 			return "", err
 		}
@@ -155,7 +155,7 @@ func (s *Sandbox) bindData(connection DataConnection, allowUnversioned bool) (*S
 		}
 	}
 	knownDomain := s.Runtime.domain
-	if matched || instanceDomain.MatchString(domain) {
+	if matched || instanceID.MatchString(s.SandboxID) && instanceDomain.MatchString(domain) {
 		knownDomain = domain
 	}
 	clone := *s

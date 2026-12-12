@@ -63,14 +63,22 @@ def check(checkout):
     if catalog_file.exists():
         mixins = {cl.name: cl for cl in ast.parse(catalog_file.read_text()).body if isinstance(cl, ast.ClassDef)}
         for resource in ("Template", "Volume"):
+            per_mode = []
             for prefix in ("", "Async"):
                 mixin = prefix + "Available" + resource + "s"
                 cls = pyclasses[prefix + resource]
-                if mixin not in {ast.unparse(base) for base in cls.bases} or not any(
-                    getattr(fn, "name", "") == "list_available" for fn in mixins[mixin].body
-                ):
+                if mixin not in {ast.unparse(base) for base in cls.bases}:
+                    raise ValueError(f"Missing {mixin} on {prefix}{resource}")
+                methods = {fn.name for fn in mixins[mixin].body
+                           if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and not fn.name.startswith("_")}
+                if "list_available" not in methods:
                     raise ValueError(f"Missing {prefix}{resource}.list_available")
-            expected_methods.add((resource, "ListAvailable"))
+                per_mode.append(methods)
+            if per_mode[0] != per_mode[1]:
+                raise ValueError(f"Different sync/async {resource} methods: {sorted(per_mode[0] ^ per_mode[1])}")
+            for method in per_mode[0]:
+                public_name = "".join(part.capitalize() for part in method.split("_"))
+                expected_methods.add((resource, public_name))
     exported_methods = set()
     for file in ROOT.glob("*.go"):
         if not file.name.endswith("_test.go"):
@@ -248,7 +256,12 @@ def check(checkout):
         locations = {(key, "path") for key in path_names} | {(key, "query") for key in query_names}
         context_names = {"teamId"} if re.search(r"teamContext:\s*true", route) else set()
         locations.update((key, "context") for key in context_names)
-        locations.update((key, "body") for key in models[request].keys() - path_names - query_names - context_names)
+        regional_aliases = set()
+        if action in {"GetMetricData", "GetResourceUsage"} and "qos" in models[request]:
+            if models[request]["qos"] != models[request].get("sandboxPlan") or business.get("qos", ())[:2] != ("query", "sandboxPlan"):
+                raise ValueError(f"{action}: both QoS inputs must map to the sandboxPlan query")
+            regional_aliases.add("qos")
+        locations.update((key, "body") for key in models[request].keys() - path_names - query_names - context_names - regional_aliases)
         expected = {(key, loc) for loc, key, _, _ in business.values()}
         if locations != expected:
             raise ValueError(f"{action}: field names or positions differ: {sorted(locations ^ expected)}")

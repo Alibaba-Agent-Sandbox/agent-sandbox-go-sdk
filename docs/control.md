@@ -16,6 +16,7 @@ Go 模块 `0.0.1-preview` 的云资源方法通过 `client.Sandbox`、`client.Te
 | 管理存储卷 | `client.Volume` | [Create](#volumecreate)、[List](#volumelist)、[GetInfo](#volumegetinfo)、[Update](#volumeupdate)、[Delete](#volumedelete) |
 | 保存和查询实例快照 | `client.Snapshot` | [Create](#snapshotcreate)、[List](#snapshotlist)、[GetInfo](#snapshotgetinfo)、[Delete](#snapshotdelete) |
 | 创建、查询、更新和删除模板 | `client.Template` | [Create](#templatecreate)、[List](#templatelist)、[GetInfo](#templategetinfo)、[Update](#templateupdate)、[Delete](#templatedelete) |
+| 提交构建、查看模板名称和状态、管理标签 | `client.Template` | [构建并等待](#templatebuild)、[后台构建](#templatebuildinbackground)、[检查名称](#templateexists)、[获取标签](#templategettags)、[读取构建状态](#templategetbuildstatus)、[分配标签](#templateassigntags)、[移除标签](#templateremovetags) |
 | 用 Team Key 查看物理模板清单 | `client.Template` | [Template.ListAvailable](#templatelistavailable) |
 | 用 Team Key 查看卷清单 | `client.Volume` | [Volume.ListAvailable](#volumelistavailable) |
 | 从 VPC 访问沙箱内的 TCP 服务 | `client.Sandbox` | [AllocateL4Endpoint](#sandboxallocatel4endpoint) |
@@ -136,7 +137,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | 错误类型 | 含义 | 可读取的字段 |
 | --- | --- | --- |
 | `*sandbox.APIError` | 云服务返回的错误 | `StatusCode`、`Code`、`RawCode`、`Message`、`RequestID`、`Headers`、`Details`、`AccessDeniedDetail` |
-| `*sandbox.UnsupportedError` | 当前 preview 不支持所传选项 | `Action`、`Reason` |
+| `*sandbox.UnsupportedError` | 当前 preview 无法执行所传选项 | `Action`、`Reason` |
 | `*sandbox.ControlValidationError` | 请求参数或返回字段不符合方法约定 | `Operation`、`Direction`、`Field`。请求阶段报错时尚未产生云端请求 ID |
 | `*sandbox.TemplateOperationError` | 多规格模板操作未完成 | 普通错误表示整次操作失败。需要核对云资源时读取 `TemplateID`（已知默认档）、`RemainingTemplateIDs`、`FailedTemplateID`、`MissingSizes`、`CreationMarker` 和 `RequestIDs`。可用 `errors.As` 检查 `Cause` 中保留的服务错误 |
 | `*sandbox.TeamKeyError` | 无法为 Team 选取可用的 API Key | `Reason` |
@@ -182,6 +183,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.MaskRequestHost` | `*string` | 非必填 | 转发到实例时使用的 Host 模板 |
 | `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键的规则列表。服务身份规则可用 `@fc.sandbox.identity` |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | Address 为地址，Username 与 Password 可省略。SDK 按原值发送，杭州对非空配置返回 400 及服务请求 ID。 |
 | `Network.Rules[host][].Transform` | `HTTPHeaderTransform` | 必填 | 请求头转换设置 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
 | `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对，保留服务识别的原始键名 |
@@ -196,7 +198,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `IAM.ManagedIdentity.Name` | `string` | 必填 | 名称 |
 | `IAM.ManagedIdentity.SessionPolicy` | `map[string]any` | 非必填 | 会话权限策略 |
 | `IAM.ManagedIdentity.RoleDomains` | `[]string` | 非必填 | 允许使用的角色域名 |
-| `IAM.ManagedIdentity.OAuth` | `*OAuthConfiguration` | 非必填 | M2m、UserFederation 是提供商列表，支持 UserID、Jwt、AuthorizationState、CallbackURL |
+| `IAM.ManagedIdentity.OAuth` | `*OAuthConfiguration` | 非必填 | M2M 的每项接受 Provider、Scopes 和 CustomParameters。UserFederation 的每项只填 Provider，委托身份使用 UserID 或 Jwt；授权可传 AuthorizationState、CallbackURL |
 | `IAM.ManagedIdentity.FailStrategy` | `*string` | 非必填 | 身份准备失败时的处理方式，可取 `block`、`allow` |
 | `IngressVPCConfig` | `*VPCConfig` | 非必填 | 入站 VPC、交换机和安全组，须先开通入站 VPC |
 | `IngressVPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
@@ -243,7 +245,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
 | `Sandbox.Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Sandbox.Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
-| `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
+| `Sandbox.Network.AllowInternetAccess` | `Optional[bool]` | 可缺 | 用 `IsSet()` 判断有无该键、`IsNull()` 判断显式 null，用 `Get()` 读布尔值。 |
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
@@ -327,6 +329,8 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 
 按普通模板名或资源标签查询时，SDK 使用 RAM 签名调用生产 POP 的 `ListSandboxes`。名称匹配实例记录的完整云模板名，历史模板也可以命中。普通物理名与多规格模板公开名相同时，优先返回原生名称匹配。首页为空且没有后续游标时，具备模板读取权限的调用者还可查询受管多规格模板的成员。普通名称没有匹配项时返回空页。省略状态时查询 running、paused。按已知物理 ID 查询保留已有的成员校验。
 
+按历史物理 `TemplateID` 查询时，模板详情返回 `404 TemplateNotFound` 后，SDK 仍以该 ID 查询实例。仅用 ID、状态和资源标签筛选时，地域 POP 请求需要 `sandbox:ListSandboxes`，每页返回自己的请求 ID。模板读取被拒绝时会收到原服务错误。
+
 `TemplateName` 与非空 `Metadata` 同传时，SDK 需要模板读取权限，在当前 Team 解析唯一模板 ID 后按实例元数据查询。`Metadata` 和资源标签各自支持筛选，同时提供非空元数据和非空标签会返回错误。空映射和空标签数组保留在 `page.Query` 中。
 
 **出参**
@@ -361,7 +365,7 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes[].SandboxDomain` | `Optional[string]` | 可缺 | 服务返回的实例域名 |
 | `Sandboxes[].Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Sandboxes[].Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
-| `Sandboxes[].Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
+| `Sandboxes[].Network.AllowInternetAccess` | `Optional[bool]` | 可缺 | 用 `IsSet()` 判断有无该键、`IsNull()` 判断显式 null，用 `Get()` 读布尔值。 |
 | `Sandboxes[].Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandboxes[].Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandboxes[].Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
@@ -448,7 +452,7 @@ TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的�
 | `SandboxDomain` | `Optional[string]` | 可缺 | 服务返回的实例域名 |
 | `Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
-| `Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
+| `Network.AllowInternetAccess` | `Optional[bool]` | 可缺 | 用 `IsSet()` 判断有无该键、`IsNull()` 判断显式 null，用 `Get()` 读布尔值。 |
 | `Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
@@ -464,6 +468,7 @@ TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的�
 | `ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
 | `ExtraFields["envdAccessToken"]` | `any` | 可缺 | 本次详情实际返回的实例令牌 |
 | `Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 返回的目标主机和请求头规则 |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | Address 为地址，Username 与 Password 可省略。SDK 按原值发送，杭州对非空配置返回 400 及服务请求 ID。 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -504,6 +509,7 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
 | `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州运行中显式更新端口返回 204，该次网关到实例的连接仍使用 HTTP |
 | `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键的规则列表。服务身份规则可用 `@fc.sandbox.identity` |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | Address 为地址，Username 与 Password 可省略。SDK 按原值发送，杭州对非空配置返回 400 及服务请求 ID。 |
 | `Network.Rules[host][].Transform` | `HTTPHeaderTransform` | 必填 | 请求头转换设置 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
 | `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对，保留服务识别的原始键名 |
@@ -713,7 +719,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
 | `Sandbox.Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Sandbox.Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
-| `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
+| `Sandbox.Network.AllowInternetAccess` | `Optional[bool]` | 可缺 | 用 `IsSet()` 判断有无该键、`IsNull()` 判断显式 null，用 `Get()` 读布尔值。 |
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
@@ -887,6 +893,312 @@ fmt.Println(len(page.Items), page.NextToken != nil, page.ResponseMetadata.Status
 
 ```text
 1 true 200
+```
+
+### Template.Exists
+
+查询地域模板别名是否存在。该别名路径返回 403 时按 E2B 约定返回 true，404 返回 false。获取 Team Key 失败或其他服务错误可从 `*sandbox.APIError` 读取状态及请求 ID。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 控制取消与调用期限 |
+| `TeamID` | `string` | 必填 | 此地域的 Team Key 所属 Team |
+| `Name` | `string` | 必填 | 模板名称或带命名空间的别名 |
+
+**出参**
+
+返回 `bool`。成功路径只返回布尔值。
+
+**调用**
+
+```go
+v, err := client.Template.Exists(ctx, sandbox.TemplateExistsRequest{TeamID: teamID, Name: alias})
+if err != nil { return err }
+fmt.Println(v)
+```
+
+杭州对一个可见模板返回 `true`，查询不存在的名称返回 `false`。
+
+### Template.AliasExists
+
+查询地域模板别名是否存在。该别名路径返回 403 时按 E2B 约定返回 true，404 返回 false。获取 Team Key 失败或其他服务错误可从 `*sandbox.APIError` 读取状态及请求 ID。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 控制取消与调用期限 |
+| `TeamID` | `string` | 必填 | 此地域的 Team Key 所属 Team |
+| `Alias` | `string` | 必填 | 模板名称或带命名空间的别名 |
+
+**出参**
+
+返回 `bool`。成功路径只返回布尔值。
+
+**调用**
+
+```go
+v, err := client.Template.AliasExists(ctx, sandbox.TemplateAliasExistsRequest{TeamID: teamID, Alias: alias})
+if err != nil { return err }
+fmt.Println(v)
+```
+
+杭州对一个可见模板返回 `true`，查询不存在的名称返回 `false`。
+
+### Template.GetTags
+
+按模板 ID 或名称查询已赋予各构建的标签。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 控制取消与调用期限 |
+| `TeamID` | `string` | 必填 | 此地域的 Team Key 所属 Team |
+| `TemplateID` | `string` | 必填 | 模板 ID 或带命名空间的名称 |
+
+**出参**
+
+| 出参字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `Items` | `[]map[string]any` | 每项保留网关原字段 |
+| `Items[i]["tag"]` | `string` | 构建标签 |
+| `Items[i]["buildID"]` | `string` | 标签关联的构建 ID |
+| `Items[i]["createdAt"]` | `string` | 服务返回的创建时间 |
+| `ResponseMetadata.StatusCode` | `int` | 本次响应的 HTTP 状态 |
+| `ResponseMetadata.RequestID` | `string` | 本次请求 ID；服务省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 本次响应可读的公共头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 本次外层公共信息 |
+
+**调用**
+
+```go
+v, err := client.Template.GetTags(ctx, sandbox.GetTemplateTagsRequest{TeamID: teamID, TemplateID: templateID})
+if err != nil { return err }
+fmt.Println(v.ResponseMetadata.StatusCode, len(v.Items), v.ResponseMetadata.RequestID != "")
+```
+
+杭州一次实际输出为 `200 1 true`。
+
+### Template.GetBuildStatus
+
+按一个构建的真实 ID 查询状态及日志。可从物理模板列表取得 templateID 和 buildID。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 控制取消与调用期限 |
+| `TeamID` | `string` | 必填 | 此地域的 Team Key 所属 Team |
+| `TemplateID` | `string` | 必填 | 模板 ID 或名称 |
+| `BuildID` | `string` | 必填 | 要查询的构建 ID |
+| `LogsOffset` | `*int` | 非必填 | 日志起始偏移，省略时由服务决定 |
+
+**出参**
+
+| 出参字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `TemplateID` | `string` | 模板 ID |
+| `BuildID` | `string` | 构建 ID |
+| `Status` | `string` | 构建状态 |
+| `Logs` | `[]string` | 服务的文本日志 |
+| `LogEntries` | `[]map[string]any` | 结构化日志，保留服务字段 |
+| `Reason` | `Optional[map[string]any]` | 服务返回的原因对象或空值 |
+| `ExtraFields` | `map[string]any` | 附加响应字段 |
+| `ResponseMetadata.StatusCode` | `int` | 本次响应的 HTTP 状态 |
+| `ResponseMetadata.RequestID` | `string` | 本次请求 ID；服务省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 本次响应可读的公共头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 本次外层公共信息 |
+
+**调用**
+
+```go
+v, err := client.Template.GetBuildStatus(ctx, sandbox.GetTemplateBuildStatusRequest{TeamID: teamID, TemplateID: templateID, BuildID: buildID, LogsOffset: sandbox.Ptr(0)})
+if err != nil { return err }
+fmt.Println(v.Status, len(v.LogEntries), v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
+```
+
+杭州一次实际输出为 `ready 3 200 true`。
+
+### Template.AssignTags
+
+在指定模板的构建上分配标签，一次提交整个列表。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 控制取消与调用期限 |
+| `TeamID` | `string` | 必填 | 此地域的 Team Key 所属 Team |
+| `TargetName` | `string` | 必填 | 如 templateName:sourceTag，指向目标构建 |
+| `Tags` | `[]string` | 必填 | 一个或多个标签，元素保持传入的顺序 |
+
+**出参**
+
+| 出参字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `BuildID` | `string` | 服务指定的构建 ID |
+| `Tags` | `[]string` | 服务返回的标签 |
+| `ExtraFields` | `map[string]any` | 附加响应字段 |
+| `ResponseMetadata.StatusCode` | `int` | 本次响应的 HTTP 状态 |
+| `ResponseMetadata.RequestID` | `string` | 本次请求 ID；服务省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 本次响应可读的公共头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 本次外层公共信息 |
+
+**调用**
+
+```go
+v, err := client.Template.AssignTags(ctx, sandbox.AssignTemplateTagsRequest{TeamID: teamID, TargetName: source, Tags: []string{"release"}})
+if err != nil { return err }
+fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
+```
+
+杭州一次调用输出 `201 true`，回执含提交的标签，构建 ID 与来源相同。随后三次查询标签列表均未看见本次新增标签。
+
+### Template.RemoveTags
+
+从指定模板移除标签，一次提交整个列表。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 控制取消与调用期限 |
+| `TeamID` | `string` | 必填 | 此地域的 Team Key 所属 Team |
+| `Name` | `string` | 必填 | 模板名称 |
+| `Tags` | `[]string` | 必填 | 要移除的标签 |
+
+**出参**
+
+| 出参字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `RequestID` | `*string` | 正文或响应头中的请求 ID |
+| `Code` | `*string` | 服务可返回的状态码 |
+| `Message` | `*string` | 服务消息 |
+| `ExtraFields` | `map[string]any` | 附加响应字段 |
+| `ResponseMetadata.StatusCode` | `int` | 本次响应的 HTTP 状态 |
+| `ResponseMetadata.RequestID` | `string` | 本次请求 ID；服务省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 本次响应可读的公共头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 本次外层公共信息 |
+
+**调用**
+
+```go
+v, err := client.Template.RemoveTags(ctx, sandbox.RemoveTemplateTagsRequest{TeamID: teamID, Name: templateName, Tags: []string{"release"}})
+if err != nil { return err }
+fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
+```
+
+杭州一次调用输出 `204 true`，之后查询标签列表未见本次移除的标签。
+
+### Template.Build
+
+提交模板配方并等待构建完成。回调按顺序收到提交消息和服务构建日志。服务报告 ready 且剩余日志读取完毕时，方法返回。 使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 在调用方设定整体截止时间或取消 |
+| `TeamID` | `string` | 必填 | 执行构建的 Team |
+| `Template` | `TemplateBuildConfig` | 必填 | 用 FromImage、FromTemplate 或其他配方构造方法准备镜像、步骤和启动命令 |
+| `Name` | `string` | 非必填 | 名称，可含 name:tag。与 Alias 至少填写一项 |
+| `Alias` | `string` | 非必填 | 兼容名称；与 Name 同传时按 Name 提交 |
+| `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
+| `CPUCount` | `*int` | 非必填 | CPU 核数 |
+| `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
+| `MinFreeDiskMB` | `*int` | 非必填 | 构建后请求的最小空闲空间，单位 MiB。传 sandbox.Ptr(0) 保留零值 |
+| `SkipCache` | `bool` | 非必填 | 跳过构建缓存，默认 false |
+| `OnBuildLogs` | `func(slog.Record)` | 非必填 | 回调读取 Time、Level、Message，也可传入 sandbox.DefaultBuildLogger(nil) |
+
+通过客户端或单次请求设置 HTTP 请求头和超时。COPY 需要上传时使用服务签发的 URL 和头。上传缺省时限为一小时，显式请求时限优先。杭州一次 COPY 请求获得了缓存命中回执，随后服务拒绝了该模板的构建步骤，启动请求返回 400。
+
+**出参**
+
+返回 `*sandbox.TemplateBuildResult`。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `TemplateID` | `string` | 必返 | 申请构建返回的模板 ID |
+| `BuildID` | `string` | 必返 | 本次构建 ID |
+| `Name` | `string` | 必返 | 本次提交的模板名称 |
+| `Alias` | `string` | 必返 | 本次提交的名称，与 Name 相同 |
+| `Tags` | `[]string` | 必返 | 申请构建回包中的标签 |
+| `ExtraFields` | `map[string]any` | 必返 | 申请回包中的其他字段，包括服务实际返回的 names、aliases 和 public |
+| `RequestMetadata` | `ResponseMetadata` | 必返 | 第一次申请构建的响应；通过 StatusCode、RequestID 和 Headers 读取 |
+| `ResponseMetadata` | `ResponseMetadata` | 必返 | 第二次启动构建的响应 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 启动构建的 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 可缺 | 启动请求 ID，服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 本次响应的公共头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 外层响应的信息 |
+
+**调用**
+
+```go
+recipe, err := sandbox.FromImage(image)
+if err != nil { return err }
+result, err := client.Template.Build(ctx, sandbox.BuildTemplateRequest{
+    TeamID: teamID, Template: recipe, Name: name,
+})
+if err != nil { return err }
+fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCode,
+    result.TemplateID != "", result.BuildID != "", result.ResponseMetadata.RequestID != "")
+```
+
+### Template.BuildInBackground
+
+提交模板配方。服务受理启动请求后返回模板 ID 和构建 ID，可以用这两个 ID 调用 `Template.GetBuildStatus`。回调在这个方法里接收提交消息。 使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 在调用方设定整体截止时间或取消 |
+| `TeamID` | `string` | 必填 | 执行构建的 Team |
+| `Template` | `TemplateBuildConfig` | 必填 | 用 FromImage、FromTemplate 或其他配方构造方法准备镜像、步骤和启动命令 |
+| `Name` | `string` | 非必填 | 名称，可含 name:tag。与 Alias 至少填写一项 |
+| `Alias` | `string` | 非必填 | 兼容名称；与 Name 同传时按 Name 提交 |
+| `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
+| `CPUCount` | `*int` | 非必填 | CPU 核数 |
+| `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
+| `MinFreeDiskMB` | `*int` | 非必填 | 构建后请求的最小空闲空间，单位 MiB。传 sandbox.Ptr(0) 保留零值 |
+| `SkipCache` | `bool` | 非必填 | 跳过构建缓存，默认 false |
+| `OnBuildLogs` | `func(slog.Record)` | 非必填 | 回调读取 Time、Level、Message，也可传入 sandbox.DefaultBuildLogger(nil) |
+
+通过客户端或单次请求设置 HTTP 请求头和超时。COPY 需要上传时使用服务签发的 URL 和头。上传缺省时限为一小时，显式请求时限优先。杭州一次 COPY 请求获得了缓存命中回执，随后服务拒绝了该模板的构建步骤，启动请求返回 400。
+
+**出参**
+
+返回 `*sandbox.TemplateBuildResult`。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `TemplateID` | `string` | 必返 | 申请构建返回的模板 ID |
+| `BuildID` | `string` | 必返 | 本次构建 ID |
+| `Name` | `string` | 必返 | 本次提交的模板名称 |
+| `Alias` | `string` | 必返 | 本次提交的名称，与 Name 相同 |
+| `Tags` | `[]string` | 必返 | 申请构建回包中的标签 |
+| `ExtraFields` | `map[string]any` | 必返 | 申请回包中的其他字段，包括服务实际返回的 names、aliases 和 public |
+| `RequestMetadata` | `ResponseMetadata` | 必返 | 第一次申请构建的响应；通过 StatusCode、RequestID 和 Headers 读取 |
+| `ResponseMetadata` | `ResponseMetadata` | 必返 | 第二次启动构建的响应 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 启动构建的 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 可缺 | 启动请求 ID，服务未提供时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 本次响应的公共头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可缺 | 外层响应的信息 |
+
+**调用**
+
+```go
+recipe, err := sandbox.FromImage(image)
+if err != nil { return err }
+result, err := client.Template.BuildInBackground(ctx, sandbox.BuildTemplateRequest{
+    TeamID: teamID, Template: recipe, Name: name,
+})
+if err != nil { return err }
+fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCode,
+    result.TemplateID != "", result.BuildID != "", result.ResponseMetadata.RequestID != "")
 ```
 
 ### Template.Create
@@ -3506,8 +3818,13 @@ result, err := client.ResourceGroup.Change(ctx, sandbox.ChangeResourceGroupReque
     NewResourceGroupID: resourceGroupID,
 })
 if err != nil { return err }
-fmt.Println(result.ResponseMetadata.RequestID)
-fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID != "")
+```
+
+同一次杭州 Go 调用的输出如下。随后调用 `client.Team.GetInfo`，读回的 `Team.ResourceGroupID` 与提交的 `NewResourceGroupID` 相同。
+
+```text
+200 true
 ```
 
 ## Metrics
@@ -3520,7 +3837,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | --- | --- | --- | --- |
 | `TeamID` | `*string` | 非必填 | 按 Team 查询时填写。省略时查询当前账号。账号配额和 Team 配额须分别查询 |
 | `TemplateID` | `*string` | 非必填 | 要查询的模板 ID。请同时填写模板所属的 teamID |
-| `SandboxPlan` | `*string` | 非必填 | 按沙箱版本查询沙箱数量。仅适用于 sandboxCount，可选 eco、std、pro、ent |
+| `QoS` | `*string` | 非必填 | 按沙箱版本查询沙箱数量。仅适用于 sandboxCount，可选 eco、std、pro、ent |
+| `SandboxPlan` | `*string` | 非必填 | 与 QoS 同义。两项均填写时取值须一致。 |
 | `GroupBy` | `[]string` | 非必填 | 例如，按 teamID 分组可分别查看各 Team 的指标。可组合最多 4 个不同的分组键，可用键因指标而异。不填时返回查询范围的整体结果 |
 | `MetricNames` | `[]string` | 必填 | 每次请求指定 1～16 个不同的指标名称。可选指标及适用范围见监控指标目录 |
 | `SandboxID` | `*string` | 非必填 | 要查询的沙箱 ID。请同时填写所属的 teamID 和 templateID，并选择支持按沙箱查询的指标 |
@@ -3591,7 +3909,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `TeamID` | `*string` | 非必填 | 按 Team 查询时填写。省略时查询当前账号 |
 | `TemplateID` | `*string` | 非必填 | 要查询的模板 ID。请同时填写模板所属的 teamID |
 | `SnapshotID` | `*string` | 非必填 | 指定要查询历史用量的快照 ID |
-| `SandboxPlan` | `*string` | 非必填 | 要查询的沙箱版本，可选 eco、std、pro、ent |
+| `QoS` | `*string` | 非必填 | 要查询的沙箱版本，可选 eco、std、pro、ent |
+| `SandboxPlan` | `*string` | 非必填 | 与 QoS 同义。两项均填写时取值须一致。 |
 | `GroupBy` | `[]string` | 非必填 | 可按 teamID、templateID、snapshotID、sandboxPlan 的任意组合分组，各键只填一次。不填时按整个查询范围汇总。按 snapshotID 分组时，仅返回关联到快照的用量 |
 | `UsageNames` | `[]string` | 必填 | 每次请求指定 1～8 个不同的用量项名称。可选用量项见资源用量指标目录 |
 | `StartTime` | `string` | 必填 | 查询的开始时间，包含此时刻。请填写 UTC 整点，例如 00:00 UTC |
@@ -4003,8 +4322,8 @@ fmt.Println(h.PID)
 | `opts.Timeout` | `*time.Duration` | 非必填 | 输出连接的总时限，默认 60 秒。指向 0 时仅受调用方时限约束 |
 | `opts.RequestTimeout` | `*time.Duration` | 非必填 | 等待服务确认启动或连接的时限，默认 60 秒。指向 0 时由 `ctx` 和 `Timeout` 限制 |
 | `opts.Output` | `ProcessOutput` | 非必填 | 命令的输出目标 |
-| `opts.Output.Stdout` | `io.Writer` | 非必填 | 调用句柄的 `Wait(ctx)` 时接收标准输出 |
-| `opts.Output.Stderr` | `io.Writer` | 非必填 | 调用句柄的 `Wait(ctx)` 时接收标准错误输出 |
+| `opts.Output.Stdout` | `io.Writer` | 非必填 | 启动或连接后即可接收标准输出，可能早于 `Wait(ctx)` |
+| `opts.Output.Stderr` | `io.Writer` | 非必填 | 启动或连接后即可接收标准错误输出，可能早于 `Wait(ctx)` |
 
 **出参**
 
@@ -4100,7 +4419,7 @@ if err != nil { return err }
 | `opts.Envs` | `map[string]string` | 非必填 | 进程环境变量 |
 | `opts.Timeout` | `*time.Duration` | 非必填 | 输出连接的总时限，默认 60 秒。指向 0 时仅受调用方时限约束 |
 | `opts.RequestTimeout` | `*time.Duration` | 非必填 | 等待服务确认启动或连接的时限，默认 60 秒。指向 0 时由 `ctx` 和 `Timeout` 限制 |
-| `opts.Output` | `io.Writer` | 非必填 | 调用句柄的 `Wait(ctx)` 时接收终端的原始字节 |
+| `opts.Output` | `io.Writer` | 非必填 | 启动或连接后即可接收终端的原始字节，可能早于 `Wait(ctx)` |
 
 **出参**
 
@@ -4133,7 +4452,7 @@ fmt.Println(term.PID)
 | `opts.Timeout` | `*time.Duration` | 非必填 | 输出连接的总时限，默认 60 秒。指向 0 时仅受调用方时限约束 |
 | `opts.RequestTimeout` | `*time.Duration` | 非必填 | 等待服务确认启动或连接的时限，默认 60 秒。指向 0 时由 `ctx` 和 `Timeout` 限制 |
 | `opts.Output` | `ProcessOutput` | 非必填 | 终端的输出目标 |
-| `opts.Output.PTY` | `io.Writer` | 非必填 | 调用句柄的 `Wait(ctx)` 时接收终端的原始字节 |
+| `opts.Output.PTY` | `io.Writer` | 非必填 | 启动或连接后即可接收终端的原始字节，可能早于 `Wait(ctx)` |
 
 **出参**
 
@@ -4769,6 +5088,22 @@ fmt.Println(row.Name, row.Path)
 
 #### 镜像、构建步骤与配方导出
 
+地域构建通过 `client.Template.Build` 或 `BuildInBackground` 接收配方。需要准备本机文件时，先用 `builder := sandbox.NewTemplateRecipe(&sandbox.RecipeOptions{FileContextPath: ".", FileIgnorePatterns: []string{"**/*.tmp"}})` 指定上下文。传 `nil` 时使用工作目录。省略忽略规则时仍会读取上下文的 `.dockerignore`。
+
+| 地域构建配方方法 | 输入与作用 |
+| --- | --- |
+| `builder.FromTemplate(template)` | 从已有模板 ID 或别名开始。生成的 JSON 保留 `fromTemplate`，该来源无法导出为 Dockerfile。 |
+| `builder.FromDockerfile(contentOrPath)` | 读取本机 Dockerfile 路径或解析直接传入的文本，支持单一构建阶段。 |
+| `builder.FromAWSRegistry(image, accessKeyID, secretAccessKey, region)` | 使用指定镜像与 AWS ECR 的区域和身份。 |
+| `builder.FromGCPRegistry(image, serviceAccountJSON)` | 接受服务账号对象或本机 JSON 文件路径。镜像仓库凭据会出现在导出 JSON 中。 |
+| `builder.SkipCache()`、`cfg.SkipCache()` | 在选择来源前调用会同时跳过基础层缓存。在步骤之间调用只影响其后的步骤。 |
+| `cfg.CopyFiles(src, dest, options...)` | `src` 接受上下文中的相对路径、通配符或 `[]string`，`dest` 是模板内路径。`RecipeCopyOptions` 含 `ForceUpload`、`User`、`Mode`、`ResolveSymlinks`、`Gzip`。缺省保留符号链接并压缩上传。 |
+| `cfg.CopyItems(items)` | 按顺序追加 `[]sandbox.RecipeCopyItem`。每项含 `Src`、`Dest`，可设置嵌入的 `RecipeCopyOptions`。 |
+| `cfg.AddMCPServer(servers)` | 在 `FromTemplate("mcp-gateway")` 的配方中添加一个或多个服务器名。 |
+| `cfg.BetaDevContainerPrebuild(directory)`、`cfg.BetaSetDevContainerStart(directory)` | 在 `FromTemplate("devcontainer")` 的配方中预构建目录，或设置启动和就绪命令。 |
+
+`cfg.ToJSON()` 会为 COPY 读取本机文件并计算哈希。提交构建时 SDK 查询缓存，需要上传时使用地域服务提供的目标地址。杭州一次 COPY 查询返回缓存已存在，随后服务拒绝了构建步骤并返回 400。已启用的构建步骤和可用基础模板由地域服务决定。
+
 以下方法在本机生成配方。传入镜像标签可以使用镜像仓库提供的其他版本，构建时由构建服务拉取镜像、执行步骤。
 
 | 方法 | 入参和默认值 | 生成结果 |
@@ -4817,7 +5152,7 @@ RUN mkdir -p -m 0750 /app
 RUN pip install httpx
 ```
 
-提交模板时，将配方赋给 `sandbox.CreateTemplateRequest{TeamID: &teamID, Name: "my-python", BuildConfig: cfg}`，再调用 `client.Template.Create(ctx, req)`。服务返回的模板 ID 用于查询构建状态。Dockerfile 和 E2B 配方 JSON 供查看或导出，POP 支持的其他原生构建配置可直接填入请求的 `BuildConfig`。
+使用 POP 创建模板时，可以将只含适用镜像和步骤的配方赋给 `sandbox.CreateTemplateRequest{TeamID: &teamID, Name: "my-python", BuildConfig: cfg}`，再调用 `client.Template.Create(ctx, req)`。服务返回的模板 ID 用于查询构建状态。指定模板来源、云仓库身份、跳过缓存或本地文件复制时，使用地域 `Template.Build` 或 `BuildInBackground`。POP 的其他原生构建配置可直接填入 `BuildConfig`。
 
 #### sandbox.FromImage
 

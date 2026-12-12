@@ -17,14 +17,16 @@ import (
 // explicitly bypasses configured and environment proxies.
 type CallOptions struct {
 	APIURL, SandboxEndpoint, Domain string
-	Credential                      CredentialProvider
-	APIKey, APIKeyTeamID            string
-	APIHeaders                      http.Header
-	RequestTimeout                  *time.Duration
-	Proxy                           *string
-	Logger                          *slog.Logger
-	Debug                           *bool
-	Retries                         *int
+	// SandboxURL changes the envd origin; a pointer to an empty string restores automatic instance routing.
+	SandboxURL           *string
+	Credential           CredentialProvider
+	APIKey, APIKeyTeamID string
+	APIHeaders           http.Header
+	RequestTimeout       *time.Duration
+	Proxy                *string
+	Logger               *slog.Logger
+	Debug                *bool
+	Retries              *int
 }
 
 func regionalOrigins(endpoint, apiURL, gateway, domain string) (pop, instance, region string, err error) {
@@ -145,6 +147,14 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 		v.connection.URL, v.connection.DirectURL, v.connection.Version = "", "", ""
 		v.envdAuthDisabled = false
 	}
+	if o.SandboxURL != nil {
+		if *o.SandboxURL != "" {
+			if _, err := dataOrigin(*o.SandboxURL); err != nil {
+				return nil, err
+			}
+		}
+		v.connection.URL, v.connection.DirectURL = *o.SandboxURL, *o.SandboxURL
+	}
 	if o.APIKey != "" || o.Credential != nil {
 		v.useTeamKeyResources = o.APIKey != "" && o.Credential == nil
 	} else if v.apiKey == "" {
@@ -212,6 +222,11 @@ func (s *Sandbox) WithOptions(o CallOptions) (*Sandbox, error) {
 	v := *s
 	v.client, v.reconnectMu = c, new(sync.Mutex)
 	if r := s.Runtime; r != nil {
+		if o.SandboxURL != nil && *o.SandboxURL != "" {
+			conn := c.connection
+			conn.Version = r.version
+			return v.bindData(conn, true)
+		}
 		view := newRuntime(c.httpClient, r.instanceID, r.domain, r.version, r.origin, r.token, r.trafficToken, c)
 		view.configDomain, view.directOrigin, view.authDisabled, view.mcp = r.configDomain, r.directOrigin, r.authDisabled, r.mcp
 		v.Runtime = view

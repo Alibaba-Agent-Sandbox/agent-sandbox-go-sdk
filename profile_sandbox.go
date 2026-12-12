@@ -189,15 +189,20 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 }
 
 type sandboxListSource struct {
-	id, name  string
-	memberIDs map[string]string
-	names     map[string]bool
+	id, name   string
+	historical bool
+	memberIDs  map[string]string
+	names      map[string]bool
 }
 
-func (c *Client) sandboxListSource(ctx context.Context, team, requested string) (sandboxListSource, error) {
+func (c *Client) sandboxListSource(ctx context.Context, team, requested string, allowHistorical bool) (sandboxListSource, error) {
 	q := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": requested}}
 	detail, err := q.profileRead(ctx, c)
 	if err != nil {
+		var api *APIError
+		if allowHistorical && errors.As(err, &api) && api.StatusCode == 404 && api.Code == "TemplateNotFound" {
+			return sandboxListSource{id: requested, historical: true, memberIDs: map[string]string{requested: ""}}, nil
+		}
 		return sandboxListSource{}, err
 	}
 	seed := obj(detail.Body["template"])
@@ -236,7 +241,8 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 		source = &sandboxListSource{}
 	}
 	if source.memberIDs == nil {
-		resolved, err := c.sandboxListSource(ctx, p.path["teamId"], requested)
+		allowHistorical := p.templateName == "" && p.query.Get("metadata") == ""
+		resolved, err := c.sandboxListSource(ctx, p.path["teamId"], requested, allowHistorical)
 		if err != nil {
 			return wireResponse{}, err
 		}
@@ -244,6 +250,9 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 			return wireResponse{}, &UnsupportedError{p.action, "the template no longer matches the name bound to this continuation"}
 		}
 		*source = resolved
+	}
+	if source.historical {
+		return c.popSandboxList(ctx, p, "")
 	}
 	p.query = maps.Clone(p.query)
 	p.query.Del("templateId")

@@ -276,7 +276,7 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 	ref := "Bearer ${fc.sandbox.identity.oauth.userFederation:delegate}"
 	raw := map[string]string{"fc.sandbox.auth.role": "role", "fc.sandbox.storage.agenticfs": `{"mountPoints":[]}`, "abx:profile-physical": "external"}
 	sb, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: Ptr("ordinary"), Secure: Ptr(false), Metadata: raw,
-		Network: &SandboxNetworkCreate{Rules: map[string][]HTTPHeaderRule{"service.example:443": {{Transform: HTTPHeaderTransform{Headers: map[string]string{"Authorization": ref}}}}}},
+		Network: &SandboxNetworkCreate{Rules: map[string][]HTTPHeaderRule{"service.example:443": {{Transform: &HTTPHeaderTransform{Headers: map[string]string{"Authorization": ref}}}}}},
 		IAM: &SandboxIdentity{ManagedIdentity: &ManagedIdentity{Name: "identity", OAuth: &OAuthConfiguration{
 			M2m:            []OAuthProvider{{Provider: "agent", Scopes: []string{"read"}, CustomParameters: map[string]any{"audience": "business"}}},
 			UserFederation: []OAuthProvider{{Provider: "delegate"}}, Jwt: Ptr("fixture-jwt"), AuthorizationState: Ptr("state"), CallbackURL: Ptr("https://example.test/return"),

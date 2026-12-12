@@ -140,6 +140,22 @@ methods("template", "from_debian_image from_ubuntu_image from_fedora_image from_
         "FromDebianImage FromUbuntuImage FromFedoraImage FromAlpineImage FromArchImage FromNodeImage FromBunImage", variant="variant")
 methods("template", "from_python_image", "FromPythonImage", version="version")
 methods("template", "from_base_image", "FromBaseImage")
+methods("template", "from_template", "FromTemplate", template="template")
+methods("template", "from_dockerfile", "FromDockerfile", dockerfile_content_or_path="contentOrPath")
+methods("template", "from_aws_registry", "FromAWSRegistry", image="image", access_key_id="accessKeyID",
+        secret_access_key="secretAccessKey", region="region")
+methods("template", "from_gcp_registry", "FromGCPRegistry", image="image", service_account_json="serviceAccountJSON")
+for key, (targets, _) in DATA.items():
+    if key.startswith("template.from_"):
+        targets.append("RecipeBuilder." + targets[0])
+methods("template", "skip_cache", "RecipeBuilder.SkipCache")
+methods("recipe", "skip_cache", "TemplateBuildConfig.SkipCache")
+methods("recipe", "copy", "TemplateBuildConfig.CopyFiles", src="src", dest="dest", force_upload="RecipeCopyOptions.ForceUpload",
+        user="RecipeCopyOptions.User", mode="RecipeCopyOptions.Mode", resolve_symlinks="RecipeCopyOptions.ResolveSymlinks", gzip="RecipeCopyOptions.Gzip")
+methods("recipe", "copy_items", "TemplateBuildConfig.CopyItems", items="items → RecipeCopyItem.Src → RecipeCopyItem.Dest")
+methods("recipe", "add_mcp_server", "TemplateBuildConfig.AddMCPServer", servers="servers")
+methods("recipe", "beta_dev_container_prebuild beta_set_dev_container_start",
+        "TemplateBuildConfig.BetaDevContainerPrebuild TemplateBuildConfig.BetaSetDevContainerStart", devcontainer_directory="directory")
 methods("template", "to_json to_dockerfile", "TemplateBuildConfig.ToJSON TemplateBuildConfig.ToDockerfile",
         template="TemplateBuildConfig (receiver)")
 methods("recipe", "remove", "TemplateBuildConfig.Remove", path="path", force="RecipeRemoveOptions.Force",
@@ -282,7 +298,7 @@ def run(markdown):
     import agent_sandbox_sdk as sdk
     from agent_sandbox_sdk.client import _SandboxHandle
     call_options = {
-        "api_url": "APIURL", "sandbox_endpoint": "SandboxEndpoint", "domain": "Domain",
+        "api_url": "APIURL", "sandbox_endpoint": "SandboxEndpoint", "domain": "Domain", "sandbox_url": "SandboxURL",
         "credential": "Credential", "api_key": "APIKey", "api_key_team_id": "APIKeyTeamID",
         "request_timeout": "RequestTimeout", "api_headers": "APIHeaders", "proxy": "Proxy",
         "retries": "Retries", "logger": "Logger", "debug": "Debug",
@@ -291,6 +307,7 @@ def run(markdown):
         assert set(inspect.signature(owner.with_options).parameters) - {"self"} == call_options.keys()
         assert functions[target] == ["o"] and set(fields["CallOptions"]) == set(call_options.values())
     helpers = {
+        "default_build_logger": ("DefaultBuildLogger", ("min_level",), ("minLevel",)),
         "get_signature": ("GetSignature", ("path","operation","user","envd_access_token","expiration_in_seconds"), ("path","operation","user","envdAccessToken","expirationInSeconds")),
         "wait_for_port": ("WaitForPort", ("port",), ("port",)),
         "wait_for_file": ("WaitForFile", ("filename",), ("filename",)),
@@ -301,6 +318,8 @@ def run(markdown):
     for name, (go_name, source, target) in helpers.items():
         assert tuple(inspect.signature(getattr(sdk, name)).parameters) == source, name
         assert tuple(functions[go_name]) == target, go_name
+    assert tuple(inspect.signature(_recipe.TemplateBuilder).parameters) == ("file_context_path", "file_ignore_patterns")
+    assert set(fields["RecipeOptions"]) == {"FileContextPath", "FileIgnorePatterns"}
     assert list(inspect.signature(sdk.Secret.fill).parameters) == ["secret"]
     assert list(inspect.signature(sdk.Secret.iam_token).parameters) == ["audience", "token_type"]
     assert functions["secretHelpers.Fill"] == ["name"] and functions["secretHelpers.IAMToken"] == ["audience", "tokenType"]
