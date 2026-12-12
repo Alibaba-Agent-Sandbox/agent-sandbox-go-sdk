@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"path"
 	"reflect"
-	"regexp"
 	"strings"
 	"sync"
 
@@ -449,8 +448,6 @@ func validateCombinations(action string, body map[string]any) error {
 			}
 			used[dest] = true
 		}
-	case "CreateTemplate", "UpdateTemplate":
-		return validateBuild(action, obj(body["buildConfig"]))
 	case "AllocateSandboxL4Endpoint":
 		if integer(body["internalPort"]) == 49983 {
 			return bad("internalPort")
@@ -472,54 +469,6 @@ func validateCombinations(action string, body map[string]any) error {
 		}
 		if integer(body["scalingCpuPerMinute"]) < -1 {
 			return bad("scalingCpuPerMinute")
-		}
-	}
-	return nil
-}
-
-var envName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]*$`)
-var numericID = regexp.MustCompile(`^[0-9]+$`)
-
-func validateBuild(action string, config map[string]any) error {
-	bad := func(field string) error {
-		return &ControlValidationError{action, "request", "$.body.buildConfig." + field}
-	}
-	for _, f := range []string{"startCommand", "readyCommand"} {
-		if cmd, ok := config[f].(string); ok && len(cmd) > 16*1024 {
-			return bad(f)
-		}
-	}
-	steps, _ := config["steps"].([]any)
-	if arch, ok := config["osType"].(string); action == "CreateTemplate" && ok && arch != "" && arch != "linux-amd64" && (len(steps) > 0 || config["installStorageClients"] == true) {
-		return bad("osType")
-	}
-	for i, s := range steps {
-		step := obj(s)
-		args, _ := step["args"].([]any)
-		value := func(i int) string { v, _ := args[i].(string); return v }
-		name := fmt.Sprintf("steps[%d].args", i)
-		switch step["type"] {
-		case "ENV":
-			if len(args)%2 != 0 {
-				return bad(name)
-			}
-			for i := 0; i < len(args); i += 2 {
-				if !envName.MatchString(value(i)) || strings.ContainsAny(value(i+1), "\r\n") {
-					return bad(name)
-				}
-			}
-		case "USER":
-			ids := strings.Split(value(0), ":")
-			if len(ids) > 2 || ids[0] == "" || len(ids) == 2 && (ids[1] == "" || numericID.MatchString(ids[0]) != numericID.MatchString(ids[1])) {
-				return bad(name)
-			}
-			if len(args) == 2 && value(1) != "true" && value(1) != "false" {
-				return bad(name)
-			}
-		case "RUN":
-			if value(0) == "" || len(args) == 2 && strings.Contains(value(1), ":") {
-				return bad(name)
-			}
 		}
 	}
 	return nil

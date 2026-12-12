@@ -1,12 +1,106 @@
 package sandbox
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
 )
+
+var envName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]*$`)
+var numericID = regexp.MustCompile(`^[0-9]+$`)
+
+// EmptyTemplateBuildConfig explicitly sends an empty template build object.
+// Leaving CreateTemplateRequest.BuildConfig at its zero value omits it.
+func EmptyTemplateBuildConfig() TemplateBuildConfig {
+	return TemplateBuildConfig{explicitEmpty: true}
+}
+
+// WithImage returns the configuration with a source image, including an
+// explicitly supplied empty string. A nonempty Image field has the same effect.
+func (b TemplateBuildConfig) WithImage(image string) TemplateBuildConfig {
+	b.Image, b.imagePresent = image, true
+	return b
+}
+
+type templateBuildJSON TemplateBuildConfig
+
+// MarshalJSON preserves an explicitly empty source image.
+func (b TemplateBuildConfig) MarshalJSON() ([]byte, error) {
+	if b.imagePresent && b.Image == "" {
+		return json.Marshal(struct {
+			templateBuildJSON
+			Image string `json:"image"`
+		}{templateBuildJSON(b), b.Image})
+	}
+	return json.Marshal(templateBuildJSON(b))
+}
+
+// UnmarshalJSON retains the presence of an empty build object and verifies
+// that supplied create actions include their required boolean switch.
+func (b *TemplateBuildConfig) UnmarshalJSON(raw []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return errors.New("sandbox: template build configuration must be an object")
+	}
+	for _, key := range []string{"copy", "envdInject"} {
+		if action, ok := fields[key]; ok {
+			var flag struct {
+				Enabled *bool `json:"enabled"`
+			}
+			if err := json.Unmarshal(action, &flag); err != nil || flag.Enabled == nil {
+				return fmt.Errorf("sandbox: %s.enabled is required when creating a template", key)
+			}
+		}
+	}
+	var value templateBuildJSON
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return err
+	}
+	decoded := TemplateBuildConfig(value)
+	decoded.explicitEmpty = true
+	if image, ok := fields["image"]; ok {
+		var text *string
+		if err := json.Unmarshal(image, &text); err != nil || text == nil {
+			return errors.New("sandbox: template source image must be a string")
+		}
+		decoded.imagePresent = true
+	}
+	*b = decoded
+	return nil
+}
+
+// UnmarshalJSON distinguishes an omitted step field from an empty array.
+func (s *TemplateBuildStep) UnmarshalJSON(raw []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return errors.New("sandbox: template build step must be an object")
+	}
+	var step TemplateBuildStep
+	if value, ok := fields["type"]; ok {
+		if err := json.Unmarshal(value, &step.Type); err != nil || step.Type == "" {
+			return errors.New("sandbox: a supplied build step type must be a nonempty string")
+		}
+	}
+	if value, ok := fields["args"]; ok {
+		var args []*string
+		if err := json.Unmarshal(value, &args); err != nil || args == nil {
+			return errors.New("sandbox: build step args must be an array of strings")
+		}
+		step.Args = make([]string, len(args))
+		for i, arg := range args {
+			if arg == nil {
+				return errors.New("sandbox: a build step argument must be a string")
+			}
+			step.Args[i] = *arg
+		}
+	}
+	*s = step
+	return nil
+}
 
 // FromImage starts a local build configuration. For a private registry, supply
 // one credentials object with nonempty UserName and Password. Both values are passed verbatim.

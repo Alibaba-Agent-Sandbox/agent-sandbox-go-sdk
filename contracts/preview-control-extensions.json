@@ -49,6 +49,9 @@
         },
         "envdInject": {
           "$ref": "#/components/schemas/TemplateEnvdInjectCreateConfig"
+        },
+        "image": {
+          "type": "string"
         }
       }
     },
@@ -114,8 +117,7 @@
           "$ref": "#/components/schemas/TemplateCopyRegistryConfig"
         }
       },
-      "additionalProperties": false,
-      "minProperties": 1
+      "additionalProperties": false
     },
     "TemplateCopyRegistryConfig": {
       "type": "object",
@@ -607,6 +609,31 @@
           "nullable": true
         }
       }
+    },
+    "CreateLayerTemplateInput": {
+      "properties": {
+        "buildConfig": {
+          "$ref": "#/components/schemas/CreateTemplateBuildConfig"
+        },
+        "runtimeConfig": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/CreateTemplateRuntimeConfig"
+            }
+          ],
+          "nullable": true
+        }
+      }
+    },
+    "TemplateBuildStep": {
+      "properties": {
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "paths": {
@@ -668,6 +695,19 @@
     ],
     "AgenticBucketVolumeConfig": [
       "endpoint"
+    ],
+    "CreateDefaultTemplateInput": [
+      "buildConfig"
+    ],
+    "CreateLayerTemplateInput": [
+      "buildConfig"
+    ],
+    "CreateTemplateBuildConfig": [
+      "image"
+    ],
+    "TemplateBuildStep": [
+      "type",
+      "args"
     ]
   },
   "optionalTeamActions": [

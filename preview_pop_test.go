@@ -381,11 +381,11 @@ func TestPreviewPlanAndTemplateRegistryFields(t *testing.T) {
 	if err != nil || volume.Volume.UserID == nil || *volume.Volume.UserID != "owner" {
 		t.Fatal("volume creator missing", err)
 	}
-	before := len(actions)
 	_, err = c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "team", TemplateID: "tpl", BuildConfig: Some(TemplateBuildUpdateConfig{Copy: &TemplateImageCopyUpdateConfig{}})})
-	if err == nil {
-		t.Fatal("accepted empty copy update")
+	if err != nil || !reflect.DeepEqual(obj(bodies[len(bodies)-1]["buildConfig"])["copy"], map[string]any{}) {
+		t.Fatal("missing explicit empty copy update", err)
 	}
+	before := len(actions)
 	_, err = c.Template.Create(ctx, CreateTemplateRequest{TeamID: Ptr("team"), Name: "demo", BuildConfig: TemplateBuildConfig{Image: "img", RegistryType: Ptr("acree")}})
 	if err == nil {
 		t.Fatal("accepted enterprise source without its instance ID")

@@ -179,7 +179,7 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	if values != nil || len(runtime) > 0 {
 		req["runtimeConfig"] = runtime
 	}
-	if actions := previewSubset(build, "copy", "envdInject", "installStorageClients"); len(actions) > 0 {
+	if actions := previewSubset(build, "copy", "envdInject", "installStorageClients"); len(actions) > 0 || build != nil && len(build) == 0 {
 		req["buildConfig"] = actions
 	}
 	return req, nil

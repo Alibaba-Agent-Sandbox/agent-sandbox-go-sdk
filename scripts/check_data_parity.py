@@ -298,6 +298,10 @@ def run(markdown):
     formatting = {"Runtime.String", "Runtime.GoString"}
     observed = {name for name in functions if "." in name and name.split(".")[0] in receivers}
     expected = {name for name in used_go if "." in name} | attributes | formatting
+    # Go struct literals retain their source compatibility. These methods
+    # encode the same explicit-empty/source-image choices as the Python dict.
+    assert functions["EmptyTemplateBuildConfig"] == []
+    expected.update({"TemplateBuildConfig.WithImage", "TemplateBuildConfig.MarshalJSON", "TemplateBuildConfig.UnmarshalJSON"})
     # Sandbox also owns bound control methods covered by the control parity check.
     bound_controls = {"Sandbox." + f.split(".")[1] for f in functions if f.startswith("SandboxService.")}
     expected.update(observed & bound_controls)
