@@ -2,11 +2,11 @@
 
 Start from the public method that a Go application calls. Changes to a method should include its Go signature, the request or response field it affects, an example when usage changes, and a test for the observable behavior. Read the repository's [contributor instructions](AGENTS.md).
 
-Organize the user guide and method reference by the same tasks as the [Python SDK](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/main/docs/README.md). Document this language’s callable parameters, return types, error handling and examples. Label observed output with its source language when the distinction matters.
+Organize the user guide and method reference by the same tasks as the [Python SDK](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/main/docs/README.md). Edit the corresponding resource page under `docs/` and link new tasks from the [guide index](docs/README.md). Document this language’s callable parameters, return types, error handling and examples. Label observed output with its source language when the distinction matters.
 
 Run these commands with Go 1.25 or newer. The generation check also uses Python 3 and gofmt during development.
 
-Run `python3 /path/to/matching-python-sdk/scripts/check_user_guide_parity.py /path/to/matching-python-sdk .` to compare user tasks, documented methods, examples and request IDs across both guides. Use the same service version. Run `python3 /path/to/matching-python-sdk/scripts/check_user_guide_fields.py /path/to/matching-python-sdk .` to compare each control method’s parameter and response-field tables.
+Run `python3 /path/to/matching-python-sdk/scripts/check_user_guide_parity.py /path/to/matching-python-sdk .` to compare user tasks, documented methods, examples and request IDs across both guides. Use the same service version. Run `python3 /path/to/matching-python-sdk/scripts/check_user_guide_fields.py /path/to/matching-python-sdk .` to check control input and response tables and the Python data method parameters.
 
 ```sh
 go mod verify
@@ -28,7 +28,7 @@ The optional live cases have distinct prerequisites:
 | `TestLivePreviewPOP/owned-volume` | Supply `SANDBOX_GO_OSS_BUCKET` and `SANDBOX_GO_OSS_ENDPOINT`, or `SANDBOX_GO_FIXTURE_VOLUME_ID` for a designated source configuration. The test manages a new volume configuration. |
 | `TestLivePrivateL4` | Set `SANDBOX_GO_LIVE=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID`, `SANDBOX_TEMPLATE_ID`, `SANDBOX_GO_L4_VPC_ID`, `SANDBOX_GO_L4_VSWITCH_ID` and `SANDBOX_GO_L4_SECURITY_GROUP_ID`. Use an ingress-enabled Team, a template with Python 3, and a runner that can reach the returned private endpoint. |
 
-To exercise multi-size templates with the normal client, set `SANDBOX_GO_LIVE=1`, `SDK_LIVE_TEMPLATE_PROFILES=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and `SDK_ACCEPTANCE_TEMPLATE_IMAGE`. Use RAM credentials for the template actions and an existing Team key. Run `go test -count=1 -v . -run '^TestHostedNativeTemplateProfiles$'`. The test creates two sizes, a 2-vCPU/4096-MB default and a 4-vCPU/12288-MB alternative. It unsets the size configuration and uses the default template ID with both size fields to launch the alternative. A second client checks the instance's CPU, memory and command output. The test verifies cleanup by ID. [Required RAM actions](docs/template-profiles.md)
+To exercise multi-size templates with the normal client, set `SANDBOX_GO_LIVE=1`, `SDK_LIVE_TEMPLATE_PROFILES=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and `SDK_ACCEPTANCE_TEMPLATE_IMAGE`. Use RAM credentials for the template actions and an existing Team key. Run `go test -count=1 -v . -run '^TestHostedNativeTemplateProfiles$'`. The test creates two sizes, a 2-vCPU/4096-MB default and a 4-vCPU/12288-MB alternative. It unsets the size configuration and uses the default template ID with both size fields to launch the alternative. A second client checks the instance's CPU, memory and command output. The test verifies cleanup by ID. [Required RAM actions](docs/template.md#用同一个模板启动不同规格的实例)
 
 Use a topic branch and a Conventional Commit. Describe the user-visible change, applicable SDK version, checks run and significant limitations in the pull request. Preserve notices under the project's [Apache-2.0 license](LICENSE).
 

@@ -38,7 +38,7 @@
 
 在 RAM 控制台打开“权限策略”，新建自定义策略并填入 JSON，再将策略授予程序使用的角色或用户。若配置的实际身份不同，应给该身份授权。只有需要自动签发时才额外授予 `sandbox:CreateApiKey`。配置私网入口或分配 L4 地址还取决于服务开通和 Team Key 的权限。
 
-云资源操作的权限如下。多规格模板还可能用到查找其他规格或清理已创建模板的权限。[多规格模板的 RAM 权限](template-profiles.md#ram-权限)
+云资源操作的权限如下。多规格模板还可能用到查找其他规格或清理已创建模板的权限。[多规格模板的 RAM 权限](template.md#ram-权限)
 
 | 用户操作 | RAM Action | 服务声明的资源范围 |
 | --- | --- | --- |
@@ -111,15 +111,15 @@ client, err := sandbox.NewClient(sandbox.Config{
 
 只配置 RAM 凭据时，SDK 会查找目标 Team 唯一已启用、未过期并能读取完整值的 Key。Team 内有多把有效 Key，或查询只返回掩码时，传入要使用的明文及 Team ID。自动签发需要显式启用；已有明文和自动签发选项互斥。同一个客户端再次使用自己创建的 Key 时，按 ID 查询详情，只需要 `sandbox:DescribeApiKey` 权限。新客户端会重新查找。停用、重置或删除 Key 会影响使用它的客户端。
 
-更新、重置或删除 Key 时，只提供 `APIKeyID` 即可直接调用相应写操作。另传 `TeamID` 时，SDK 先调用 `DescribeApiKey` 核对归属，核对成功后再提交写请求。删除前先用 `client.APIKey.Update` 将状态改为 `inactive`，再调用 `client.APIKey.Delete`。直接删除活动 Key 会收到 `InvalidApiKeyStatus`。[Key 的调用与返回](control.md#apikey)
+更新、重置或删除 Key 时，只提供 `APIKeyID` 即可直接调用相应写操作。另传 `TeamID` 时，SDK 先调用 `DescribeApiKey` 核对归属，核对成功后再提交写请求。删除前先用 `client.APIKey.Update` 将状态改为 `inactive`，再调用 `client.APIKey.Delete`。直接删除活动 Key 会收到 `InvalidApiKeyStatus`。[Key 的调用与返回](api-key.md#apikey)
 
-传真实模板 ID 并省略 `CPU`、`MemorySize` 时，直接使用所属 Team 的 API Key 启动该档，无须读取模板。按 ID 选规格需要 `sandbox:GetTemplate`。如果要从其他档找到默认档，或从默认档找到另一档，还需 `sandbox:ListTemplates`。只按名称启动时，若没有模板读取权限，SDK 将该名称交给实例服务解析。按受管名称选择 CPU 和内存时需要 `sandbox:ListTemplates`，列表缺少目标规格时还需 `sandbox:GetTemplate`。[多规格模板与权限](template-profiles.md)
+传真实模板 ID 并省略 `CPU`、`MemorySize` 时，直接使用所属 Team 的 API Key 启动该档，无须读取模板。按 ID 选规格需要 `sandbox:GetTemplate`。如果要从其他档找到默认档，或从默认档找到另一档，还需 `sandbox:ListTemplates`。只按名称启动时，若没有模板读取权限，SDK 将该名称交给实例服务解析。按受管名称选择 CPU 和内存时需要 `sandbox:ListTemplates`，列表缺少目标规格时还需 `sandbox:GetTemplate`。[多规格模板与权限](template.md#用同一个模板启动不同规格的实例)
 
 实例内的命令、文件和 PTY 使用创建或重连回执中的实例令牌。通过受保护的业务端口发送 HTTP 请求时使用 `sb.TrafficAccessToken()`，请求头为 `e2b-traffic-access-token`。请将返回的令牌保存在需要访问实例的一方。
 
 ## 配置多规格模板
 
-创建普通模板时同时填写 CPU 和内存，就能在启动实例时选规格。使用现有的 SDK 客户端和目标 Team 的模板权限即可。[多规格模板用法和 RAM 权限](template-profiles.md)
+创建普通模板时同时填写 CPU 和内存，就能在启动实例时选规格。使用现有的 SDK 客户端和目标 Team 的模板权限即可。[多规格模板用法和 RAM 权限](template.md#用同一个模板启动不同规格的实例)
 
 ## 连接实例
 
@@ -129,7 +129,7 @@ client, err := sandbox.NewClient(sandbox.Config{
 
 对已有实例调用 `client.Sandbox.Connect` 后，从返回的实例重新获取 `Commands`、`Files` 或 `PTY`。之前保存的子对象仍使用旧连接。若使用自定义入口，并已从服务提供方取得实例的确切地址和版本，可用已有的回执构造句柄。[手动指定实例地址](data.md#手动指定实例地址)
 
-更新实例的 `Network` 会替换整组网络规则，请同时传入需要保留的配置。[Sandbox 参数与返回](control.md#sandbox)
+更新实例的 `Network` 会替换整组网络规则，请同时传入需要保留的配置。[Sandbox 参数与返回](sandbox.md#sandbox)
 
 ## 使用出口 VPC
 

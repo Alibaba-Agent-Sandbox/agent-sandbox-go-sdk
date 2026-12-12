@@ -1,7 +1,8 @@
 # Engineering decisions
 
-The Go SDK maintainers keep designs under `design/` and API decisions under `notes/`. Customer examples and their results belong in [the method guide](../docs/control.md). Record executed checks in the pull request and keep detailed output outside the checkout or as CI artifacts.
+The Go SDK maintainers keep designs under `design/` and API decisions under `notes/`. Customer examples and their results belong in [the resource guides](../docs/README.md). Record executed checks in the pull request and keep detailed output outside the checkout or as CI artifacts.
 
+- [Resource-based preview guides and method references](notes/implemented/2026-12-12-resource-guides.md)
 - [Regional request forwarding and template builds](notes/implemented/2026-12-12-preview-request-forwarding.md)
 - [Preview 请求配置与 Team 授权](design/Preview请求配置与Team授权.md)
 - [Regional QoS, pagination, storage and instance options](notes/implemented/2026-12-12-regional-qos-and-gateway-options.md)

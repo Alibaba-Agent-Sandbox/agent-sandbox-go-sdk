@@ -1,8 +1,6 @@
 # 在 Sandbox 中运行命令、使用终端和传文件
 
-客户端的 `Config.RequestTimeout` 同时设置控制和实例请求的默认期限。`ctx, err := sandbox.WithRequestTimeout(ctx, limit)` 可覆盖一笔请求，传 0 关闭 SDK 的该期限。创建或连接时使用 `Connection.RequestTimeout` 可为新句柄设置默认值；对已有句柄调用 `sb.Connect` 时的超时仅限制本次控制请求。`DataConnection.URL`、`DirectURL` 分别用于 envd 请求与外部文件链接。`Proxy` 和 `Logger` 可在客户端或单次绑定时设置。实例 HTTP 使用 `APIHeaders` 中的 `User-Agent`，RPC 使用协议客户端的标识。
-
-通过标准地域地址创建或连接实例后，可以直接用 `sb.Commands` 运行命令、用 `sb.Files` 读写文件、用 `sb.PTY` 操作终端。它们的数据协议对齐 E2B，并按 Go 惯例使用 `context.Context`、`io.Reader` 和 `error`。无需手动填写实例内命令与文件服务（envd）的版本或令牌。[配置凭据与创建实例](README.md)
+在已经创建或连接的实例上，运行命令用 `sb.Commands`，读写文件用 `sb.Files`，交互终端用 `sb.PTY`。使用标准地域地址时，SDK 会从实例回执取得连接信息。第一次使用时，可先按入门示例启动一个实例。[创建第一个沙箱](sandbox.md#创建实例运行命令与清理) · [命令方法](commands.md) · [文件方法](files.md) · [终端方法](pty.md)
 
 ## 在已有实例中执行命令
 
@@ -22,6 +20,8 @@ fmt.Print(result.Stdout)
 `Commands.Run` 返回 `RunResult`。前台读取 `Stdout`、`Stderr` 和 `ExitCode`，后台设置 `CommandOptions.Background: true` 并读取 `Handle`。`Handle.Wait(ctx, sandbox.ProcessOutput{Stdout: writer})` 可在等待时接收输出。
 
 `Files.Read` 返回 `ReadResult`。省略 `ReadOptions.Format` 或选择 `sandbox.ReadText` 取 `Text`，选择 `sandbox.ReadBinary` 取 `Bytes`，选择 `sandbox.ReadStreaming` 取 `Stream`。
+
+`Config.RequestTimeout` 设置控制请求和实例数据请求的默认时限。`ctx, err := sandbox.WithRequestTimeout(ctx, limit)` 可覆盖本次请求，传 0 可关闭 SDK 设置的时限。创建或连接时指定 `Connection.RequestTimeout` 会成为新句柄的默认值。在已有句柄上调用 `sb.Connect`，超时仅用于本次重连请求。可通过 `Proxy` 和 `Logger` 设置代理和日志。实例 HTTP 请求采用 `APIHeaders` 里的 `User-Agent`，RPC 使用协议客户端的标识。[客户端配置与单次覆盖](client-options.md)
 
 ## 命令与终端
 
@@ -66,7 +66,7 @@ return err
 
 如需在 `Wait` 时才开始处理输出，创建或连接时省略 writer，将它传给 `handle.Wait(ctx, output)`。预设 writer 可能与调用方并发执行，共享缓冲区应在 `Wait` 返回后读取或由调用方同步访问。
 
-命令或终端的等待时间由 `Timeout` 设置，通常默认 60 秒。`RequestTimeout` 限制等待服务确认 PID 或第一条消息的时间。创建或连接时传入的 `ctx` 需要在整个输出连接期间保持有效，取消它会停止接收输出。
+命令和终端的 `Timeout` 控制输出连接的总时长，默认 60 秒。启动或重连时，`RequestTimeout` 限制从发出请求到服务确认进程 ID 的等待时间。即使进程一直没有输出，只要按时收到启动确认，后续仍可在 `Timeout` 内读取输出。创建或连接时传入的 `ctx` 需要在整个输出连接期间保持有效，取消它会停止接收输出。
 
 后台命令仍在运行时，可以用同一个 `sb` 调用 `sb.Commands.List(ctx)`，按 `handle.PID` 找到该进程，也可以继续读写实例里的文件。
 
@@ -83,7 +83,7 @@ if err != nil {
 }
 ```
 
-极速版支持上传文件内容，目前不支持为文件设置自定义元数据。[阿里云 E2B 兼容说明](https://help.aliyun.com/zh/agent-sandbox/e2b-compatibility-explanation)
+`Files.Write` 和 `Files.WriteFiles` 都接受 `WriteOptions.Metadata` 字符串映射。提供非空映射需要 envd 0.6.2 或更高版本，批量写入时同一组元数据用于每个文件。阿里云极速版目前不支持写入文件自定义元数据，使用该服务时可省略此项。[阿里云 E2B 兼容说明](https://help.aliyun.com/zh/agent-sandbox/e2b-compatibility-explanation)
 
 | Go 调用 | 用途和结果 |
 | --- | --- |
@@ -144,7 +144,38 @@ if exists, err := sb.Files.Exists(ctx, remote, nil); err == nil && exists {
 476f00ff0d0a
 ```
 
-也可用 `sandbox.GetSignature(path, operation, user, envdAccessToken, expirationInSeconds)` 为实例内的文件路径生成签名。`operation` 使用 `"read"` 或 `"write"`，`user=nil` 表示空用户。成功返回 `FileSignature`，从 `Signature` 和 `Expiration` 读取签名和到期 Unix 秒数，传 `nil` 有效期表示无到期时间。传入该实例自己的非空 envd 令牌，保护实例访问文件时仍须使用所需请求头。
+### 为文件操作生成签名
+
+`sandbox.GetSignature(path, operation, user, envdAccessToken, expirationInSeconds)` 在本地生成指定路径的读写签名。`operation` 可填 `"read"` 或 `"write"`，`user=nil` 使用空用户名。指定有效秒数时，`*result.Expiration` 是到期的 Unix 时间戳。下例使用演示令牌，可以直接运行。
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	sandbox "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
+)
+
+func main() {
+	result, err := sandbox.GetSignature("/tmp/report.txt", "read", nil, "example-token", nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(result.Signature)
+	fmt.Println(result.Expiration)
+}
+```
+
+本地运行输出如下。
+
+```text
+v1_PsUEQnDSiCXHAJ+791AYo3hej5/0eDDdD8XL35zgrsI
+<nil>
+```
+
+访问真实实例时，使用该实例的非空 envd 令牌。若只需生成可供外部请求的文件 URL，可直接调用实例的下载或上传 URL 方法。访问受保护实例的文件时，请求还需携带该实例的 `X-Access-Token`。[sb.DownloadURL](sandbox.md#downloadurl) · [sb.UploadURL](sandbox.md#uploadurl)
 
 ## 手动指定实例地址
 
@@ -165,13 +196,4 @@ fmt.Print(result.Stdout)
 
 `sandbox.FileContent.FromPath(path)` 和 `FromBase64(value)` 省略第二个参数或传 `nil` 时返回 `[]byte`。指定文本编码（如 `"utf-8"`、`"utf-7"` 或 `"cp1252"`）或传入实现 `golang.org/x/text/encoding.Encoding` 的解码器时返回 `string`，保留换行。`sandbox.FileContent.Open(path)` 返回由调用方关闭的文件流。
 
-## 打印模板构建日志
-
-`sandbox.DefaultBuildLogger(minLevel)` 返回本机回调，传 `nil` 时默认显示 `slog.LevelInfo` 及以上级别。级别从低到高依次为 `slog.LevelDebug`、`slog.LevelInfo`、`slog.LevelWarn`、`slog.LevelError`。每条普通日志提供时间、级别和消息，调用回调后显示在标准输出。
-
-```go
-log := sandbox.DefaultBuildLogger(sandbox.Ptr(slog.LevelWarn))
-log(slog.Record{Time: time.Now(), Level: slog.LevelWarn, Message: "重试镜像拉取"})
-```
-
-要获取地域服务返回的日志，调用 `client.Template.GetBuildStatus(ctx, req)`。结果的 `Logs` 是文本行，`LogEntries` 保留结构化记录。用 `time.Parse(time.RFC3339Nano, timestamp)` 和 `level.UnmarshalText([]byte(levelName))` 解析时间和 `slog.Level`，连同 `message` 传给 `slog.Record` 即可逐条显示。[模板构建状态用法](control.md)
+<a id="打印模板构建日志"></a>模板构建过程中的镜像拉取和构建步骤可在[模板构建日志](template.md#打印模板构建日志)中查看。

@@ -1,0 +1,1032 @@
+# 创建、连接和释放沙箱
+
+用就绪模板的 ID 创建沙箱后，保存返回的实例 ID，其他进程可以用它连接同一个沙箱。用完后调用实例的终止方法释放计算资源。[选择模板](template.md) · [暂停、恢复与终止状态](#sandbox-状态)
+
+[配置凭据](configuration.md) · [读取请求 ID](control.md#读取请求-id-和公共响应信息)
+
+**创建、重连、结束实例**　[`Create`](#sandboxcreate)、[`Connect`](#sandboxconnect)、[`Pause`](#sandboxpause)、[`Kill`](#sandboxkill)
+
+**检索实例和更改配置**　[`List`](#sandboxlist)、[`GetInfo`](#sandboxgetinfo)、[`Update`](#sandboxupdate)、[`AppendMounts`](#sandboxappendmounts)、[`AllocateL4Endpoint`](#sandboxallocatel4endpoint)
+
+**健康和访问地址**　[`IsRunning`](#isrunning)、[`GetHost`](#gethost)、[`UploadURL`](#uploadurl)、[`DownloadURL`](#downloadurl)
+
+**MCP 与实例指标**　[`GetMCPURL`](#sbgetmcpurl)、[`GetMCPToken`](#sbgetmcptoken)、[`GetMetrics`](#sbgetmetrics)
+
+## 创建实例、运行命令与清理
+
+运行前，设置目标 Team 的 ID（`SANDBOX_TEAM_ID`）和该 Team 中已就绪的 Linux 模板 ID（`SANDBOX_TEMPLATE_ID`）。Team ID 可以向管理员获取，或用 [Team 列表](team.md#查询云资源) 查询。已有这个 Team 的 API Key 时，通过运行环境设置 `SANDBOX_API_KEY`。
+
+本例按模板 ID 启动并省略 CPU 和内存，不需要模板读取权限。仅配置 RAM 时，在 Team 中查找已有 Key 需要 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。SDK 会尝试使用唯一有效且能读取完整值的 Key。找不到、找到多个或只能读到掩码时，请配置所选的 Key。[配置 Team API Key](configuration.md)
+
+```go
+teamID := os.Getenv("SANDBOX_TEAM_ID")
+config := sandbox.Config{Endpoint: "sandbox.cn-hangzhou.aliyuncs.com"}
+if key := os.Getenv("SANDBOX_API_KEY"); key != "" {
+    config.APIKey = key
+    config.APIKeyTeamID = teamID
+}
+client, err := sandbox.NewClient(config)
+if err != nil { return err }
+sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
+    TeamID: teamID, TemplateID: sandbox.Ptr(os.Getenv("SANDBOX_TEMPLATE_ID")),
+    Timeout: sandbox.Ptr(int32(120)),
+})
+if err != nil { return err }
+defer sb.Kill(context.Background())
+result, err := sb.Commands.Run(ctx, "printf ready", nil)
+if err != nil { return err }
+fmt.Println(sb.SandboxID)
+fmt.Print(result.Stdout)
+```
+
+程序打印实例 ID 和 `ready`，最后释放实例。使用标准地域地址时，`Create` 和 `Connect` 返回的实例可以直接执行命令、读写文件和使用终端。[命令、终端和文件](data.md)
+
+支持完整暂停的实例可以用 `sb.Pause(ctx, nil)` 暂停，用 `client.Sandbox.Connect` 恢复。恢复后可以继续读取原来的文件。[Sandbox 状态](#sandbox-状态)
+
+要用同一个镜像准备多个 CPU 和内存组合，可以在创建模板时设置默认规格，并在启动实例时选档。[创建多规格模板](template.md#用同一个模板启动不同规格的实例)
+
+## Sandbox
+
+### Sandbox.Create
+
+**入参**
+
+用 TemplateID、TemplateName、SnapshotID、SnapshotName 中的一项选择启动来源。CPU 和 MemorySize 须同时指定或同时省略。指定规格时，SDK 按模板 ID 或名称查询云上可用规格，启动匹配的一档。省略规格时，直接传物理 ID 会启动对应档位，传受管模板的公开名称会启动已核实的默认档。快照恢复时省略这两项。
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
+| `TeamID` | `string` | 必填 | Team ID |
+| `TemplateID` | `*string` | 非必填 | 模板 ID。选规格需 sandbox:GetTemplate。用默认档 ID 启动默认档只查该 ID。需要查其他档时还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名 |
+| `TemplateName` | `*string` | 非必填 | 模板名称或 `名称:构建标签`。按受管公开名称选规格时需要模板列表权限。列表缺少规格时还需读取详情 |
+| `SnapshotID` | `*string` | 非必填 | 快照 UUID，由实例服务解析 |
+| `SnapshotName` | `*string` | 非必填 | 快照限定名，使用 `TeamName/name[:tag]` |
+| `Timeout` | `*int32` | 非必填 | 实例运行时限，0 至 604800 秒。显式的 0 和小于 60 的秒数均按原值提交 |
+| `OnTimeout` | `*string` | 非必填 | 到期动作。`"kill"` 终止，`"pause"` 请求完整暂停，`"pause_filesystem"` 请求只保留文件系统。省略时由服务采用默认值 |
+| `AutoPauseMemory` | `*bool` | 非必填 | 本次超时暂停是否保留内存。true、false 按原值提交，省略交由服务。`OnTimeout="pause_filesystem"` 自带 false，与显式 true 冲突 |
+| `AutoResume` | `*bool` | 非必填 | 显式传值会作为网关的 `autoResume.enabled` 提交。杭州创建时设为 true 并省略 OnTimeout，或配合 OnTimeout="kill"，均收到带请求 ID 的 400。需要自动恢复时可搭配 OnTimeout="pause" |
+| `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 和调用方的 `abx:profile-*` |
+| `Secure` | `*bool` | 非必填 | 是否要求 envd 实例令牌。默认 true，业务端口的访问由网络策略控制 |
+| `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 每项的 MountDir 是实例目录，LayerTemplates 中的 LayerTemplateID 为 Layer 模板 ID |
+| `MCP` | `map[string]any` | 非必填 | 发给实例创建接口的 MCP JSON 对象。保留嵌套键、值和显式空对象；配置服务的运行由所选模板承接 |
+| `EnvVars` | `map[string]string` | 非必填 | 实例环境变量 |
+| `Network` | `*SandboxNetworkCreate` | 非必填 | 网络策略。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌 |
+| `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
+| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州创建时只传该网络字段返回 400，同时显式设置 AllowInternetAccess 和 AllowPublicTraffic 后返回 201。SDK 按传入值提交，该次网关到实例仍使用 HTTP |
+| `Network.AllowPublicTraffic` | `*bool` | 非必填 | 是否允许匿名访问实例的公网业务端口 |
+| `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
+| `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
+| `Network.MaskRequestHost` | `*string` | 非必填 | 转发到实例时使用的 Host 模板 |
+| `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键。同一主机的多条规则按输入顺序提交，也可提交空规则。服务身份规则可用 `@fc.sandbox.identity` |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `Network.Rules[host][].Transform` | `*HTTPHeaderTransform` | 非必填 | 省略时不发送 transform，传 `&sandbox.HTTPHeaderTransform{}` 时发送空对象 |
+| `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
+| `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对，保留服务识别的原始键名 |
+| `Network.Rules[host][].Transform.HeaderValueReplacements` | `[]HeaderValueReplacement` | 非必填 | 请求头值的替换规则 |
+| `Network.Rules[host][].Transform.HeaderValueReplacements[].Placeholder` | `string` | 必填 | 要替换的占位文本 |
+| `Network.Rules[host][].Transform.HeaderValueReplacements[].Value` | `string` | 必填 | 替换后的值 |
+| `IAM` | `*SandboxIdentity` | 非必填 | 工作负载令牌定义和托管身份配置 |
+| `IAM.Tokens` | `map[string]SandboxIAMToken` | 非必填 | 调用方命名的工作负载令牌定义。空映射发送空对象 |
+| `IAM.Tokens[name].Audience` | `string` | 必填 | 令牌的目标受众，按填写值提交 |
+| `IAM.Tokens[name].TokenType` | `string` | 必填 | 令牌类型，如 `JWT-SVID` |
+| `IAM.ManagedIdentity` | `*ManagedIdentity` | 非必填 | 托管身份配置 |
+| `IAM.ManagedIdentity.Name` | `string` | 必填 | 名称 |
+| `IAM.ManagedIdentity.SessionPolicy` | `map[string]any` | 非必填 | 会话权限策略 |
+| `IAM.ManagedIdentity.RoleDomains` | `[]string` | 非必填 | 允许使用的角色域名 |
+| `IAM.ManagedIdentity.OAuth` | `*OAuthConfiguration` | 非必填 | M2M 的每项接受 Provider、Scopes 和 CustomParameters。UserFederation 的每项只填 Provider，委托身份使用 UserID 或 Jwt；授权可传 AuthorizationState、CallbackURL |
+| `IAM.ManagedIdentity.FailStrategy` | `*string` | 非必填 | 身份准备失败时的处理方式，可取 `block`、`allow` |
+| `IngressVPCConfig` | `*VPCConfig` | 非必填 | 入站 VPC、交换机和安全组，须先开通入站 VPC |
+| `IngressVPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
+| `IngressVPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
+| `IngressVPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |
+| `EgressVPCConfig` | `*VPCConfig` | 非必填 | 同地域的出口 VPC、交换机和安全组 |
+| `EgressVPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
+| `EgressVPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
+| `EgressVPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |
+| `VolumeMounts` | `[]SandboxVolumeMount` | 非必填 | 从模板创建时按卷名和绝对路径挂载 |
+| `VolumeMounts[].Name` | `string` | 必填 | 名称 |
+| `VolumeMounts[].Path` | `string` | 必填 | 实例内的绝对路径。规范化后各挂载位置必须不同，不能取 `/`、`/bin`、`/opt`、`/var`、`/dev`，也不能含以点开头的目录名 |
+| `SandboxID` | `*string` | 非必填 | 使用获准的自定义实例 ID |
+| `CPU` | `*float32` | 非必填 | 正整核，与 MemorySize 同时指定或同时省略，只填一项返回错误 |
+| `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB，1 至 2147483647，与 CPU 同时指定 |
+
+应用 OAuth 配置可在 M2m 中按提供商填写 Scopes 和 CustomParameters。用户委托的提供商通过访问目标的 Network.Rules 请求头引用，例如 `${fc.sandbox.identity.oauth.userFederation:提供商名}`。UserID 与 Jwt 中选一项。授权回调同时填写 AuthorizationState、CallbackURL。
+
+**出参**
+
+返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `Code` | `*string` | 可缺 | 业务结果码 |
+| `Message` | `*string` | 可缺 | 结果说明 |
+| `RequestID` | `*string` | 可缺 | 请求 ID |
+| `Sandbox` | `SandboxConnectionInfo` | 必返 | 实例及其连接信息 |
+| `Sandbox.SandboxID` | `string` | 必返 | 实例 ID |
+| `Sandbox.TeamID` | `*string` | 可缺 | Team ID |
+| `Sandbox.State` | `*string` | 可缺 | 实例状态 |
+| `Sandbox.PauseMode` | `*string` | 始终为 nil | 最近一次暂停保存的内容。 |
+| `Sandbox.StartedAt` | `*string` | 可缺 | 启动时间 |
+| `Sandbox.CreatedAt` | `*string` | 始终为 nil | 创建时间。 |
+| `Sandbox.UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
+| `Sandbox.Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
+| `Sandbox.CPU` | `*float64` | 可缺 | vCPU 核数 |
+| `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
+| `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
+| `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
+| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 网关返回的出站代理地址及用户名，密码不回显 |
+| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
+| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 可缺 | 代理用户名 |
+| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
+| `Sandbox.Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
+| `Sandbox.Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
+| `Sandbox.Network.AllowInternetAccess` | `Optional[bool]` | 可缺 | 用 `IsSet()` 判断有无该键、`IsNull()` 判断显式 null，用 `Get()` 读布尔值。 |
+| `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
+| `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
+| `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
+| `Sandbox.TemplateID` | `*string` | 可缺 | 已核实多规格模板时返回默认档的真实 ID。其他情况取服务回执，可能为云模板名或缺省 |
+| `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
+| `Sandbox.SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
+| `Sandbox.EndAt` | `*string` | 可缺 | 预计到期时间 |
+| `Sandbox.Timeout` | `*int64` | 始终为 nil | 实例总超时时长，单位秒。 |
+| `Sandbox.OnTimeout` | `*string` | 可缺 | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
+| `Sandbox.AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
+| `Sandbox.IdleTimeout` | `*int64` | 始终为 nil | 空闲超时，单位秒。 |
+| `Sandbox.PausedRetention` | `*int64` | 始终为 nil | 暂停后的保留时长，单位秒。 |
+| `Sandbox.Domain` | `*string` | 必返 | 实例端口的基础域名 |
+| `Sandbox.AccessToken` | `*string` | 启用 envd 认证时必返 | 访问实例 envd 的令牌 |
+| `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
+| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实例网关实际返回的额外字段，原始 memoryMB、diskSizeMB 以 MiB 计 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可为空 | 该次响应外层提供的额外字段 |
+| `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `sb.Result.ResponseMetadata.StatusCode`、`sb.Result.ResponseMetadata.RequestID`。
+
+创建回包格式错误时，可用 `errors.As` 取得 `*sandbox.ContractError`，读取已核实的 `SandboxID`、`TemplateID`、`RequestID` 和 `StatusCode`。
+
+**调用**
+
+```go
+sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
+    TeamID: teamID, TemplateID: &templateID, Timeout: sandbox.Ptr(int32(1200)),
+    Metadata: map[string]string{"go-sdk-test": marker},
+    Network: &sandbox.SandboxNetworkCreate{AllowPublicTraffic: sandbox.Ptr(false)},
+})
+if err != nil { return err }
+fmt.Println(sb.SandboxID)
+fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.RequestID)
+```
+
+**实际输出**
+
+```text
+<实例 ID>
+201 <请求 ID>
+```
+
+`sb` 已绑定 Team 和实例 ID。可以直接调用下列实例方法。用完自己创建的实例后，调用 `sb.Kill(ctx)` 释放资源。
+
+| 在实例上调用 | 返回和字段用法 |
+| --- | --- |
+| `info, err := sb.GetInfo(ctx)` | `*sandbox.SandboxInfo`，从 `info.State` 读取当前状态。[查询实例](#sandboxgetinfo) |
+| `info, err := sb.Update(ctx, sandbox.UpdateSandboxRequest{Timeout: sandbox.Ptr(1200)})` | `*sandbox.SandboxInfo`，空正文时通过 `info.ResponseMetadata.StatusCode` 读取 HTTP 状态码。[更新实例](#sandboxupdate) |
+| `result, err := sb.Pause(ctx, nil)` | `*sandbox.OperationSuccessResult`，`nil` 使用服务默认暂停选项。[暂停实例](#sandboxpause) |
+| `connected, err := sb.Connect(ctx, sandbox.ConnectSandboxRequest{})` | `*sandbox.Sandbox`，就地刷新同一个句柄，从 `connected.Result` 读取本次回执。在并发任务结束后刷新。[连接实例](#sandboxconnect) |
+| `endpoint, err := sb.AllocateL4Endpoint(ctx, 8080, nil)` | `*sandbox.L4EndpointInfo`，从 `endpoint.Host` 和 `endpoint.Port` 读取私网地址。[分配 TCP 端点](#sandboxallocatel4endpoint) |
+| `result, err := sb.Kill(ctx)` | `*sandbox.OperationSuccessResult`，从 `result.ResponseMetadata` 读取释放请求的响应信息。[释放实例](#sandboxkill) |
+
+### Sandbox.List
+
+**入参**
+
+TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例。每次筛选一页实例，空页也可有 NextToken。疑似匹配的实例来源无法核实时返回错误。
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `TeamID` | `string` | 必填 | Team ID |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
+| `TemplateID` | `*string` | 非必填 | 固定模板的 ID，或多规格模板其中任一档的 ID |
+| `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |
+| `MaxResults` | `*int` | 非必填 | 服务默认 `20`，范围 1 至 100 |
+| `ResourceTags` | `[]ResourceTag` | 非必填 | 全部标签应匹配，按原生 POP 查询 |
+| `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
+| `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
+| `Metadata` | `map[string]string` | 非必填 | 按实例元数据键值筛选。翻页时沿用相同条件 |
+| `Order` | `*string` | 非必填 | 按启动时间的排序请求，`asc` 或 `desc`。每页沿用 |
+| `StartedAfter` | `*string` | 非必填 | ISO 8601 时间字符串，如 `2026-12-01T00:00:00+08:00`。可用 `t.Format(time.RFC3339Nano)` 设置 |
+| `State` | `[]string` | 非必填 | 省略时按服务默认范围查询。可传显式状态，包括 `terminated` |
+
+`Order` 和 `StartedAfter` 随每页交给网关。杭州实测传入未来时间仍可返回较早实例，更换排序方向也可得到相同顺序。
+
+按普通模板名或资源标签查询时，SDK 使用 RAM 签名调用生产 POP 的 `ListSandboxes`。名称匹配实例记录的完整云模板名，历史模板也可以命中。普通物理名与多规格模板公开名相同时，优先返回原生名称匹配。首页为空且没有后续游标时，具备模板读取权限的调用者还可查询受管多规格模板的成员。普通名称没有匹配项时返回空页。省略状态时查询 running、paused。按已知物理 ID 查询保留已有的成员校验。
+
+按历史物理 `TemplateID` 查询时，模板详情返回 `404 TemplateNotFound` 后，SDK 仍以该 ID 查询实例。仅用 ID、状态和资源标签筛选时，地域 POP 请求需要 `sandbox:ListSandboxes`，每页返回自己的请求 ID。模板读取被拒绝时会收到原服务错误。
+
+`TemplateName` 与非空 `Metadata` 同传时，SDK 需要模板读取权限，在当前 Team 解析唯一模板 ID 后按实例元数据查询。`Metadata` 和资源标签各自支持筛选，同时提供非空元数据和非空标签会返回错误。空映射和空标签数组保留在 `page.Query` 中。
+
+**出参**
+
+返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateName`、`page.Query.MaxResults`、`page.Query.Order` 和 `page.Query.StartedAfter` 读取名称、请求页大小及排序和时间条件。按原生 POP 查询时，可从 `page.Code`、`page.Message`、`page.RequestID`、`page.MaxResults` 读取该次实收字段。从实例网关按 ID 过滤时，`page.MaxResults` 表示 SDK 采用的页大小。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `Code` | `*string` | 可缺 | 业务结果码 |
+| `Message` | `*string` | 可缺 | 结果说明 |
+| `RequestID` | `*string` | 可缺 | 请求 ID |
+| `Sandboxes` | `[]SandboxInfo` | 必返 | 本页条目列表，可以为空 |
+| `Sandboxes[].SandboxID` | `*string` | 必返 | 实例 ID |
+| `Sandboxes[].TeamID` | `*string` | 可缺 | Team ID |
+| `Sandboxes[].State` | `*string` | 可缺 | 实例网关返回状态，原生 POP 省略该字段时为 nil |
+| `Sandboxes[].PauseMode` | `*string` | 可缺 | 原生 POP 返回时可读，表示最近一次暂停保存的内容 |
+| `Sandboxes[].StartedAt` | `*string` | 可缺 | 启动时间 |
+| `Sandboxes[].CreatedAt` | `*string` | 可缺 | 原生 POP 返回时可读，表示实例创建时间 |
+| `Sandboxes[].UpdatedAt` | `*string` | 可缺 | 原生 POP 返回时可读，表示最后更新时间 |
+| `Sandboxes[].Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
+| `Sandboxes[].VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 实例当前挂载的卷。服务省略时为 nil，返回空数组时长度为 0。 |
+| `Sandboxes[].VolumeMounts[].Name` | `string` | 每项必返 | 卷名称。 |
+| `Sandboxes[].VolumeMounts[].Path` | `string` | 每项必返 | 实例内的挂载目录。 |
+| `Sandboxes[].CPU` | `*float64` | 可缺 | vCPU 核数 |
+| `Sandboxes[].MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
+| `Sandboxes[].DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
+| `Sandboxes[].Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
+| `Sandboxes[].Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 服务实际返回的出站代理资料 |
+| `Sandboxes[].Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
+| `Sandboxes[].Network.EgressProxy.Username` | `Optional[string]` | 可缺 | 代理用户名 |
+| `Sandboxes[].Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
+| `Sandboxes[].SandboxDomain` | `Optional[string]` | 可缺 | 服务返回的实例域名 |
+| `Sandboxes[].Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
+| `Sandboxes[].Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
+| `Sandboxes[].Network.AllowInternetAccess` | `Optional[bool]` | 可缺 | 用 `IsSet()` 判断有无该键、`IsNull()` 判断显式 null，用 `Get()` 读布尔值。 |
+| `Sandboxes[].Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
+| `Sandboxes[].Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Sandboxes[].Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
+| `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 可缺 | 生产 POP 实例项实际返回的资源标签 |
+| `Sandboxes[].ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
+| `Sandboxes[].ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
+| `Sandboxes[].TemplateID` | `*string` | 可缺 | 原生名称或标签匹配时为实例记录的模板 ID。按真实 ID 或多规格模板成员筛选时为固定模板或默认档的真实 ID |
+| `Sandboxes[].TemplateName` | `*string` | 可缺 | 模板名称 |
+| `Sandboxes[].SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
+| `Sandboxes[].EndAt` | `*string` | 可缺 | 预计到期时间 |
+| `Sandboxes[].Timeout` | `*int64` | 可缺 | 原生 POP 返回时可读，表示实例总超时时长，单位为秒 |
+| `Sandboxes[].OnTimeout` | `*string` | 可缺 | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
+| `Sandboxes[].AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
+| `Sandboxes[].IdleTimeout` | `*int64` | 可缺 | 原生 POP 返回时可读，表示空闲超时，单位为秒 |
+| `Sandboxes[].PausedRetention` | `*int64` | 可缺 | 原生 POP 返回时可读，表示暂停后的保留时长，单位为秒 |
+| `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
+| `NextToken` | `*string` | 可缺 | 下一页游标 |
+| `Sandboxes[].ExtraFields` | `map[string]any` | 可缺 | 生产 POP 实例项可含 teamName、resourceGroupID、autoPause，内存和磁盘以 MB 读取。实例网关可含 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion 和以 MiB 计的原始 memoryMB、diskSizeMB |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可为空 | 该次响应外层提供的额外字段 |
+| `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `page.ResponseMetadata.StatusCode`、`page.ResponseMetadata.RequestID`。
+
+**调用**
+
+```go
+page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
+    TeamID: teamID, State: []string{"running"}, MaxResults: sandbox.Ptr(100),
+})
+if err != nil { return err }
+for _, item := range page.Sandboxes {
+    if item.State != nil && item.CPU != nil {
+        fmt.Println(*item.State, *item.CPU)
+    }
+}
+```
+
+**实际输出**
+
+```text
+running 2
+running 2
+```
+
+### Sandbox.GetInfo
+
+**入参**
+
+TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的实际规格。
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `TeamID` | `string` | 必填 | Team ID |
+| `SandboxID` | `string` | 必填 | 实例 ID |
+
+**出参**
+
+返回 `*sandbox.SandboxInfo`。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `SandboxID` | `*string` | 必返 | 实例 ID |
+| `TeamID` | `*string` | 可缺 | Team ID |
+| `State` | `*string` | 必返 | 实例状态。终止实例的详情查询返回 404。 |
+| `PauseMode` | `*string` | 始终为 nil | 最近一次暂停保存的内容。 |
+| `StartedAt` | `*string` | 可缺 | 启动时间 |
+| `CreatedAt` | `*string` | 始终为 nil | 创建时间。 |
+| `UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
+| `Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
+| `VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 实例当前挂载的卷。服务省略时为 nil，返回空数组时长度为 0。 |
+| `VolumeMounts[].Name` | `string` | 每项必返 | 卷名称。 |
+| `VolumeMounts[].Path` | `string` | 每项必返 | 实例内的挂载目录。 |
+| `CPU` | `*float64` | 可缺 | vCPU 核数 |
+| `MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
+| `DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
+| `Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
+| `Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 服务实际返回的出站代理资料 |
+| `Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
+| `Network.EgressProxy.Username` | `Optional[string]` | 可缺 | 代理用户名 |
+| `Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
+| `SandboxDomain` | `Optional[string]` | 可缺 | 服务返回的实例域名 |
+| `Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
+| `Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
+| `Network.AllowInternetAccess` | `Optional[bool]` | 可缺 | 用 `IsSet()` 判断有无该键、`IsNull()` 判断显式 null，用 `Get()` 读布尔值。 |
+| `Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
+| `Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
+| `TemplateID` | `*string` | 可缺 | 实例服务返回的模板标识，可能为云模板名或缺省 |
+| `TemplateName` | `*string` | 可缺 | 模板名称 |
+| `SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
+| `EndAt` | `*string` | 可缺 | 预计到期时间 |
+| `Timeout` | `*int64` | 始终为 nil | 实例总超时时长，单位秒。 |
+| `OnTimeout` | `*string` | 可缺 | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
+| `AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
+| `IdleTimeout` | `*int64` | 始终为 nil | 空闲超时，单位秒。 |
+| `PausedRetention` | `*int64` | 始终为 nil | 暂停后的保留时长，单位秒。 |
+| `ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
+| `ExtraFields["envdAccessToken"]` | `any` | 可缺 | 本次详情实际返回的实例令牌 |
+| `Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 返回的目标主机和请求头规则 |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可为空 | 该次响应外层提供的额外字段 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
+**调用**
+
+```go
+result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
+if err != nil { return err }
+if result.State != nil && result.OnTimeout != nil && result.CPU != nil {
+    fmt.Println(*result.State, *result.OnTimeout, *result.CPU)
+}
+```
+
+**实际输出**
+
+```text
+running kill 2
+```
+
+### Sandbox.Update
+
+**入参**
+
+Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo 可以没有实例字段。
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `TeamID` | `string` | 必填 | Team ID |
+| `SandboxID` | `string` | 必填 | 实例 ID |
+| `Timeout` | `*int` | 非必填 | 实例运行时限，1 至 604740 秒，按原值提交 |
+| `Network` | `*SandboxNetworkUpdate` | 非必填 | 完整的网络策略，包含本次要保留的所有规则 |
+| `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
+| `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
+| `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
+| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州运行中显式更新端口返回 204，该次网关到实例的连接仍使用 HTTP |
+| `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键。同一主机的多条规则按输入顺序提交，也可提交空规则。服务身份规则可用 `@fc.sandbox.identity` |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `Network.Rules[host][].Transform` | `*HTTPHeaderTransform` | 非必填 | 省略时不发送 transform，传 `&sandbox.HTTPHeaderTransform{}` 时发送空对象 |
+| `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
+| `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对，保留服务识别的原始键名 |
+| `Network.Rules[host][].Transform.HeaderValueReplacements` | `[]HeaderValueReplacement` | 非必填 | 请求头值的替换规则 |
+| `Network.Rules[host][].Transform.HeaderValueReplacements[].Placeholder` | `string` | 必填 | 要替换的占位文本 |
+| `Network.Rules[host][].Transform.HeaderValueReplacements[].Value` | `string` | 必填 | 替换后的值 |
+
+使用 `sandbox.Null[map[string][]sandbox.HTTPHeaderRule]()` 请求清空网络规则。给运行中的实例增加挂载使用 `sb.AppendMounts`。
+
+**出参**
+
+返回 `*sandbox.SandboxInfo`。
+
+按实例 ID 修改超时时间时，服务可返回 HTTP 204。实例字段可能为 `nil`。所有可读业务字段与 [Sandbox.GetInfo](#sandboxgetinfo) 相同，公共响应信息在 `result.ResponseMetadata`。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `SandboxID` | `*string` | HTTP 204 时为 nil | 实例 ID |
+| `TeamID` | `*string` | HTTP 204 时为 nil | Team ID |
+| `State` | `*string` | HTTP 204 时为 nil | 实例状态。终止实例的详情查询返回 404。 |
+| `PauseMode` | `*string` | HTTP 204 时为 nil | 最近一次暂停保存的内容。 |
+| `CreatedAt` | `*string` | HTTP 204 时为 nil | 创建时间。 |
+| `UpdatedAt` | `*string` | HTTP 204 时为 nil | 最后更新时间。 |
+| `StartedAt` | `*string` | HTTP 204 时为 nil | 启动时间 |
+| `Metadata` | `map[string]string` | HTTP 204 时为 nil | 自定义元数据，键和值均为字符串 |
+| `CPU` | `*float64` | HTTP 204 时为 nil | vCPU 核数 |
+| `MemorySize` | `*int32` | HTTP 204 时为 nil | 内存容量（MB） |
+| `DiskSize` | `*int32` | HTTP 204 时为 nil | 磁盘容量，单位 MB |
+| `Network` | `*SandboxNetworkInfo` | HTTP 204 时为 nil | 实例网络设置 |
+| `Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 此入口不提供 | 服务实际返回的出站代理资料 |
+| `Network.EgressProxy.Address` | `Optional[string]` | 此入口不提供 | 代理地址 |
+| `Network.EgressProxy.Username` | `Optional[string]` | 此入口不提供 | 代理用户名 |
+| `Network.HTTPSPorts` | `Optional[[]int]` | 此入口不提供 | 网关报告的 HTTPS 端口列表 |
+| `SandboxDomain` | `Optional[string]` | 此入口不提供 | 服务返回的实例域名 |
+| `ResourceTags` | `[]ResourceTagInfo` | HTTP 204 时为 nil | 云资源标签。 |
+| `TemplateID` | `*string` | HTTP 204 时为 nil | 实例服务返回的模板标识，可能为云模板名或缺省 |
+| `TemplateName` | `*string` | HTTP 204 时为 nil | 模板名称 |
+| `SnapshotID` | `*string` | HTTP 204 时为 nil | 服务返回的源快照 ID。 |
+| `EndAt` | `*string` | HTTP 204 时为 nil | 预计到期时间 |
+| `Timeout` | `*int64` | HTTP 204 时为 nil | 实例总超时时长，单位秒。 |
+| `OnTimeout` | `*string` | HTTP 204 时为 nil | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
+| `AutoResume` | `*bool` | HTTP 204 时为 nil | 是否允许访问流量自动恢复已完整暂停的实例 |
+| `IdleTimeout` | `*int64` | HTTP 204 时为 nil | 空闲超时，单位秒。 |
+| `PausedRetention` | `*int64` | HTTP 204 时为 nil | 暂停后的保留时长，单位秒。 |
+| `VolumeMounts` | `[]SandboxVolumeMountInfo` | HTTP 204 时为 nil | 此响应没有卷条目。查询 `Sandbox.GetInfo` 可读取卷名和实例内的路径。 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可为空 | 该次响应外层提供的额外字段 |
+| `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
+**调用**
+
+```go
+result, err := client.Sandbox.Update(ctx, sandbox.UpdateSandboxRequest{
+    TeamID: teamID, SandboxID: sandboxID, Timeout: sandbox.Ptr(1200),
+})
+if err != nil { return err }
+fmt.Println(result.ResponseMetadata.StatusCode, result.Timeout == nil)
+```
+
+**实际输出**
+
+```text
+204 true
+```
+
+### Sandbox.AppendMounts
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `TeamID` | `string` | 必填 | 实例所属 Team，使用已绑定的实例调用时自动提供 |
+| `SandboxID` | `string` | 必填 | 运行中的实例，使用已绑定的实例调用时自动提供 |
+| `NamedVolumeMounts` | `[]SandboxVolumeMount` | 非必填 | 新增的已注册卷，每项填写 Name 和实例内目录 Path |
+| `InlineVolumeMounts` | `*InlineVolumeMounts` | 非必填 | 新增的内联挂载，可传 OSS、AgenticFS、AgenticBucket、JuiceFS |
+
+创建模板时将 `BuildConfig.InstallStorageClients` 设为 `sandbox.Ptr(true)`，安装存储客户端。给实例配置可访问目标 Bucket 的执行角色，启动实例后即可追加已注册的 OSS 卷。
+
+用 `sb.AppendMounts` 时省略 `TeamID`、`SandboxID` 即可。显式传入与该句柄不符的 ID 会在发请求前返回错误。每次只提交新增的挂载。重复提交同一个挂载时可收到服务错误。OSS 的 MountPoints 项含 BucketName、BucketPath、Endpoint、MountDir、ReadOnly。AgenticFS 支持 UserID、GroupID，挂载点含 ServerAddr、MountDir。AgenticBucket 的挂载点还可传 AgenticBucket。JuiceFS 可传 Envs（保留 `BASE_URL` 等键的原始拼写），每个挂载点含 VolumeName、MountDir、RemoteDir、Token、Args。字段是否适用取决于后端和实例权限。[阿里云追加挂载说明](https://help.aliyun.com/zh/agent-sandbox/append-mount-volume)
+
+**出参**
+
+返回 `*sandbox.OperationSuccessResult`。成功的空正文响应可通过 `result.ResponseMetadata.StatusCode` 和 `result.ResponseMetadata.RequestID` 取得本次追加的状态和请求 ID。服务错误可通过 `*sandbox.APIError` 的 RequestID 和 Details 读取。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `Code` | `*string` | 可缺 | 业务结果码 |
+| `Message` | `*string` | 可缺 | 服务说明 |
+| `RequestID` | `*string` | 可缺 | 本次服务请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可为空 | 该次响应外层提供的额外字段 |
+| `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
+
+**调用**
+
+```go
+result, err := sb.AppendMounts(ctx, sandbox.AppendSandboxMountsRequest{
+    NamedVolumeMounts: []sandbox.SandboxVolumeMount{{Name: volumeName, Path: mountPath}},
+})
+if err != nil {
+    var apiErr *sandbox.APIError
+    if errors.As(err, &apiErr) { fmt.Println(apiErr.StatusCode, apiErr.Message) }
+    return err
+}
+fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
+```
+
+**实际输出**
+
+```text
+204 <请求 ID>
+```
+
+挂载成功后，可用实例的文件接口读取挂载目录中的对象。缺少 OSS 执行角色时，服务曾返回 HTTP 409。模板缺少存储客户端时，服务曾返回 HTTP 400。
+
+实例暂停并重连后，即使详情已显示 `running` 且 envd 健康，追加挂载仍可能返回 HTTP 409 `sandbox must be running`。用 `errors.As` 取得 `*sandbox.APIError` 后，从 `apiErr.RequestID` 读取这次挂载请求的 ID。
+
+### Sandbox.Pause
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `TeamID` | `string` | 必填 | Team ID |
+| `SandboxID` | `string` | 必填 | 支持完整暂停的实例 ID |
+| `Memory` | `*bool` | 非必填 | 显式布尔值按原值发送。省略时由服务决定暂停方式 |
+
+**出参**
+
+返回 `*sandbox.OperationSuccessResult`。
+
+服务返回空正文时，`Code` 和 `Message` 为 nil。请求 ID 也可来自响应头。可通过 `result.ResponseMetadata.StatusCode` 读取 HTTP 状态码。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `Code` | `*string` | 可缺 | 业务结果码 |
+| `Message` | `*string` | 可缺 | 结果说明 |
+| `RequestID` | `*string` | 可缺 | 请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可为空 | 该次响应外层提供的额外字段 |
+| `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
+**调用**
+
+```go
+result, err := client.Sandbox.Pause(ctx, sandbox.PauseSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
+if err != nil { return err }
+fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
+```
+
+**实际输出**
+
+```text
+204 true
+```
+
+### Sandbox.Connect
+
+**入参**
+
+按 SandboxID 连接原实例。返回实例服务给出的模板标识。
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
+| `Retries` | `*int` | 非必填 | 同一实例连接的 429 重试次数，要求有效 Retry-After 且在截止时间内。默认 0 |
+| `TeamID` | `string` | 必填 | Team ID |
+| `SandboxID` | `string` | 必填 | 实例 ID。连接已暂停的实例会恢复运行 |
+| `Timeout` | `*int` | 非必填 | 重新连接后的时限，1 至 604740 秒，省略时由网关决定默认值 |
+| `Memory` | `*bool` | 非必填 | 显式布尔值按原值发送。服务返回错误时可读取请求 ID |
+
+**出参**
+
+返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `Code` | `*string` | 可缺 | 业务结果码 |
+| `Message` | `*string` | 可缺 | 结果说明 |
+| `RequestID` | `*string` | 可缺 | 请求 ID |
+| `Sandbox` | `SandboxConnectionInfo` | 必返 | 实例及其连接信息 |
+| `Sandbox.SandboxID` | `string` | 必返 | 实例 ID |
+| `Sandbox.TeamID` | `*string` | 可缺 | Team ID |
+| `Sandbox.State` | `*string` | 可缺 | 实例状态 |
+| `Sandbox.PauseMode` | `*string` | 始终为 nil | 最近一次暂停保存的内容。 |
+| `Sandbox.StartedAt` | `*string` | 可缺 | 启动时间 |
+| `Sandbox.CreatedAt` | `*string` | 始终为 nil | 创建时间。 |
+| `Sandbox.UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
+| `Sandbox.Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
+| `Sandbox.CPU` | `*float64` | 可缺 | vCPU 核数 |
+| `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
+| `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
+| `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
+| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 网关返回的出站代理地址及用户名，密码不回显 |
+| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
+| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 可缺 | 代理用户名 |
+| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
+| `Sandbox.Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
+| `Sandbox.Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
+| `Sandbox.Network.AllowInternetAccess` | `Optional[bool]` | 可缺 | 用 `IsSet()` 判断有无该键、`IsNull()` 判断显式 null，用 `Get()` 读布尔值。 |
+| `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
+| `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
+| `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
+| `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
+| `Sandbox.TemplateID` | `*string` | 可缺 | 实例服务返回的模板标识，可能为云模板名或缺省 |
+| `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
+| `Sandbox.SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
+| `Sandbox.EndAt` | `*string` | 可缺 | 预计到期时间 |
+| `Sandbox.Timeout` | `*int64` | 始终为 nil | 实例总超时时长，单位秒。 |
+| `Sandbox.OnTimeout` | `*string` | 可缺 | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
+| `Sandbox.AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
+| `Sandbox.IdleTimeout` | `*int64` | 始终为 nil | 空闲超时，单位秒。 |
+| `Sandbox.PausedRetention` | `*int64` | 始终为 nil | 暂停后的保留时长，单位秒。 |
+| `Sandbox.Domain` | `*string` | 必返 | 实例端口的基础域名 |
+| `Sandbox.AccessToken` | `*string` | 启用 envd 认证时必返 | 访问实例 envd 的令牌 |
+| `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
+| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可为空 | 该次响应外层提供的额外字段 |
+| `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `sb.Result.ResponseMetadata.StatusCode`、`sb.Result.ResponseMetadata.RequestID`。
+
+**调用**
+
+```go
+sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
+if err != nil { return err }
+fmt.Println(sb.SandboxID == sandboxID, sb.Result.ResponseMetadata.StatusCode)
+```
+
+**实际输出**
+
+```text
+true 200
+```
+
+### Sandbox.Kill
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `TeamID` | `string` | 必填 | Team ID |
+| `SandboxID` | `string` | 必填 | 实例 ID |
+
+**出参**
+
+返回 `*sandbox.OperationSuccessResult`。
+
+服务返回空正文时，`Code` 和 `Message` 为 nil。请求 ID 也可来自响应头。可通过 `result.ResponseMetadata.StatusCode` 读取 HTTP 状态码。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `Code` | `*string` | 可缺 | 业务结果码 |
+| `Message` | `*string` | 可缺 | 结果说明 |
+| `RequestID` | `*string` | 可缺 | 请求 ID |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可为空 | 该次响应外层提供的额外字段 |
+| `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
+
+本次 HTTP 状态码和请求 ID 分别读取 `result.ResponseMetadata.StatusCode`、`result.ResponseMetadata.RequestID`。
+
+**调用**
+
+```go
+result, err := client.Sandbox.Kill(ctx, sandbox.DeleteSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
+if err != nil { return err }
+fmt.Println(result.ResponseMetadata.StatusCode, result.Message == nil)
+```
+
+**实际输出**
+
+```text
+204 true
+```
+
+### Sandbox.AllocateL4Endpoint
+
+**入参**
+
+团队需已开通入站 VPC，并在创建实例时配置入站网络。尚未开通的团队创建这类实例时，服务可返回 HTTP 400。
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `TeamID` | `string` | 必填 | 实例所属 Team |
+| `SandboxID` | `string` | 必填 | 已配置入站 VPC 的运行中实例 ID |
+| `InternalPort` | `int32` | 必填 | 实例在 `0.0.0.0` 监听的 TCP 端口，范围 1 至 65535，49983 为保留端口 |
+| `Protocol` | `*string` | 非必填 | TCP，默认 `tcp` |
+
+**出参**
+
+返回 `*sandbox.L4EndpointInfo`。
+
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `Host` | `string` | 必返 | 主机地址 |
+| `Port` | `int32` | 必返 | 对外分配的端口（1–65535） |
+| `InternalPort` | `int32` | 必返 | 实例内的目标端口 |
+| `Protocol` | `string` | 必返 | 传输协议，值为 `tcp` |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
+| `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 可为空 | 该次响应外层提供的额外字段 |
+| `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
+
+成功时从 `endpoint.ResponseMetadata.StatusCode`、`endpoint.ResponseMetadata.RequestID` 读取本次 HTTP 状态码和请求 ID。服务报错时，从 `*sandbox.APIError` 的 `RequestID` 读取服务提供的请求 ID。
+
+**调用**
+
+```go
+endpoint, err := client.Sandbox.AllocateL4Endpoint(ctx, sandbox.AllocateSandboxL4EndpointRequest{
+    TeamID: teamID, SandboxID: sandboxID, InternalPort: 8080,
+})
+if err != nil {
+    var apiErr *sandbox.APIError
+    if errors.As(err, &apiErr) {
+        fmt.Println(apiErr.StatusCode)
+    }
+    return err
+}
+fmt.Println(endpoint.Host, endpoint.Port)
+```
+
+**实例未配置入站 VPC 时的输出**
+
+```text
+503
+```
+
+## 配置实例身份
+
+#### Secret.Fill / Secret.IAMToken
+
+```go
+token := sandbox.Secret.IAMToken("app/a", "JWT-SVID")
+iam := &sandbox.SandboxIdentity{Tokens: map[string]sandbox.SandboxIAMToken{"database": token}}
+placeholder, err := sandbox.Secret.Fill("development.reader")
+```
+
+将示例的 `iam` 交给 Sandbox 创建请求，即可递交受众和令牌类型。实例网关决定是否签发令牌。
+
+示例里的 `placeholder` 为 `${e2b.secrets.development.reader}`。仅在应用运行时能够解析 E2B Secret 占位符时使用。本方法只生成字符串，极速版尚无原生 Secret 管理和运行时替换的验证。名称须非空，并且不能包含花括号或控制字符。
+
+## Sandbox 数据方法
+
+下列示例中的 `sb` 由 `client.Sandbox.Create` 或 `Connect` 返回，`ctx` 是 `context.Context`。使用标准地域端点时，SDK 从实例连接信息取得 envd 地址、版本和凭据。指针形参标为「非必填」时，调用方法仍需在该位置传入选项或 `nil`。示例中 `dir` 是实例内的临时目录，`file := dir + "/payload"`。`GetHost`、`DownloadURL`、`UploadURL` 返回 `(string, error)`。这里的 Linux 实例使用 envd 0.6.1，PID 和事件顺序随实例变化。
+
+`path` 是实例里的路径。`Write` 和 `WriteEntry.Data` 接受文本 `string`、二进制 `[]byte`、已打开的 `io.Reader`。字符串按内容写入。上传本地文件时，通过 `os.Open` 打开文件，在上传完成后关闭它。Base64 数据先用 `sandbox.FileContent.FromBase64` 解码，再将返回的 `[]byte` 传给 `Write`。
+
+### 参数和返回对象
+
+需要指定实例内用户时传 `User: sandbox.Ptr("guest")`。在 envd 0.4.0 之前，省略用户时客户端使用默认用户名，显式传 `sandbox.Ptr("")` 会省略用户名。从 0.4.0 起，未指定用户由实例决定。
+
+| 参数 | Go 类型与约定 |
+| --- | --- |
+| 路径、命令、工作目录 | 实例路径和命令使用 `string`。命令和 PTY 的 `Cwd *string` 可以区分省略与空字符串。 |
+| 进程、端口、终端尺寸 | 进程用 `PID uint32`。端口用整数，终端用 `sandbox.PTYSize{Rows: 24, Cols: 80}`。 |
+| 执行、事件和超时 | 前台读取 `RunResult` 的输出和退出码，后台保留 `Handle`。输出可传 `io.Writer`。命令或监听使用 `Timeout`、`RequestTimeout` 和调用的 `context.Context`。 |
+| 文件内容 | 写入可用 `string`、`[]byte` 或 `io.Reader`。读取的 `ReadResult` 按格式提供 `Text`、`Bytes` 或须关闭的 `Stream`。 |
+| 文件和目录信息 | 写入取得 `WriteInfo`。列目录或查询详情取得 `EntryInfo`，其中可读取名称、路径和类型。 |
+
+<a id="健康检查端口和文件链接"></a>
+
+### IsRunning
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 调用上下文，控制取消和截止时间 |
+
+**出参**
+
+`(bool, error)`。实例内 envd 健康检查成功时为 `true, nil`，网关返回 502 时为 `false, nil`。认证失败或请求超时返回错误。
+
+**调用**
+
+```go
+value, err := sb.IsRunning(ctx)
+if err != nil { return err }
+fmt.Println(value)
+```
+
+**实际输出**
+
+```text
+true
+```
+
+### DownloadURL
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileURLOptions` | 非必填 | 传 `nil` 使用默认设置 |
+| `opts.User` | `*string` | 非必填 | 访问文件的实例内用户 |
+| `opts.SignatureExpirationSeconds` | `*int64` | 非必填 | 签名的有效时长，单位为秒。省略时不指定过期时间 |
+
+**出参**
+
+`(string, error)`。返回文件下载 URL。访问受保护实例时，外部程序须将实例令牌放入 `X-Access-Token` 请求头。
+
+**调用**
+
+```go
+link, err := sb.DownloadURL(file, nil)
+if err != nil { return err }
+parsed, err := url.Parse(link)
+if err != nil { return err }
+fmt.Println(parsed.Path, parsed.Query().Get("signature") != "")
+```
+
+**示例输出（仅显示路径和是否含签名）**
+
+```text
+/files true
+```
+
+使用本例的签名链接和实例令牌下载，HTTP GET 返回 200，文件内容为 `47 6f 00 ff 0d 0a`。
+
+### UploadURL
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `path` | `string` | 必填 | 实例内的路径 |
+| `opts` | `*FileURLOptions` | 非必填 | 可传 `nil`。字段见 [DownloadURL](#downloadurl) |
+
+**出参**
+
+`(string, error)`。返回文件上传 URL。访问受保护实例时，外部程序须将实例令牌放入 `X-Access-Token` 请求头。
+
+**调用**
+
+```go
+link, err := sb.UploadURL(dir+"/signed", nil)
+if err != nil { return err }
+parsed, err := url.Parse(link)
+if err != nil { return err }
+fmt.Println(parsed.Path, parsed.Query().Get("signature") != "")
+```
+
+**示例输出（仅显示路径和是否含签名）**
+
+```text
+/files true
+```
+
+使用本例的签名链接和实例令牌上传，HTTP POST 返回 200，从 `dir+"/signed"` 读回 `47 6f 00 ff 0d 0a`。
+
+### GetHost
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `port` | `int` | 必填 | 实例中业务服务监听的端口 |
+
+**出参**
+
+`(string, error)`。返回业务端口主机名，需要已确认的实例端口域名。
+
+**调用**
+
+```go
+host, err := sb.GetHost(8080)
+if err != nil { return err }
+fmt.Println(host)
+```
+
+**实际输出**
+
+```text
+8080-<实例 ID>.cn-hangzhou.e2b.fc.aliyuncs.com
+```
+
+<a id="实例连接信息"></a>
+
+### 已有实例的连接信息
+
+在标准地域端点上，`Create` 和 `Connect` 已经准备好实例句柄。通过自定义网关访问同一实例时，可以使用以下本地方法。示例中的 `receipt` 是已有的 `*sandbox.SandboxConnectionResult`，例如 `sb.Result`。`conn` 是服务提供方给出的 `sandbox.DataConnection{URL: envdURL, DirectURL: fileOrigin, Version: envdVersion}`。本例已有访问令牌、业务流量令牌及杭州实例域名。
+
+| 调用（先检查返回的 `err`） | 结果 |
+| --- | --- |
+| `handle, err := client.Sandbox.FromConnection(receipt, conn)` | 返回 `*sandbox.Sandbox`。`handle.SandboxID == receipt.Sandbox.SandboxID` 为 `true` |
+| `domain := bound.SandboxDomain()` | 读取控制回执中的域名，本例为 `cn-hangzhou.e2b.fc.aliyuncs.com` |
+| `addr, err := bound.EnvdAPIURL()` | 返回用于文件和进程服务的地址。本例 `addr == conn.URL` 为 `true` |
+| `direct, err := bound.EnvdDirectURL()` | 返回生成文件链接使用的地址。本例 `direct == conn.DirectURL` 为 `true` |
+| `token := bound.TrafficAccessToken()` | 本例 `token != ""` 为 `true`。请求受保护的业务端口时，将其作为 `e2b-traffic-access-token` 请求头的值 |
+
+`URL` 与 `Version` 必填。`DirectURL` 可选。手动绑定使用可信的实例地址。回执给出 envd 版本时需与其一致。回执缺少版本时，可以更正显式版本并取得新的句柄。缺少有效实例令牌时仍能读取已确认的地址，发送数据请求需要有效令牌。[手动指定实例地址](data.md#手动指定实例地址)
+
+## 实例指标与 MCP 网关
+
+### `sb.GetMCPURL`
+
+**入参**
+
+从已连接的实例直接调用，无需参数。
+
+**出参**　返回 `(string, error)`。地址包含该实例的 HTTPS 业务域名、50005 端口路由和 `/mcp`。模板须运行兼容网关，受保护的端口还需实例的流量凭据。
+
+```go
+u, err := sb.GetMCPURL()
+if err != nil { return err }
+host, err := sb.GetHost(50005)
+if err != nil { return err }
+fmt.Println(u == "https://" + host + "/mcp")
+```
+
+实际输出为 `true`。
+
+### `sb.GetMCPToken`
+
+**入参**
+
+传入本次调用的 `context.Context`。实例持有 envd 所需连接信息。
+
+**出参**　返回 `(string, error)`。通过 envd 以 root 读取 `/etc/mcp-gateway/.token`，缓存非空值。缺少该文件时返回文件服务错误。
+
+```go
+token, err := sb.GetMCPToken(ctx)
+if err != nil { return err }
+fmt.Println(token != "")
+```
+
+在带令牌文件的实例上，实际输出为 `true`。杭州受保护实例上的测试网关使用此令牌完成了初始化、列出工具和调用工具。网关拒绝错误的 Bearer 令牌时返回 401，平台拒绝缺少流量令牌的请求时返回 403。
+
+### `sb.GetMetrics`
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 取消及调用期限。 |
+| `sandboxID` | `string` | 必填 | 按 ID 调用时填写。 `client.Sandbox.GetMetrics(ctx, sandboxID, options)` 指定目标。实例方法使用当前 ID。 |
+| `options` | `*sandbox.GetMetricsOptions` | 非必填 | 传 nil 采用默认查询窗口。 |
+| `Start`、`End` | `*time.Time` | 非必填 | 查询起止时间，发送 Unix 整秒。 |
+| `APIKey`、`Domain`、`APIURL` | `*string` | 非必填 | 内嵌 APIParams 的 Team Key、地域域名及指标 API 地址。显式 URL 优先。 |
+| `Headers`、`APIHeaders` | `http.Header` | 非必填 | 附加请求头，同名时 APIHeaders 优先。 |
+| `RequestTimeout`、`Retries` | `*time.Duration`、`*int` | 非必填 | 零时限保留 context 取消。限流响应有有效 Retry-After 时可重试，显式 0 禁用。 |
+| `Debug`、`ValidateAPIKey` | `*bool` | 非必填 | Debug 返回空列表。固定上游保留 ValidateAPIKey 选项并停用格式校验。 |
+| `Proxy` | `*sandbox.ProxyConfig` | 非必填 | 用 `sandbox.ProxyURL(address)` 设置代理地址。需要代理认证或自定义代理头时可填写 `URL`、`Auth` 和 `Headers`。 |
+| `SandboxURL` | `*string` | 非必填 | 实例数据路由。 |
+
+**出参**　返回 `([]sandbox.SandboxMetrics, error)`。各项含 `Timestamp`、`CPUCount`、`CPUUsedPct`、`MemUsed`、`MemTotal`、`MemCache`、`DiskUsed`、`DiskTotal`。内存和磁盘以字节计，磁盘及页缓存的实际含义取决于地域服务。查询窗口内可能没有采样。
+
+```go
+end := time.Now()
+start := end.Add(-20*time.Minute)
+samples, err := sb.GetMetrics(ctx, &sandbox.GetMetricsOptions{Start: &start, End: &end})
+if err != nil { return err }
+fmt.Println(len(samples) > 0 && samples[0].CPUCount > 0 && samples[0].MemTotal > 0)
+```
+
+杭州已有采样的实例实际输出为 `true`。查询终止实例可使用 `client.Sandbox.GetMetrics(ctx, sandboxID, options)`。该操作使用目标地域的 Team API Key，可通过 APIParams.APIKey 或 `E2B_API_KEY` 提供。实例入口要求已确认 envd 0.1.5 或更高版本。
+
+## Sandbox 状态
+
+用 `sb.GetInfo(ctx)` 查询已连接实例的状态。只有实例 ID 时，调用 `client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{TeamID: teamID, SandboxID: sandboxID})`。
+
+| 想知道什么 | 查询结果 |
+| --- | --- |
+| 实例是否在运行 | `running` 包括正在恢复的实例。恢复期间也可能暂时显示 `paused`。 |
+| 实例是否已暂停 | `paused` 也可能表示正在暂停，或之前的暂停、恢复失败。 |
+| 实例是否正在拍快照 | `snapshotting` 表示正在创建快照，`snapshot_failed` 表示这次操作失败。要使用某个快照，请另查该快照自身的状态。 |
+| 实例是否已经终止 | 终止后的详情通常返回 404。列表仍可能返回状态为 `terminated` 的记录。 |
+
+### 停止跟踪一个实例
+
+此例使用已配置 Team API Key 的客户端（`APIKey` 和 `APIKeyTeamID`）。在该地域和 Team 中查询实例时，状态为 `terminated` 表示已终止，详情返回 404 表示当前无法查到该实例。下面的函数遇到这两种情况就停止轮询，其他错误会返回给调用方。
+
+```go
+func shouldStopPolling(ctx context.Context, client *sandbox.Client, teamID, sandboxID string) (bool, error) {
+    info, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
+    if err != nil {
+        var apiErr *sandbox.APIError
+        if errors.As(err, &apiErr) && apiErr.StatusCode == 404 {
+            return true, nil
+        }
+        return false, err
+    }
+    return info.State != nil && *info.State == "terminated", nil
+}
+```
+
+### 列出终止记录
+
+省略 `State` 时按服务默认的范围查询。只查看已终止的实例时，传 `State: []string{"terminated"}` 并逐页读取。新删除的实例可能过一段时间才出现在列表里。实例到期时，服务会按照创建时的配置暂停或终止它。
+
+```go
+page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, State: []string{"terminated"}})
+for ; err != io.EOF; page, err = page.NextPage(ctx) {
+    if err != nil { return err }
+    for _, item := range page.Sandboxes {
+        if item.SandboxID != nil && item.State != nil {
+            fmt.Println(*item.SandboxID, *item.State)
+        }
+    }
+}
+```
+
+`NextPage(ctx)` 读取一页，读完返回 `io.EOF`。[查询的参数和返回示例](#sandboxlist)
+
+### 检查实例是否可用
+
+`sb.IsRunning(ctx)` 检查实例内的文件与命令服务。网关返回 502 时得到 `false`，认证失败或请求超时返回错误。如果要确认自己的 Web 服务已就绪，请访问该服务监听的端口。[命令、终端和文件](data.md)
