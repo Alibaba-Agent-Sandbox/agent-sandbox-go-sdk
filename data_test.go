@@ -136,6 +136,12 @@ func TestDataRoutesAndSignatures(t *testing.T) {
 			t.Fatal("accepted invalid version:", bad)
 		}
 	}
+	for input, prerelease := range map[string]bool{"v0.6.1": false, "0.6.1rc1": true, "v0.6.1b2": true} {
+		parts, pre, ok := envdVersionParts(input)
+		if !ok || parts != [3]int{0, 6, 1} || pre != prerelease {
+			t.Errorf("envd %q = %v, pre=%v, ok=%v", input, parts, pre, ok)
+		}
+	}
 }
 
 func TestExplicitEnvdWithoutDomain(t *testing.T) {
@@ -282,6 +288,18 @@ func TestUploadDeadlinePerRequest(t *testing.T) {
 	got = upload(ctx, mixed, false)
 	if len(got) != 1 || !got[0].IsZero() {
 		t.Fatalf("mixed multipart deadlines: %v", got)
+	}
+	limited, err := WithRequestTimeout(ctx, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = upload(limited, mixed, true)
+	if len(got) != 2 || !got[0].IsZero() || got[1].IsZero() || time.Until(got[1]) > 10*time.Second {
+		t.Fatalf("per-call timeout on a reader and buffered bytes: %v", got)
+	}
+	got = upload(limited, mixed, false)
+	if len(got) != 1 || !got[0].IsZero() {
+		t.Fatalf("per-call timeout on mixed multipart: %v", got)
 	}
 	got = upload(ctx, buffered, false)
 	if len(got) != 1 || got[0].IsZero() {

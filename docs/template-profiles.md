@@ -28,7 +28,7 @@ created, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
     TeamID: sandbox.Ptr(teamID), Name: "reports",
     BuildConfig: sandbox.TemplateBuildConfig{Image: image},
     RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{
-        CPU: sandbox.Ptr(float32(1)), MemorySize: sandbox.Ptr(int32(2048)),
+        CPU: sandbox.Ptr(float64(1)), MemorySize: sandbox.Ptr(int32(2048)),
     }),
 })
 if err != nil { return err }
@@ -152,7 +152,7 @@ for _, p := range info.Template.Profiles {
 
 按创建回执或错误中的原 ID，在同一地域和 Team 的控制台或原生 POP `GetTemplate` 查询每个云模板。缺档时，SDK 的 `Template.GetInfo` 会返回整体失败。若未取得创建 ID 但有 `CreationMarker`，用原生 `ListTemplates` 按标签 `abx-profile-set` 查找候选云模板，再核对云名和规格。列表暂未查到时稍后再查。只有能确认归属的资源才可单独清理。[控制台管理云模板](https://help.aliyun.com/zh/agent-sandbox/console-management-custom-templates)
 
-每个写请求只发一次。模板详情、模板列表和按模板筛选的实例列表遇到 HTTP 429、502、503、504 或临时网络故障，每个读请求最多发送三次。第二、三次分别至少等待 1 秒和 2 秒，遵守有效的 `Retry-After` 和调用期限。
+每个写请求只发一次。保留默认设置时，模板详情、模板列表和按模板筛选的实例列表遇到 HTTP 429、502、503、504 或临时网络故障，每个读请求最多发送三次。第二、三次分别至少等待 1 秒和 2 秒，遵守有效的 `Retry-After` 和调用期限。 显式设置 `Retries` 后，模板读使用[客户端的限流重试设置](client-options.md#设置客户端默认值和单次覆盖)。
 
 <a id="权限"></a>
 

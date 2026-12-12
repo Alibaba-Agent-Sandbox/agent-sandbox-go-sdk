@@ -41,6 +41,14 @@ type CommandResult struct {
 	Error          *string
 }
 
+// CommandProgress is the output consumed so far. ExitCode is nil until envd
+// sends an exit event, including when the connection ends prematurely.
+type CommandProgress struct {
+	Stdout, Stderr string
+	ExitCode       *int
+	Error          *string
+}
+
 // CommandExitError is returned along with the result when a remote process exits nonzero.
 type CommandExitError struct{ Result CommandResult }
 
@@ -247,6 +255,24 @@ type CommandHandle struct {
 	output         ProcessOutput
 	result         CommandResult
 	waitErr        error
+	progressMu     sync.RWMutex
+	stdout, stderr strings.Builder
+	exited         bool
+}
+
+// Progress returns already consumed output without reading or blocking on the
+// stream. Output is consumed by Wait or by the writers supplied when opening.
+func (h *CommandHandle) Progress() CommandProgress {
+	h.progressMu.RLock()
+	defer h.progressMu.RUnlock()
+	p := CommandProgress{Stdout: h.stdout.String(), Stderr: h.stderr.String()}
+	if h.exited {
+		p.ExitCode = Ptr(h.result.ExitCode)
+		if h.result.Error != nil {
+			p.Error = Ptr(*h.result.Error)
+		}
+	}
+	return p
 }
 
 func newCommandHandle[T any](c *Commands, stream *connect.ServerStreamForClient[T], event func(*T) *proc.ProcessEvent, cancel context.CancelFunc, out *ProcessOutput, pty bool, expectedPID uint32) (*CommandHandle, error) {
@@ -306,7 +332,18 @@ func (h *CommandHandle) CloseStdin(ctx context.Context) error {
 	return h.commands.CloseStdin(ctx, h.PID)
 }
 
-func commandTextWriter(capture *strings.Builder, destination io.Writer) io.WriteCloser {
+type commandCapture struct {
+	mu   *sync.RWMutex
+	text *strings.Builder
+}
+
+func (b commandCapture) Write(data []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(data)
+}
+
+func commandTextWriter(capture io.Writer, destination io.Writer) io.WriteCloser {
 	var output io.Writer = capture
 	if destination != nil {
 		output = io.MultiWriter(capture, destination)
@@ -347,7 +384,6 @@ func (h *CommandHandle) wait(ctx context.Context, output []ProcessOutput) (Comma
 	stop := context.AfterFunc(ctx, h.cancel)
 	defer stop()
 	defer h.Disconnect()
-	var stdout, stderr strings.Builder
 	destination := h.output
 	if len(output) > 0 {
 		if output[0].Stdout != nil {
@@ -360,8 +396,9 @@ func (h *CommandHandle) wait(ctx context.Context, output []ProcessOutput) (Comma
 			destination.PTY = output[0].PTY
 		}
 	}
-	out := commandTextWriter(&stdout, destination.Stdout)
-	errOut := commandTextWriter(&stderr, destination.Stderr)
+	out := commandTextWriter(commandCapture{&h.progressMu, &h.stdout}, destination.Stdout)
+	errOut := commandTextWriter(commandCapture{&h.progressMu, &h.stderr}, destination.Stderr)
+	var endEvent *proc.ProcessEvent_EndEvent
 	for {
 		ev, err := h.next()
 		if err != nil {
@@ -372,8 +409,7 @@ func (h *CommandHandle) wait(ctx context.Context, output []ProcessOutput) (Comma
 			break
 		}
 		if end := ev.GetEnd(); end != nil {
-			h.result.ExitCode = int(end.ExitCode)
-			h.result.Error = end.Error
+			endEvent = end
 			break
 		}
 		d := ev.GetData()
@@ -407,8 +443,15 @@ func (h *CommandHandle) wait(ctx context.Context, output []ProcessOutput) (Comma
 	if closeErr := errors.Join(out.Close(), errOut.Close()); h.waitErr == nil && closeErr != nil {
 		h.waitErr = closeErr
 	}
-	h.result.Stdout = stdout.String()
-	h.result.Stderr = stderr.String()
+	h.progressMu.Lock()
+	h.result.Stdout = h.stdout.String()
+	h.result.Stderr = h.stderr.String()
+	if endEvent != nil {
+		h.exited = true
+		h.result.ExitCode = int(endEvent.ExitCode)
+		h.result.Error = endEvent.Error
+	}
+	h.progressMu.Unlock()
 	if h.waitErr == nil && h.result.ExitCode != 0 {
 		h.waitErr = &CommandExitError{h.result}
 	}

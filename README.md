@@ -59,6 +59,8 @@ fmt.Print(command.Stdout)
 Hello from the sandbox!
 ```
 
+需要为一次操作调整代理、超时、重试、诊断或端点时，可从同一个客户端派生独立配置。[客户端默认值和单次覆盖](docs/client-options.md#设置客户端默认值和单次覆盖)
+
 ## 文档与贡献
 
 - [SDK 使用指南](docs/README.md)

@@ -315,7 +315,7 @@ func TestBoundedConnectRetryRejections(t *testing.T) {
 	for _, value := range []string{"", "-1", "1.5", "tomorrow", "2147483648", "10"} {
 		attempts := 0
 		c := Client{retries: 3, connection: DataConnection{RequestTimeout: Ptr(time.Millisecond)}}
-		_, _ = c.connectAttempts(t.Context(), func(context.Context) (wireResponse, error) {
+		_, _ = c.readAttempts(t.Context(), func(context.Context) (wireResponse, error) {
 			attempts++
 			return wireResponse{Metadata: ResponseMetadata{StatusCode: 429, Headers: http.Header{"Retry-After": {value}}}}, errors.New("limited")
 		})

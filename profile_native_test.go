@@ -284,7 +284,7 @@ func TestDefaultIDIsTheRequestedSizeNotTheSmallest(t *testing.T) {
 	f := newTemplateHTTPFixture(t)
 	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", `[{"cpu":2,"memory_size":4096},{"cpu":4,"memory_size":8192}]`)
 	req := nativeCreateRequest()
-	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float32(8)), MemorySize: Ptr(int32(16384))})
+	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float64(8)), MemorySize: Ptr(int32(16384))})
 	created, err := f.client().Template.Create(t.Context(), req)
 	if err != nil || created.Template.Profiles[0].TemplateSize != (TemplateSize{8, 16384}) ||
 		created.Template.TemplateID != created.Template.Profiles[0].TemplateID {
@@ -307,7 +307,7 @@ func TestTemplateListReturnsOneGroupedServicePage(t *testing.T) {
 	}
 	fixed := nativeCreateRequest()
 	fixed.Name = "fixed"
-	fixed.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float32(2))})
+	fixed.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float64(2))})
 	if _, err := c.Template.Create(t.Context(), fixed); err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestTemplateListPrefixUsesPublicNamesAcrossPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An ordinary template can also have a name resembling a physical member.
-	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float32(2))})
+	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float64(2))})
 	for _, name := range []string{"apple-pie", "abx_apple_other", "Apple", "app-store"} {
 		req.Name = name
 		if _, err := c.Template.Create(t.Context(), req); err != nil {
@@ -587,7 +587,7 @@ func TestReconfiguringSizesRequiresExplicitSameNameReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", `[{"cpu":3,"memory_size":6144}]`)
-	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float32(2)), MemorySize: Ptr(int32(4096))})
+	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float64(2)), MemorySize: Ptr(int32(4096))})
 	count := len(f.writes)
 	if _, err := c.Template.Create(t.Context(), req); err == nil || !strings.Contains(err.Error(), "already uses") || len(f.writes) != count {
 		t.Fatal(err, f.writes)
@@ -876,7 +876,7 @@ func TestInvalidExtraSizesAffectOnlyMultiSizeCreation(t *testing.T) {
 		f.listCalls != 0 || len(f.templateReads) != 0 || len(f.writes) != 0 {
 		t.Fatalf("invalid configuration made cloud calls or did not report the setting: %v", err)
 	}
-	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float32(1))})
+	req.RuntimeConfig = Some(TemplateRuntimeConfig{CPU: Ptr(float64(1))})
 	single, err := c.Template.Create(t.Context(), req)
 	if err != nil || single.Template.TemplateID == "" || len(f.writes) != 1 || len(single.Template.Profiles) != 0 {
 		t.Fatalf("single template creation: %v, %v", single, err)

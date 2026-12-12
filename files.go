@@ -173,6 +173,13 @@ func (f *Files) Read(ctx context.Context, path string, options *ReadOptions) (Re
 func decodeEnvdText(reader io.Reader, contentType string) ([]byte, error) {
 	decoder := unicode.UTF8.NewDecoder()
 	if _, attrs, err := mime.ParseMediaType(contentType); err == nil && attrs["charset"] != "" {
+		if isUTF7(attrs["charset"]) {
+			data, err := io.ReadAll(reader)
+			if err != nil {
+				return nil, err
+			}
+			return decodeUTF7(data, true)
+		}
 		if enc, err := ianaindex.MIME.Encoding(attrs["charset"]); err == nil && enc != nil {
 			decoder = enc.NewDecoder()
 		}
@@ -418,7 +425,9 @@ func (f *Files) upload(ctx context.Context, query url.Values, headers http.Heade
 	defer body.Close()
 	var cancel context.CancelFunc
 	if streaming {
-		ctx, cancel = envd.StreamContext(ctx)
+		// A timeout set via the SDK applies to buffered requests. Streaming
+		// uploads remain bounded by the caller's own context or HTTP client.
+		ctx, cancel = context.WithCancel(ctx)
 	} else {
 		ctx, cancel = envd.RequestContext(ctx, f.r.requestTimeout)
 	}

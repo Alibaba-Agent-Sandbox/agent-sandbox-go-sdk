@@ -237,7 +237,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 	res, err := client.Template.Create(ctx, CreateTemplateRequest{
 		TeamID: Ptr(team), Name: name, ResourceTags: []CreateTemplateResourceTagsItem{{TagKey: &tag, TagValue: &marker}},
 		BuildConfig:   TemplateBuildConfig{Image: image},
-		RuntimeConfig: Some(TemplateRuntimeConfig{CPU: Ptr(float32(2)), MemorySize: Ptr(int32(4096)), AllowInternetAccess: Ptr(true)}),
+		RuntimeConfig: Some(TemplateRuntimeConfig{CPU: Ptr(float64(2)), MemorySize: Ptr(int32(4096)), AllowInternetAccess: Ptr(true)}),
 	})
 	if err != nil {
 		var partial *TemplateOperationError

@@ -32,6 +32,8 @@ type ConnectionConfigOptions struct {
 	APIParams
 	Logger              *slog.Logger
 	ExtraSandboxHeaders http.Header
+	// EnvdPort selects the port in generated direct URLs. Zero uses 49983.
+	EnvdPort int
 }
 
 // ResolvedAPIParams is a copy of the options for one call. It can contain
@@ -55,6 +57,7 @@ type ConnectionConfig struct {
 	source         string
 	sandboxHeaders http.Header
 	boundDirectURL *string
+	envdPort       int
 }
 
 var integrationName atomic.Pointer[string]
@@ -126,6 +129,9 @@ func configDebug(v *bool) bool {
 
 func NewConnectionConfig(options ConnectionConfigOptions) (*ConnectionConfig, error) {
 	o := options.APIParams
+	if options.EnvdPort < 0 || options.EnvdPort > 65535 {
+		return nil, errors.New("sandbox: envd port must be between 1 and 65535")
+	}
 	retries := overrideValue(o.Retries, 3)
 	if retries < 0 {
 		return nil, errors.New("sandbox: retries cannot be negative")
@@ -164,7 +170,7 @@ func NewConnectionConfig(options ConnectionConfigOptions) (*ConnectionConfig, er
 			Domain: domain, Debug: debug, APIKey: key, ValidateAPIKey: cloneValue(o.ValidateAPIKey),
 			APIURL: fallbackEnv(o.APIURL, "E2B_API_URL", apiURL), SandboxURL: explicitURL, Proxy: o.Proxy.clone(),
 			RequestTimeout: resolveConfigTimeout(&timeout, o.RequestTimeout), Headers: headers, Retries: retries, Logger: options.Logger,
-		}, source: source, builtUserAgent: built, sandboxHeaders: mergeConfigHeaders(http.Header{"User-Agent": headers.Values("User-Agent")}, options.ExtraSandboxHeaders),
+		}, envdPort: options.EnvdPort, source: source, builtUserAgent: built, sandboxHeaders: mergeConfigHeaders(http.Header{"User-Agent": headers.Values("User-Agent")}, options.ExtraSandboxHeaders),
 	}, nil
 }
 
@@ -259,7 +265,11 @@ func (c *ConnectionConfig) GetSandboxDirectURL(sandboxID, sandboxDomain string) 
 	if c.params.Debug {
 		scheme = "http://"
 	}
-	return scheme + c.GetHost(sandboxID, sandboxDomain, 49983)
+	port := c.envdPort
+	if port == 0 {
+		port = 49983
+	}
+	return scheme + c.GetHost(sandboxID, sandboxDomain, port)
 }
 
 func (c *ConnectionConfig) GetSandboxURL(sandboxID, sandboxDomain string) string {

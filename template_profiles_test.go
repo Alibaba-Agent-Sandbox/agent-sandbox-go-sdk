@@ -69,6 +69,7 @@ func TestSelectTemplateProfile(t *testing.T) {
 
 func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 	var calls []string
+	customerCPU := 4
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.Path)
 		switch r.Header.Get("x-acs-action") {
@@ -76,7 +77,7 @@ func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 			if r.URL.Query().Get("teamID") != "scope" || !strings.HasSuffix(r.URL.Path, "/single") {
 				t.Errorf("incorrect template scope or ID: %s", r.URL)
 			}
-			fmt.Fprint(w, `{"templateID":"single","teamID":"scope","name":"one","runtimeConfig":{"cpu":4,"memorySize":8192,"sandboxConfig":{"generation":2}}}`)
+			fmt.Fprintf(w, `{"templateID":"single","teamID":"scope","name":"one","runtimeConfig":{"cpu":%d,"memorySize":8192,"sandboxConfig":{"generation":2}}}`, customerCPU)
 		default:
 			if r.Method != "POST" || r.URL.Path != "/sandboxes" {
 				t.Fatalf("unexpected call %s %s", r.Method, r.URL.Path)
@@ -111,6 +112,11 @@ func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 	req.SnapshotName = Ptr("Team/saved")
 	if _, err := c.Sandbox.Create(ctx, req); err == nil || !strings.Contains(err.Error(), "snapshot") || len(calls) != 3 {
 		t.Fatalf("snapshot selection: %v; calls %v", err, calls)
+	}
+	customerCPU = 16777217
+	req = CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(16777216)), MemorySize: Ptr(int32(8192))}
+	if _, err := c.Sandbox.Create(ctx, req); err == nil || len(calls) != 4 {
+		t.Fatalf("a different returned CPU must never select the template: %v, calls %v", err, calls)
 	}
 }
 

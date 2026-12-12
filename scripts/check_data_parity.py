@@ -136,6 +136,25 @@ methods("write_info", "from_dict", "WriteInfoFromMap", payload="payload")
 methods("paginator", "next_items", "page.NextPage", request_timeout=TRANSPORT_TIMEOUT, api_headers="headers")
 methods("template", "from_image", "FromImage", image="image", username="auth → CreateTemplateRegistryAuthConfig.UserName",
         password="auth → CreateTemplateRegistryAuthConfig.Password")
+methods("template", "from_debian_image from_ubuntu_image from_fedora_image from_alpine_image from_arch_image from_node_image from_bun_image",
+        "FromDebianImage FromUbuntuImage FromFedoraImage FromAlpineImage FromArchImage FromNodeImage FromBunImage", variant="variant")
+methods("template", "from_python_image", "FromPythonImage", version="version")
+methods("template", "from_base_image", "FromBaseImage")
+methods("template", "to_json to_dockerfile", "TemplateBuildConfig.ToJSON TemplateBuildConfig.ToDockerfile",
+        template="TemplateBuildConfig (receiver)")
+methods("recipe", "remove", "TemplateBuildConfig.Remove", path="path", force="RecipeRemoveOptions.Force",
+        recursive="RecipeRemoveOptions.Recursive", user="RecipeRemoveOptions.User")
+methods("recipe", "rename make_symlink", "TemplateBuildConfig.Rename TemplateBuildConfig.MakeSymlink",
+        src="src", dest="dest", force="RecipeForceOptions.Force", user="RecipeForceOptions.User")
+methods("recipe", "make_dir", "TemplateBuildConfig.MakeDir", path="path", mode="RecipeDirectoryOptions.Mode",
+        user="RecipeDirectoryOptions.User")
+methods("recipe", "pip_install", "TemplateBuildConfig.PipInstall", packages="PipInstallOptions.Packages", g="PipInstallOptions.Global")
+methods("recipe", "npm_install bun_install", "TemplateBuildConfig.NPMInstall TemplateBuildConfig.BunInstall",
+        packages="PackageInstallOptions.Packages", g="PackageInstallOptions.Global", dev="PackageInstallOptions.Dev")
+methods("recipe", "apt_install", "TemplateBuildConfig.APTInstall", packages="packages",
+        no_install_recommends="APTInstallOptions.NoInstallRecommends", fix_missing="APTInstallOptions.FixMissing")
+methods("recipe", "git_clone", "TemplateBuildConfig.GitClone", url="url", path="RecipeGitCloneOptions.Path",
+        branch="RecipeGitCloneOptions.Branch", depth="RecipeGitCloneOptions.Depth", user="RecipeGitCloneOptions.User")
 methods("recipe", "run_cmd", "TemplateBuildConfig.RunCmd", command="value", user="user")
 methods("recipe", "set_user", "TemplateBuildConfig.SetUser", user="user")
 methods("recipe", "set_workdir", "TemplateBuildConfig.SetWorkdir", workdir="path")
@@ -260,6 +279,32 @@ def run(markdown):
         raise ValueError("the comparison requires e2b 2.51.0")
     functions, fields = go_api()
     check_client_options(functions, fields)
+    import agent_sandbox_sdk as sdk
+    from agent_sandbox_sdk.client import _SandboxHandle
+    call_options = {
+        "api_url": "APIURL", "sandbox_endpoint": "SandboxEndpoint", "domain": "Domain",
+        "credential": "Credential", "api_key": "APIKey", "api_key_team_id": "APIKeyTeamID",
+        "request_timeout": "RequestTimeout", "api_headers": "APIHeaders", "proxy": "Proxy",
+        "retries": "Retries", "logger": "Logger", "debug": "Debug",
+    }
+    for owner, target in ((sdk.AgentSandbox, "Client.WithOptions"), (_SandboxHandle, "Sandbox.WithOptions")):
+        assert set(inspect.signature(owner.with_options).parameters) - {"self"} == call_options.keys()
+        assert functions[target] == ["o"] and set(fields["CallOptions"]) == set(call_options.values())
+    helpers = {
+        "get_signature": ("GetSignature", ("path","operation","user","envd_access_token","expiration_in_seconds"), ("path","operation","user","envdAccessToken","expirationInSeconds")),
+        "wait_for_port": ("WaitForPort", ("port",), ("port",)),
+        "wait_for_file": ("WaitForFile", ("filename",), ("filename",)),
+        "wait_for_process": ("WaitForProcess", ("process_name",), ("processName",)),
+        "wait_for_timeout": ("WaitForTimeout", ("timeout",), ("milliseconds",)),
+        "wait_for_url": ("WaitForURL", ("url","status_code"), ("address","statusCode")),
+    }
+    for name, (go_name, source, target) in helpers.items():
+        assert tuple(inspect.signature(getattr(sdk, name)).parameters) == source, name
+        assert tuple(functions[go_name]) == target, go_name
+    assert list(inspect.signature(sdk.Secret.fill).parameters) == ["secret"]
+    assert list(inspect.signature(sdk.Secret.iam_token).parameters) == ["audience", "token_type"]
+    assert functions["secretHelpers.Fill"] == ["name"] and functions["secretHelpers.IAMToken"] == ["audience", "tokenType"]
+    assert set(fields["SandboxIAMToken"]) == {"Audience", "TokenType"}
     if markdown:
         print("| Python 方法 | 同步实参 | 异步实参 | Go 调用 | 参数映射 |\n| --- | --- | --- | --- | --- |")
     count_sync = count_async = 0
@@ -280,6 +325,9 @@ def run(markdown):
                 used_go.add(target)
             for source, dest in params.items():
                 for item in re.split(r"/| → ", dest):
+                    if item.endswith(" (receiver)"):
+                        assert all(t.split(".")[0] == item.removesuffix(" (receiver)") for t in targets), (key, source, item)
+                        continue
                     if item in functions:
                         continue
                     owner, dot, field = item.partition(".")
@@ -294,7 +342,11 @@ def run(markdown):
                 print("| " + " | ".join(cols) + " |")
     core = {key for key in DATA if key.split(".")[0] in ("sandbox", "commands", "pty", "files")}
     receivers = {name.split(".")[0] for name in used_go if "." in name}
-    attributes = {"Runtime.EnvdAPIURL", "Runtime.EnvdDirectURL", "Runtime.TrafficAccessToken"}
+    progress = {"stdout": "Stdout", "stderr": "Stderr", "exit_code": "ExitCode", "error": "Error"}
+    assert all(isinstance(getattr(AsyncCommandHandle, attr), property) for attr in progress)
+    assert set(fields["CommandProgress"]) == set(progress.values())
+    assert functions["CommandHandle.Progress"] == []
+    attributes = {"Runtime.EnvdAPIURL", "Runtime.EnvdDirectURL", "Runtime.TrafficAccessToken", "CommandHandle.Progress"}
     formatting = {"Runtime.String", "Runtime.GoString"}
     observed = {name for name in functions if "." in name and name.split(".")[0] in receivers}
     expected = {name for name in used_go if "." in name} | attributes | formatting
@@ -305,7 +357,7 @@ def run(markdown):
     # Sandbox also owns bound control methods covered by the control parity check.
     bound_controls = {"Sandbox." + f.split(".")[1] for f in functions if f.startswith("SandboxService.")}
     expected.update(observed & bound_controls)
-    expected.update({"Sandbox.String", "Sandbox.GoString", "Sandbox.SandboxDomain", "Sandbox.ConnectionConfig"})
+    expected.update({"Sandbox.String", "Sandbox.GoString", "Sandbox.SandboxDomain", "Sandbox.ConnectionConfig", "Sandbox.WithOptions"})
     assert not functions["Sandbox.ConnectionConfig"], "bound configuration takes no arguments"
     for owner in (_data.SandboxData, _data.AsyncSandboxData):
         prop = inspect.getattr_static(owner, "connection_config")

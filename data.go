@@ -128,18 +128,18 @@ func newRuntime(client *http.Client, id, domain, version, origin, token, traffic
 		c := owner[0]
 		r.requestTimeout = c.connection.RequestTimeout
 		r.userAgent = c.headers.Get("User-Agent")
-		if c.connection.Proxy != "" && origin == "https://49983-"+id+"."+domain && instanceDomain.MatchString(domain) {
+		if (c.connection.Proxy != "" || c.directProxy) && origin == "https://49983-"+id+"."+domain && instanceDomain.MatchString(domain) {
 			if base, ok := hc.Transport.(*http.Transport); ok {
 				streamHTTP.Transport = http1StreamPool(base)
 			}
 		}
-		if log := c.connection.Logger; log != nil {
+		if log := c.connection.Logger; log != nil || c.debug {
 			tr := hc.Transport
 			if tr == nil {
 				tr = http.DefaultTransport
 			}
-			hc.Transport = observedTransport{tr, log}
-			streamHTTP.Transport = observedTransport{streamHTTP.Transport, log}
+			hc.Transport = observedTransport{tr, log, c.debug}
+			streamHTTP.Transport = observedTransport{streamHTTP.Transport, log, c.debug}
 		}
 	}
 	r.mcp = &mcpTokenCache{}
@@ -164,15 +164,22 @@ func (r *Runtime) available() error {
 }
 
 var envdSuffix = regexp.MustCompile(`^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$`)
+var envdPythonPrerelease = regexp.MustCompile(`^(\d+\.\d+\.\d+)(a|b|rc)(\d+)$`)
 
 // The provider checks build aliases before binding. A prerelease precedes its final version.
 func envdVersionParts(v string) ([3]int, bool, bool) {
 	var numbers [3]int
 	var build string
 	var hasBuild bool
+	v = strings.TrimPrefix(v, "v")
 	v, build, hasBuild = strings.Cut(v, "+")
 	if hasBuild && !envdSuffix.MatchString(build) {
 		return numbers, false, false
+	}
+	// The Python SDK also accepts compact prerelease spellings when a caller
+	// supplies an envd version explicitly. Keep their pre-release ordering.
+	if match := envdPythonPrerelease.FindStringSubmatch(v); match != nil {
+		v = match[1] + "-" + match[2] + match[3]
 	}
 	base, suffix, pre := strings.Cut(v, "-")
 	if pre {
@@ -363,18 +370,39 @@ func (r *Runtime) fileURL(path, op string, options *FileURLOptions) (string, err
 		}
 		return u, nil
 	}
-	msg := strings.Join([]string{path, op, user, r.token}, ":")
-	if expiry := options.SignatureExpirationSeconds; expiry != nil {
-		value := strconv.FormatInt(time.Now().Unix()+*expiry, 10)
-		msg += ":" + value
-		q.Set("signature_expiration", value)
+	sig, err := GetSignature(path, op, &user, r.token, options.SignatureExpirationSeconds)
+	if err != nil {
+		return "", err
 	}
-	digest := sha256.Sum256([]byte(msg))
-	q.Set("signature", "v1_"+base64.RawStdEncoding.EncodeToString(digest[:]))
-	if r.directOrigin == "" {
-		return "", ErrDataUnavailable
+	q.Set("signature", sig.Signature)
+	if sig.Expiration != nil {
+		q.Set("signature_expiration", strconv.FormatInt(*sig.Expiration, 10))
 	}
 	return r.directOrigin + "/files?" + strings.ReplaceAll(q.Encode(), "+", "%20"), nil
+}
+
+// FileSignature is a local v1 signature and its optional Unix expiration in seconds.
+type FileSignature struct {
+	Signature  string
+	Expiration *int64
+}
+
+// GetSignature signs a read or write file operation for one instance.
+// A nil user selects the empty user; a nil lifetime omits the expiration.
+func GetSignature(path, operation string, user *string, envdAccessToken string, expirationInSeconds *int64) (FileSignature, error) {
+	if envdAccessToken == "" {
+		return FileSignature{}, errors.New("sandbox: an envd access token is required to generate a file signature")
+	}
+	msg := strings.Join([]string{path, operation, pointerValue(user), envdAccessToken}, ":")
+	var result FileSignature
+	if expirationInSeconds != nil {
+		expiration := time.Now().Unix() + *expirationInSeconds
+		result.Expiration = &expiration
+		msg += ":" + strconv.FormatInt(expiration, 10)
+	}
+	digest := sha256.Sum256([]byte(msg))
+	result.Signature = "v1_" + base64.RawStdEncoding.EncodeToString(digest[:])
+	return result, nil
 }
 
 // The first event and individual streaming reads have separate limits from the

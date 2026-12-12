@@ -33,7 +33,7 @@ func TestPreviewCreatedVolumeMissingResponseField(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := client.Volume.Create(t.Context(), CreateVolumeRequest{TeamID: "team", Name: "test", OSSVolumeConfig: &OSSVolumeConfig{BucketName: "bucket", Endpoint: Ptr("oss.example.test")}})
+			got, err := client.Volume.Create(t.Context(), CreateVolumeRequest{TeamID: "team", Name: "test", OSSVolumeConfig: &OSSVolumeConfig{BucketName: Ptr("bucket"), Endpoint: Ptr("oss.example.test")}})
 			var contract *ContractError
 			if calls != 1 || got != nil || !errors.As(err, &contract) || contract.Field != "$.volume" || contract.Action != "CreateVolume" || contract.RequestID != "volume-receipt" || contract.StatusCode != 201 {
 				t.Fatalf("missing or null volume: calls=%d, error=%v", calls, err)

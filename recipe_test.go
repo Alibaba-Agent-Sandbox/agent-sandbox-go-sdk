@@ -110,3 +110,32 @@ func TestRegistryCredentialsPreserveWhitespace(t *testing.T) {
 		t.Fatal("registry credential changed")
 	}
 }
+
+func TestRecipeAppendsToBuilderAndFinalizesAnIndependentBranch(t *testing.T) {
+	b, err := FromImage("image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.RunCmd("first"); err != nil || len(b.Steps) != 1 {
+		t.Fatalf("original recipe after RunCmd: %+v, %v", b.Steps, err)
+	}
+	ready, err := b.SetReadyCmd("ready")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.RunCmd("second"); err != nil || len(b.Steps) != 2 || len(ready.Steps) != 1 || b.ReadyCommand != nil {
+		t.Fatalf("expected two independent branches after SetReadyCmd: %v %+v %+v", err, b, ready)
+	}
+	started, err := b.SetStartCmd("start", "ready")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, final := range []TemplateBuildConfig{ready, started} {
+		if _, err := final.RunCmd("late"); err == nil {
+			t.Fatal("accepted a build step on a finalized recipe")
+		}
+		if _, err := final.SetReadyCmd("again"); err == nil {
+			t.Fatal("replaced the readiness command on a finalized recipe")
+		}
+	}
+}

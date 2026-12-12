@@ -120,8 +120,6 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 		req["name"] = public["name"]
 		if team != "" {
 			req["teamID"] = team
-		} else if layer {
-			return nil, fmt.Errorf("Layer templates require TeamID")
 		}
 	}
 	if layer {
@@ -149,7 +147,7 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	sandbox := previewSubset(build, previewBuildFields...)
 	if registryType, ok := build["registryType"]; ok {
 		sandbox["registryType"] = registryType
-		if create && registryType == "acree" && strings.TrimSpace(stringField(sandbox, "acrInstanceId")) == "" {
+		if _, supplied := sandbox["acrInstanceId"]; create && registryType == "acree" && !supplied {
 			return nil, fmt.Errorf("source RegistryType acree requires ACRInstanceID")
 		}
 	}
@@ -238,11 +236,7 @@ func previewTemplateRecord(row map[string]any) map[string]any {
 		record["resourceGroupId"] = v
 	}
 	if status, ok := row["status"].(map[string]any); ok {
-		s := previewSubset(status, "state", "finishedAt")
-		if reason, ok := status["reason"].(map[string]any); ok {
-			s["reason"] = previewSubset(reason, "message", "step")
-		}
-		record["status"] = s
+		record["status"] = status
 	}
 	runtime, _ := row["runtimeConfig"].(map[string]any)
 	if runtime != nil {
@@ -259,6 +253,7 @@ func previewTemplateRecord(row map[string]any) map[string]any {
 	}
 	sandbox, _ := runtime["sandboxConfig"].(map[string]any)
 	build := previewSubset(sandbox, previewBuildFields...)
+	maps.Copy(build, previewSubset(sandbox, "registryType", "acrInstanceId"))
 	stored, _ := row["buildConfig"].(map[string]any)
 	maps.Copy(build, previewSubset(stored, "installStorageClients", "envdInject"))
 	if copyConfig, ok := stored["copy"].(map[string]any); ok {

@@ -261,7 +261,7 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 }
 func nativeCreateRequest() CreateTemplateRequest {
 	return CreateTemplateRequest{TeamID: Ptr("scope"), Name: "reports", BuildConfig: TemplateBuildConfig{Image: "registry.example.test/sample:v1"},
-		RuntimeConfig: Some(TemplateRuntimeConfig{CPU: Ptr(float32(1)), MemorySize: Ptr(int32(2048))}),
+		RuntimeConfig: Some(TemplateRuntimeConfig{CPU: Ptr(float64(1)), MemorySize: Ptr(int32(2048))}),
 		ResourceTags:  []CreateTemplateResourceTagsItem{{TagKey: Ptr("business"), TagValue: Ptr("reports")}}}
 }
 

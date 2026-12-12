@@ -15,9 +15,12 @@ type Config struct {
 	APIHeaders http.Header
 	Proxy      string
 	Logger     *slog.Logger
-	// Retries limits eligible 429 Retry-After responses for Connect and instance metrics.
-	Retries               int
-	Endpoint              string
+	// Retries bounds additional attempts for reads and instance reconnects that receive 429 with Retry-After.
+	Retries  int
+	Endpoint string
+	// APIURL is an alternative spelling of the regional POP endpoint.
+	APIURL, Domain        string
+	Debug                 bool
 	Credential            CredentialProvider
 	HTTPClient            *http.Client
 	RequestTimeout        *time.Duration

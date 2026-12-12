@@ -237,7 +237,7 @@ func TestPreviewGatewayCreateAndUpdateInputs(t *testing.T) {
 	base.OnTimeout = Ptr("pause_filesystem")
 	base.AutoResume = Ptr(true)
 	base.Network = &SandboxNetworkCreate{HTTPSPorts: []int{32131}}
-	base.IAM = &SandboxIdentity{Tokens: map[string]SandboxIAMToken{"My_Token": {Audience: "fixture", TokenType: "JWT-SVID"}}, ManagedIdentity: &ManagedIdentity{Name: "fixture"}}
+	base.IAM = &SandboxIdentity{Tokens: map[string]SandboxIAMToken{"My_Token": Secret.IAMToken("fixture", "JWT-SVID")}, ManagedIdentity: &ManagedIdentity{Name: "fixture"}}
 	sb, err := c.Sandbox.Create(t.Context(), base)
 	if err != nil {
 		t.Fatal(err)
@@ -381,6 +381,43 @@ func TestPreviewAutoPauseMemoryPresence(t *testing.T) {
 			}
 			if err != nil || calls != 1 {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestAutoResumeForwardsIndependentTimeoutSettings(t *testing.T) {
+	for _, timeout := range []string{"", "kill"} {
+		t.Run("onTimeout="+timeout, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				pause, supplied := body["autoPause"]
+				if r.Method != http.MethodPost || r.URL.Path != "/sandboxes" || !reflect.DeepEqual(body["autoResume"], map[string]any{"enabled": true}) ||
+					(timeout == "" && supplied) || (timeout == "kill" && (!supplied || pause != false)) {
+					t.Errorf("unexpected autoResume request %s %s %#v", r.Method, r.URL.Path, body)
+				}
+				w.Header().Set("x-request-id", "auto-resume-error")
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprint(w, `{"code":"InvalidArgument","message":"autoResume requires pause"}`)
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "t"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tpl"), AutoResume: Ptr(true)}
+			if timeout != "" {
+				input.OnTimeout = &timeout
+			}
+			_, err = c.Sandbox.Create(t.Context(), input)
+			var service *APIError
+			if calls != 1 || !errors.As(err, &service) || service.StatusCode != http.StatusBadRequest || service.RequestID != "auto-resume-error" {
+				t.Fatal(err, calls)
 			}
 		})
 	}

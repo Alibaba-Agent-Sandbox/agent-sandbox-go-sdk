@@ -20,6 +20,11 @@ for name, schema in EXTENSIONS["schemas"].items():
         SCHEMAS[name] = schema
 for name, optional in EXTENSIONS["optionalProperties"].items():
     SCHEMAS[name]["required"] = [key for key in SCHEMAS[name]["required"] if key not in optional]
+# The production volume operations receive the supplied backend configuration
+# and report unusable combinations in their own error response.
+for volume_operation in ("CreateVolumeInput", "UpdateVolumeInput"):
+    SCHEMAS[volume_operation].pop("oneOf", None)
+    SCHEMAS[volume_operation].pop("minProperties", None)
 # The regional template create and read operations have no subscription tier field.
 del SCHEMAS["CreateLayerTemplateInput"]["properties"]["qos"]
 del SCHEMAS["PublicTemplate"]["properties"]["qos"]
@@ -305,6 +310,11 @@ class Writer:
 
     def field(self, name, wire, shape, required, out):
         t = self.type(shape, name + go_name(wire), out)
+        # Preserve the numeric JSON value for these regional CPU fields. The
+        # service declares float range, but can return more than 24 significant bits.
+        if (name, wire) in {("TemplateRuntimeConfig", "cpu"), ("TemplateRuntimeUpdateConfig", "cpu"),
+                            ("PublicTemplateRuntimeConfigInfo", "cpu"), ("SnapshotInfo", "cpuCount")}:
+            t = "float64"
         if nullable(shape):
             t = f"Optional[{t}]"
         elif not required and (name, wire) in (("CreateTemplate", "buildConfig"), ("TemplateBuildConfig", "image"), ("TemplateBuildStep", "type")):
@@ -350,7 +360,7 @@ class Writer:
                 lines.append(f"// {name} supplies the parameters to {name[:-7]}.")
             lines.append(f"type {name} struct {{")
             if name == "TemplateBuildConfig":
-                lines.extend(["explicitEmpty bool", "imagePresent bool"])
+                lines.extend(["explicitEmpty bool", "imagePresent bool", "recipeFinal bool"])
             if name in self.outputs:
                 lines.append('controlResultFields `json:"-"`')
                 if name.endswith("Page"):
@@ -408,6 +418,11 @@ def normalized(s, mode, parent=None):
         if isinstance(x.get(k), dict):
             x[k] = normalized(x[k], mode)
     props = x.get("properties", {})
+    if mode == "in" and parent in ("CreateTemplateRuntimeConfig", "PublicUpdateTemplateRuntimeConfig"):
+        # All public Go values inside the documented float range are serialized
+        # at their original float64 precision, as in the Python SDK.
+        max_float32 = float.fromhex("0x1.fffffep127")
+        props["cpu"].update(minimum=-max_float32, maximum=max_float32)
     if props:
         x["properties"] = {k: normalized(v, mode) for k, v in props.items()}
     for k in ("anyOf", "oneOf", "allOf"):

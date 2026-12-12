@@ -91,7 +91,7 @@ func TestPreviewReadReturnedFields(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		vol, err := client.Volume.Create(ctx, CreateVolumeRequest{TeamID: "team", Name: "vol", OSSVolumeConfig: &OSSVolumeConfig{BucketName: "bucket", Endpoint: Ptr("oss.test")}})
+		vol, err := client.Volume.Create(ctx, CreateVolumeRequest{TeamID: "team", Name: "vol", OSSVolumeConfig: &OSSVolumeConfig{BucketName: Ptr("bucket"), Endpoint: Ptr("oss.test")}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,5 +173,83 @@ func TestPreviewCreateContractErrorRetainsVerifiedSource(t *testing.T) {
 	var binding *ContractError
 	if !errors.As(err, &binding) || binding.Field != "envdVersion" || binding.RequestID != "this-create" || binding.TemplateID != "actual" || binding.SandboxID != "instance" {
 		t.Fatal("binding failed without its original create receipt", err)
+	}
+}
+
+func TestNetworkFieldsOnCreateAndConnectReceipts(t *testing.T) {
+	for _, variant := range []string{"absent", "null", "empty", "value"} {
+		t.Run(variant, func(t *testing.T) {
+			svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				record := map[string]any{"sandboxID": "instance", "templateID": "tpl", "domain": "receipt.test",
+					"envdVersion": "0.6.1", "envdAccessToken": "fixture-token"}
+				switch variant {
+				case "null":
+					record["network"] = map[string]any{"httpsPorts": nil, "egressProxy": nil}
+				case "empty":
+					record["network"] = map[string]any{"httpsPorts": []int{}, "egressProxy": map[string]any{}}
+				case "value":
+					record["network"] = map[string]any{"httpsPorts": []int{443, 8443},
+						"egressProxy": map[string]any{"address": "proxy.test", "username": "fixture-user", "password": "not-in-receipt"}}
+				}
+				w.Header().Set("x-request-id", r.URL.Path)
+				if r.URL.Path == "/sandboxes" {
+					w.WriteHeader(http.StatusCreated)
+				} else if r.URL.Path != "/sandboxes/instance/connect" {
+					t.Errorf("unexpected route %s", r.URL.Path)
+				}
+				json.NewEncoder(w).Encode(record)
+			}))
+			defer svc.Close()
+			c, err := NewClient(Config{Endpoint: svc.URL, SandboxEndpoint: svc.URL, APIKey: "fixture", APIKeyTeamID: "t"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			created, err := c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tpl")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			connected, err := c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "t", SandboxID: "instance"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for path, sb := range map[string]*Sandbox{"/sandboxes": created, "/sandboxes/instance/connect": connected} {
+				if sb.Result.ResponseMetadata.RequestID != path || pointerValue(sb.Result.Sandbox.Domain) != "receipt.test" {
+					t.Fatalf("lost %s receipt domain or request ID", path)
+				}
+				network := sb.Result.Sandbox.Network
+				if variant == "absent" {
+					if network != nil {
+						t.Fatal("invented a network object")
+					}
+					continue
+				}
+				if network == nil || !network.HTTPSPorts.IsSet() || !network.EgressProxy.IsSet() {
+					t.Fatal("network fields not visible")
+				}
+				if variant == "null" {
+					if !network.HTTPSPorts.IsNull() || !network.EgressProxy.IsNull() {
+						t.Fatal("explicit network null lost")
+					}
+					continue
+				}
+				ports, havePorts := network.HTTPSPorts.Get()
+				proxy, haveProxy := network.EgressProxy.Get()
+				if !havePorts || !haveProxy {
+					t.Fatal("network fields lack values")
+				}
+				if variant == "empty" && (ports == nil || len(ports) != 0 || proxy.Address.IsSet() || proxy.Username.IsSet()) {
+					t.Fatal("empty values changed")
+				}
+				if variant == "value" {
+					address, _ := proxy.Address.Get()
+					username, _ := proxy.Username.Get()
+					raw, err := json.Marshal(sb.Result)
+					if !slices.Equal(ports, []int{443, 8443}) || address != "proxy.test" || username != "fixture-user" ||
+						len(proxy.ExtraFields) != 0 || err != nil || strings.Contains(string(raw), "not-in-receipt") {
+						t.Fatal("proxy fields or ports differ from the public response")
+					}
+				}
+			}
+		})
 	}
 }

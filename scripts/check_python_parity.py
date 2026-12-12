@@ -59,6 +59,18 @@ def check(checkout):
     # A second List alias would otherwise escape the cross-language comparison.
     expected_methods = {(resource, method) for resource, method, *_ in go}
     expected_methods.update({("Sandbox", "FromConnection"), ("Sandbox", "GetMetrics")})
+    catalog_file = src / "_team_key_resources.py"
+    if catalog_file.exists():
+        mixins = {cl.name: cl for cl in ast.parse(catalog_file.read_text()).body if isinstance(cl, ast.ClassDef)}
+        for resource in ("Template", "Volume"):
+            for prefix in ("", "Async"):
+                mixin = prefix + "Available" + resource + "s"
+                cls = pyclasses[prefix + resource]
+                if mixin not in {ast.unparse(base) for base in cls.bases} or not any(
+                    getattr(fn, "name", "") == "list_available" for fn in mixins[mixin].body
+                ):
+                    raise ValueError(f"Missing {prefix}{resource}.list_available")
+            expected_methods.add((resource, "ListAvailable"))
     exported_methods = set()
     for file in ROOT.glob("*.go"):
         if not file.name.endswith("_test.go"):
@@ -172,6 +184,8 @@ def check(checkout):
             fmt = shape.get("format")
             if fmt in ("int32", "int64", "float", "double"):
                 expected = {{"float": "float32", "double": "float64"}.get(fmt, fmt)}
+            if fmt == "float" and path.endswith((".runtimeConfig.cpu", ".snapshot.cpuCount", ".snapshots[].cpuCount")):
+                expected = {"float64"}
             if base not in expected:
                 raise ValueError(f"{path}: {typ} does not represent {fmt or t}")
 

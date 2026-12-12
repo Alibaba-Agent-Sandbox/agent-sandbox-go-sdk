@@ -283,27 +283,34 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	return p, nil
 }
 
-func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireResponse, failure error) {
-	if ctx != nil {
-		if limit := envd.Timeout(ctx, nil); limit != nil {
-			view, err := c.connectionView(&DataConnection{RequestTimeout: limit}, nil)
-			if err != nil {
-				return wireResponse{}, err
-			}
-			c = view
-			if *limit > 0 {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, *limit)
-				defer cancel()
-			}
-		}
+// controlContext applies the per-call transport timeout to every control entry.
+func (c *Client) controlContext(ctx context.Context) (*Client, context.Context, context.CancelFunc, error) {
+	if ctx == nil {
+		return nil, nil, nil, errors.New("sandbox: nil context")
 	}
+	if limit := envd.Timeout(ctx, nil); limit != nil {
+		view, err := c.connectionView(&DataConnection{RequestTimeout: limit}, nil)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if *limit > 0 {
+			timed, cancel := context.WithTimeout(ctx, *limit)
+			return view, timed, cancel, nil
+		}
+		return view, ctx, func() {}, nil
+	}
+	return c, ctx, func() {}, nil
+}
+
+func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireResponse, failure error) {
+	c, ctx, cancel, err := c.controlContext(ctx)
+	if err != nil {
+		return wireResponse{}, err
+	}
+	defer cancel()
 	defer func() {
 		failure = p.receiptError(receipt, failure)
 	}()
-	if ctx == nil {
-		return wireResponse{}, errors.New("sandbox: nil context")
-	}
 	if err := beforeSendCancellation(ctx, p.action); err != nil {
 		return wireResponse{}, err
 	}

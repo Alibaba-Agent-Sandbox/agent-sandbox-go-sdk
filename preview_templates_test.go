@@ -18,8 +18,8 @@ import (
 
 func TestPreviewTemplateMixedPagesAndPrivateBuildSettings(t *testing.T) {
 	row := func(id string, gen int) map[string]any {
-		return map[string]any{"templateID": id, "teamID": "t", "runtimeConfig": map[string]any{"sandboxConfig": map[string]any{
-			"generation": gen, "image": "example.test/app", "registryConfig": map[string]any{
+		return map[string]any{"templateID": id, "teamID": "t", "status": map[string]any{"state": "ready", "futureStatus": "available", "reason": map[string]any{"futureReason": "handled"}}, "runtimeConfig": map[string]any{"sandboxConfig": map[string]any{
+			"generation": gen, "image": "example.test/app", "registryType": "personal", "registryConfig": map[string]any{
 				"authConfig": map[string]any{"password": "private"}, "certConfig": map[string]any{"insecure": true},
 				"networkConfig": map[string]any{"vpcId": "vpc", "internalSecret": "private"},
 			},
@@ -55,12 +55,18 @@ func TestPreviewTemplateMixedPagesAndPrivateBuildSettings(t *testing.T) {
 	}
 	first := obj(items[0])
 	build := obj(first["buildConfig"])
-	if !reflect.DeepEqual(build, map[string]any{"image": "example.test/app", "networkConfig": map[string]any{"vpcId": "vpc"}}) {
+	if !reflect.DeepEqual(build, map[string]any{"image": "example.test/app", "registryType": "personal", "networkConfig": map[string]any{"vpcId": "vpc"}}) {
 		t.Error("public result includes private settings or lost network fields")
 	}
 	if query.Get("maxResults") != "2" || query.Has("nextToken") {
 		t.Fatal("caller query changed")
 	}
+	view := previewTemplateRecord(row("physical", 2))
+	status := obj(view["status"])
+	if status["futureStatus"] != "available" || obj(status["reason"])["futureReason"] != "handled" || obj(view["buildConfig"])["registryType"] != "personal" {
+		t.Fatal("template conversion lost returned build/status fields")
+	}
+
 }
 
 func TestPreviewNumberedCursorsAndFailingAcknowledgements(t *testing.T) {

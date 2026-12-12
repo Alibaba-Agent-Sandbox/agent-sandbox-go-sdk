@@ -389,7 +389,8 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 	if err == nil {
 		t.Fatal("accepted enterprise source without its instance ID")
 	}
-	_, err = c.Quota.Update(ctx, UpdateTeamQuotaRequest{TeamID: "team", CPU: Ptr(float32(1 << 32))})
+	var invalidQuota UpdateTeamQuotaRequest
+	err = json.Unmarshal([]byte(`{"teamId":"team","cpu":4294967296}`), &invalidQuota)
 	if err == nil || len(actions) != before {
 		t.Fatal("invalid input reached the service", err)
 	}
@@ -546,12 +547,12 @@ func TestAccountPagesAndNativeQuotaValues(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if value, present := body["pauseConcurrency"]; !present || value != nil || body["memoryGB"] != float64(2097152) {
+			if value, present := body["pauseConcurrency"]; !present || value != nil || body["memoryGB"] != float64(2097152) || body["cpuCores"] != float64(16777217) {
 				t.Error("quota conversion lost the explicit null or whole GB")
 			}
-			io.WriteString(w, `{"quota":{"tagValue":"t","memoryGB":2097152}}`)
+			io.WriteString(w, `{"quota":{"tagValue":"t","memoryGB":2097152,"cpuCores":16777217}}`)
 		case "DescribeQuota":
-			io.WriteString(w, `{"quota":{"tagValue":"t"},"usage":{"memoryGB":0.1}}`)
+			io.WriteString(w, `{"quota":{"tagValue":"t"},"usage":{"memoryGB":0.1,"cpuCores":100000.1}}`)
 		default:
 			w.WriteHeader(403)
 			io.WriteString(w, `{"requestId":"","code":"Denied"}`)
@@ -572,12 +573,12 @@ func TestAccountPagesAndNativeQuotaValues(t *testing.T) {
 	if err != nil || len(actions) != 2 || len(receipt.APIKey.IPBlacklist) != 0 || receipt.ResponseMetadata.EnvelopeFields["ipBlacklist"] == nil {
 		t.Fatalf("ID-only update or envelope projection: %v", err)
 	}
-	result, err := c.Quota.Update(ctx, UpdateTeamQuotaRequest{TeamID: "t", MemorySize: Ptr(int64(2147483648)), PauseConcurrency: Null[int32]()})
-	if err != nil || pointerValue(result.Quota.MemorySize) != 2147483648 {
+	result, err := c.Quota.Update(ctx, UpdateTeamQuotaRequest{TeamID: "t", CPU: Ptr(int32(16777217)), MemorySize: Ptr(int64(2147483648)), PauseConcurrency: Null[int32]()})
+	if err != nil || pointerValue(result.Quota.MemorySize) != 2147483648 || pointerValue(result.Quota.CPU) != 16777217 {
 		t.Fatalf("quota range: %v", err)
 	}
 	usage, err := c.Quota.GetInfo(ctx, GetTeamQuotaRequest{TeamID: "t"})
-	if err != nil || pointerValue(usage.Usage.MemorySize) != 102.4 {
+	if err != nil || pointerValue(usage.Usage.MemorySize) != 102.4 || pointerValue(usage.Usage.CPU) != 100000.1 {
 		t.Fatalf("fractional usage: %v", err)
 	}
 	_, err = c.Team.GetInfo(ctx, GetTeamRequest{TeamID: "t"})
@@ -588,6 +589,54 @@ func TestAccountPagesAndNativeQuotaValues(t *testing.T) {
 	before := len(actions)
 	if _, err = c.APIKey.List(ctx, ListAPIKeysRequest{TeamID: Ptr("")}); err == nil || len(actions) != before {
 		t.Fatal("empty explicit scope became an account-level request")
+	}
+}
+
+func TestLayerCreateUsesAccountDefaultTeam(t *testing.T) {
+	for _, status := range []int{http.StatusCreated, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				if _, supplied := body["teamID"]; supplied || body["templateType"] != "layer" || body["name"] != "demo" ||
+					r.Method != http.MethodPost || r.Header.Get("x-acs-action") != "CreateTemplate" || r.URL.RawQuery != "" {
+					t.Errorf("unexpected request: %s %s %#v", r.Method, r.URL, body)
+				}
+				w.Header().Set("x-acs-request-id", "create-layer")
+				w.WriteHeader(status)
+				if status == http.StatusCreated {
+					fmt.Fprint(w, `{"templateID":"service-id"}`)
+				} else {
+					fmt.Fprint(w, `{"code":"Forbidden","message":"denied"}`)
+				}
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := c.Template.Create(t.Context(), CreateTemplateRequest{
+				Name: "demo", TemplateType: Ptr("layer"),
+				RuntimeConfig: Some(TemplateRuntimeConfig{CPU: Ptr(float64(2)), MemorySize: Ptr(int32(2048))}),
+			})
+			if calls != 1 {
+				t.Fatalf("sent %d requests, expected one Layer creation", calls)
+			}
+			if status == http.StatusCreated {
+				if err != nil || result.Template.TemplateID != "service-id" || result.Template.TeamID != nil || result.ResponseMetadata.RequestID != "create-layer" {
+					t.Fatal(result, err)
+				}
+			} else {
+				var service *APIError
+				if !errors.As(err, &service) || service.StatusCode != status || service.Code != "Forbidden" || service.RequestID != "create-layer" {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -704,5 +753,63 @@ func TestScopedKeyWritesNeedOwningTeamFromRead(t *testing.T) {
 	}
 	if !reflect.DeepEqual(actions, []string{"DescribeApiKey", "DescribeApiKey", "DescribeApiKey", "DescribeApiKey"}) {
 		t.Fatal(actions)
+	}
+}
+
+func TestSparseVolumeRequestKeepsOmissionsAndExplicitEmptyValues(t *testing.T) {
+	var got map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = map[string]any{}
+		if e := json.NewDecoder(r.Body).Decode(&got); e != nil {
+			t.Error(e)
+		}
+		w.Header().Set("X-Request-Id", "volume-receipt")
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"Code":"InvalidParameter","Message":"missing field"}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name   string
+		values map[string]any
+	}{
+		{"ossVolumeConfig", map[string]any{"readOnly": false}},
+		{"ossVolumeConfig", map[string]any{"bucketName": ""}},
+		{"agenticFsVolumeConfig", map[string]any{"userId": float64(0)}},
+		{"agenticBucketVolumeConfig", map[string]any{}},
+		{"vpcConfig", map[string]any{"vSwitchIds": []any{}}},
+	}
+	for _, tc := range cases {
+		raw, _ := json.Marshal(map[string]any{tc.name: tc.values})
+		var create CreateVolumeRequest
+		var update UpdateVolumeRequest
+		if err = json.Unmarshal(raw, &create); err != nil {
+			t.Fatal(err)
+		}
+		if err = json.Unmarshal(raw, &update); err != nil {
+			t.Fatal(err)
+		}
+		create.TeamID, create.Name, update.TeamID, update.VolumeID = "team", "fixture", "team", "volume"
+		for _, send := range []func() error{func() error { _, e := c.Volume.Create(t.Context(), create); return e }, func() error { _, e := c.Volume.Update(t.Context(), update); return e }} {
+			got = nil
+			err = send()
+			var api *APIError
+			if !errors.As(err, &api) || api.RequestID != "volume-receipt" {
+				t.Fatal(tc.name, err)
+			}
+			key, want := tc.name, tc.values
+			if key == "vpcConfig" {
+				key, want = "mountConfig", map[string]any{"vpcConfig": tc.values}
+			}
+			if key == "agenticFsVolumeConfig" {
+				key, want = "agenticFSVolumeConfig", map[string]any{"userID": float64(0)}
+			}
+			if !reflect.DeepEqual(got[key], want) {
+				t.Errorf("%s: got %#v, expected %#v", key, got[key], want)
+			}
+		}
 	}
 }

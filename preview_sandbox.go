@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math"
 	"net"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -182,9 +183,6 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 		out["autoPause"] = action == "pause"
 	}
 	if v, ok := b["autoResume"]; ok {
-		if v == true && action != "pause" && action != "pause_filesystem" {
-			return nil, &UnsupportedError{"CreateSandbox", "AutoResume requires OnTimeout=pause"}
-		}
 		out["autoResume"] = map[string]any{"enabled": v}
 	}
 	meta := maps.Clone(obj(b["metadata"]))
@@ -357,8 +355,8 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	req.Header.Set("X-API-Key", key)
 
 	var data any
-	if action == "ConnectSandbox" && c.retries > 0 {
-		r, err = c.connectAttempts(ctx, func(current context.Context) (wireResponse, error) {
+	if (method == http.MethodGet || action == "ConnectSandbox") && c.retries > 0 {
+		r, err = c.readAttempts(ctx, func(current context.Context) (wireResponse, error) {
 			attempt, _, e := c.request(current, method, c.sandboxEndpoint+path, query, body)
 			if e != nil {
 				return wireResponse{}, e
@@ -556,32 +554,30 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 		row["volumeMounts"] = public
 	}
 	network := map[string]any{}
+	rawNetwork := obj(m["network"])
 	for _, k := range []string{"allowPublicTraffic", "maskRequestHost", "allowOut", "denyOut"} {
-		if v := obj(m["network"])[k]; v != nil {
+		if v := rawNetwork[k]; v != nil {
 			network[k] = v
 		}
 	}
-	if rules, ok := obj(m["network"])["rules"]; ok {
+	if rules, ok := rawNetwork["rules"]; ok {
 		network["rules"] = rules
 	}
-	if !connection {
-		if domain, present := m["domain"]; present {
-			row["sandboxDomain"] = domain
-		}
-		rawNetwork := obj(m["network"])
-		if ports, present := rawNetwork["httpsPorts"]; present {
-			network["httpsPorts"] = ports
-		}
-		if proxy, present := rawNetwork["egressProxy"]; present {
-			if proxy != nil {
-				fields, ok := proxy.(map[string]any)
-				if !ok {
-					return nil, bad("network.egressProxy")
-				}
-				proxy = previewSubset(fields, "address", "username")
+	if domain, present := m["domain"]; !connection && present {
+		row["sandboxDomain"] = domain
+	}
+	if ports, present := rawNetwork["httpsPorts"]; present {
+		network["httpsPorts"] = ports
+	}
+	if proxy, present := rawNetwork["egressProxy"]; present {
+		if proxy != nil {
+			fields, ok := proxy.(map[string]any)
+			if !ok {
+				return nil, bad("network.egressProxy")
 			}
-			network["egressProxy"] = proxy
+			proxy = previewSubset(fields, "address", "username")
 		}
+		network["egressProxy"] = proxy
 	}
 	if m["allowInternetAccess"] != nil {
 		network["allowInternetAccess"] = m["allowInternetAccess"]

@@ -16,6 +16,8 @@ Go 模块 `0.0.1-preview` 的云资源方法通过 `client.Sandbox`、`client.Te
 | 管理存储卷 | `client.Volume` | [Create](#volumecreate)、[List](#volumelist)、[GetInfo](#volumegetinfo)、[Update](#volumeupdate)、[Delete](#volumedelete) |
 | 保存和查询实例快照 | `client.Snapshot` | [Create](#snapshotcreate)、[List](#snapshotlist)、[GetInfo](#snapshotgetinfo)、[Delete](#snapshotdelete) |
 | 创建、查询、更新和删除模板 | `client.Template` | [Create](#templatecreate)、[List](#templatelist)、[GetInfo](#templategetinfo)、[Update](#templateupdate)、[Delete](#templatedelete) |
+| 用 Team Key 查看物理模板清单 | `client.Template` | [Template.ListAvailable](#templatelistavailable) |
+| 用 Team Key 查看卷清单 | `client.Volume` | [Volume.ListAvailable](#volumelistavailable) |
 | 从 VPC 访问沙箱内的 TCP 服务 | `client.Sandbox` | [AllocateL4Endpoint](#sandboxallocatel4endpoint) |
 
 ### 在实例中执行任务
@@ -143,7 +145,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `*sandbox.CommandExitError` | 命令以非零状态退出 | `Result`（同一份输出和退出码） |
 | `*sandbox.EnvdVersionError` | 实例 envd 不支持所请求功能 | `Option`、`Required`、`Actual` |
 
-多规格模板所需的模板详情、模板列表及按模板筛选实例的读请求遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。权限或参数错误、证书错误和取消会直接返回。SDK 只提交一次写请求。写入结果未知时，先按资源 ID 核实，再决定是否重试。
+未显式设置 `Retries` 时，多规格模板所需的模板详情、模板列表及按模板筛选实例的读请求遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。显式设置后，仅在服务返回 429 且给出有效 `Retry-After` 时，按指定次数重试。权限或参数错误、证书错误和取消会直接返回。SDK 只提交一次模板写请求。写入结果未知时，先按资源 ID 核实，再决定是否重试。
 
 从本次结果的 `ResponseMetadata.EnvelopeFields` 读取服务实际返回的 `success`、`httpStatusCode`，以及 API Key 回包顶层的 `ipWhitelist` 和 `ipBlacklist`。实际 HTTP 状态在 `ResponseMetadata.StatusCode`。
 
@@ -166,7 +168,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Timeout` | `*int32` | 非必填 | 实例运行时限，0 至 604800 秒。显式的 0 和小于 60 的秒数均按原值提交 |
 | `OnTimeout` | `*string` | 非必填 | 到期动作。`"kill"` 终止，`"pause"` 请求完整暂停，`"pause_filesystem"` 请求只保留文件系统。省略时由服务采用默认值 |
 | `AutoPauseMemory` | `*bool` | 非必填 | 本次超时暂停是否保留内存。true、false 按原值提交，省略交由服务。`OnTimeout="pause_filesystem"` 自带 false，与显式 true 冲突 |
-| `AutoResume` | `*bool` | 非必填 | 默认 false。设为 true 时需选暂停动作，传入的设置由网关处理 |
+| `AutoResume` | `*bool` | 非必填 | 显式传值会作为网关的 `autoResume.enabled` 提交。杭州创建时设为 true 并省略 OnTimeout，或配合 OnTimeout="kill"，均收到带请求 ID 的 400。需要自动恢复时可搭配 OnTimeout="pause" |
 | `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 和调用方的 `abx:profile-*` |
 | `Secure` | `*bool` | 非必填 | 是否要求 envd 实例令牌。默认 true，业务端口的访问由网络策略控制 |
 | `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 每项的 MountDir 是实例目录，LayerTemplates 中的 LayerTemplateID 为 Layer 模板 ID |
@@ -174,7 +176,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `EnvVars` | `map[string]string` | 非必填 | 实例环境变量 |
 | `Network` | `*SandboxNetworkCreate` | 非必填 | 网络策略。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
-| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表。空切片提交空数组。杭州已受理，验证中从网关到实例的连接仍使用 HTTP |
+| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州创建时只传该网络字段返回 400，同时显式设置 AllowInternetAccess 和 AllowPublicTraffic 后返回 201。SDK 按传入值提交，该次网关到实例仍使用 HTTP |
 | `Network.AllowPublicTraffic` | `*bool` | 非必填 | 是否允许匿名访问实例的公网业务端口 |
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
@@ -235,10 +237,10 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
-| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 此入口不提供 | 服务实际返回的出站代理资料 |
-| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 此入口不提供 | 代理地址 |
-| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 此入口不提供 | 代理用户名 |
-| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 此入口不提供 | 网关报告的 HTTPS 端口列表 |
+| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 网关返回的出站代理地址及用户名，密码不回显 |
+| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
+| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 可缺 | 代理用户名 |
+| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
 | `Sandbox.Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Sandbox.Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
 | `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
@@ -500,7 +502,7 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
-| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表。空切片提交空数组。杭州已受理，验证中从网关到实例的连接仍使用 HTTP |
+| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州运行中显式更新端口返回 204，该次网关到实例的连接仍使用 HTTP |
 | `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键的规则列表。服务身份规则可用 `@fc.sandbox.identity` |
 | `Network.Rules[host][].Transform` | `HTTPHeaderTransform` | 必填 | 请求头转换设置 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
@@ -705,10 +707,10 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
-| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 此入口不提供 | 服务实际返回的出站代理资料 |
-| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 此入口不提供 | 代理地址 |
-| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 此入口不提供 | 代理用户名 |
-| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 此入口不提供 | 网关报告的 HTTPS 端口列表 |
+| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 网关返回的出站代理地址及用户名，密码不回显 |
+| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
+| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 可缺 | 代理用户名 |
+| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
 | `Sandbox.Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Sandbox.Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
 | `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
@@ -848,6 +850,45 @@ fmt.Println(endpoint.Host, endpoint.Port)
 
 ## Template
 
+### Template.ListAvailable
+
+按页读取当前 Team 在该地域可见的物理模板。使用 RAM 模板列表可按公开名称前缀和资源标签筛选，或查看多规格模板。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 可设置取消和超时 |
+| `TeamID` | `string` | 必填 | 当前 Key 绑定的 Team ID。使用 RAM 查找已有 Key 时用于限定 Team |
+| `Limit` | `*int` | 非必填 | 可选整数。省略时由网关决定页大小，显式值按原值提交 |
+| `NextToken` | `*string` | 非必填 | 使用上一页返回的游标 |
+
+**出参**　`AvailableResourcePage`。
+
+| 出参字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `page.Items` | `[]map[string]any` | 网关返回的每条记录，保留原字段名及值 |
+| `page.NextToken` | `*string` | 响应中的续页游标。缺省或空串表示已结束 |
+| `page.ResponseMetadata` | `ResponseMetadata` | 本次 HTTP 状态、请求 ID 和公共响应头 |
+
+每项的 `templateID` 可用于启动实例。杭州回包还提供了 `aliases`、`names`、`public`、`cpuCount`、`memoryMB`、`diskSizeMB`、`buildID`、`buildStatus`、`buildCount`、`spawnCount`、`envdVersion`、`createdAt`、`updatedAt`、`lastSpawnedAt`、`createdBy`、`accountID`、`userID`。请按字段是否存在读取。
+
+通过 `page.ResponseMetadata.RequestID` 读取本次请求 ID。
+
+**调用及输出**
+
+```go
+page, err := client.Template.ListAvailable(ctx, sandbox.ListAvailableTemplatesRequest{TeamID: teamID, Limit: sandbox.Ptr(1)})
+if err != nil { return err }
+fmt.Println(len(page.Items), page.NextToken != nil, page.ResponseMetadata.StatusCode)
+```
+
+在杭州运行该示例得到以下输出。
+
+```text
+1 true 200
+```
+
 ### Template.Create
 
 **入参**
@@ -858,11 +899,11 @@ fmt.Println(endpoint.Host, endpoint.Port)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `*string` | 非必填 | 单次创建普通模板可省略。多规格和 Layer 需 Team ID。创建需要 sandbox:CreateTemplate，多规格还需 sandbox:ListTemplates，清理已建档需 sandbox:DeleteTemplate |
+| `TeamID` | `*string` | 非必填 | 单次创建普通模板或 Layer 时，省略会使用账号的默认 Team。多规格模板必须指定 Team ID。创建需要 sandbox:CreateTemplate，多规格还需 sandbox:ListTemplates，清理已建档需 sandbox:DeleteTemplate |
 | `Name` | `string` | 必填 | Team 内唯一的模板名 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存与网络。Layer 可省略或传 null |
-| `RuntimeConfig.CPU` | `*float32` | 非必填 | vCPU 核数，至少 1 核，须为整核 |
-| `RuntimeConfig.MemorySize` | `*int32` | 非必填 | 内存容量，1 至 2,147,483,647 MB，实际可用规格取决于地域和模板 |
+| `RuntimeConfig.CPU` | `*float64` | 非必填 | 单次创建接受原生 float 范围内的 vCPU 数值。普通模板同时填写 CPU 和内存时按多规格创建，CPU 须为能以 float32 精确表示的正整核 |
+| `RuntimeConfig.MemorySize` | `*int32` | 非必填 | 内存容量，单位 MB，服务决定可用规格。多规格模板创建时必须为正数 |
 | `RuntimeConfig.SandboxConfig.Generation` | `*int32` | 非必填 | 普通模板的实例代际，1 表示一代，2 表示二代。创建省略时 SDK 使用第二代。 |
 | `RuntimeConfig.DiskSize` | `*int32` | 非必填 | 磁盘容量，单位 MB |
 | `RuntimeConfig.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
@@ -878,7 +919,7 @@ fmt.Println(endpoint.Host, endpoint.Port)
 | `BuildConfig` | `TemplateBuildConfig` | 非必填 | 源镜像和构建动作。零值省略，`sandbox.EmptyTemplateBuildConfig()` 显式发送空构建对象。普通模板也接受 FromImage 构造的配方 |
 | `BuildConfig.Image` | `string` | 非必填 | 源镜像地址。需要显式发送空字符串时可用 `sandbox.TemplateBuildConfig{}.WithImage("")` |
 | `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
-| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填。 |
+| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填，字符串原值交由服务校验。 |
 | `BuildConfig.Copy` | `*TemplateImageCopyConfig` | 非必填 | 目标镜像仓库的复制配置，凭据、TLS 和网络可与源镜像仓库分别设置。 |
 | `BuildConfig.Copy.Enabled` | `bool` | 必填 | 是否启用镜像复制。传 `false` 明确关闭。 |
 | `BuildConfig.EnvdInject.Enabled` | `bool` | 必填 | 仅在填写 EnvdInject 时必填。是否请求向镜像注入 envd，可显式指定 false |
@@ -968,7 +1009,7 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
     TeamID: sandbox.Ptr(teamID), Name: templateName, BuildConfig: sandbox.TemplateBuildConfig{Image: image},
     ResourceTags: []sandbox.CreateTemplateResourceTagsItem{{TagKey: &tagKey, TagValue: &tagValue}},
     RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{
-        CPU: sandbox.Ptr(float32(2)), MemorySize: sandbox.Ptr(int32(4096)), AllowInternetAccess: sandbox.Ptr(true),
+        CPU: sandbox.Ptr(float64(2)), MemorySize: sandbox.Ptr(int32(4096)), AllowInternetAccess: sandbox.Ptr(true),
     }),
 })
 if err != nil { return err }
@@ -1020,7 +1061,7 @@ for _, size := range result.Template.Profiles {
 | `Templates[].TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
 | `Templates[].ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Templates[].RuntimeConfig` | `*PublicTemplateRuntimeConfigInfo` | 可缺 | CPU、内存与网络配置 |
-| `Templates[].RuntimeConfig.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Templates[].RuntimeConfig.CPU` | `*float64` | 可缺 | vCPU 核数 |
 | `Templates[].RuntimeConfig.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Templates[].RuntimeConfig.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Templates[].RuntimeConfig.SandboxConfig.Generation` | `*int32` | 可缺 | 服务返回的实例代际 |
@@ -1126,7 +1167,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Template.TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
 | `Template.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Template.RuntimeConfig` | `*PublicTemplateRuntimeConfigInfo` | 可缺 | CPU、内存与网络配置 |
-| `Template.RuntimeConfig.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Template.RuntimeConfig.CPU` | `*float64` | 可缺 | vCPU 核数 |
 | `Template.RuntimeConfig.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Template.RuntimeConfig.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Template.RuntimeConfig.SandboxConfig.Generation` | `*int32` | 可缺 | 服务返回的实例代际 |
@@ -1226,8 +1267,8 @@ for _, size := range result.Template.Profiles {
 | `TemplateID` | `string` | 必填 | 普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。两档及以上可传其中任一档的 ID，还需 sandbox:ListTemplates |
 | `PhysicalOnly` | `bool` | 非必填 | 默认 false，按多规格模板处理。传 true 直接对指定云模板 ID 执行一次 sandbox:UpdateTemplate，只需该写权限 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeUpdateConfig]` | 非必填 | 只设置本次修改的字段。空 AllowedVPCs 列表清除绑定，`sandbox.Null[[]string]()` 保留原有绑定 |
-| `RuntimeConfig.CPU` | `Optional[float32]` | 非必填 | vCPU 核数，至少 1 核，须为整核。仅未使用规格清单创建的普通模板可修改 |
-| `RuntimeConfig.MemorySize` | `Optional[int32]` | 非必填 | 内存容量，1 至 2,147,483,647 MB，实际可用规格取决于地域和模板。仅未使用规格清单创建的普通模板可修改 |
+| `RuntimeConfig.CPU` | `Optional[float64]` | 非必填 | 普通模板可提交原生 float 范围内的 vCPU 数值，服务决定可用规格。受管多规格模板的 CPU 不能改 |
+| `RuntimeConfig.MemorySize` | `Optional[int32]` | 非必填 | 内存容量，单位 MB，服务决定可用规格。受管多规格模板的内存不能改 |
 | `RuntimeConfig.SandboxConfig.Generation` | `*int32` | 非必填 | 普通模板的实例代际，1 表示一代，2 表示二代。省略时保持原有代际。 |
 | `RuntimeConfig.DiskSize` | `Optional[int32]` | 非必填 | 磁盘容量，单位 MB |
 | `RuntimeConfig.AllowInternetAccess` | `Optional[bool]` | 非必填 | 默认是否允许实例访问互联网 |
@@ -1243,7 +1284,7 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig` | `Optional[TemplateBuildUpdateConfig]` | 非必填 | 只设置本次修改的构建字段，不能传 null |
 | `BuildConfig.Image` | `Optional[string]` | 非必填 | 镜像地址 |
 | `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
-| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填。 |
+| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填，字符串原值交由服务校验。 |
 | `BuildConfig.OSType` | `*string` | 非必填 | 更新模板的操作系统类型，例如 `linux-amd64`。 |
 | `BuildConfig.Copy` | `*TemplateImageCopyUpdateConfig` | 非必填 | 按需填写复制字段。省略时不提交此动作，传入 `&sandbox.TemplateImageCopyUpdateConfig{}` 会提交空对象。 |
 | `BuildConfig.Copy.Enabled` | `*bool` | 非必填 | 是否启用镜像复制。传 `false` 明确关闭。 |
@@ -2132,7 +2173,7 @@ if result.Message != nil {
 | --- | --- | --- | --- |
 | `Quotas` | `[]QuotaInfo` | 必返 | 本页条目列表，可以为空 |
 | `Quotas[].TagValue` | `*string` | 可缺 | 标签值 |
-| `Quotas[].CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Quotas[].CPU` | `*int32` | 可缺 | vCPU 核数 |
 | `Quotas[].MemorySize` | `*int64` | 可缺 | 内存容量（MB） |
 | `Quotas[].InstanceCount` | `*int32` | 可缺 | 实例数配额 |
 | `Quotas[].ScalingCPUPerMinute` | `*int64` | 可缺 | 每分钟可分配的 vCPU 核数 |
@@ -2183,7 +2224,7 @@ fmt.Println(len(page.Quotas))
 | --- | --- | --- | --- |
 | `Quota` | `QuotaInfo` | 必返 | 团队配额信息 |
 | `Quota.TagValue` | `*string` | 可缺 | 标签值 |
-| `Quota.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Quota.CPU` | `*int32` | 可缺 | vCPU 核数 |
 | `Quota.MemorySize` | `*int64` | 可缺 | 内存容量（MB） |
 | `Quota.InstanceCount` | `*int32` | 可缺 | 实例数配额 |
 | `Quota.ScalingCPUPerMinute` | `*int64` | 可缺 | 每分钟可分配的 vCPU 核数 |
@@ -2192,7 +2233,7 @@ fmt.Println(len(page.Quotas))
 | `Quota.ResumeConcurrency` | `*int32` | 可缺 | 恢复实例的并发数上限 |
 | `Quota.CreateSandboxConcurrency` | `*int32` | 可缺 | 从快照创建实例的并发数上限 |
 | `Usage` | `QuotaUsageInfo` | 必返 | 当前已占用的额度 |
-| `Usage.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Usage.CPU` | `*float64` | 可缺 | vCPU 核数 |
 | `Usage.MemorySize` | `*float64` | 可缺 | 内存容量（MB） |
 | `Usage.InstanceCount` | `*int64` | 可缺 | 实例数配额 |
 | `Usage.ScalingCPUPerMinute` | `*float64` | 可缺 | 每分钟可分配的 vCPU 核数 |
@@ -2236,7 +2277,7 @@ if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `CPU` | `*float32` | 非必填 | vCPU 核数，整数。取消限额时与 `MemorySize` 一起传 `-1` |
+| `CPU` | `*int32` | 非必填 | vCPU 核数，整数。取消限额时与 `MemorySize` 一起传 `-1` |
 | `MemorySize` | `*int64` | 非必填 | MB，正数必须为 1024 的整数倍。取消限额时与 `CPU` 一起传 `-1` |
 | `InstanceCount` | `*int32` | 非必填 | 实例数量配额，取值须在 32 位整数范围内 |
 | `ScalingCPUPerMinute` | `Optional[int64]` | 非必填 | 每分钟允许扩充的 vCPU 核数，最小值为 `-1` |
@@ -2253,7 +2294,7 @@ if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
 | --- | --- | --- | --- |
 | `Quota` | `QuotaInfo` | 必返 | 团队配额信息 |
 | `Quota.TagValue` | `*string` | 可缺 | 标签值 |
-| `Quota.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Quota.CPU` | `*int32` | 可缺 | vCPU 核数 |
 | `Quota.MemorySize` | `*int64` | 可缺 | 内存容量（MB） |
 | `Quota.InstanceCount` | `*int32` | 可缺 | 实例数配额 |
 | `Quota.ScalingCPUPerMinute` | `*int64` | 可缺 | 每分钟可分配的 vCPU 核数 |
@@ -2262,7 +2303,7 @@ if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
 | `Quota.ResumeConcurrency` | `*int32` | 可缺 | 恢复实例的并发数上限 |
 | `Quota.CreateSandboxConcurrency` | `*int32` | 可缺 | 从快照创建实例的并发数上限 |
 | `Usage` | `*QuotaUsageInfo` | 可缺 | 当前已占用的额度 |
-| `Usage.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Usage.CPU` | `*float64` | 可缺 | vCPU 核数 |
 | `Usage.MemorySize` | `*float64` | 可缺 | 内存容量（MB） |
 | `Usage.InstanceCount` | `*int64` | 可缺 | 实例数配额 |
 | `Usage.ScalingCPUPerMinute` | `*float64` | 可缺 | 每分钟可分配的 vCPU 核数 |
@@ -2340,6 +2381,43 @@ if result.Message != nil {
 
 ## Volume
 
+### Volume.ListAvailable
+
+读取当前 Team 在该地域的卷清单。卷类型、挂载配置和资源标签可用 RAM 卷列表查询。
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 可设置取消和超时 |
+| `TeamID` | `string` | 必填 | 当前 Key 绑定的 Team ID。使用 RAM 查找已有 Key 时用于限定 Team |
+
+**出参**　`AvailableResourcePage`。
+
+| 出参字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `page.Items` | `[]map[string]any` | 网关返回的每条记录，保留原字段名及值 |
+| `page.NextToken` | `*string` | 响应中的续页游标。缺省或空串表示已结束 |
+| `page.ResponseMetadata` | `ResponseMetadata` | 本次 HTTP 状态、请求 ID 和公共响应头 |
+
+卷条目包含 `volumeID`、`name`。空的 `items` 表示这次查询没有返回卷。
+
+通过 `page.ResponseMetadata.RequestID` 读取本次请求 ID。
+
+**调用及输出**
+
+```go
+page, err := client.Volume.ListAvailable(ctx, sandbox.ListAvailableVolumesRequest{TeamID: teamID})
+if err != nil { return err }
+fmt.Println(len(page.Items), page.ResponseMetadata.StatusCode)
+```
+
+在杭州运行该示例得到以下输出。
+
+```text
+0 200
+```
+
 ### Volume.Create
 
 **入参**
@@ -2349,18 +2427,18 @@ if result.Message != nil {
 | `TeamID` | `string` | 必填 | Team ID |
 | `Name` | `string` | 必填 | 最多字符 `128`，正则 `^[a-zA-Z0-9_-]+$` |
 | `OSSVolumeConfig` | `*OSSVolumeConfig` | 非必填 | OSS 卷配置。各存储类型只选一种 |
-| `OSSVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
+| `OSSVolumeConfig.BucketName` | `*string` | 非必填 | 存放数据的 OSS Bucket 名称 |
 | `OSSVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `OSSVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `OSSVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
 | `Role` | `*string` | 非必填 | 挂载卷使用的角色 |
 | `VPCConfig` | `*CreateVolumeVPCConfig` | 非必填 | 挂载卷使用的网络 |
-| `VPCConfig.VPCID` | `string` | 必填 | VPC ID |
-| `VPCConfig.SecurityGroupID` | `string` | 必填 | 安全组 ID |
-| `VPCConfig.VSwitchIDs` | `[]string` | 必填 | 交换机 ID 列表 |
+| `VPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
+| `VPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
+| `VPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |
 | `AgenticBucketVolumeConfig` | `*AgenticBucketVolumeConfig` | 非必填 | Agentic Bucket 卷配置 |
-| `AgenticBucketVolumeConfig.AgenticBucket` | `string` | 必填 | 关联的 Agentic Bucket 名称 |
-| `AgenticBucketVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
+| `AgenticBucketVolumeConfig.AgenticBucket` | `*string` | 非必填 | 关联的 Agentic Bucket 名称 |
+| `AgenticBucketVolumeConfig.BucketName` | `*string` | 非必填 | 存放数据的 OSS Bucket 名称 |
 | `AgenticBucketVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `AgenticBucketVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
@@ -2371,7 +2449,7 @@ if result.Message != nil {
 | `JuiceFSVolumeConfig.Token` | `*string` | 非必填 | 访问存储服务的令牌 |
 | `JuiceFSVolumeConfig.Args` | `[]string` | 非必填 | 参数列表 |
 | `AgenticFSVolumeConfig` | `*CreateVolumeAgenticFSVolumeConfig` | 非必填 | Agentic FS 卷配置 |
-| `AgenticFSVolumeConfig.ServerAddr` | `string` | 必填 | 文件系统挂载地址 |
+| `AgenticFSVolumeConfig.ServerAddr` | `*string` | 非必填 | 文件系统挂载地址 |
 | `AgenticFSVolumeConfig.UserID` | `*int32` | 非必填 | 文件访问使用的 POSIX 用户 ID |
 | `AgenticFSVolumeConfig.GroupID` | `*int32` | 非必填 | 文件访问使用的 POSIX 组 ID |
 
@@ -2398,7 +2476,7 @@ if result.Message != nil {
 | `Volume.CreatedAt` | `*string` | 可缺 | 创建时间 |
 | `Volume.UpdatedAt` | `*string` | 可缺 | 最后更新时间 |
 | `Volume.OSSVolumeConfig` | `*OSSVolumeConfigInfo` | 可缺 | OSS 存储配置 |
-| `Volume.OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
+| `Volume.OSSVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volume.OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
 | `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
@@ -2442,7 +2520,7 @@ if result.Message != nil {
 result, err := client.Volume.Create(ctx, sandbox.CreateVolumeRequest{
     TeamID: teamID, Name: volumeName,
     OSSVolumeConfig: &sandbox.OSSVolumeConfig{
-        BucketName: bucketName, Endpoint: sandbox.Ptr(ossEndpoint),
+        BucketName: sandbox.Ptr(bucketName), Endpoint: sandbox.Ptr(ossEndpoint),
         BucketPath: sandbox.Ptr("/" + marker + "/input/"), ReadOnly: sandbox.Ptr(true),
     },
 })
@@ -2497,7 +2575,7 @@ if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
 | `Volumes[].CreatedAt` | `*string` | 可缺 | 创建时间 |
 | `Volumes[].UpdatedAt` | `*string` | 可缺 | 最后更新时间 |
 | `Volumes[].OSSVolumeConfig` | `*OSSVolumeConfigInfo` | 可缺 | OSS 存储配置 |
-| `Volumes[].OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
+| `Volumes[].OSSVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volumes[].OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volumes[].OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
 | `Volumes[].OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
@@ -2585,7 +2663,7 @@ for _, v := range page.Volumes {
 | `Volume.CreatedAt` | `*string` | 可缺 | 创建时间 |
 | `Volume.UpdatedAt` | `*string` | 可缺 | 最后更新时间 |
 | `Volume.OSSVolumeConfig` | `*OSSVolumeConfigInfo` | 可缺 | OSS 存储配置 |
-| `Volume.OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
+| `Volume.OSSVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volume.OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
 | `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
@@ -2649,18 +2727,18 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `TeamID` | `string` | 必填 | Team ID |
 | `VolumeID` | `string` | 必填 | 卷 ID |
 | `OSSVolumeConfig` | `*OSSVolumeConfig` | 非必填 | OSS 卷配置 |
-| `OSSVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
+| `OSSVolumeConfig.BucketName` | `*string` | 非必填 | 存放数据的 OSS Bucket 名称 |
 | `OSSVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `OSSVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `OSSVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
 | `Role` | `Optional[string]` | 非必填 | 挂载卷使用的角色 |
 | `VPCConfig` | `Optional[UpdateVolumeVPCConfig]` | 非必填 | 挂载卷使用的网络 |
-| `VPCConfig.VPCID` | `string` | 必填 | VPC ID |
-| `VPCConfig.SecurityGroupID` | `string` | 必填 | 安全组 ID |
-| `VPCConfig.VSwitchIDs` | `[]string` | 必填 | 交换机 ID 列表 |
+| `VPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
+| `VPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
+| `VPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |
 | `AgenticBucketVolumeConfig` | `*AgenticBucketVolumeConfig` | 非必填 | Agentic Bucket 卷配置 |
-| `AgenticBucketVolumeConfig.AgenticBucket` | `string` | 必填 | 关联的 Agentic Bucket 名称 |
-| `AgenticBucketVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
+| `AgenticBucketVolumeConfig.AgenticBucket` | `*string` | 非必填 | 关联的 Agentic Bucket 名称 |
+| `AgenticBucketVolumeConfig.BucketName` | `*string` | 非必填 | 存放数据的 OSS Bucket 名称 |
 | `AgenticBucketVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `AgenticBucketVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
@@ -2671,7 +2749,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `JuiceFSVolumeConfig.Token` | `*string` | 非必填 | 访问存储服务的令牌 |
 | `JuiceFSVolumeConfig.Args` | `[]string` | 非必填 | 参数列表 |
 | `AgenticFSVolumeConfig` | `*UpdateVolumeAgenticFSVolumeConfig` | 非必填 | Agentic FS 卷配置 |
-| `AgenticFSVolumeConfig.ServerAddr` | `string` | 必填 | 文件系统挂载地址 |
+| `AgenticFSVolumeConfig.ServerAddr` | `*string` | 非必填 | 文件系统挂载地址 |
 | `AgenticFSVolumeConfig.UserID` | `*int32` | 非必填 | 文件访问使用的 POSIX 用户 ID |
 | `AgenticFSVolumeConfig.GroupID` | `*int32` | 非必填 | 文件访问使用的 POSIX 组 ID |
 
@@ -2698,7 +2776,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `Volume.CreatedAt` | `*string` | 可缺 | 创建时间 |
 | `Volume.UpdatedAt` | `*string` | 可缺 | 最后更新时间 |
 | `Volume.OSSVolumeConfig` | `*OSSVolumeConfigInfo` | 可缺 | OSS 存储配置 |
-| `Volume.OSSVolumeConfig.BucketName` | `string` | 必返 | 存放数据的 OSS Bucket 名称 |
+| `Volume.OSSVolumeConfig.BucketName` | `*string` | 可缺 | 存放数据的 OSS Bucket 名称 |
 | `Volume.OSSVolumeConfig.BucketPath` | `*string` | 可缺 | 卷对应的 Bucket 内路径 |
 | `Volume.OSSVolumeConfig.Endpoint` | `*string` | 可缺 | Bucket 的访问地址 |
 | `Volume.OSSVolumeConfig.ReadOnly` | `*bool` | 可缺 | 是否以只读方式挂载卷 |
@@ -2740,7 +2818,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 result, err := client.Volume.Update(ctx, sandbox.UpdateVolumeRequest{
     TeamID: teamID, VolumeID: volumeID,
     OSSVolumeConfig: &sandbox.OSSVolumeConfig{
-        BucketName: bucketName, Endpoint: sandbox.Ptr(ossEndpoint),
+        BucketName: sandbox.Ptr(bucketName), Endpoint: sandbox.Ptr(ossEndpoint),
         BucketPath: sandbox.Ptr("/" + marker + "/output/"), ReadOnly: sandbox.Ptr(true),
     },
 })
@@ -2803,6 +2881,8 @@ if result.Message != nil {
 
 ### Snapshot.Create
 
+使用已有 Team API Key 时，填写 `SandboxID`、`TeamID`，可附 `Name`。从 `result.Snapshot.SnapshotID` 和 `result.Snapshot.Names` 读取网关回执。要在创建时加资源标签，请用 RAM 身份。
+
 **入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
@@ -2835,7 +2915,7 @@ if result.Message != nil {
 | `Snapshot.UserID` | `*string` | 可缺 | 快照所属用户 ID |
 | `Snapshot.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshot.Status` | `*string` | 可缺 | 状态 |
-| `Snapshot.CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
+| `Snapshot.CPUCount` | `*float64` | 可缺 | 创建快照时的 vCPU 核数 |
 | `Snapshot.MemoryMB` | `*int32` | 可缺 | 内存容量（MB） |
 | `Snapshot.SourceSandboxID` | `*string` | 可缺 | 源实例 ID |
 | `Snapshot.CreatedTime` | `*string` | 可缺 | 创建时间 |
@@ -2871,6 +2951,8 @@ if result.Snapshot.Status != nil {
 
 ### Snapshot.List
 
+使用已有 Team API Key 时，可传 `SandboxID`、`Name`、`MaxResults`、`NextToken`。Team 默认为该 Key 绑定的 Team。返回每项的 `SnapshotID` 和 `Names`。资源组或标签筛选需要 RAM 身份。
+
 **入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
@@ -2901,7 +2983,7 @@ if result.Snapshot.Status != nil {
 | `Snapshots[].UserID` | `*string` | 可缺 | 快照所属用户 ID |
 | `Snapshots[].ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshots[].Status` | `*string` | 可缺 | 状态 |
-| `Snapshots[].CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
+| `Snapshots[].CPUCount` | `*float64` | 可缺 | 创建快照时的 vCPU 核数 |
 | `Snapshots[].MemoryMB` | `*int32` | 可缺 | 内存容量（MB） |
 | `Snapshots[].SourceSandboxID` | `*string` | 可缺 | 源实例 ID |
 | `Snapshots[].CreatedTime` | `*string` | 可缺 | 创建时间 |
@@ -2986,7 +3068,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Snapshots),
 | `Snapshot.UserID` | `*string` | 可缺 | 快照所属用户 ID |
 | `Snapshot.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshot.Status` | `*string` | 可缺 | 状态 |
-| `Snapshot.CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
+| `Snapshot.CPUCount` | `*float64` | 可缺 | 创建快照时的 vCPU 核数 |
 | `Snapshot.MemoryMB` | `*int32` | 可缺 | 内存容量（MB） |
 | `Snapshot.SourceSandboxID` | `*string` | 可缺 | 源实例 ID |
 | `Snapshot.CreatedTime` | `*string` | 可缺 | 创建时间 |
@@ -3021,6 +3103,8 @@ if result.Snapshot.CPUCount != nil && result.Snapshot.MemoryMB != nil {
 ```
 
 ### Snapshot.Delete
+
+使用已有 Team API Key 时，请传创建或列表返回的快照 ID。SDK 将这个 ID 直接提交给网关。该地址也能删除普通模板，传入普通模板 ID 会删除对应模板。
 
 **入参**
 
@@ -4543,6 +4627,14 @@ fmt.Printf("%T\n", w)
 
 `Commands.Run` 的后台结果字段 `Handle`、`Commands.Connect`、`PTY.Create`、`PTY.Connect` 返回 `*sandbox.CommandHandle`。
 
+#### CommandHandle.Progress
+
+**调用**　`progress := h.Progress()`
+
+**出参**　`sandbox.CommandProgress`。用 `progress.Stdout`、`progress.Stderr` 读已接收的文本。envd 发来退出事件后可读 `*progress.ExitCode`，有进程错误说明时可读 `*progress.Error`。两个指针在进程运行期间均为 `nil`。
+
+需要在 `Wait` 前观察进度时，启动后台命令可用 `CommandOptions{Background: true, Stdout: io.Discard}`。SDK 收取输出，`Progress()` 随时读取本地累计值。断开输出后，进程可能仍在运行。
+
 #### CommandHandle.Disconnect
 
 **调用**　`err := h.Disconnect()`
@@ -4661,7 +4753,71 @@ fmt.Println(row.Name, row.Path)
 
 ### 模板构建配方
 
-`sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 都须非空，原样传递。各方法在配置的副本上追加一步并返回 `(TemplateBuildConfig, error)`，不修改原配置。
+就绪检查在模板的实例中运行。可以把下面任意一个 `sandbox.ReadyCmd` 直接传给 `cfg.SetReadyCmd(...)` 或 `cfg.SetStartCmd(start, ...)`。
+
+| 就绪条件 | 调用 |
+| --- | --- |
+| 文件存在 | `sandbox.WaitForFile("/srv/ready")` |
+| 监听指定端口 | `sandbox.WaitForPort(8080)` |
+| 进程匹配名称 | `sandbox.WaitForProcess("worker")` |
+| 等待一段时间 | `sandbox.WaitForTimeout(2500)`，毫秒向下取整到秒，最短一秒 |
+| URL 返回指定 HTTP 状态 | `sandbox.WaitForURL("http://localhost:8080/health", sandbox.Ptr(204))`，传 `nil` 时为 200 |
+
+可用 `cmd.GetCmd()` 查看命令。端口、进程、URL 检查分别需要镜像中提供 `ss`、`pgrep`、`curl` 和 `grep`。
+
+`sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 都须非空，原样传递。`RunCmd`、`SetUser`、`SetWorkdir` 和 `SetEnvs` 在当前配方变量上追加步骤，并返回更新后的配置。`SetStartCmd` 和 `SetReadyCmd` 返回可提交的最终配方。如要继续追加步骤，请使用调用这两个方法前的配方变量。
+
+#### 镜像、构建步骤与配方导出
+
+以下方法在本机生成配方。传入镜像标签可以使用镜像仓库提供的其他版本，构建时由构建服务拉取镜像、执行步骤。
+
+| 方法 | 入参和默认值 | 生成结果 |
+| --- | --- | --- |
+| `sandbox.FromDebianImage(variant...)` | 可选字符串，默认 `stable` | `debian:<variant>` |
+| `sandbox.FromUbuntuImage(variant...)` | 可选字符串，默认 `latest` | `ubuntu:<variant>` |
+| `sandbox.FromFedoraImage(variant...)` | 可选字符串，默认 `44` | `fedora:<variant>` |
+| `sandbox.FromAlpineImage(variant...)` | 可选字符串，默认 `3.24` | `alpine:<variant>` |
+| `sandbox.FromArchImage(variant...)` | 可选字符串，默认 `latest` | `archlinux:<variant>` |
+| `sandbox.FromPythonImage(version...)` | 可选字符串，默认 `3` | `python:<version>` |
+| `sandbox.FromNodeImage(variant...)` | 可选字符串，默认 `lts` | `node:<variant>` |
+| `sandbox.FromBunImage(variant...)` | 可选字符串，默认 `latest` | `oven/bun:<variant>` |
+| `sandbox.FromBaseImage()` | 无 | E2B 源镜像 `e2bdev/base` |
+
+先获取 `cfg` 再追加步骤。路径和包名列表可用 `string` 或 `[]string` 表示。每个方法最多接受一个可选配置对象。布尔选项默认 `false`，下表单独注明例外。
+
+| 方法 | 入参和默认值 | 生成结果 |
+| --- | --- | --- |
+| `cfg.Remove(path, opts...)` | `RecipeRemoveOptions{Force, Recursive, User}` | 在镜像内用 `rm` 删除给定路径。 |
+| `cfg.Rename(src, dest, opts...)` | 源和目标路径，`RecipeForceOptions{Force, User}` | 用 `mv` 移动文件或目录。 |
+| `cfg.MakeDir(path, opts...)` | `RecipeDirectoryOptions{Mode, User}`，可传 `0o750` | 用 `mkdir -p` 建目录，可设置 Unix 权限。 |
+| `cfg.MakeSymlink(src, dest, opts...)` | 源和链接路径，`RecipeForceOptions{Force, User}` | 用 `ln -s` 建符号链接。 |
+| `cfg.PipInstall(opts...)` | `PipInstallOptions{Packages, Global}`，省略包使用当前目录，`Global` 默认 true | 全局安装以 root 运行，`Global: sandbox.Ptr(false)` 使用 `pip install --user`。 |
+| `cfg.NPMInstall(opts...)` | `PackageInstallOptions{Packages, Global, Dev}` | 使用 `npm install`。全局安装以 root 运行，开发依赖使用 `--save-dev`。 |
+| `cfg.BunInstall(opts...)` | `PackageInstallOptions{Packages, Global, Dev}` | 使用 `bun install`。开发依赖使用 `--dev`。 |
+| `cfg.APTInstall(packages, opts...)` | 包名必填，`APTInstallOptions{NoInstallRecommends, FixMissing}` | 以 root 更新 apt 索引并安装指定软件包。 |
+| `cfg.GitClone(url, opts...)` | `RecipeGitCloneOptions{Path, Branch, Depth, User}` | 从指定地址克隆，可选择目标目录、单一分支及历史深度。 |
+| `cfg.ToDockerfile()` | 无 | 返回 `(string, error)`，包含 FROM、构建指令和已设置的 ENTRYPOINT。此文本不携带就绪命令、每条 RUN 的用户或镜像仓库凭据。 |
+| `cfg.ToJSON()` | 无 | 返回 `(string, error)`，含镜像、步骤、启动和就绪命令。若提供了镜像仓库密码，此 JSON 会包含明文，请保存在受保护的位置。 |
+
+```go
+cfg, err := sandbox.FromPythonImage("3.12-slim")
+if err != nil { return err }
+if _, err = cfg.MakeDir("/app", sandbox.RecipeDirectoryOptions{Mode: 0o750}); err != nil { return err }
+if _, err = cfg.PipInstall(sandbox.PipInstallOptions{Packages: "httpx"}); err != nil { return err }
+text, err := cfg.ToDockerfile()
+if err != nil { return err }
+fmt.Print(text)
+```
+
+这段本地调用的输出如下。
+
+```dockerfile
+FROM python:3.12-slim
+RUN mkdir -p -m 0750 /app
+RUN pip install httpx
+```
+
+提交模板时，将配方赋给 `sandbox.CreateTemplateRequest{TeamID: &teamID, Name: "my-python", BuildConfig: cfg}`，再调用 `client.Template.Create(ctx, req)`。服务返回的模板 ID 用于查询构建状态。Dockerfile 和 E2B 配方 JSON 供查看或导出，POP 支持的其他原生构建配置可直接填入请求的 `BuildConfig`。
 
 #### sandbox.FromImage
 
@@ -4709,7 +4865,19 @@ fmt.Println(row.Name, row.Path)
 
 **出参**　`*cfg.ReadyCommand == "curl -fsS localhost:8080/health"`
 
-`RunCmd` 可以再传一个用户名或 UID。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetUser` 同时指定组时用 `name:name` 或 `uid:gid`。`SetEnvs` 接受环境变量名到值的映射，空映射保留已有步骤。命令和文本须非空且不含 NUL，启动和就绪命令不超过 16 KiB。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
+`RunCmd` 可以再传一个用户名或 UID。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetUser` 同时指定组时用 `name:name` 或 `uid:gid`。`SetEnvs` 接受环境变量名到值的映射，按键名字典序生成参数，空映射保留已有步骤。若需保留特定的 ENV 参数顺序，可按该顺序填写 `TemplateBuildStep.Args` 中的键值对。命令和文本须非空且不含 NUL，启动和就绪命令不超过 16 KiB。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
+
+#### Secret.Fill / Secret.IAMToken
+
+```go
+token := sandbox.Secret.IAMToken("app/a", "JWT-SVID")
+iam := &sandbox.SandboxIdentity{Tokens: map[string]sandbox.SandboxIAMToken{"database": token}}
+placeholder, err := sandbox.Secret.Fill("development.reader")
+```
+
+将示例的 `iam` 交给 Sandbox 创建请求，即可递交受众和令牌类型。实例网关决定是否签发令牌。
+
+示例里的 `placeholder` 为 `${e2b.secrets.development.reader}`。仅在应用运行时能够解析 E2B Secret 占位符时使用。本方法只生成字符串，极速版尚无原生 Secret 管理和运行时替换的验证。名称须非空，并且不能包含花括号或控制字符。
 
 ### 从本地路径或 Base64 取得内容
 
@@ -4720,7 +4888,7 @@ fmt.Println(row.Name, row.Path)
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `path` | `string` | 必填 | 本机文件路径。 |
-| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | 文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`。 |
+| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | 文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`，UTF-7 可传 `"utf-7"`。 |
 
 **出参**　`(any, error)`。省略编码或传 `nil` 时返回 `[]byte`，指定编码时返回 `string`。读取或解码失败时返回错误。
 
@@ -4748,7 +4916,7 @@ e4 bd a0 e5 a5 bd
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `value` | `string` 或 `[]byte` | 必填 | 标准 Base64 内容，填充须正确。空白和换行会导致解码错误。 |
-| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | Base64 解码后使用的文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`。 |
+| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | Base64 解码后使用的文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`，UTF-7 可传 `"utf-7"`。 |
 
 **出参**　`(any, error)`。省略编码或传 `nil` 时返回原始 `[]byte`，指定编码时返回解码后的 `string`。Base64 或文本解码失败时返回错误。
 
