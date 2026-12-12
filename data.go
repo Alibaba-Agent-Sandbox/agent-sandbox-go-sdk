@@ -74,6 +74,7 @@ func envdHTTPError(resp *http.Response, operation string) *EnvdHTTPError {
 // Runtime provides the data operations on one sandbox. Contexts belong to individual calls.
 type Runtime struct {
 	mcp                                                                    *mcpTokenCache
+	configDomain                                                           string // Issued domain captured when binding the envd configuration.
 	authDisabled                                                           bool
 	requestTimeout                                                         *time.Duration
 	userAgent                                                              string

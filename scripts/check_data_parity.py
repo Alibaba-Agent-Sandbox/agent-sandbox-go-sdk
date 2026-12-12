@@ -226,6 +226,7 @@ def check_client_options(functions, fields):
         expected = {target for target, _ in methods_.values() if "." in target}
         if owner == "ConnectionConfig":
             expected.add("ConnectionConfig.SandboxHeaders")  # Read-only property in Python.
+            expected.update({"ConnectionConfig.String", "ConnectionConfig.GoString"})  # Redacted fmt output.
         assert go_methods == expected, (owner, go_methods ^ expected)
         for name, (target, go_parameters) in methods_.items():
             label = f"{owner}.{name}"
@@ -300,7 +301,11 @@ def run(markdown):
     # Sandbox also owns bound control methods covered by the control parity check.
     bound_controls = {"Sandbox." + f.split(".")[1] for f in functions if f.startswith("SandboxService.")}
     expected.update(observed & bound_controls)
-    expected.update({"Sandbox.String", "Sandbox.GoString", "Sandbox.SandboxDomain"})
+    expected.update({"Sandbox.String", "Sandbox.GoString", "Sandbox.SandboxDomain", "Sandbox.ConnectionConfig"})
+    assert not functions["Sandbox.ConnectionConfig"], "bound configuration takes no arguments"
+    for owner in (_data.SandboxData, _data.AsyncSandboxData):
+        prop = inspect.getattr_static(owner, "connection_config")
+        assert isinstance(prop, property) and prop.fget.__annotations__["return"] is _data.ConnectionConfig
     assert functions["SandboxService.GetMetrics"] == ["ctx", "sandboxID", "options"]
     assert observed == expected, ("undeclared/missing exported methods", observed ^ expected)
 
