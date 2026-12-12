@@ -8,7 +8,7 @@
 client, err := sandbox.NewClient(sandbox.Config{
     APIURL: "https://sandbox.cn-hangzhou.aliyuncs.com",
     RequestTimeout: sandbox.Ptr(20*time.Second),
-    Retries: 2,
+    Retries: sandbox.Ptr(2),
 })
 if err != nil { return err }
 query, err := client.WithOptions(sandbox.CallOptions{
@@ -36,7 +36,9 @@ if !errors.Is(err, io.EOF) { return err }
 | 日志 | `Debug: sandbox.Ptr(true)` 记录 POP、实例网关和 envd 的方法、主机名、状态码，`Logger` 可指定日志器。传 `sandbox.Ptr(false)` 关闭强制诊断。指标方法自己的 `GetMetricsOptions.Debug` 保留 E2B 行为，值为 true 时直接返回空样本。 |
 | 重试 | `Retries: sandbox.Ptr(2)` 允许一次原始 GET 或实例 Connect，加上最多两次限流重试。服务需返回 429 和非负整数秒的 `Retry-After`，等待不得超过本次期限。指向 0 关闭此类重试。创建、更新、删除，以及 envd 命令和上传等写操作只提交一次。 |
 
-`Config.Retries` 的零值保留各操作的既有默认值。要在整个应用中关闭自动重试，将 `client.WithOptions(sandbox.CallOptions{Retries: sandbox.Ptr(0)})` 返回的客户端保存为应用客户端即可。省略单次设置会沿用上层值。
+`Config.Retries` 省略时沿用各方法的默认策略。用 `sandbox.Config{Retries: sandbox.Ptr(0)}` 关闭重试，单次覆盖用 `CallOptions.Retries`。已有程序把 `Retries: 2` 改写为 `Retries: sandbox.Ptr(2)`。
+
+`Config.SandboxURL` 可以为多个实例设置共用的 envd 请求和直连地址。向注入的 `APIClient` 显式配置 `APIParams.SandboxURL` 时，根客户端也可继承它。`client.WithOptions(sandbox.CallOptions{SandboxURL: &origin})` 为派生客户端换址（指向空字符串恢复自动路由）。单个实例可在创建或连接时用 `DataConnection.URL` 覆盖请求地址，用 `DirectURL` 单独覆盖文件直连地址。切换控制地址、Team Key 或 RAM 身份后，派生客户端按新实例回执选取路由。要在新身份下使用自定义数据地址，请在同次 `WithOptions` 中显式设置 `SandboxURL`。已经连接的实例可用 `view, err := sb.WithOptions(sandbox.CallOptions{SandboxURL: sandbox.Ptr(url)})` 直接从新地址访问同一个实例。每次请求使用所属实例的令牌。
 
 ## 自定义 HTTP 客户端
 
@@ -65,12 +67,14 @@ for _, team := range page.Teams {
 
 `NewAPIClient(cfg, opts...)` 接受一个连接配置和一份可选的 `APIClientOptions`，其中可设置 `Transport`、`Headers`、`Cookies`、`Timeout`、`FollowRedirects`。自定义 TLS 使用 `http.Transport` 的 TLS 配置。直接使用 HTTP 客户端时可以启用同源重定向。SDK 的签名请求保留服务的原始 HTTP 状态。绑定时 APIURL 的协议、主机和端口须匹配选定的控制端点。
 
+用 `NewAPIClient` 的 `Headers` 设置 `Content-Type` 后，直接使用 `GetHTTPClient()` 发请求时会带上它，单个 HTTP 请求可另行设置。调用 SDK 的 POP 方法时，SDK 按请求体设置内容类型并签名。
+
 | 方法 | 输入和结果 |
 | --- | --- |
 | `api.GetHTTPClient()` | 返回底层 `*http.Client`，可供多个 goroutine 并发使用。 |
 | `api.SetHTTPClient(client)` | 接受 `*http.Client` 并返回 `api`。同步及并发控制请求均可使用它。应用负责清理由自己提供的连接池。 |
 | `api.WithHeaders(headers)` | 接受 `http.Header`，返回 `(*APIClient, error)`。派生配置覆盖同名业务头，认证和签名头由 SDK 填写。 |
-| `api.WithCookies(cookies)` | 接受 `map[string]string`，返回附加这些 Cookie 的独立连接配置和错误。 |
+| `api.WithCookies(cookies)` | 接受 `map[string]string`，返回附加这些 Cookie 的独立连接配置和错误。使用 SDK 管理的 Cookie 时，派生配置保留派生当时的值。若用 `SetHTTPClient` 注入带自定义 CookieJar 的客户端，派生配置继续从这个 Jar 读取匹配请求地址的 Cookie。 |
 | `api.WithTimeout(timeout)` | 接受 `HTTPTimeout`，返回新配置和错误。`Connect`、`Read`、`Write`、`Pool` 各自使用 `*time.Duration`，省略的阶段不设时限。调用上的 `WithRequestTimeout` 优先。 |
 
 标准 HTTP 传输提供连接池等待、拨号、写请求与读取响应的阶段通知。自定义 `RoundTripper` 自行管理连接时，分阶段超时取决于该传输上报的 `net/http/httptrace` 事件和对 context 取消的支持。

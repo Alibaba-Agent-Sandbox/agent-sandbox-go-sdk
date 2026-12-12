@@ -48,7 +48,7 @@ func keyPresent(m map[string]any, k string) bool { _, ok := m[k]; return ok }
 func encodeValue(v any) string                   { b, _ := json.Marshal(v); return string(b) }
 
 func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
-	allowed := []string{"allowInternetAccess", "allowOut", "denyOut", "rules", "httpsPorts"}
+	allowed := []string{"allowInternetAccess", "allowOut", "denyOut", "rules", "httpsPorts", "egressProxy"}
 	if create {
 		allowed = append(allowed, "allowPublicTraffic", "maskRequestHost")
 	}
@@ -263,10 +263,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	}
 	method, path := "POST", "/sandboxes"
 	if id != "" {
-		if !instanceID.MatchString(id) {
-			return r, errors.New("sandbox: invalid sandbox ID")
-		}
-		path += "/" + id
+		path += "/" + escapeID(id)
 	}
 	query := url.Values{}
 	var body map[string]any
@@ -468,7 +465,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 
 func sandboxRecord(m map[string]any, expected, team string, connection, authDisabled bool) (map[string]any, error) {
 	id := stringField(m, "sandboxID")
-	if !instanceID.MatchString(id) || expected != "" && expected != id {
+	if id == "" || expected != "" && expected != id {
 		return nil, &ContractError{Action: "Sandbox", Field: "sandboxID"}
 	}
 	row := map[string]any{"sandboxId": id}
@@ -579,8 +576,8 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 		}
 		network["egressProxy"] = proxy
 	}
-	if m["allowInternetAccess"] != nil {
-		network["allowInternetAccess"] = m["allowInternetAccess"]
+	if value, present := m["allowInternetAccess"]; present {
+		network["allowInternetAccess"] = value
 	}
 	if len(network) > 0 {
 		row["network"] = network

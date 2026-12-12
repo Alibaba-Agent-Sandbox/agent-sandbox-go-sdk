@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -17,8 +18,9 @@ import (
 // APIClient supplies the HTTP connection for one control origin. A single Go
 // HTTP client serves concurrent and sequential calls.
 type APIClient struct {
-	origin *url.URL
-	state  atomic.Pointer[apiClientState]
+	explicitSandboxURL string
+	origin             *url.URL
+	state              atomic.Pointer[apiClientState]
 }
 
 type APIClientOptions struct {
@@ -30,13 +32,14 @@ type APIClientOptions struct {
 }
 
 type apiClientState struct {
-	ownsTransport bool
-	source        *http.Client
-	client        *http.Client
-	headers       http.Header
-	key           string
-	timeout       *HTTPTimeout
-	logger        *slog.Logger
+	ownsTransport  bool
+	source         *http.Client
+	client         *http.Client
+	headers        http.Header
+	rawContentType string
+	key            string
+	timeout        *HTTPTimeout
+	logger         *slog.Logger
 }
 
 func NewAPIClient(config *ConnectionConfig, options ...APIClientOptions) (*APIClient, error) {
@@ -52,7 +55,22 @@ func NewAPIClient(config *ConnectionConfig, options ...APIClientOptions) (*APICl
 	if len(options) > 0 {
 		o = options[0]
 	}
-	headers, err := validatedAPIHeaders(nil, mergeConfigHeaders(p.Headers, o.Headers))
+	inputHeaders := mergeConfigHeaders(p.Headers, o.Headers)
+	var rawContentType string
+	for name, values := range inputHeaders {
+		if !strings.EqualFold(name, "Content-Type") {
+			continue
+		}
+		if len(values) != 1 || rawContentType != "" {
+			return nil, errors.New("sandbox: expected one Content-Type")
+		}
+		if _, _, err := mime.ParseMediaType(values[0]); err != nil {
+			return nil, err
+		}
+		rawContentType = values[0]
+		delete(inputHeaders, name)
+	}
+	headers, err := validatedAPIHeaders(nil, inputHeaders)
 	if err != nil {
 		return nil, err
 	}
@@ -67,12 +85,12 @@ func NewAPIClient(config *ConnectionConfig, options ...APIClientOptions) (*APICl
 	if !o.FollowRedirects {
 		raw.CheckRedirect = stopAPIRedirect
 	}
-	a := &APIClient{origin: u}
+	a := &APIClient{origin: u, explicitSandboxURL: config.explicitSandboxURL}
 	timeout := o.Timeout
 	if timeout == nil {
 		timeout = uniformHTTPTimeout(p.RequestTimeout)
 	}
-	initial := apiClientState{ownsTransport: ownsTransport, source: raw, headers: headers, timeout: timeout, key: overrideValue(p.APIKey, ""), logger: p.Logger}
+	initial := apiClientState{ownsTransport: ownsTransport, source: raw, headers: headers, rawContentType: rawContentType, timeout: timeout, key: overrideValue(p.APIKey, ""), logger: p.Logger}
 	return a.view(initial, nil, o.Cookies)
 }
 
@@ -138,9 +156,9 @@ func (a *APIClient) view(state apiClientState, baseJar http.CookieJar, cookies m
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	client.Transport = apiRoundTripper{ownsTransport: state.ownsTransport, base: base, origin: a.origin, headers: state.headers, key: state.key, timeout: timeout, logger: state.logger}
+	client.Transport = apiRoundTripper{ownsTransport: state.ownsTransport, base: base, origin: a.origin, headers: state.headers, rawContentType: state.rawContentType, key: state.key, timeout: timeout, logger: state.logger}
 	state.client = &client
-	view := &APIClient{origin: a.origin}
+	view := &APIClient{origin: a.origin, explicitSandboxURL: a.explicitSandboxURL}
 	view.state.Store(&state)
 	return view, nil
 }
@@ -233,13 +251,14 @@ func (j *apiCookieJar) set(u *url.URL, c http.Cookie) {
 }
 
 type apiRoundTripper struct {
-	ownsTransport bool
-	base          http.RoundTripper
-	origin        *url.URL
-	headers       http.Header
-	key           string
-	timeout       *HTTPTimeout
-	logger        *slog.Logger
+	ownsTransport  bool
+	base           http.RoundTripper
+	origin         *url.URL
+	headers        http.Header
+	rawContentType string
+	key            string
+	timeout        *HTTPTimeout
+	logger         *slog.Logger
 }
 
 // Only the SDK's private pools may be drained through a derived client.
@@ -258,6 +277,9 @@ func (t apiRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	if _, signed := req.Context().Value(apiRequestKey{}).(*apiClientState); !signed {
 		mergeMissingHeaders(req.Header, t.headers)
+		if _, present := req.Header["Content-Type"]; t.rawContentType != "" && !present {
+			req.Header.Set("Content-Type", t.rawContentType)
+		}
 		if t.key != "" && req.Header.Get("X-API-Key") == "" {
 			req.Header.Set("X-API-Key", t.key)
 		}

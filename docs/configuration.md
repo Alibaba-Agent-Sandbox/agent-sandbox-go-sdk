@@ -8,12 +8,13 @@
 | `Credential` | `CredentialProvider` | RAM 凭据提供者。省略时使用阿里云 Go SDK 的默认凭据链，包括环境中的访问密钥、STS 或实例角色。 |
 | `APIKey`、`APIKeyTeamID` | `string` | 成对填写已有 Team API Key 的明文和它所属的 Team ID。 |
 | `CreateAPIKeyIfMissing` | `bool` | 默认 `false`。显式启用后，若目标 Team 缺少有效 Key，客户端可创建一把长期 Key。需要该 Team 的建 Key 权限。 |
+| `SandboxURL` | `string` | 多个实例共用的 envd 请求和文件直连地址，使用显式 HTTPS 或本机回环 HTTP 源地址。省略时按实例路由。 |
 | `SandboxEndpoint`、`Domain` | `string` | Team Key 的实例网关。标准地域 POP 地址会自动选用对应地域网关。自定义网关可指定完整地址，或填写基础域名 `Domain` 来使用 `https://api.<domain>`。 |
 | `RequestTimeout` | `*time.Duration` | 控制和实例请求的默认期限。指向 0 关闭设置的期限。可用 `sandbox.WithRequestTimeout(ctx, d)` 逐次覆盖。 |
 | `APIHeaders` | `http.Header` | 附加控制请求头，实例 HTTP 使用其中的 User-Agent。 |
 | `Proxy` | `string` | 控制和实例请求的 HTTP 或 SOCKS5 代理 URL。 |
 | `Logger`、`Debug` | `*slog.Logger`、`bool` | 记录请求方法、主机名和响应状态。提供 Logger 可按 Debug 日志级别接收。开启 Debug 会以 Info 级别记录，省略 Logger 时使用默认日志器。 |
-| `Retries` | `int` | 读取或实例重连遇到 HTTP 429，且有可用的 `Retry-After` 秒数时，最多追加多少次请求。需要显式关闭模板或指标的默认重试时，用 `CallOptions{Retries: sandbox.Ptr(0)}`。 |
+| `Retries` | `*int` | 读取或实例重连遇到 HTTP 429，且有可用的 `Retry-After` 秒数时，最多追加多少次请求。根客户端可用 `Config{Retries: sandbox.Ptr(0)}` 关闭默认重试；省略该字段会沿用各方法默认策略。 |
 | `HTTPClient` | `*http.Client` | 可指定 HTTP 传输、代理及 CA 等。自定义 Transport 决定其建连和响应头期限。调用方传入的 Context 可限定整次调用。 |
 
 可通过 `client.WithOptions` 为单个调用或一组调用设置独立选项。配置顺序、分页、代理和日志的示例见[设置客户端默认值和单次覆盖](client-options.md#设置客户端默认值和单次覆盖)。
@@ -91,6 +92,7 @@
 
 | 要做什么 | 需要的凭据与范围 |
 | --- | --- |
+| 查询模板别名、提交模板配方构建、读取或修改构建标签、查询构建日志及状态 | 当前 Team 的 API Key。用 RAM 寻找已有 Key 时需上文的 Key 查询权限。 |
 | 列举物理模板 `Template.ListAvailable`、卷清单 `Volume.ListAvailable` | 绑定当前 Team 的 Key。也可用 RAM 查找该 Team 的唯一有效 Key，所需权限见上方最小策略 |
 | 从运行实例创建快照 `Snapshot.Create`、按来源或名称列举 `Snapshot.List`、删除快照 `Snapshot.Delete` | 绑定当前 Team 的 Key，或有相应快照权限的 RAM 身份 |
 | 带资源标签创建快照、按标签筛选快照、查询快照完整详情 `Snapshot.GetInfo` | RAM，所需快照 Action 及资源范围见上表 |

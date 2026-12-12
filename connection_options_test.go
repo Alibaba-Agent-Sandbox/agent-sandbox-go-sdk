@@ -58,7 +58,7 @@ func TestConnectKeepsExplicitTransportAndRefreshesCredentials(t *testing.T) {
 	}))
 	defer data.Close()
 	client, err := NewClient(Config{Endpoint: control.URL, Credential: exampleRAM{}, SandboxEndpoint: control.URL, APIKey: "fixture-key", APIKeyTeamID: "team",
-		APIHeaders: http.Header{"X-Client": {"global"}}, RequestTimeout: Ptr(2 * time.Second), Retries: 1})
+		APIHeaders: http.Header{"X-Client": {"global"}}, RequestTimeout: Ptr(2 * time.Second), Retries: Ptr(1)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -66,7 +66,9 @@ func (o Optional[T]) Get() (T, bool) { return pointerValue(o.value), o.value != 
 func (o Optional[T]) MarshalJSON() ([]byte, error) { return json.Marshal(o.value) }
 func (o *Optional[T]) UnmarshalJSON(b []byte) error {
 	var value *T
-	if err := json.Unmarshal(b, &value); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
 		return err
 	}
 	o.set, o.value = true, value
@@ -193,6 +195,13 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	decoder.UseNumber()
 	if err := decoder.Decode(&fields); err != nil {
 		return p, err
+	}
+	if (action == "GetMetricData" || action == "GetResourceUsage") && keyPresent(fields, "qos") {
+		if plan, ok := fields["sandboxPlan"]; ok && plan != fields["qos"] {
+			return p, &ControlValidationError{action, "request", "$.qos"}
+		}
+		fields["sandboxPlan"] = fields["qos"]
+		delete(fields, "qos")
 	}
 	pathValues, queryValues := map[string]any{}, map[string]any{}
 	if op.teamContext {
@@ -335,7 +344,7 @@ func (p controlRequest) receiptError(r wireResponse, err error) error {
 		row := obj(r.Body["sandbox"])
 		id, team := stringField(row, "sandboxId"), stringField(row, "teamId")
 		requested := stringField(p.body, "sandboxId")
-		if instanceID.MatchString(id) && (requested == "" || id == requested) && (team == "" || team == p.path["teamId"]) {
+		if id != "" && (requested == "" || id == requested) && (team == "" || team == p.path["teamId"]) {
 			invalid.SandboxID = id
 			if invalid.TemplateID == "" {
 				invalid.TemplateID = r.sourceTemplateID
@@ -392,7 +401,9 @@ func decodeControl[T any](r wireResponse, field string) (*T, error) {
 		return nil, err
 	}
 	var result T
-	if err := json.Unmarshal(raw, &result); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&result); err != nil {
 		return nil, fmt.Errorf("invalid control result for %T", result)
 	}
 	annotateControl(reflect.ValueOf(&result), payload, r.Metadata, r.regionalSandboxItems)
@@ -489,6 +500,10 @@ func validateCombinations(action string, body map[string]any) error {
 type controlResultFields struct {
 	ResponseMetadata ResponseMetadata `json:"-"`
 	ExtraFields      map[string]any   `json:"-"`
+}
+
+func (f *controlResultFields) attachControlMetadata(meta ResponseMetadata) {
+	f.ResponseMetadata = meta
 }
 
 func (r *controlResultFields) controlFields() *controlResultFields { return r }

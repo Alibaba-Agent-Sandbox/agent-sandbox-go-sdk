@@ -263,15 +263,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 	if apiState != nil && apiState.client.Jar != nil {
 		apiState.client.Jar.SetCookies(req.URL, resp.Cookies())
 	}
-	meta := ResponseMetadata{StatusCode: resp.StatusCode, RequestID: resp.Header.Get("x-acs-request-id"), Headers: http.Header{}}
-	if strings.TrimSpace(meta.RequestID) == "" {
-		meta.RequestID = resp.Header.Get("x-request-id")
-	}
-	for k, values := range resp.Header {
-		if publicResponseHeader(k) {
-			meta.Headers[k] = append([]string(nil), values...)
-		}
-	}
+	meta := publicMetadata(resp)
 	var reader io.Reader = resp.Body
 	if c.readTimeout > 0 && apiState == nil {
 		reader = controlBodyReader{reader, c.readTimeout, cancel}
@@ -311,9 +303,22 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		return r, nil, newAPIError(r.Metadata, m, http.StatusText(resp.StatusCode))
 	}
 	if err != nil {
-		return r, nil, &ContractError{Action: req.Method, Field: "JSON response"}
+		return r, nil, resourceContract(req.Method, "JSON response", r)
 	}
 	return r, data, nil
+}
+
+func publicMetadata(resp *http.Response) ResponseMetadata {
+	meta := ResponseMetadata{StatusCode: resp.StatusCode, RequestID: resp.Header.Get("x-acs-request-id"), Headers: http.Header{}}
+	if strings.TrimSpace(meta.RequestID) == "" {
+		meta.RequestID = resp.Header.Get("x-request-id")
+	}
+	for k, values := range resp.Header {
+		if publicResponseHeader(k) {
+			meta.Headers[k] = append([]string(nil), values...)
+		}
+	}
+	return meta
 }
 
 func newAPIError(meta ResponseMetadata, body map[string]any, fallbackMessage string) *APIError {

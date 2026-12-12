@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -772,5 +773,50 @@ func TestMultipartLineBreakPathsAndPartialReceipts(t *testing.T) {
 	if !errors.As(err, &unavailable) || unavailable.StatusCode != 500 || len(rows) != 2 ||
 		rows[0].Path != first || rows[1].Path != second || len(paths) != 3 || paths[2] != "/last" {
 		t.Fatalf("multipart results %+v %v, paths %q", rows, err, paths)
+	}
+}
+
+func TestFileUploadsPreservePathsMetadataAndReturnedRows(t *testing.T) {
+	type receipt struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	var responses [][]receipt
+	var calls []url.Values
+	var metadata [][]string
+	runtime := localRuntime(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		calls = append(calls, r.URL.Query())
+		metadata = append(metadata, r.Header.Values("X-Metadata-Color"))
+		if len(responses) == 0 {
+			t.Error("unexpected upload")
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		json.NewEncoder(w).Encode(responses[0])
+		responses = responses[1:]
+	}), "0.6.3")
+	for _, octet := range []bool{false, true} {
+		responses = [][]receipt{{{"/actual", "ok"}}}
+		v, err := runtime.Files.Write(t.Context(), "", "content", &WriteOptions{
+			OctetStream: Ptr(octet), Metadata: map[string]string{"color": "second", "Color": "first"},
+		})
+		i := len(calls) - 1
+		if err != nil || i < 0 || !calls[i].Has("path") || calls[i].Get("path") != "" ||
+			!slices.Equal(metadata[i], []string{"first", "second"}) || v.Path != "/actual" {
+			t.Fatalf("path, metadata or receipt changed: %v %v %+v %v", calls, metadata, v, err)
+		}
+	}
+	responses = [][]receipt{{{"/one", "one"}}, {{"/one", "one"}, {"/two", "two"}}, {}}
+	entries := []WriteEntry{{"/one", "1"}, {"/two", "2"}}
+	got, err := runtime.Files.WriteFiles(t.Context(), entries, nil)
+	if err != nil || len(got) != 1 || got[0].Path != "/one" || calls[len(calls)-1].Has("path") {
+		t.Fatalf("unexpected multipart receipt: %+v %v", got, err)
+	}
+	if _, err := runtime.Files.Write(t.Context(), "/one", "1", nil); err == nil {
+		t.Fatal("single-file upload with two receipts reported success")
+	}
+	if _, err := runtime.Files.WriteFiles(t.Context(), entries, nil); err == nil {
+		t.Fatal("empty batch response reported success")
 	}
 }

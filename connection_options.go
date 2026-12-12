@@ -61,13 +61,13 @@ func (c *Client) connectionView(options *DataConnection, retries *int) (*Client,
 	if options != nil {
 		d := &view.connection
 		if options.URL != "" {
-			if _, err := origin(options.URL); err != nil {
+			if _, err := dataOrigin(options.URL); err != nil {
 				return nil, err
 			}
 			d.URL = options.URL
 		}
 		if options.DirectURL != "" {
-			if _, err := origin(options.DirectURL); err != nil {
+			if _, err := dataOrigin(options.DirectURL); err != nil {
 				return nil, err
 			}
 			d.DirectURL = options.DirectURL

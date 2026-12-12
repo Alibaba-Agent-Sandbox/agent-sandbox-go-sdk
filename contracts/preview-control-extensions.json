@@ -466,6 +466,10 @@
           "items": {
             "type": "integer"
           }
+        },
+        "egressProxy": {
+          "allOf": [{"$ref": "#/components/schemas/SandboxEgressProxyConfig"}],
+          "nullable": true
         }
       }
     },
@@ -510,6 +514,10 @@
             }
           },
           "additionalProperties": false
+        },
+        "allowInternetAccess": {
+          "type": "boolean",
+          "nullable": true
         }
       }
     },
@@ -742,6 +750,10 @@
           "items": {
             "type": "integer"
           }
+        },
+        "egressProxy": {
+          "allOf": [{"$ref": "#/components/schemas/SandboxEgressProxyConfig"}],
+          "nullable": true
         }
       }
     },
@@ -847,6 +859,21 @@
           }
         }
       }
+    },
+    "SandboxEgressProxyConfig": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "paths": {
@@ -929,6 +956,9 @@
       "name",
       "baseUrl",
       "token"
+    ],
+    "HTTPHeaderRule": [
+      "transform"
     ]
   },
   "optionalTeamActions": [

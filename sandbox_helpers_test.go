@@ -93,6 +93,10 @@ func TestMetricWindowsAndMCP(t *testing.T) {
 func TestEntryFactoryAndReadyCmd(t *testing.T) {
 	payload := map[string]any{"name": "link", "path": "/link", "type": "symlink", "size": 3, "mode": 511, "permissions": "rwxrwxrwx",
 		"owner": "user", "group": "group", "modified_time": "2026-12-11T12:00:00Z", "symlink_target": "dst", "metadata": map[string]string{"x": "y"}}
+	payload["local_context"] = func() {} // Ignored caller data can be any Go value.
+	if written, err := WriteInfoFromMap(payload); err != nil || written.Path != "/link" {
+		t.Fatal(written, err)
+	}
 	info, err := EntryInfoFromMap(payload)
 	if err != nil || info.Type == nil || *info.Type != FileSymlink || info.ModifiedTime.Year() != 2026 || info.Size != 3 || info.Mode != 511 ||
 		info.SymlinkTarget == nil || *info.SymlinkTarget != "dst" || info.Metadata["x"] != "y" {

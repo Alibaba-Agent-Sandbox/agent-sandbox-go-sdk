@@ -52,12 +52,13 @@ type ResolvedAPIParams struct {
 }
 
 type ConnectionConfig struct {
-	params         ResolvedAPIParams
-	builtUserAgent bool
-	source         string
-	sandboxHeaders http.Header
-	boundDirectURL *string
-	envdPort       int
+	explicitSandboxURL string
+	params             ResolvedAPIParams
+	builtUserAgent     bool
+	source             string
+	sandboxHeaders     http.Header
+	boundDirectURL     *string
+	envdPort           int
 }
 
 var integrationName atomic.Pointer[string]
@@ -166,6 +167,7 @@ func NewConnectionConfig(options ConnectionConfigOptions) (*ConnectionConfig, er
 	}
 	timeout := 60 * time.Second
 	return &ConnectionConfig{
+		explicitSandboxURL: overrideValue(o.SandboxURL, ""),
 		params: ResolvedAPIParams{
 			Domain: domain, Debug: debug, APIKey: key, ValidateAPIKey: cloneValue(o.ValidateAPIKey),
 			APIURL: fallbackEnv(o.APIURL, "E2B_API_URL", apiURL), SandboxURL: explicitURL, Proxy: o.Proxy.clone(),

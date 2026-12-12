@@ -62,7 +62,9 @@ return err
 | 操作 | 后台命令 | 交互终端 |
 | --- | --- | --- |
 | 发送输入 | `handle.SendStdin(ctx, data)`，结束输入用 `handle.CloseStdin(ctx)` | `sb.PTY.SendStdin(ctx, pid, data)`，传入字节。在终端句柄上调用前一列的两个方法会返回错误。 |
-| 接收输出 | 启动时用 `CommandOptions.Stdout` 和 `CommandOptions.Stderr`，重新连接时用 `ConnectOptions.Output.Stdout` 和 `ConnectOptions.Output.Stderr`。调用 `Wait(ctx)` 时写入。 | 创建时用 `PTYOptions.Output`，重新连接时用 `ConnectOptions.Output.PTY`。调用 `Wait(ctx)` 时写入原始字节。 |
+| 接收输出 | 启动时用 `CommandOptions.Stdout` 和 `CommandOptions.Stderr`，重新连接时用 `ConnectOptions.Output.Stdout` 和 `ConnectOptions.Output.Stderr`。预设 writer 会在后台开始接收输出，可在调用 `Wait(ctx)` 前写入。 | 创建时用 `PTYOptions.Output`，重新连接时用 `ConnectOptions.Output.PTY`。预设 writer 会在后台接收原始字节。 |
+
+如需在 `Wait` 时才开始处理输出，创建或连接时省略 writer，将它传给 `handle.Wait(ctx, output)`。预设 writer 可能与调用方并发执行，共享缓冲区应在 `Wait` 返回后读取或由调用方同步访问。
 
 命令或终端的等待时间由 `Timeout` 设置，通常默认 60 秒。`RequestTimeout` 限制等待服务确认 PID 或第一条消息的时间。创建或连接时传入的 `ctx` 需要在整个输出连接期间保持有效，取消它会停止接收输出。
 
@@ -87,7 +89,7 @@ if err != nil {
 | --- | --- |
 | `sb.Files.Read(ctx, path, opts)` | 由 `ReadOptions.Format` 选择返回对象的 `Text`、`Bytes`、`Stream` 字段。流读取完成后调用 `Close()` 释放。 |
 | `sb.Files.Write(ctx, path, data, opts)` | 向实例内的 `path` 写入文本、字节或已打开的 `io.Reader`，返回 `WriteInfo`。普通字符串会原样写入文件。 |
-| `sb.Files.WriteFiles(ctx, files, opts)` | 接受每项有 `Path`、`Data` 的 `[]WriteEntry`，返回 `[]WriteInfo`。批量上传中途失败时，请分别核对各目标路径。 |
+| `sb.Files.WriteFiles(ctx, files, opts)` | 接受每项有 `Path`、`Data` 的 `[]WriteEntry`，返回 `[]WriteInfo`。一次 multipart 请求返回服务实际给出的回执列表。逐文件上传时，SDK 依次发送，遇到错误返回之前成功的回执和这次错误。回执不足时可按目标路径读回核对。 |
 | `sb.Files.List(ctx, path, opts)`、`sb.Files.GetInfo(ctx, path, opts)` | 返回目录条目的 `[]EntryInfo`，或指定路径的单个 `EntryInfo`。 |
 | `sb.Files.Exists(ctx, path, opts)`、`sb.Files.MakeDir(ctx, path, opts)` | `Exists` 查询路径是否存在。`MakeDir` 递归创建目录。在杭州的 envd 0.6.1 实例上，首次创建返回 `true`、重复创建同一目录返回 `false`。 |
 | `sb.Files.Rename(ctx, old, new, opts)`、`sb.Files.Remove(ctx, path, opts)` | 重命名或移动路径，删除文件或目录。 |
@@ -162,3 +164,14 @@ fmt.Print(result.Stdout)
 
 
 `sandbox.FileContent.FromPath(path)` 和 `FromBase64(value)` 省略第二个参数或传 `nil` 时返回 `[]byte`。指定文本编码（如 `"utf-8"`、`"utf-7"` 或 `"cp1252"`）或传入实现 `golang.org/x/text/encoding.Encoding` 的解码器时返回 `string`，保留换行。`sandbox.FileContent.Open(path)` 返回由调用方关闭的文件流。
+
+## 打印模板构建日志
+
+`sandbox.DefaultBuildLogger(minLevel)` 返回本机回调，传 `nil` 时默认显示 `slog.LevelInfo` 及以上级别。级别从低到高依次为 `slog.LevelDebug`、`slog.LevelInfo`、`slog.LevelWarn`、`slog.LevelError`。每条普通日志提供时间、级别和消息，调用回调后显示在标准输出。
+
+```go
+log := sandbox.DefaultBuildLogger(sandbox.Ptr(slog.LevelWarn))
+log(slog.Record{Time: time.Now(), Level: slog.LevelWarn, Message: "重试镜像拉取"})
+```
+
+要获取地域服务返回的日志，调用 `client.Template.GetBuildStatus(ctx, req)`。结果的 `Logs` 是文本行，`LogEntries` 保留结构化记录。用 `time.Parse(time.RFC3339Nano, timestamp)` 和 `level.UnmarshalText([]byte(levelName))` 解析时间和 `slog.Level`，连同 `message` 传给 `slog.Record` 即可逐条显示。[模板构建状态用法](control.md)
