@@ -64,11 +64,6 @@ func (c *Client) connectionView(options *DataConnection, retries *int) (*Client,
 			if _, err := dataOrigin(options.URL); err != nil {
 				return nil, err
 			}
-			// With a shared envd address configured, an instance override supersedes
-			// it for both request and direct file URLs.
-			if d.URL != "" && d.URL == d.DirectURL && options.DirectURL == "" {
-				d.DirectURL = options.URL
-			}
 			d.URL = options.URL
 		}
 		if options.DirectURL != "" {

@@ -67,11 +67,17 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 				row["logEntries"] = []any{item}
 				if mode == "error" {
 					row["status"] = "error"
-					row["reason"] = map[string]string{"message": "image denied"}
+					row["reason"] = map[string]any{"message": "image denied", "step": "FROM", "logEntries": []any{map[string]any{"extra": json.Number("9007199254740995")}}}
 				}
 			case "2":
 			default:
 				t.Error("unexpected poll offset", offset)
+			}
+			if mode == "wrong-ID" && offset == "1" {
+				row["templateID"] = "different"
+			}
+			if mode == "wrong-tail" && offset == "2" {
+				row["buildID"] = "different"
 			}
 			json.NewEncoder(w).Encode(row)
 		default:
@@ -125,6 +131,22 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 	var fail *TemplateBuildError
 	if res != nil || !errors.As(err, &fail) || fail.Error() != "image denied" || fail.BuildID != "build/one" || fail.TemplateID != "tpl.dot" || fail.ResponseMetadata.RequestID != "poll-1" || !reflect.DeepEqual(offsets, []string{"0", "1", "2"}) || events[len(events)-1].Message != "Build finished" {
 		t.Fatal(err, offsets, events)
+	}
+	var api *APIError
+	if !errors.As(err, &api) || api.StatusCode != 200 || api.RequestID != "poll-1" || api.Code != "error" || fail.RequestMetadata.RequestID != "reserve" {
+		t.Fatal("missing terminal diagnostics", err)
+	}
+	reason := api.Details.(map[string]any)
+	if reason["step"] != "FROM" || reason["logEntries"].([]any)[0].(map[string]any)["extra"] != json.Number("9007199254740995") {
+		t.Fatal("incomplete build failure reason", reason)
+	}
+	for _, sample := range []struct{ which, id string }{{"wrong-ID", "poll-1"}, {"wrong-tail", "poll-2"}} {
+		mode = sample.which
+		res, err = c.Template.Build(t.Context(), req)
+		var contract *ContractError
+		if res != nil || !errors.As(err, &contract) || contract.RequestID != sample.id || !errors.As(err, &fail) || fail.BuildID != "build/one" {
+			t.Fatalf("accepted another build or lost identifiers: %s %v", mode, err)
+		}
 	}
 }
 
@@ -255,7 +277,7 @@ func TestRegionalTemplateCopyUploadAndCachedContract(t *testing.T) {
 		w.Header().Set("X-Request-ID", "storage")
 		if mode == "write-refused" {
 			w.WriteHeader(403)
-			fmt.Fprint(w, "expired URL")
+			fmt.Fprint(w, `{"code":"Expired","message":"expired URL","details":{"bucketReason":9007199254740993},"requestId":"storage-body"}`)
 			return
 		}
 		w.WriteHeader(200)
@@ -326,7 +348,7 @@ func TestRegionalTemplateCopyUploadAndCachedContract(t *testing.T) {
 			}
 		default:
 			var api *APIError
-			if !errors.As(err, &api) || (mode == "unavailable" && api.RequestID != "cache-lookup") || (mode == "write-refused" && (api.RequestID != "storage" || api.Message != "expired URL")) {
+			if !errors.As(err, &api) || (mode == "unavailable" && api.RequestID != "cache-lookup") || (mode == "write-refused" && (api.RequestID != "storage-body" || api.Code != "Expired" || api.Message != "expired URL" || obj(api.Details)["bucketReason"] != json.Number("9007199254740993") || api.Headers.Get("X-Request-Id") != "storage")) {
 				t.Fatal(mode, err)
 			}
 		}

@@ -38,7 +38,7 @@ if !errors.Is(err, io.EOF) { return err }
 
 `Config.Retries` 省略时沿用各方法的默认策略。用 `sandbox.Config{Retries: sandbox.Ptr(0)}` 关闭重试，单次覆盖用 `CallOptions.Retries`。已有程序把 `Retries: 2` 改写为 `Retries: sandbox.Ptr(2)`。
 
-`Config.SandboxURL` 可以为多个实例设置共用的 envd 请求和直连地址。向注入的 `APIClient` 显式配置 `APIParams.SandboxURL` 时，根客户端也可继承它。`client.WithOptions(sandbox.CallOptions{SandboxURL: &origin})` 为派生客户端换址（指向空字符串恢复自动路由）。单个实例可在创建或连接时用 `DataConnection.URL` 和 `DirectURL` 覆盖默认值。已经连接的实例可用 `view, err := sb.WithOptions(sandbox.CallOptions{SandboxURL: sandbox.Ptr(url)})` 直接从新地址访问同一个实例。每次请求使用所属实例的令牌。
+`Config.SandboxURL` 可以为多个实例设置共用的 envd 请求和直连地址。向注入的 `APIClient` 显式配置 `APIParams.SandboxURL` 时，根客户端也可继承它。`client.WithOptions(sandbox.CallOptions{SandboxURL: &origin})` 为派生客户端换址（指向空字符串恢复自动路由）。单个实例可在创建或连接时用 `DataConnection.URL` 覆盖请求地址，用 `DirectURL` 单独覆盖文件直连地址。切换控制地址、Team Key 或 RAM 身份后，派生客户端按新实例回执选取路由。要在新身份下使用自定义数据地址，请在同次 `WithOptions` 中显式设置 `SandboxURL`。已经连接的实例可用 `view, err := sb.WithOptions(sandbox.CallOptions{SandboxURL: sandbox.Ptr(url)})` 直接从新地址访问同一个实例。每次请求使用所属实例的令牌。
 
 ## 自定义 HTTP 客户端
 

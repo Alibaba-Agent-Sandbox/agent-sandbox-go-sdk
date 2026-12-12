@@ -115,16 +115,37 @@ func (s TemplateService) GetBuildStatus(ctx context.Context, req GetTemplateBuil
 		return nil, resourceContract("GetTemplateBuildStatus", "response", r)
 	}
 	r.Body = row
-	for _, key := range []string{"templateID", "buildID", "status", "logEntries", "logs"} {
-		if row[key] == nil {
+	for _, key := range []string{"templateID", "buildID", "status"} {
+		if stringField(row, key) == "" {
 			return nil, resourceContract("GetTemplateBuildStatus", key, r)
 		}
+	}
+	if !containsOnly[string](row["logs"]) {
+		return nil, resourceContract("GetTemplateBuildStatus", "logs", r)
+	}
+	if !containsOnly[map[string]any](row["logEntries"]) {
+		return nil, resourceContract("GetTemplateBuildStatus", "logEntries", r)
 	}
 	out, err := decodeControl[TemplateBuildStatusResult](r, "")
 	if err != nil {
 		return nil, resourceContract("GetTemplateBuildStatus", "response", r)
 	}
 	return out, nil
+}
+
+// encoding/json accepts null in a []string by decoding it as an empty string.
+// Verify each response item before projecting a list into a Go value.
+func containsOnly[T any](value any) bool {
+	items, ok := value.([]any)
+	if !ok {
+		return false
+	}
+	for _, item := range items {
+		if _, ok := item.(T); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 type AssignTemplateTagsRequest struct {
@@ -151,7 +172,8 @@ func (s TemplateService) AssignTags(ctx context.Context, req AssignTemplateTagsR
 		return nil, err
 	}
 	r.Body = obj(data)
-	if r.Metadata.StatusCode != http.StatusCreated || r.Body["buildID"] == nil || r.Body["tags"] == nil {
+	_, hasBuildID := r.Body["buildID"].(string)
+	if r.Metadata.StatusCode != http.StatusCreated || !hasBuildID || !containsOnly[string](r.Body["tags"]) {
 		return nil, resourceContract("AssignTemplateTags", "response", r)
 	}
 	result, err := decodeControl[AssignedTemplateTags](r, "")

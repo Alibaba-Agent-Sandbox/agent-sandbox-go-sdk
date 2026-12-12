@@ -138,12 +138,8 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 		v.headers, v.apiClient = nil, nil
 		v.createKey = false
 		v.keyState = &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}
-	}
-	if popChanged || gatewayChanged || newIdentity {
 		// A caller-supplied transport may contain origin authentication, including mTLS.
 		v.baseHTTP = &http.Client{CheckRedirect: stopAPIRedirect}
-	}
-	if popChanged || gatewayChanged {
 		v.connection.URL, v.connection.DirectURL, v.connection.Version = "", "", ""
 		v.envdAuthDisabled = false
 	}

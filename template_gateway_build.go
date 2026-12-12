@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,15 +44,22 @@ type TemplateBuildResult struct {
 // error returned during upload, submission or polling.
 type TemplateBuildError struct {
 	TemplateID, BuildID string
+	RequestMetadata     ResponseMetadata
 	ResponseMetadata    ResponseMetadata
 	Err                 error
 }
 
-func (e *TemplateBuildError) Error() string { return e.Err.Error() }
+func (e *TemplateBuildError) Error() string {
+	var api *APIError
+	if errors.As(e.Err, &api) && api.Message != "" {
+		return api.Message
+	}
+	return e.Err.Error()
+}
 func (e *TemplateBuildError) Unwrap() error { return e.Err }
 
 func (r *TemplateBuildResult) failure(meta ResponseMetadata, err error) error {
-	return &TemplateBuildError{TemplateID: r.TemplateID, BuildID: r.BuildID, ResponseMetadata: meta, Err: err}
+	return &TemplateBuildError{TemplateID: r.TemplateID, BuildID: r.BuildID, RequestMetadata: r.RequestMetadata, ResponseMetadata: meta, Err: err}
 }
 
 func buildMessage(callback func(slog.Record), level slog.Level, message string) {
@@ -175,6 +183,9 @@ func (s TemplateService) Build(ctx context.Context, req BuildTemplateRequest) (*
 			}
 			return nil, result.failure(meta, err)
 		}
+		if status.TemplateID != result.TemplateID || status.BuildID != result.BuildID {
+			return nil, result.failure(status.ResponseMetadata, resourceContract("GetTemplateBuildStatus", "templateID/buildID", wireResponse{Metadata: status.ResponseMetadata}))
+		}
 		for _, event := range status.LogEntries {
 			if req.OnBuildLogs != nil {
 				record, err := buildLogRecord(event)
@@ -207,7 +218,11 @@ func (s TemplateService) Build(ctx context.Context, req BuildTemplateRequest) (*
 					message = text
 				}
 			}
-			return nil, result.failure(terminal.ResponseMetadata, errors.New(message))
+			reason, _ := terminal.Reason.Get()
+			api := &APIError{Code: terminal.Status, RawCode: terminal.Status, Message: message,
+				StatusCode: terminal.ResponseMetadata.StatusCode, RequestID: terminal.ResponseMetadata.RequestID,
+				Headers: terminal.ResponseMetadata.Headers, Details: reason}
+			return nil, result.failure(terminal.ResponseMetadata, api)
 		}
 		select {
 		case <-ctx.Done():
@@ -254,9 +269,25 @@ func (s TemplateService) uploadBuildFile(ctx context.Context, req BuildTemplateR
 	if (r.Metadata.StatusCode != http.StatusOK && r.Metadata.StatusCode != http.StatusCreated) || !ok {
 		return r.Metadata, resourceContract("GetTemplateFileUpload", "present", r)
 	}
-	address := stringField(fields, "url")
-	if !present && address == "" {
+	address, addressString := fields["url"].(string)
+	if fields["url"] != nil && !addressString || !present && address == "" {
 		return r.Metadata, resourceContract("GetTemplateFileUpload", "url", r)
+	}
+	headers := http.Header{}
+	if value, exists := fields["headers"]; exists {
+		rawHeaders, ok := value.(map[string]any)
+		if !ok {
+			return r.Metadata, resourceContract("GetTemplateFileUpload", "headers", r)
+		}
+		for key, value := range rawHeaders {
+			text, ok := value.(string)
+			if !ok {
+				return r.Metadata, resourceContract("GetTemplateFileUpload", "headers", r)
+			}
+			if !strings.EqualFold(key, "Content-Length") {
+				headers.Set(key, text)
+			}
+		}
 	}
 	if address == "" || (present && !file.Force) {
 		buildMessage(req.OnBuildLogs, slog.LevelInfo, "Skipping upload of '"+file.Source+"', already cached")
@@ -271,21 +302,10 @@ func (s TemplateService) uploadBuildFile(ctx context.Context, req BuildTemplateR
 	if err != nil {
 		return ResponseMetadata{}, err
 	}
-	if hdrs, present := fields["headers"]; present && hdrs != nil {
-		headers, ok := hdrs.(map[string]any)
-		if !ok {
-			return r.Metadata, resourceContract("GetTemplateFileUpload", "headers", r)
-		}
-		for key, val := range headers {
-			raw, ok := val.(string)
-			if !ok {
-				return r.Metadata, resourceContract("GetTemplateFileUpload", "headers", r)
-			}
-			if !strings.EqualFold(key, "Content-Length") {
-				request.Header.Set(key, raw)
-			}
-		}
+	if (request.URL.Scheme != "http" && request.URL.Scheme != "https") || request.URL.Host == "" || request.URL.User != nil {
+		return r.Metadata, resourceContract("GetTemplateFileUpload", "url", r)
 	}
+	request.Header = headers
 	request.ContentLength = size
 	timeout := time.Hour
 	if selected := envd.Timeout(ctx, s.c.connection.RequestTimeout); selected != nil {
@@ -307,13 +327,23 @@ func (s TemplateService) uploadBuildFile(ctx context.Context, req BuildTemplateR
 		return ResponseMetadata{}, err
 	}
 	defer resp.Body.Close()
-	meta := ResponseMetadata{StatusCode: resp.StatusCode, RequestID: resp.Header.Get("x-request-id")}
-	if id := resp.Header.Get("x-acs-request-id"); id != "" {
-		meta.RequestID = id
-	}
+	meta := publicMetadata(resp)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 65536))
-		return meta, newAPIError(meta, nil, string(raw))
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return meta, err
+		}
+		var detail map[string]any
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		_ = decoder.Decode(&detail)
+		for _, key := range []string{"requestId", "RequestId"} {
+			if id := stringField(detail, key); strings.TrimSpace(id) != "" {
+				meta.RequestID = id
+				break
+			}
+		}
+		return meta, newAPIError(meta, detail, string(raw))
 	}
 	buildMessage(req.OnBuildLogs, slog.LevelInfo, "Uploaded '"+file.Source+"'")
 	return meta, nil

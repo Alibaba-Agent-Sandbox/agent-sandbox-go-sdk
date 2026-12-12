@@ -183,8 +183,8 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.MaskRequestHost` | `*string` | 非必填 | 转发到实例时使用的 Host 模板 |
 | `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键的规则列表。服务身份规则可用 `@fc.sandbox.identity` |
-| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | Address 为地址，Username 与 Password 可省略。SDK 按原值发送，杭州对非空配置返回 400 及服务请求 ID。 |
-| `Network.Rules[host][].Transform` | `HTTPHeaderTransform` | 必填 | 请求头转换设置 |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `Network.Rules[host][].Transform` | `*HTTPHeaderTransform` | 非必填 | 省略时不发送 transform，传 `&sandbox.HTTPHeaderTransform{}` 时发送空对象 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
 | `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对，保留服务识别的原始键名 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements` | `[]HeaderValueReplacement` | 非必填 | 请求头值的替换规则 |
@@ -468,7 +468,7 @@ TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的�
 | `ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
 | `ExtraFields["envdAccessToken"]` | `any` | 可缺 | 本次详情实际返回的实例令牌 |
 | `Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 返回的目标主机和请求头规则 |
-| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | Address 为地址，Username 与 Password 可省略。SDK 按原值发送，杭州对非空配置返回 400 及服务请求 ID。 |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -509,8 +509,8 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
 | `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州运行中显式更新端口返回 204，该次网关到实例的连接仍使用 HTTP |
 | `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键的规则列表。服务身份规则可用 `@fc.sandbox.identity` |
-| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | Address 为地址，Username 与 Password 可省略。SDK 按原值发送，杭州对非空配置返回 400 及服务请求 ID。 |
-| `Network.Rules[host][].Transform` | `HTTPHeaderTransform` | 必填 | 请求头转换设置 |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `Network.Rules[host][].Transform` | `*HTTPHeaderTransform` | 非必填 | 省略时不发送 transform，传 `&sandbox.HTTPHeaderTransform{}` 时发送空对象 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
 | `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对，保留服务识别的原始键名 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements` | `[]HeaderValueReplacement` | 非必填 | 请求头值的替换规则 |
@@ -1095,7 +1095,7 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 
 ### Template.Build
 
-提交模板配方并等待构建完成。回调按顺序收到提交消息和服务构建日志。服务报告 ready 且剩余日志读取完毕时，方法返回。 使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因。
+提交模板配方并等待构建完成。回调按顺序收到提交消息和服务构建日志。服务报告 ready 且剩余日志读取完毕时，方法返回。 使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因，`APIError.Details` 保留服务返回的步骤、日志和附加字段。
 
 **入参**
 
@@ -1147,9 +1147,15 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
     result.TemplateID != "", result.BuildID != "", result.ResponseMetadata.RequestID != "")
 ```
 
+杭州的一次普通镜像配方调用输出如下。前台约 4.14 秒返回，按回执两个 ID 查询为 ready，有 6 条结构化日志。删除后按模板 ID 查询得到 404。
+
+```text
+202 202 true true true
+```
+
 ### Template.BuildInBackground
 
-提交模板配方。服务受理启动请求后返回模板 ID 和构建 ID，可以用这两个 ID 调用 `Template.GetBuildStatus`。回调在这个方法里接收提交消息。 使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因。
+提交模板配方。服务受理启动请求后返回模板 ID 和构建 ID，可以用这两个 ID 调用 `Template.GetBuildStatus`。回调在这个方法里接收提交消息。 使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因，`APIError.Details` 保留服务返回的步骤、日志和附加字段。
 
 **入参**
 
@@ -1199,6 +1205,12 @@ result, err := client.Template.BuildInBackground(ctx, sandbox.BuildTemplateReque
 if err != nil { return err }
 fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCode,
     result.TemplateID != "", result.BuildID != "", result.ResponseMetadata.RequestID != "")
+```
+
+杭州的一次普通镜像配方调用输出如下。后台约 0.30 秒返回，按两个 ID 立即查询为 building，之后查询为 ready。删除后按模板 ID 查询得到 404。
+
+```text
+202 202 true true true
 ```
 
 ### Template.Create

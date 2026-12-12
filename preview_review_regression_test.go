@@ -93,14 +93,14 @@ func TestRootEnvdAddressAndInstanceOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	probe := func(client *Client, id, want string, opts *DataConnection) {
+	probe := func(client *Client, id, wantAPI, wantDirect string, opts *DataConnection) {
 		t.Helper()
 		handle, e := client.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "t", SandboxID: id, Connection: opts})
 		if e != nil {
 			t.Fatal(e)
 		}
 		cfg, e := handle.ConnectionConfig()
-		if e != nil || cfg.GetSandboxURL(id, "custom.test") != want || cfg.GetSandboxDirectURL(id, "custom.test") != want {
+		if e != nil || cfg.GetSandboxURL(id, "custom.test") != wantAPI || cfg.GetSandboxDirectURL(id, "custom.test") != wantDirect {
 			t.Fatal("incorrect envd URLs", e)
 		}
 		healthy, e := handle.IsRunning(t.Context())
@@ -108,8 +108,9 @@ func TestRootEnvdAddressAndInstanceOverrides(t *testing.T) {
 			t.Fatal(healthy, e)
 		}
 	}
-	probe(c, "one", base.URL, nil)
-	probe(c, "two", other.URL, &DataConnection{URL: other.URL})
+	probe(c, "one", base.URL, base.URL, nil)
+	probe(c, "two", other.URL, base.URL, &DataConnection{URL: other.URL})
+	probe(c, "links", base.URL, other.URL, &DataConnection{DirectURL: other.URL})
 	original, err := c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "t", SandboxID: "bound"})
 	if err != nil {
 		t.Fatal(err)
@@ -128,8 +129,8 @@ func TestRootEnvdAddressAndInstanceOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	probe(view, "three", other.URL, nil)
-	probe(c, "four", base.URL, nil)
+	probe(view, "three", other.URL, other.URL, nil)
+	probe(c, "four", base.URL, base.URL, nil)
 	conn, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &control.URL, SandboxURL: &base.URL}})
 	if err != nil {
 		t.Fatal(err)
@@ -143,8 +144,78 @@ func TestRootEnvdAddressAndInstanceOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	probe(injected, "five", base.URL, nil)
-	if !reflect.DeepEqual(requests["base"], []string{"one", "bound", "four", "five"}) || !reflect.DeepEqual(requests["other"], []string{"two", "bound", "three"}) {
+	probe(injected, "five", base.URL, base.URL, nil)
+	if !reflect.DeepEqual(requests["base"], []string{"one", "links", "bound", "four", "five"}) || !reflect.DeepEqual(requests["other"], []string{"two", "bound", "three"}) {
+		t.Fatal(requests)
+	}
+}
+
+func TestEnvdOriginBelongsToTheSelectedIdentity(t *testing.T) {
+	var requests []string
+	dataServer := func(label string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			id := r.Header.Get("E2b-Sandbox-Id")
+			if r.Header.Get("X-Access-Token") != "local-"+id || r.Header.Get("X-API-Key") != "" ||
+				r.Header.Get("Authorization") != "" || r.Header.Get("X-Team-Setting") != "" {
+				t.Error("unexpected envd headers")
+			}
+			requests = append(requests, label+"/"+id)
+			w.WriteHeader(http.StatusNoContent)
+		}))
+	}
+	first, second := dataServer("first"), dataServer("second")
+	defer first.Close()
+	defer second.Close()
+	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/sandboxes/"), "/connect")
+		team := r.Header.Get("X-API-Key")
+		if r.Header.Get("X-Access-Token") != "" || r.Header.Get("X-Team-Setting") != team {
+			t.Error("control header came from a different view")
+		}
+		json.NewEncoder(w).Encode(map[string]any{"sandboxID": id, "teamID": team, "templateID": "tpl", "clientID": "c",
+			"domain": "custom.test", "envdVersion": "0.6.1", "envdAccessToken": "local-" + id, "state": "running"})
+	}))
+	defer control.Close()
+	base, err := NewClient(Config{Endpoint: control.URL, SandboxEndpoint: control.URL, APIKey: "a", APIKeyTeamID: "a",
+		APIHeaders: http.Header{"X-Team-Setting": {"a"}}, SandboxURL: first.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bOpts := CallOptions{APIKey: "b", APIKeyTeamID: "b", APIHeaders: http.Header{"X-Team-Setting": {"b"}}}
+	changed, err := base.WithOptions(bOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.connection.URL != "" || changed.connection.DirectURL != "" || changed.envdAuthDisabled {
+		t.Fatal("inherited envd configuration from another identity")
+	}
+	connect := func(c *Client, id, team string) *Sandbox {
+		t.Helper()
+		sb, err := c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{SandboxID: id, TeamID: team})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sb
+	}
+	// This custom control receipt has no trusted automatic data route.
+	unbound := connect(changed, "unbound", "b")
+	if _, err = unbound.IsRunning(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	bOpts.SandboxURL = &second.URL
+	explicit, err := base.WithOptions(bOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		client   *Client
+		id, team string
+	}{{explicit, "new", "b"}, {base, "original", "a"}} {
+		if ok, err := connect(row.client, row.id, row.team).IsRunning(t.Context()); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+	}
+	if !reflect.DeepEqual(requests, []string{"second/new", "first/original"}) {
 		t.Fatal(requests)
 	}
 }
@@ -215,6 +286,24 @@ func TestRegionalProjectionAndNetworkParameters(t *testing.T) {
 			t.Error(e)
 		}
 	}
+	for _, sample := range []struct {
+		proxy Optional[SandboxEgressProxyConfig]
+		wire  any
+	}{
+		{Null[SandboxEgressProxyConfig](), nil}, {Some(SandboxEgressProxyConfig{}), map[string]any{}},
+	} {
+		desire = map[string]any{"egressProxy": sample.wire}
+		_, err := c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "team", TemplateID: Ptr("tpl"), Network: &SandboxNetworkCreate{EgressProxy: sample.proxy}})
+		var api *APIError
+		if !errors.As(err, &api) || api.StatusCode != 400 || api.RequestID != "service" {
+			t.Fatal("create sparse proxy", err)
+		}
+		_, err = c.Sandbox.Update(t.Context(), UpdateSandboxRequest{TeamID: "team", SandboxID: "probe.name", Network: &SandboxNetworkUpdate{EgressProxy: sample.proxy}})
+		if !errors.As(err, &api) || api.StatusCode != 400 || api.RequestID != "service" {
+			t.Fatal("update sparse proxy", err)
+		}
+	}
+
 }
 
 func TestNewClientZeroRetriesAndQoSFilter(t *testing.T) {
@@ -381,5 +470,45 @@ func TestTemplateTagsMatchGatewayContract(t *testing.T) {
 		if e := tc.call(); !errors.As(e, &invalid) || invalid.RequestID != "tag-operation" {
 			t.Fatal(tc.body, e)
 		}
+	}
+}
+
+func TestBuildResultsPreserveMalformedResponseMetadata(t *testing.T) {
+	var body string
+	status := 200
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-Id", "actual-reply")
+		w.WriteHeader(status)
+		fmt.Fprint(w, body)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "key", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		`{"templateID":"t","buildID":"b","status":"ready","logs":[null],"logEntries":[]}`,
+		`{"templateID":"t","buildID":"b","status":"ready","logs":[],"logEntries":[null]}`,
+		`{"templateID":"t","buildID":"b","status":"","logs":[],"logEntries":[]}`,
+		`{"templateID":"","buildID":"b","status":"ready","logs":[],"logEntries":[]}`,
+		`not json`,
+	} {
+		body = bad
+		_, err := c.Template.GetBuildStatus(t.Context(), GetTemplateBuildStatusRequest{TeamID: "t", TemplateID: "t", BuildID: "b"})
+		var contract *ContractError
+		if !errors.As(err, &contract) || contract.StatusCode != 200 || contract.RequestID != "actual-reply" {
+			t.Fatal("malformed status lost error response", err)
+		}
+	}
+	body = `{"templateID":"t","buildID":"b","status":"new-state","logs":[],"logEntries":[]}`
+	result, err := c.Template.GetBuildStatus(t.Context(), GetTemplateBuildStatusRequest{TeamID: "t", TemplateID: "t", BuildID: "b"})
+	if err != nil || result.Status != "new-state" {
+		t.Fatal(result, err)
+	}
+	status, body = 201, `{"buildID":"b","tags":[null]}`
+	_, err = c.Template.AssignTags(t.Context(), AssignTemplateTagsRequest{TeamID: "t", TargetName: "n", Tags: []string{"x"}})
+	var contract *ContractError
+	if !errors.As(err, &contract) || contract.StatusCode != 201 || contract.RequestID != "actual-reply" {
+		t.Fatal("malformed tags lost error response", err)
 	}
 }
