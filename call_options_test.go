@@ -267,3 +267,88 @@ func TestCallOptionsProxyBypassAndBoundInstance(t *testing.T) {
 		t.Fatal("single metrics debug must preserve its documented behavior", err)
 	}
 }
+
+func TestBoundMetricsLookupOnlyReadsTheKnownTeam(t *testing.T) {
+	t.Setenv("E2B_API_KEY", "")
+	t.Setenv("E2B_API_URL", "")
+	t.Setenv("E2B_DOMAIN", "")
+	var listed, described, metrics atomic.Int32
+	var empty atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Error("a metrics read attempted to write a management key")
+		}
+		switch r.Header.Get("X-Acs-Action") {
+		case "ListApiKeys":
+			listed.Add(1)
+			if r.URL.Query().Get("teamID") != "team" || r.Header.Get("X-API-Key") != "" {
+				t.Error("unexpected key lookup Team")
+			}
+			if empty.Load() {
+				io.WriteString(w, `{"apiKeys":[],"pageNumber":1,"pageSize":100,"total":0}`)
+				return
+			}
+			io.WriteString(w, `{"apiKeys":[{"teamID":"team","apiKeyID":"one","status":"active"}],"pageNumber":1,"pageSize":100,"total":1}`)
+		case "DescribeApiKey":
+			described.Add(1)
+			io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"one","status":"active","apiKeyValue":"e2b_fixture_metric"}}`)
+		case "":
+			metrics.Add(1)
+			if r.Header.Get("X-API-Key") != "e2b_fixture_metric" || r.URL.Path != "/sandboxes/instance/metrics" || r.Header.Get("Authorization") != "" {
+				t.Error("unexpected metric route or auth")
+			}
+			io.WriteString(w, "[]")
+		default:
+			t.Error("unexpected signed action")
+		}
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, Credential: exampleRAM{}, CreateAPIKeyIfMissing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := c.Sandbox.FromConnection(&SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", TeamID: Ptr("team"), AccessToken: Ptr("test-envd")}}, DataConnection{URL: server.URL, Version: "0.6.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = sb.GetMetrics(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if listed.Load() != 1 || described.Load() != 1 || metrics.Load() != 1 {
+		t.Fatalf("expected one list, describe and metrics read: %d/%d/%d", listed.Load(), described.Load(), metrics.Load())
+	}
+	if _, err = c.Sandbox.GetMetrics(t.Context(), "instance", nil); err == nil || listed.Load() != 1 {
+		t.Error("the by-ID call guessed a Team")
+	}
+	empty.Store(true)
+	if _, err = sb.GetMetrics(t.Context(), nil); err == nil || listed.Load() != 2 || described.Load() != 1 || metrics.Load() != 1 {
+		t.Error("expected a read-only missing key failure")
+	}
+}
+
+func TestScopedProxyUsesConfiguredResponseHeaderTimeout(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(130 * time.Millisecond):
+			io.WriteString(w, `{"teams":[],"total":0}`)
+		}
+	}))
+	defer slow.Close()
+	client, err := NewClient(Config{Endpoint: slow.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range []string{slow.URL, ""} {
+		view, err := client.WithOptions(CallOptions{Proxy: &address, RequestTimeout: Ptr(10 * time.Millisecond)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = view.Team.List(t.Context(), ListTeamsRequest{})
+		var timeout interface{ Timeout() bool }
+		if !errors.As(err, &timeout) || !timeout.Timeout() {
+			t.Fatalf("scoped proxy ignored 10ms waiting for HTTP headers: %v", err)
+		}
+	}
+}

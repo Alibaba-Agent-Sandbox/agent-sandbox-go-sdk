@@ -135,19 +135,24 @@ func (t observedTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 }
 
 func (c *Client) configureHTTP() error {
-	hc := *c.baseHTTP
-	if c.connection.Proxy != "" || c.directProxy {
-		transport, err := proxyTransport(hc.Transport, c.connection.Proxy)
-		if err != nil {
-			return err
-		}
-		hc.Transport = transport
-	}
-	control, read, err := controlHTTPClient(&hc, c.connection.RequestTimeout)
+	data := *c.baseHTTP
+	control, read, err := controlHTTPClient(&data, c.connection.RequestTimeout)
 	if err != nil {
 		return err
 	}
-	c.controlHTTP, c.readTimeout, c.httpClient = control, read, &hc
+	if c.connection.Proxy != "" || c.directProxy {
+		// Apply the proxy after configuring POP's connect, TLS and response-header
+		// timeouts. The envd transport keeps its streaming timeout policy.
+		data.Transport, err = proxyTransport(data.Transport, c.connection.Proxy)
+		if err != nil {
+			return err
+		}
+		control.Transport, err = proxyTransport(control.Transport, c.connection.Proxy)
+		if err != nil {
+			return err
+		}
+	}
+	c.controlHTTP, c.readTimeout, c.httpClient = control, read, &data
 	return nil
 }
 
@@ -190,7 +195,7 @@ func (c *Client) readAttempts(ctx context.Context, send func(context.Context) (w
 			return r, ctx.Err()
 		case <-timer.C:
 		}
-		if _, ok := ctx.Deadline(); !ok {
+		if i == 0 {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithDeadline(ctx, deadline)
 			defer cancel()

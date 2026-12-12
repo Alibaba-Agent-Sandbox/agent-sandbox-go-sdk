@@ -75,6 +75,9 @@ func (s *Sandbox) GetMetrics(ctx context.Context, options *GetMetricsOptions) ([
 }
 
 func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMetricsOptions) ([]SandboxMetrics, error) {
+	if ctx == nil {
+		return nil, errors.New("sandbox: nil context")
+	}
 	var opts GetMetricsOptions
 	if options != nil {
 		opts = *options
@@ -107,6 +110,22 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 		candidate := os.Getenv("E2B_API_KEY")
 		if !same || team == "" || team == boundTeam || candidate != boundKey {
 			key = candidate
+		}
+	}
+	if key == "" && same && team != "" && boundKey == "" && c.credential != nil {
+		lookup := *c
+		lookup.createKey = false
+		lookup.Resources = newResources(&lookup)
+		lookupCtx := ctx
+		if opts.RequestTimeout != nil {
+			lookupCtx, err = WithRequestTimeout(ctx, *opts.RequestTimeout)
+			if err != nil {
+				return nil, err
+			}
+		}
+		key, err = lookup.teamKey(lookupCtx, team)
+		if err != nil {
+			return nil, err
 		}
 	}
 	if !printableToken(key) {
@@ -147,6 +166,9 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 	if useViewTimeout {
 		view.connection.RequestTimeout = nil
 	}
+	if opts.Proxy != nil && opts.Proxy.URL == "" {
+		view.directProxy = true
+	}
 	view.connection.Proxy = "" // The resolved proxy (including auth and headers) is applied once below.
 	if settings.Proxy != nil && settings.Proxy.URL != "" {
 		view.directProxy = false
@@ -177,6 +199,11 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 	view.headers = headers.headers
 	if err := view.configureHTTP(); err != nil {
 		return nil, err
+	}
+	if scoped && opts.Proxy != nil && opts.Proxy.URL == "" {
+		if err := view.configureAPIProxy(""); err != nil {
+			return nil, err
+		}
 	}
 	if scoped && settings.Proxy != nil && settings.Proxy.URL != "" {
 		view.apiClient, err = view.apiClient.withProxyTransport(view.httpClient.Transport)

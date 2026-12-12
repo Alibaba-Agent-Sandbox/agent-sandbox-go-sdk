@@ -137,9 +137,11 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 		v.createKey = false
 		v.keyState = &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}
 	}
-	if popChanged || gatewayChanged {
+	if popChanged || gatewayChanged || newIdentity {
 		// A caller-supplied transport may contain origin authentication, including mTLS.
 		v.baseHTTP = &http.Client{CheckRedirect: stopAPIRedirect}
+	}
+	if popChanged || gatewayChanged {
 		v.connection.URL, v.connection.DirectURL, v.connection.Version = "", "", ""
 		v.envdAuthDisabled = false
 	}
@@ -176,7 +178,7 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 		v.connection.Proxy = *o.Proxy
 		v.directProxy = *o.Proxy == ""
 	}
-	if popChanged || gatewayChanged || o.Proxy != nil || o.RequestTimeout != nil || o.Logger != nil {
+	if popChanged || gatewayChanged || newIdentity || o.Proxy != nil || o.RequestTimeout != nil || o.Logger != nil {
 		if err = v.configureHTTP(); err != nil {
 			return nil, err
 		}
