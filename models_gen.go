@@ -231,7 +231,7 @@ type CreateTemplateRequest struct {
 	ClientToken   *string                          `json:"clientToken,omitzero"`
 	Name          string                           `json:"name"`
 	RuntimeConfig Optional[TemplateRuntimeConfig]  `json:"runtimeConfig,omitzero"`
-	BuildConfig   TemplateBuildConfig              `json:"buildConfig"`
+	BuildConfig   TemplateBuildConfig              `json:"buildConfig,omitzero"`
 	ResourceTags  []CreateTemplateResourceTagsItem `json:"resourceTags,omitzero"`
 	TemplateType  *string                          `json:"templateType,omitzero"`
 	QoS           Optional[string]                 `json:"qos,omitzero"`
@@ -1248,7 +1248,9 @@ type TeamUpdateResult struct {
 }
 
 type TemplateBuildConfig struct {
-	Image                 string                            `json:"image"`
+	explicitEmpty         bool
+	imagePresent          bool
+	Image                 string                            `json:"image,omitzero"`
 	VPCConfig             *CreateTemplateBuildNetworkConfig `json:"vpcConfig,omitzero"`
 	RegistryConfig        *CreateTemplateRegistryConfig     `json:"registryConfig,omitzero"`
 	OSType                *string                           `json:"osType,omitzero"`
@@ -1263,8 +1265,8 @@ type TemplateBuildConfig struct {
 }
 
 type TemplateBuildStep struct {
-	Type string   `json:"type"`
-	Args []string `json:"args"`
+	Type string   `json:"type,omitzero"`
+	Args []string `json:"args,omitzero"`
 }
 
 type TemplateBuildUpdateConfig struct {

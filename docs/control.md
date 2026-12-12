@@ -864,13 +864,13 @@ fmt.Println(endpoint.Host, endpoint.Port)
 | `RuntimeConfig.LogConfig` | `*CreateTemplateLogConfig` | 非必填 | 日志投递位置 |
 | `RuntimeConfig.LogConfig.Project` | `*string` | 非必填 | 日志服务 Project 名称 |
 | `RuntimeConfig.LogConfig.Logstore` | `*string` | 非必填 | 日志服务 Logstore 名称 |
-| `BuildConfig` | `TemplateBuildConfig` | 必填 | Image 为本地域能拉取的镜像。普通模板也接受 FromImage 构造的配方 |
-| `BuildConfig.Image` | `string` | 必填 | 镜像地址 |
-| `BuildConfig.RegistryType` | `*string` | 非必填 | 普通模板的源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
-| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 普通模板的源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填。 |
-| `BuildConfig.Copy` | `*TemplateImageCopyConfig` | 非必填 | 普通模板可复制到目标镜像仓库。省略时沿用服务默认行为。 |
+| `BuildConfig` | `TemplateBuildConfig` | 非必填 | 源镜像和构建动作。零值省略，`sandbox.EmptyTemplateBuildConfig()` 显式发送空构建对象。普通模板也接受 FromImage 构造的配方 |
+| `BuildConfig.Image` | `string` | 非必填 | 源镜像地址。需要显式发送空字符串时可用 `sandbox.TemplateBuildConfig{}.WithImage("")` |
+| `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
+| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填。 |
+| `BuildConfig.Copy` | `*TemplateImageCopyConfig` | 非必填 | 目标镜像仓库的复制配置，凭据、TLS 和网络可与源镜像仓库分别设置。 |
 | `BuildConfig.Copy.Enabled` | `bool` | 必填 | 是否启用镜像复制。传 `false` 明确关闭。 |
-| `BuildConfig.EnvdInject.Enabled` | `bool` | 必填 | 仅在填写 EnvdInject 时必填。是否向普通模板注入 envd，可显式指定 false |
+| `BuildConfig.EnvdInject.Enabled` | `bool` | 必填 | 仅在填写 EnvdInject 时必填。是否请求向镜像注入 envd，可显式指定 false |
 | `BuildConfig.Copy.Image` | `*string` | 非必填 | 目标镜像地址。启用复制且省略地址时由服务派生目标标签。 |
 | `BuildConfig.Copy.RegistryType` | `*string` | 非必填 | 目标仓库类型，可取 `oci`、`acr`、`acree`。 |
 | `BuildConfig.Copy.ACRInstanceID` | `*string` | 非必填 | 目标 ACR 企业版实例 ID，请使用目标仓库的实例 ID。 |
@@ -894,12 +894,12 @@ fmt.Println(endpoint.Host, endpoint.Port)
 | `BuildConfig.RegistryConfig.AuthConfig.Password` | `*string` | 非必填 | 镜像仓库密码 |
 | `BuildConfig.RegistryConfig.CertConfig` | `*CreateTemplateRegistryCertConfig` | 非必填 | 镜像仓库证书设置 |
 | `BuildConfig.RegistryConfig.CertConfig.Insecure` | `*bool` | 非必填 | 是否允许不安全的镜像仓库连接 |
-| `BuildConfig.OSType` | `*string` | 非必填 | 普通模板的操作系统和架构。设置非空 `Steps` 或启用 `InstallStorageClients` 时，指定的架构须为 `linux-amd64` |
+| `BuildConfig.OSType` | `*string` | 非必填 | 源镜像的操作系统和架构，服务判定构建步骤及存储客户端能否在该架构上执行 |
 | `BuildConfig.StartCommand` | `*string` | 非必填 | 启动命令 |
 | `BuildConfig.ReadyCommand` | `*string` | 非必填 | 就绪检查命令 |
 | `BuildConfig.Steps` | `[]TemplateBuildStep` | 非必填 | 按执行顺序排列的构建步骤 |
-| `BuildConfig.Steps[].Type` | `string` | 必填 | `USER`、`WORKDIR`、`ENV` 或 `RUN` |
-| `BuildConfig.Steps[].Args` | `[]string` | 必填 | 本步骤的参数，按执行顺序传入。[构建配方示例](#templatebuildconfig) |
+| `BuildConfig.Steps[].Type` | `string` | 非必填 | `USER`、`WORKDIR`、`ENV` 或 `RUN` |
+| `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配方示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `*bool` | 非必填 | 是否安装存储客户端 |
 | `ResourceTags` | `[]CreateTemplateResourceTagsItem` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
@@ -909,7 +909,7 @@ fmt.Println(endpoint.Host, endpoint.Port)
 
 本版在发送创建请求前拒绝 `ClientToken`。
 
-创建 Layer 模板时，`BuildConfig` 必填 `Image`，可选 `RegistryConfig.AuthConfig` 和 `VPCConfig`。配置仓库账号时，用户名和密码一起填写。配置构建网络时，`VPCID`、`VSwitchID` 和 `SecurityGroupID` 一起填写。
+普通模板省略代际时，SDK 发送第二代。仅填写源镜像时，SDK 将其发送到 `runtimeConfig.sandboxConfig.image`，服务可采用默认构建行为。普通模板与 Layer 均可提交本表的构建字段。SDK 将 `Copy`、`EnvdInject` 和 `InstallStorageClients` 发送到原生 `buildConfig`，将 `Steps` 发送到 `runtimeConfig.sandboxConfig.steps`。构建参数和目标镜像、代际、系统的组合由地域服务判定，服务拒绝时可从 `*sandbox.APIError` 读取错误码和请求 ID。
 
 **出参**
 
@@ -1235,12 +1235,12 @@ for _, size := range result.Template.Profiles {
 | `RuntimeConfig.LogConfig.Logstore` | `Optional[string]` | 非必填 | 日志服务 Logstore 名称 |
 | `BuildConfig` | `Optional[TemplateBuildUpdateConfig]` | 非必填 | 只设置本次修改的构建字段，不能传 null |
 | `BuildConfig.Image` | `Optional[string]` | 非必填 | 镜像地址 |
-| `BuildConfig.RegistryType` | `*string` | 非必填 | 普通模板的源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
-| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 普通模板的源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填。 |
-| `BuildConfig.OSType` | `*string` | 非必填 | 更新普通模板的操作系统类型，例如 `linux-amd64`。 |
-| `BuildConfig.Copy` | `*TemplateImageCopyUpdateConfig` | 非必填 | 只填写要更新的复制字段。省略整个 Copy 时保留现有配置。 |
+| `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
+| `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填。 |
+| `BuildConfig.OSType` | `*string` | 非必填 | 更新模板的操作系统类型，例如 `linux-amd64`。 |
+| `BuildConfig.Copy` | `*TemplateImageCopyUpdateConfig` | 非必填 | 按需填写复制字段。省略时不提交此动作，传入 `&sandbox.TemplateImageCopyUpdateConfig{}` 会提交空对象。 |
 | `BuildConfig.Copy.Enabled` | `*bool` | 非必填 | 是否启用镜像复制。传 `false` 明确关闭。 |
-| `BuildConfig.EnvdInject.Enabled` | `*bool` | 非必填 | 是否向普通模板注入 envd，可显式指定 false |
+| `BuildConfig.EnvdInject.Enabled` | `*bool` | 非必填 | 是否请求向镜像注入 envd，可显式指定 false |
 | `BuildConfig.Copy.Image` | `*string` | 非必填 | 要更新的目标镜像地址。 |
 | `BuildConfig.Copy.RegistryType` | `*string` | 非必填 | 目标仓库类型，可取 `oci`、`acr`、`acree`。 |
 | `BuildConfig.Copy.ACRInstanceID` | `*string` | 非必填 | 目标 ACR 企业版实例 ID，请使用目标仓库的实例 ID。 |
@@ -1267,10 +1267,12 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.StartCommand` | `Optional[string]` | 非必填 | 启动命令 |
 | `BuildConfig.ReadyCommand` | `Optional[string]` | 非必填 | 就绪检查命令 |
 | `BuildConfig.Steps` | `Optional[[]TemplateBuildStep]` | 非必填 | 按执行顺序排列的构建步骤 |
-| `BuildConfig.Steps[].Type` | `string` | 必填 | `USER`、`WORKDIR`、`ENV` 或 `RUN` |
-| `BuildConfig.Steps[].Args` | `[]string` | 必填 | 本步骤的参数，按执行顺序传入。[构建配方示例](#templatebuildconfig) |
+| `BuildConfig.Steps[].Type` | `string` | 非必填 | `USER`、`WORKDIR`、`ENV` 或 `RUN` |
+| `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配方示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `Optional[bool]` | 非必填 | 是否安装存储客户端 |
 | `Plan` | `*string` | 非必填 | 模板订阅计划，可填 `eco`、`std`、`pro`。 |
+
+更新保留未填写的构建字段。`sandbox.Some(sandbox.TemplateBuildUpdateConfig{})` 提交空构建对象；仅指定源镜像时更新源设置。传入空的 `Steps` 切片会提交空数组；`buildConfig: null` 没有对应的清空操作。服务拒绝构建时可读取返回的错误码和请求 ID。
 
 本版在提交请求前拒绝 `QoS`。
 

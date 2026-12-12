@@ -20,6 +20,9 @@ for name, schema in EXTENSIONS["schemas"].items():
         SCHEMAS[name] = schema
 for name, optional in EXTENSIONS["optionalProperties"].items():
     SCHEMAS[name]["required"] = [key for key in SCHEMAS[name]["required"] if key not in optional]
+# August publishes the instruction names and an array of strings. The
+# per-instruction December argument constraints do not apply to this endpoint.
+SCHEMAS["TemplateBuildStep"].pop("oneOf")
 SCHEMAS["JuiceFSVolumeConfig"]["properties"]["token"].pop("writeOnly", None)
 EXCLUDE = {"CustomDomain", "ResourceGroup", "ResourceTag", "Metric", "ResourceUsage"}
 METHODS = {
@@ -297,6 +300,10 @@ class Writer:
         t = self.type(shape, name + go_name(wire), out)
         if nullable(shape):
             t = f"Optional[{t}]"
+        elif not required and (name, wire) in (("CreateTemplate", "buildConfig"), ("TemplateBuildConfig", "image"), ("TemplateBuildStep", "type")):
+            # Keep nonempty struct/string literals source compatible. The Go
+            # value also records whether an empty value was explicitly set.
+            pass
         elif not required and not (t.startswith("[]") or t.startswith("map[")):
             t = "*" + t
         return (go_name(wire), t, wire, required)
@@ -335,6 +342,8 @@ class Writer:
             if name.endswith("Request"):
                 lines.append(f"// {name} supplies the parameters to {name[:-7]}.")
             lines.append(f"type {name} struct {{")
+            if name == "TemplateBuildConfig":
+                lines.extend(["explicitEmpty bool", "imagePresent bool"])
             if name in self.outputs:
                 lines.append('controlResultFields `json:"-"`')
                 if name.endswith("Page"):
