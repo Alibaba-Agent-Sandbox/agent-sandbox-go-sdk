@@ -54,6 +54,7 @@ type ConnectionConfig struct {
 	builtUserAgent bool
 	source         string
 	sandboxHeaders http.Header
+	boundDirectURL *string
 }
 
 var integrationName atomic.Pointer[string]
@@ -167,6 +168,50 @@ func NewConnectionConfig(options ConnectionConfigOptions) (*ConnectionConfig, er
 	}, nil
 }
 
+// ConnectionConfig returns a local snapshot of this instance's active envd binding.
+func (s *Sandbox) ConnectionConfig() (*ConnectionConfig, error) {
+	if s == nil || s.reconnectMu == nil {
+		return nil, ErrDataUnavailable
+	}
+	s.reconnectMu.Lock()
+	defer s.reconnectMu.Unlock()
+	r := s.Runtime
+	if err := r.available(); err != nil {
+		return nil, err
+	}
+	domain := r.configDomain
+	if domain == "" {
+		addr, err := origin(r.origin)
+		if err != nil {
+			return nil, err
+		}
+		domain = addr.Hostname()
+	}
+	var proxy *ProxyConfig
+	if s.client.connection.Proxy != "" {
+		proxy = ProxyURL(s.client.connection.Proxy)
+	}
+	headers := make(http.Header)
+	r.headers(headers)
+	publicHeaders := make(http.Header)
+	if r.userAgent != "" {
+		publicHeaders.Set("User-Agent", r.userAgent)
+	}
+	timeout := time.Minute
+	return &ConnectionConfig{
+		params: ResolvedAPIParams{
+			APIURL: r.origin, Domain: domain, SandboxURL: Ptr(r.origin), Headers: publicHeaders,
+			RequestTimeout: resolveConfigTimeout(&timeout, r.requestTimeout), Proxy: proxy,
+			Logger: s.client.connection.Logger, Retries: s.client.retries,
+		},
+		sandboxHeaders: headers, boundDirectURL: Ptr(r.directOrigin),
+	}, nil
+}
+
+// Configuration headers and proxy URLs can contain credentials.
+func (ConnectionConfig) String() string     { return "ConnectionConfig" }
+func (c ConnectionConfig) GoString() string { return c.String() }
+
 // SandboxHeaders returns the instance headers independently of control headers.
 func (c *ConnectionConfig) SandboxHeaders() http.Header { return c.sandboxHeaders.Clone() }
 
@@ -204,6 +249,9 @@ func (c *ConnectionConfig) GetHost(sandboxID, sandboxDomain string, port int) st
 }
 
 func (c *ConnectionConfig) GetSandboxDirectURL(sandboxID, sandboxDomain string) string {
+	if c.boundDirectURL != nil {
+		return *c.boundDirectURL
+	}
 	if c.params.SandboxURL != nil && *c.params.SandboxURL != "" {
 		return *c.params.SandboxURL
 	}
@@ -215,7 +263,10 @@ func (c *ConnectionConfig) GetSandboxDirectURL(sandboxID, sandboxDomain string) 
 }
 
 func (c *ConnectionConfig) GetSandboxURL(sandboxID, sandboxDomain string) string {
-	if (c.params.SandboxURL != nil && *c.params.SandboxURL != "") || c.params.Debug {
+	if c.params.SandboxURL != nil && *c.params.SandboxURL != "" {
+		return *c.params.SandboxURL
+	}
+	if c.params.Debug {
 		return c.GetSandboxDirectURL(sandboxID, sandboxDomain)
 	}
 	if sandboxDomain == "" {

@@ -85,13 +85,16 @@ type controlOperation struct {
 }
 
 type controlRequest struct {
-	physicalOnly  bool
-	action        string
-	path          map[string]string
-	query         url.Values
-	body          map[string]any
-	profileCPU    *float32
-	profileMemory *int32
+	listQueryJSON  []byte
+	templateName   string
+	templateSource *sandboxListSource
+	physicalOnly   bool
+	action         string
+	path           map[string]string
+	query          url.Values
+	body           map[string]any
+	profileCPU     *float32
+	profileMemory  *int32
 }
 
 //go:embed internal/contract/schemas.json
@@ -173,6 +176,18 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	wire, err := json.Marshal(request)
 	if err != nil {
 		return p, fmt.Errorf("%s: encode parameters: %w", action, err)
+	}
+	switch req := request.(type) {
+	case ListSandboxesRequest:
+		p.listQueryJSON = wire
+		if req.TemplateName != nil {
+			if *req.TemplateName == "" || req.TemplateID != nil {
+				return p, &ControlValidationError{action, "request", "$.templateName"}
+			}
+			p.templateName = *req.TemplateName
+		}
+	case ListSnapshotsRequest:
+		p.listQueryJSON = wire
 	}
 	fields := map[string]any{}
 	decoder := json.NewDecoder(bytes.NewReader(wire))
@@ -261,6 +276,11 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	if err := validateCombinations(action, p.body); err != nil {
 		return p, err
 	}
+	if action == "ListSandboxes" {
+		if err := p.restoreTemplateCursor(); err != nil {
+			return p, err
+		}
+	}
 	return p, nil
 }
 
@@ -280,11 +300,7 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireRes
 		}
 	}
 	defer func() {
-		var contract *ContractError
-		if errors.As(failure, &contract) && contract.RequestID == "" {
-			contract.RequestID = receipt.Metadata.RequestID
-			contract.StatusCode = receipt.Metadata.StatusCode
-		}
+		failure = p.receiptError(receipt, failure)
 	}()
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
@@ -296,6 +312,34 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireRes
 		return r, err
 	}
 	return p.physical(ctx, c)
+}
+
+// Some failures are detected after an instance has already been created.
+// Preserve only identities that agree with the same request and its receipt.
+func (p controlRequest) receiptError(r wireResponse, err error) error {
+	var invalid *ContractError
+	if !errors.As(err, &invalid) {
+		return err
+	}
+	if invalid.RequestID == "" {
+		invalid.RequestID = r.Metadata.RequestID
+		invalid.StatusCode = r.Metadata.StatusCode
+	}
+	if p.action == "CreateSandbox" {
+		row := obj(r.Body["sandbox"])
+		id, team := stringField(row, "sandboxId"), stringField(row, "teamId")
+		requested := stringField(p.body, "sandboxId")
+		if instanceID.MatchString(id) && (requested == "" || id == requested) && (team == "" || team == p.path["teamId"]) {
+			invalid.SandboxID = id
+			if invalid.TemplateID == "" {
+				invalid.TemplateID = r.sourceTemplateID
+				if invalid.TemplateID == "" {
+					invalid.TemplateID = stringField(row, "templateId")
+				}
+			}
+		}
+	}
+	return err
 }
 
 func (p controlRequest) physical(ctx context.Context, c *Client) (wireResponse, error) {
@@ -345,7 +389,7 @@ func decodeControl[T any](r wireResponse, field string) (*T, error) {
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, fmt.Errorf("invalid control result for %T", result)
 	}
-	annotateControl(reflect.ValueOf(&result), payload, r.Metadata)
+	annotateControl(reflect.ValueOf(&result), payload, r.Metadata, r.regionalSandboxItems)
 	if ack, ok := any(&result).(*OperationSuccessResult); ok {
 		_, hasID := r.Body["requestId"]
 		ack.headerOnlyID = !hasID && r.Metadata.RequestID != ""
@@ -491,7 +535,7 @@ type controlResultFields struct {
 func (r *controlResultFields) controlFields() *controlResultFields { return r }
 func (o Optional[T]) controlValue() any                            { return o.value }
 
-func annotateControl(v reflect.Value, raw any, meta ResponseMetadata) {
+func annotateControl(v reflect.Value, raw any, meta ResponseMetadata, regionalSandboxItems bool) {
 	if !v.IsValid() || raw == nil {
 		return
 	}
@@ -505,12 +549,12 @@ func annotateControl(v reflect.Value, raw any, meta ResponseMetadata) {
 	case reflect.Slice:
 		if items, ok := raw.([]any); ok {
 			for i, item := range items {
-				annotateControl(v.Index(i), item, meta)
+				annotateControl(v.Index(i), item, meta, regionalSandboxItems)
 			}
 		}
 	case reflect.Struct:
 		if opt, ok := v.Interface().(interface{ controlValue() any }); ok {
-			annotateControl(reflect.ValueOf(opt.controlValue()), raw, meta)
+			annotateControl(reflect.ValueOf(opt.controlValue()), raw, meta, regionalSandboxItems)
 			return
 		}
 		model, ok := v.Addr().Interface().(interface{ controlFields() *controlResultFields })
@@ -530,11 +574,14 @@ func annotateControl(v reflect.Value, raw any, meta ResponseMetadata) {
 			value, present := row[tag]
 			if tag != "-" && tag != "" && present {
 				delete(extra, tag)
-				annotateControl(v.Field(field), value, meta)
+				annotateControl(v.Field(field), value, meta, regionalSandboxItems)
 			}
 		}
 		switch v.Addr().Interface().(type) {
 		case *SandboxInfo, *SandboxConnectionInfo:
+			if regionalSandboxItems {
+				break
+			}
 			// The gateway may supply these scalar fields in addition to the public model.
 			// Only GetSandbox includes the instance token under its native detail key.
 			for key, val := range extra {

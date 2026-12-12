@@ -57,6 +57,8 @@
 | `Quota.GetInfo` | `sandbox:DescribeQuota` | `*` |
 | `Quota.List` | `sandbox:ListQuota` | `*` |
 | `Quota.Update` | `sandbox:UpdateQuota` | `*` |
+| `Sandbox.List` 按普通云模板名或资源标签筛选 | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
+| `Sandbox.List` 按多规格模板的公开名查找当前成员 | `sandbox:ListTemplates`，读取成员详情时还需 `sandbox:GetTemplate` | 两个模板操作的授权资源均为 `*` |
 | `Snapshot.Create` | `sandbox:CreateSnapshot` | `*` |
 | `Snapshot.Delete` | `sandbox:DeleteSnapshot` | `*` |
 | `Snapshot.GetInfo` | `sandbox:GetSnapshot` | `*` |
@@ -79,9 +81,11 @@
 
 将 ARN 中的地域和账号替换为实际值。需要多项操作时，逐项授权。[阿里云 Sandbox 操作授权定义](https://api.aliyun.com/product/Sandbox)
 
+按普通模板名或资源标签筛选时，SDK 向所选地域发送 RAM 签名的 `ListSandboxes`。请在 RAM 控制台为运行程序的用户或角色授予实例列表读取权限。上表的 Action 和 ARN 来自阿里云的控制台授权说明。该版公开 POP 目录未单列此调用的授权条款。[实例列表的 RAM 授权](https://help.aliyun.com/en/agent-sandbox/authorize-ram-users-to-access-the-console)
+
 ## 配置 Team API Key
 
-实例的创建、查询、更新、暂停、重连、释放、TCP 端点分配和运行中追加挂载（`Sandbox.AppendMounts`）使用 Team API Key。在控制台或已有 Key 的创建回执中取得明文。它只用于所属 Team。
+普通实例查询及列表、创建、更新、暂停、重连、释放、TCP 端点分配和运行中追加挂载（`Sandbox.AppendMounts`）使用 Team API Key。在控制台或已有 Key 的创建回执中取得明文。它只用于所属 Team。
 
 ```go
 client, err := sandbox.NewClient(sandbox.Config{

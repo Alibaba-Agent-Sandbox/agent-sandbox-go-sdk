@@ -229,6 +229,10 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
+| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 此入口不提供 | 服务实际返回的出站代理资料 |
+| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 此入口不提供 | 代理地址 |
+| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 此入口不提供 | 代理用户名 |
+| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 此入口不提供 | 网关报告的 HTTPS 端口列表 |
 | `Sandbox.Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Sandbox.Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
 | `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
@@ -248,7 +252,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Sandbox.Domain` | `*string` | 必返 | 实例端口的基础域名 |
 | `Sandbox.AccessToken` | `*string` | 启用 envd 认证时必返 | 访问实例 envd 的令牌 |
 | `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
-| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
+| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实例网关实际返回的额外字段，原始 memoryMB、diskSizeMB 以 MiB 计 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -256,6 +260,8 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
 
 本次 HTTP 状态码和请求 ID 分别读取 `sb.Result.ResponseMetadata.StatusCode`、`sb.Result.ResponseMetadata.RequestID`。
+
+创建回包格式错误时，可用 `errors.As` 取得 `*sandbox.ContractError`，读取已核实的 `SandboxID`、`TemplateID`、`RequestID` 和 `StatusCode`。
 
 **调用**
 
@@ -299,15 +305,21 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `TeamID` | `string` | 必填 | Team ID |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
 | `TemplateID` | `*string` | 非必填 | 固定模板的 ID，或多规格模板其中任一档的 ID |
+| `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |
 | `MaxResults` | `*int` | 非必填 | 服务默认 `20`，范围 1 至 100 |
+| `ResourceTags` | `[]ResourceTag` | 非必填 | 全部标签应匹配，按原生 POP 查询 |
+| `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
+| `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
 | `Metadata` | `map[string]string` | 非必填 | 按实例元数据键值筛选。翻页时沿用相同条件 |
 | `State` | `[]string` | 非必填 | 省略时按服务默认范围查询。可传显式状态，包括 `terminated` |
 
-本版在提交请求前拒绝 `ResourceTags`。
+按普通模板名或资源标签查询时，SDK 使用 RAM 签名调用生产 POP 的 `ListSandboxes`。名称匹配实例记录的完整云模板名，历史模板也可以命中。普通物理名与多规格模板公开名相同时，优先返回原生名称匹配。首页为空且没有后续游标时，具备模板读取权限的调用者还可查询受管多规格模板的成员。普通名称没有匹配项时返回空页。省略状态时查询 running、paused。按已知物理 ID 查询保留已有的成员校验。
+
+`TemplateName` 与非空 `Metadata` 同传时，SDK 需要模板读取权限，在当前 Team 解析唯一模板 ID 后按实例元数据查询。`Metadata` 和资源标签各自支持筛选，同时提供非空元数据和非空标签会返回错误。空映射和空标签数组保留在 `page.Query` 中。
 
 **出参**
 
-返回 `*sandbox.SandboxPage`。
+返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateName` 和 `page.Query.MaxResults` 读取名称与请求页大小。按原生 POP 查询时，可从 `page.Code`、`page.Message`、`page.RequestID`、`page.MaxResults` 读取该次实收字段。从实例网关按 ID 过滤时，`page.MaxResults` 表示 SDK 采用的页大小。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -317,11 +329,11 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes` | `[]SandboxInfo` | 必返 | 本页条目列表，可以为空 |
 | `Sandboxes[].SandboxID` | `*string` | 必返 | 实例 ID |
 | `Sandboxes[].TeamID` | `*string` | 可缺 | Team ID |
-| `Sandboxes[].State` | `*string` | 必返 | 实例状态 |
-| `Sandboxes[].PauseMode` | `*string` | 始终为 nil | 最近一次暂停保存的内容。 |
+| `Sandboxes[].State` | `*string` | 可缺 | 实例网关返回状态，原生 POP 省略该字段时为 nil |
+| `Sandboxes[].PauseMode` | `*string` | 可缺 | 原生 POP 返回时可读，表示最近一次暂停保存的内容 |
 | `Sandboxes[].StartedAt` | `*string` | 可缺 | 启动时间 |
-| `Sandboxes[].CreatedAt` | `*string` | 始终为 nil | 创建时间。 |
-| `Sandboxes[].UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
+| `Sandboxes[].CreatedAt` | `*string` | 可缺 | 原生 POP 返回时可读，表示实例创建时间 |
+| `Sandboxes[].UpdatedAt` | `*string` | 可缺 | 原生 POP 返回时可读，表示最后更新时间 |
 | `Sandboxes[].Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
 | `Sandboxes[].VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 实例当前挂载的卷。服务省略时为 nil，返回空数组时长度为 0。 |
 | `Sandboxes[].VolumeMounts[].Name` | `string` | 每项必返 | 卷名称。 |
@@ -330,25 +342,32 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes[].MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Sandboxes[].DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandboxes[].Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
+| `Sandboxes[].Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 服务实际返回的出站代理资料 |
+| `Sandboxes[].Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
+| `Sandboxes[].Network.EgressProxy.Username` | `Optional[string]` | 可缺 | 代理用户名 |
+| `Sandboxes[].Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
+| `Sandboxes[].SandboxDomain` | `Optional[string]` | 可缺 | 服务返回的实例域名 |
 | `Sandboxes[].Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Sandboxes[].Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
 | `Sandboxes[].Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
 | `Sandboxes[].Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandboxes[].Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandboxes[].Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
-| `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
-| `Sandboxes[].TemplateID` | `*string` | 可缺 | 按模板筛选时为固定模板或默认档的真实 ID。未按模板筛选时取服务返回的模板标识 |
+| `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 可缺 | 生产 POP 实例项实际返回的资源标签 |
+| `Sandboxes[].ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
+| `Sandboxes[].ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
+| `Sandboxes[].TemplateID` | `*string` | 可缺 | 原生名称或标签匹配时为实例记录的模板 ID。按真实 ID 或多规格模板成员筛选时为固定模板或默认档的真实 ID |
 | `Sandboxes[].TemplateName` | `*string` | 可缺 | 模板名称 |
 | `Sandboxes[].SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
 | `Sandboxes[].EndAt` | `*string` | 可缺 | 预计到期时间 |
-| `Sandboxes[].Timeout` | `*int64` | 始终为 nil | 实例总超时时长，单位秒。 |
+| `Sandboxes[].Timeout` | `*int64` | 可缺 | 原生 POP 返回时可读，表示实例总超时时长，单位为秒 |
 | `Sandboxes[].OnTimeout` | `*string` | 可缺 | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
 | `Sandboxes[].AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
-| `Sandboxes[].IdleTimeout` | `*int64` | 始终为 nil | 空闲超时，单位秒。 |
-| `Sandboxes[].PausedRetention` | `*int64` | 始终为 nil | 暂停后的保留时长，单位秒。 |
+| `Sandboxes[].IdleTimeout` | `*int64` | 可缺 | 原生 POP 返回时可读，表示空闲超时，单位为秒 |
+| `Sandboxes[].PausedRetention` | `*int64` | 可缺 | 原生 POP 返回时可读，表示暂停后的保留时长，单位为秒 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
-| `Sandboxes[].ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
+| `Sandboxes[].ExtraFields` | `map[string]any` | 可缺 | 生产 POP 实例项可含 teamName、resourceGroupID、autoPause，内存和磁盘以 MB 读取。实例网关可含 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion 和以 MiB 计的原始 memoryMB、diskSizeMB |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -410,6 +429,11 @@ TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的�
 | `MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
+| `Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 服务实际返回的出站代理资料 |
+| `Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
+| `Network.EgressProxy.Username` | `Optional[string]` | 可缺 | 代理用户名 |
+| `Network.HTTPSPorts` | `Optional[[]int]` | 可缺 | 网关报告的 HTTPS 端口列表 |
+| `SandboxDomain` | `Optional[string]` | 可缺 | 服务返回的实例域名 |
 | `Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
 | `Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
@@ -496,6 +520,11 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `MemorySize` | `*int32` | HTTP 204 时为 nil | 内存容量（MB） |
 | `DiskSize` | `*int32` | HTTP 204 时为 nil | 磁盘容量，单位 MB |
 | `Network` | `*SandboxNetworkInfo` | HTTP 204 时为 nil | 实例网络设置 |
+| `Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 此入口不提供 | 服务实际返回的出站代理资料 |
+| `Network.EgressProxy.Address` | `Optional[string]` | 此入口不提供 | 代理地址 |
+| `Network.EgressProxy.Username` | `Optional[string]` | 此入口不提供 | 代理用户名 |
+| `Network.HTTPSPorts` | `Optional[[]int]` | 此入口不提供 | 网关报告的 HTTPS 端口列表 |
+| `SandboxDomain` | `Optional[string]` | 此入口不提供 | 服务返回的实例域名 |
 | `ResourceTags` | `[]ResourceTagInfo` | HTTP 204 时为 nil | 云资源标签。 |
 | `TemplateID` | `*string` | HTTP 204 时为 nil | 实例服务返回的模板标识，可能为云模板名或缺省 |
 | `TemplateName` | `*string` | HTTP 204 时为 nil | 模板名称 |
@@ -665,6 +694,10 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
+| `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 此入口不提供 | 服务实际返回的出站代理资料 |
+| `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 此入口不提供 | 代理地址 |
+| `Sandbox.Network.EgressProxy.Username` | `Optional[string]` | 此入口不提供 | 代理用户名 |
+| `Sandbox.Network.HTTPSPorts` | `Optional[[]int]` | 此入口不提供 | 网关报告的 HTTPS 端口列表 |
 | `Sandbox.Network.AllowPublicTraffic` | `*bool` | 可缺 | 是否允许匿名访问实例的公网业务端口 |
 | `Sandbox.Network.MaskRequestHost` | `*string` | 可缺 | 转发到实例时使用的 Host 模板 |
 | `Sandbox.Network.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
@@ -2362,6 +2395,8 @@ if result.Message != nil {
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 | `Volume` | `VolumeInfo` | 必返 | 存储卷信息 |
 | `Volume.VolumeID` | `*string` | 必返 | 存储卷 ID |
+| `Volume.Token` | `Optional[string]` | 可缺 | 服务返回的卷内容凭据 |
+| `Volume.Domain` | `Optional[string]` | 可缺 | 服务返回的卷内容域名 |
 | `Volume.UserID` | `*string` | 可缺 | 卷所属用户的 ID。 |
 | `Volume.Name` | `*string` | 可缺 | 名称 |
 | `Volume.TeamID` | `*string` | 可缺 | Team ID |
@@ -2459,6 +2494,8 @@ if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
 | `Message` | `*string` | 可缺 | 结果说明 |
 | `Volumes` | `[]VolumeInfo` | 必返 | 本页条目列表，可以为空 |
 | `Volumes[].VolumeID` | `*string` | 可缺 | 存储卷 ID |
+| `Volumes[].Token` | `Optional[string]` | 可缺 | 服务返回的卷内容凭据 |
+| `Volumes[].Domain` | `Optional[string]` | 可缺 | 服务返回的卷内容域名 |
 | `Volumes[].UserID` | `*string` | 可缺 | 卷所属用户的 ID。 |
 | `Volumes[].Name` | `*string` | 可缺 | 名称 |
 | `Volumes[].TeamID` | `*string` | 可缺 | Team ID |
@@ -2545,6 +2582,8 @@ for _, v := range page.Volumes {
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 | `Volume` | `VolumeInfo` | 必返 | 存储卷信息 |
 | `Volume.VolumeID` | `*string` | 必返 | 存储卷 ID |
+| `Volume.Token` | `Optional[string]` | 可缺 | 服务返回的卷内容凭据 |
+| `Volume.Domain` | `Optional[string]` | 可缺 | 服务返回的卷内容域名 |
 | `Volume.UserID` | `*string` | 可缺 | 卷所属用户的 ID。 |
 | `Volume.Name` | `*string` | 可缺 | 名称 |
 | `Volume.TeamID` | `*string` | 可缺 | Team ID |
@@ -2656,6 +2695,8 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 | `Volume` | `VolumeInfo` | 必返 | 存储卷信息 |
 | `Volume.VolumeID` | `*string` | 必返 | 存储卷 ID |
+| `Volume.Token` | `Optional[string]` | 可缺 | 服务返回的卷内容凭据 |
+| `Volume.Domain` | `Optional[string]` | 可缺 | 服务返回的卷内容域名 |
 | `Volume.UserID` | `*string` | 可缺 | 卷所属用户的 ID。 |
 | `Volume.Name` | `*string` | 可缺 | 名称 |
 | `Volume.TeamID` | `*string` | 可缺 | Team ID |
@@ -2795,6 +2836,7 @@ if result.Message != nil {
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 | `Snapshot` | `SnapshotInfo` | 必返 | 快照信息 |
 | `Snapshot.SnapshotID` | `string` | 必返 | 快照 ID |
+| `Snapshot.Names` | `Optional[[]string]` | 可缺 | 服务本次返回的全部完整名称，保留顺序、空列表及显式 null |
 | `Snapshot.Name` | `*string` | 可缺 | 名称 |
 | `Snapshot.Tag` | `*string` | 可缺 | 快照的版本标签 |
 | `Snapshot.TeamID` | `*string` | 可缺 | Team ID |
@@ -2854,12 +2896,13 @@ if result.Snapshot.Status != nil {
 
 **出参**
 
-返回 `*sandbox.SnapshotPage`。
+返回 `*sandbox.SnapshotPage`。每页可从 `page.Query.Name`、`page.Query.SandboxID`、`page.Query.MaxResults` 读取最初传入的参数，即使本页为空也能读取。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
 | `Snapshots` | `[]SnapshotInfo` | 必返 | 本页条目列表，可以为空 |
 | `Snapshots[].SnapshotID` | `string` | 必返 | 快照 ID |
+| `Snapshots[].Names` | `Optional[[]string]` | 可缺 | 服务本次返回的全部完整名称，保留顺序、空列表及显式 null |
 | `Snapshots[].Name` | `*string` | 可缺 | 名称 |
 | `Snapshots[].Tag` | `*string` | 可缺 | 快照的版本标签 |
 | `Snapshots[].TeamID` | `*string` | 可缺 | Team ID |
@@ -2944,6 +2987,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Snapshots),
 | `RequestID` | `*string` | 可缺 | 请求 ID |
 | `Snapshot` | `SnapshotInfo` | 必返 | 快照信息 |
 | `Snapshot.SnapshotID` | `string` | 必返 | 快照 ID |
+| `Snapshot.Names` | `Optional[[]string]` | 可缺 | 服务本次返回的全部完整名称，保留顺序、空列表及显式 null |
 | `Snapshot.Name` | `*string` | 可缺 | 名称 |
 | `Snapshot.Tag` | `*string` | 可缺 | 快照的版本标签 |
 | `Snapshot.TeamID` | `*string` | 可缺 | Team ID |

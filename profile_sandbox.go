@@ -10,11 +10,14 @@ import (
 	"strings"
 )
 
-func (c *Client) lookupNativeName(ctx context.Context, team, name string) (map[string]any, error) {
+func (c *Client) lookupNativeName(ctx context.Context, team, name string, managedOnly bool) (map[string]any, error) {
 	if name == "" {
 		return nil, errors.New("sandbox: invalid template name")
 	}
 	page := controlRequest{action: "ListTemplates", path: map[string]string{"teamId": team}, query: url.Values{"maxResults": {"100"}}}
+	if managedOnly {
+		page.query.Set("prefix", "abx_"+name+"_")
+	}
 	var result map[string]any
 	seen := map[string]bool{}
 	for {
@@ -35,6 +38,9 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string) (map[s
 			set, i, err := nativeMember(row)
 			if err != nil {
 				return nil, err
+			}
+			if managedOnly && set == nil {
+				continue
 			}
 			if set != nil {
 				if i != 0 {
@@ -87,7 +93,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	var seed map[string]any
 	var err error
 	if name != "" {
-		seed, err = c.lookupNativeName(ctx, team, name)
+		seed, err = c.lookupNativeName(ctx, team, name, false)
 		if err != nil {
 			var api *APIError
 			if !explicit && (unsignedCredentialFailure(err) || errors.As(err, &api) && (api.StatusCode == 401 || api.StatusCode == 403)) {
@@ -172,29 +178,31 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	row := obj(r.Body["sandbox"])
 	raw := stringField(row, "templateId")
 	if (set != nil || raw != "") && raw != physicalID && raw != cloudName {
-		return r, &ContractError{Action: p.action, Field: "templateID", SandboxID: stringField(row, "sandboxId")}
+		return r, &ContractError{Action: p.action, Field: "templateID", SandboxID: stringField(row, "sandboxId"), TemplateID: physicalID}
 	}
 	if set != nil {
+		r.sourceTemplateID = physicalID
 		row["templateId"], row["templateName"] = defaultID, publicName
 	}
 	return r, nil
 }
 
-func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (wireResponse, error) {
-	requested := p.query.Get("templateId")
-	if requested == "" {
-		return p.profileRead(ctx, c)
-	}
-	team := p.path["teamId"]
+type sandboxListSource struct {
+	id, name  string
+	memberIDs map[string]string
+	names     map[string]bool
+}
+
+func (c *Client) sandboxListSource(ctx context.Context, team, requested string) (sandboxListSource, error) {
 	q := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": requested}}
 	detail, err := q.profileRead(ctx, c)
 	if err != nil {
-		return wireResponse{}, err
+		return sandboxListSource{}, err
 	}
 	seed := obj(detail.Body["template"])
 	set, err := c.nativeTemplateSet(ctx, team, seed)
 	if err != nil {
-		return wireResponse{}, err
+		return sandboxListSource{}, err
 	}
 	def, name := stringField(seed, "templateId"), stringField(seed, "name")
 	ids := map[string]string{def: name}
@@ -205,45 +213,90 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 		names = map[string]bool{name: true}
 		for _, m := range set.members {
 			if m.TemplateID == "" {
-				return wireResponse{}, profileOperationError(set.members, errors.New("one or more template sizes are missing"))
+				return sandboxListSource{}, profileOperationError(set.members, errors.New("one or more template sizes are missing"))
 			}
 			ids[m.TemplateID] = m.CloudName
 			names[m.CloudName] = true
 		}
 	}
+	return sandboxListSource{id: def, name: name, memberIDs: ids, names: names}, nil
+}
+
+func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (wireResponse, error) {
+	requested := p.query.Get("templateId")
+	if requested == "" {
+		if p.templateName != "" || p.query.Has("resourceTags") {
+			return c.popSandboxList(ctx, p, p.templateName)
+		}
+		return p.profileRead(ctx, c)
+	}
+	source := p.templateSource
+	if source == nil {
+		source = &sandboxListSource{}
+	}
+	if source.memberIDs == nil {
+		resolved, err := c.sandboxListSource(ctx, p.path["teamId"], requested)
+		if err != nil {
+			return wireResponse{}, err
+		}
+		if p.templateName != "" && (resolved.name != p.templateName || requested != resolved.id) {
+			return wireResponse{}, &UnsupportedError{p.action, "the template no longer matches the name bound to this continuation"}
+		}
+		*source = resolved
+	}
 	p.query = maps.Clone(p.query)
 	p.query.Del("templateId")
-	r, err := p.profileRead(ctx, c)
+	var r wireResponse
+	var err error
+	fromPOP := p.query.Has("resourceTags") || p.templateName != "" && p.query.Get("metadata") == ""
+	if fromPOP {
+		r, err = c.popSandboxList(ctx, p, "")
+	} else {
+		r, err = p.profileRead(ctx, c)
+	}
 	if err != nil {
 		return r, err
 	}
 	rows := r.Body["sandboxes"].([]any)
 	matched := make([]any, 0, len(rows))
-	for _, item := range rows {
+	for index, item := range rows {
 		row := obj(item)
 		raw := stringField(row, "templateId")
-		if stringField(row, "snapshotId") != "" || snapshotName.MatchString(raw) {
+		if stringField(row, "snapshotId") != "" || !fromPOP && snapshotName.MatchString(raw) {
 			continue
 		}
-		pid := stringField(obj(row["metadata"]), profilePhysicalMeta)
-		_, direct := ids[raw]
-		cloud, known := ids[pid]
-		// A recorded physical ID must agree with the independent cloud name.
-		if direct || known && raw == cloud {
-			row["templateId"] = def
-			if name != "" {
-				row["templateName"] = name
+		_, direct := source.memberIDs[raw]
+		if !direct {
+			if fromPOP {
+				if raw == "" && source.names[stringField(row, "templateName")] {
+					return r, &ContractError{Action: p.action, Field: fmt.Sprintf("$.sandboxes[%d].templateID", index)}
+				}
+				continue
 			}
-			matched = append(matched, row)
-		} else if raw == "" || names[raw] {
-			return r, &UnsupportedError{p.action, fmt.Sprintf("cannot determine the source of sandbox %q for template %q: service returned templateID=%q", stringField(row, "sandboxId"), requested, raw)}
+			// The instance gateway can report a name. Its recorded physical
+			// ID must agree with the independently verified member name.
+			pid := stringField(obj(row["metadata"]), profilePhysicalMeta)
+			cloud, known := source.memberIDs[pid]
+			if !known || raw != cloud {
+				if raw == "" || source.names[raw] {
+					return r, &UnsupportedError{p.action, fmt.Sprintf("cannot determine the source of sandbox %q for template %q: service returned templateID=%q", stringField(row, "sandboxId"), requested, raw)}
+				}
+				continue
+			}
 		}
+		row["templateId"] = source.id
+		if source.name != "" {
+			row["templateName"] = source.name
+		}
+		matched = append(matched, row)
 	}
 	limit := 20
 	if raw := p.query.Get("maxResults"); raw != "" {
 		limit, _ = strconv.Atoi(raw)
 	} // validated by prepareControl
-	r.Body["maxResults"] = limit
+	if !fromPOP {
+		r.Body["maxResults"] = limit
+	}
 	r.Body["sandboxes"] = matched
 	return r, nil
 }

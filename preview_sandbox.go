@@ -397,6 +397,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			// connection. Keep the reported source to check whether it can be recorded.
 			var invalid *ContractError
 			if action == "CreateSandbox" && errors.As(e, &invalid) && invalid.SandboxID != "" {
+				invalid.TemplateID = stringField(m, "templateID")
 				r.Body = map[string]any{"sandbox": map[string]any{"templateId": m["templateID"]}}
 			}
 			return r, e
@@ -410,7 +411,11 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		if conn {
 			r.EnvdVersion = stringField(m, "envdVersion")
 			if !printableToken(r.EnvdVersion) {
-				return r, &ContractError{Action: action, Field: "envdVersion", SandboxID: stringField(row, "sandboxId")}
+				invalid := &ContractError{Action: action, Field: "envdVersion", SandboxID: stringField(row, "sandboxId")}
+				if action == "CreateSandbox" {
+					invalid.TemplateID = stringField(row, "templateId")
+				}
+				return r, invalid
 			}
 		}
 	case "ListSandboxes":
@@ -550,6 +555,25 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 	}
 	if rules, ok := obj(m["network"])["rules"]; ok {
 		network["rules"] = rules
+	}
+	if !connection {
+		if domain, present := m["domain"]; present {
+			row["sandboxDomain"] = domain
+		}
+		rawNetwork := obj(m["network"])
+		if ports, present := rawNetwork["httpsPorts"]; present {
+			network["httpsPorts"] = ports
+		}
+		if proxy, present := rawNetwork["egressProxy"]; present {
+			if proxy != nil {
+				fields, ok := proxy.(map[string]any)
+				if !ok {
+					return nil, bad("network.egressProxy")
+				}
+				proxy = previewSubset(fields, "address", "username")
+			}
+			network["egressProxy"] = proxy
+		}
 	}
 	if m["allowInternetAccess"] != nil {
 		network["allowInternetAccess"] = m["allowInternetAccess"]

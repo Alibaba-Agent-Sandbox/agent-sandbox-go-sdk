@@ -2,11 +2,14 @@ package sandbox
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // PaginationError reports a pagination error. LastResult is the page the service returned.
@@ -75,13 +78,28 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 			return nil, err
 		}
 	}
-	r, err := p.request.execute(ctx, client)
+	r, err := p.executeListPage(ctx, client)
 	if err != nil {
 		return nil, err
 	}
 	page, err := decodeControl[T](r, "")
 	if err != nil {
 		return nil, err
+	}
+	// Decode a fresh copy for each page so changes by the caller cannot alter
+	// the filters or cursor used by subsequent requests.
+	switch v := any(page).(type) {
+	case *SandboxPage:
+		if err := json.Unmarshal(p.request.listQueryJSON, &v.Query); err != nil {
+			return nil, err
+		}
+		if p.request.templateName != "" {
+			v.Query.TemplateName = Ptr(p.request.templateName)
+		}
+	case *SnapshotPage:
+		if err := json.Unmarshal(p.request.listQueryJSON, &v.Query); err != nil {
+			return nil, err
+		}
 	}
 	any(page).(interface{ attachPager(*pager[T]) }).attachPager(p)
 	fail := func(reason string) (*T, error) {
@@ -97,6 +115,15 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 		if next, valid = token.(string); !valid {
 			return fail("non-string cursor")
 		}
+	}
+	if req := p.request; next != "" && req.templateName != "" && req.query.Has("templateId") {
+		// Keep the resolved physical ID when another program resumes by token.
+		fields := []string{req.path["teamId"], req.templateName, req.query.Get("templateId"), req.nameCursorRoute(), next}
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			return fail("invalid template continuation")
+		}
+		any(page).(*SandboxPage).NextToken = Ptr(templateNameCursor + base64.RawURLEncoding.EncodeToString(raw))
 	}
 	if next != "" && p.seen[next] {
 		return fail("repeated cursor")
@@ -147,4 +174,29 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 		p.request.query = q
 	}
 	return page, nil
+}
+
+const templateNameCursor = "asbx-name-v1."
+
+func (p controlRequest) nameCursorRoute() string {
+	if p.query.Get("metadata") != "" {
+		return "gateway"
+	}
+	return "pop"
+}
+
+func (p *controlRequest) restoreTemplateCursor() error {
+	token, ok := strings.CutPrefix(p.query.Get("nextToken"), templateNameCursor)
+	if !ok {
+		return nil
+	}
+	encoded, err := base64.RawURLEncoding.DecodeString(token)
+	var parts []string
+	if err != nil || json.Unmarshal(encoded, &parts) != nil || len(parts) != 5 || p.templateName == "" ||
+		parts[0] != p.path["teamId"] || parts[1] != p.templateName || parts[2] == "" || parts[3] != p.nameCursorRoute() || parts[4] == "" {
+		return &ControlValidationError{p.action, "request", "$.query.nextToken"}
+	}
+	p.query.Set("templateId", parts[2])
+	p.query.Set("nextToken", parts[4])
+	return nil
 }
