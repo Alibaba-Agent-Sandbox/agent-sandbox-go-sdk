@@ -209,10 +209,13 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 | `ResourceTags` | `[]ResourceTag` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
 | `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
+| `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |
+
+SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板，再向实例列表提交真实模板 ID。需要读取模板和实例列表的权限。没有匹配模板或匹配到多个不同 ID 时返回查找错误。分页期间沿用首次确定的 ID。
 
 **出参**
 
-返回 `*sandbox.SandboxPage`。
+返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateName` 和 `page.Query.MaxResults` 读取名称与请求页大小。`page.MaxResults` 表示本页结果携带的值。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -2440,7 +2443,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 **出参**
 
-返回 `*sandbox.SnapshotPage`。
+返回 `*sandbox.SnapshotPage`。每页可从 `page.Query.Name`、`page.Query.SandboxID`、`page.Query.MaxResults` 读取最初传入的参数，即使本页为空也能读取。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |

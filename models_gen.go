@@ -533,6 +533,7 @@ type ListSandboxesRequest struct {
 	MaxResults   *int             `json:"maxResults,omitzero"`
 	State        []string         `json:"state,omitzero"`
 	ResourceTags []ResourceTag    `json:"resourceTags,omitzero"`
+	TemplateName *string          `json:"-"`
 }
 
 // ListSnapshotsRequest supplies the parameters to ListSnapshots.
@@ -1063,12 +1064,14 @@ type SandboxNetworkUpdate struct {
 type SandboxPage struct {
 	controlResultFields           `json:"-"`
 	pageContinuation[SandboxPage] `json:"-"`
-	Code                          *string       `json:"code,omitzero"`
-	Message                       *string       `json:"message,omitzero"`
-	RequestID                     *string       `json:"requestId,omitzero"`
-	Sandboxes                     []SandboxInfo `json:"sandboxes"`
-	MaxResults                    *int32        `json:"maxResults,omitzero"`
-	NextToken                     *string       `json:"nextToken,omitzero"`
+	// Query is an independent copy of the caller's original list parameters.
+	Query      ListSandboxesRequest `json:"-"`
+	Code       *string              `json:"code,omitzero"`
+	Message    *string              `json:"message,omitzero"`
+	RequestID  *string              `json:"requestId,omitzero"`
+	Sandboxes  []SandboxInfo        `json:"sandboxes"`
+	MaxResults *int32               `json:"maxResults,omitzero"`
+	NextToken  *string              `json:"nextToken,omitzero"`
 }
 
 type SandboxResult struct {
@@ -1133,13 +1136,15 @@ type SnapshotInfoResourceTagsItem struct {
 type SnapshotPage struct {
 	controlResultFields            `json:"-"`
 	pageContinuation[SnapshotPage] `json:"-"`
-	Snapshots                      []SnapshotInfo `json:"snapshots"`
-	NextToken                      *string        `json:"nextToken,omitzero"`
-	MaxResults                     *int32         `json:"maxResults,omitzero"`
-	Code                           *string        `json:"code,omitzero"`
-	Message                        *string        `json:"message,omitzero"`
-	RequestID                      *string        `json:"requestId,omitzero"`
-	TotalCount                     *int64         `json:"totalCount,omitzero"`
+	// Query is an independent copy of the caller's original list parameters.
+	Query      ListSnapshotsRequest `json:"-"`
+	Snapshots  []SnapshotInfo       `json:"snapshots"`
+	NextToken  *string              `json:"nextToken,omitzero"`
+	MaxResults *int32               `json:"maxResults,omitzero"`
+	Code       *string              `json:"code,omitzero"`
+	Message    *string              `json:"message,omitzero"`
+	RequestID  *string              `json:"requestId,omitzero"`
+	TotalCount *int64               `json:"totalCount,omitzero"`
 }
 
 type TeamCreateResult struct {

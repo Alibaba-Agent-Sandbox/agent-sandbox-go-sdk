@@ -489,6 +489,12 @@ def render(root, models, ops, mode, schemas, go_name):
         collect(req, root_input=True)
         if mode == "target" and action == "ListTemplates":
             lines.append("| `Prefix` | `*string` | 非必填 | 按服务返回的模板名区分大小写筛选。省略或空字符串保留全部匹配项，空页仍可有下一页 |")
+        elif action == "ListSandboxes":
+            lines += [
+                "| `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |",
+                "",
+                "SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板，再向实例列表提交真实模板 ID。需要读取模板和实例列表的权限。没有匹配模板或匹配到多个不同 ID 时返回查找错误。分页期间沿用首次确定的 ID。",
+            ]
         if bound:
             lines.append("| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |")
             if action == "ConnectSandbox":
@@ -499,6 +505,10 @@ def render(root, models, ops, mode, schemas, go_name):
                 "",
                 "返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。",
             ]
+        elif action == "ListSandboxes":
+            lines += ["", "返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateName` 和 `page.Query.MaxResults` 读取名称与请求页大小。`page.MaxResults` 表示本页结果携带的值。"]
+        elif action == "ListSnapshots":
+            lines += ["", "返回 `*sandbox.SnapshotPage`。每页可从 `page.Query.Name`、`page.Query.SandboxID`、`page.Query.MaxResults` 读取最初传入的参数，即使本页为空也能读取。"]
         else:
             lines += ["", f"返回 `*sandbox.{result}`。"]
         if mode == "preview" and action == "UpdateSandbox":

@@ -2,6 +2,9 @@ package sandbox
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -77,6 +80,25 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 			return nil, err
 		}
 	}
+	if p.request.verifyTemplateCursor {
+		team, id := p.request.path["teamId"], p.request.query.Get("templateId")
+		result, err := client.Template.GetInfo(ctx, GetTemplateRequest{TeamID: team, TemplateID: id})
+		if err != nil {
+			return nil, err
+		}
+		item := result.Template
+		if item.TemplateID != id || pointerValue(item.Name) != p.request.templateName || item.TeamID != nil && *item.TeamID != team || pointerValue(item.TemplateType) == "layer" {
+			return nil, &ContractError{Action: "GetTemplate", Field: "$.template", RequestID: result.ResponseMetadata.RequestID, StatusCode: result.ResponseMetadata.StatusCode}
+		}
+		p.request.verifyTemplateCursor = false
+	}
+	if p.request.templateName != "" && !p.request.query.Has("templateId") {
+		id, err := client.resolveSandboxListName(ctx, p.request.path["teamId"], p.request.templateName)
+		if err != nil {
+			return nil, err
+		}
+		p.request.query.Set("templateId", id)
+	}
 	r, err := p.request.execute(ctx, client)
 	if err != nil {
 		return nil, err
@@ -84,6 +106,21 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 	page, err := decodeControl[T](r, "")
 	if err != nil {
 		return nil, err
+	}
+	// Decode a fresh copy for each page so changes by the caller cannot alter
+	// the filters or cursor used by subsequent requests.
+	switch v := any(page).(type) {
+	case *SandboxPage:
+		if err := json.Unmarshal(p.request.listQueryJSON, &v.Query); err != nil {
+			return nil, err
+		}
+		if p.request.templateName != "" {
+			v.Query.TemplateName = Ptr(p.request.templateName)
+		}
+	case *SnapshotPage:
+		if err := json.Unmarshal(p.request.listQueryJSON, &v.Query); err != nil {
+			return nil, err
+		}
 	}
 	any(page).(interface{ attachPager(*pager[T]) }).attachPager(p)
 	if p.request.templatePrefix != "" {
@@ -105,6 +142,15 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 		if next, valid = token.(string); !valid {
 			return fail("non-string cursor")
 		}
+	}
+	if req := p.request; next != "" && req.templateName != "" && req.query.Has("templateId") {
+		// Keep the resolved physical ID when another program resumes by token.
+		fields := []string{req.path["teamId"], req.templateName, req.query.Get("templateId"), req.nameCursorRoute(), next}
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			return fail("invalid template continuation")
+		}
+		any(page).(*SandboxPage).NextToken = Ptr(templateNameCursor + base64.RawURLEncoding.EncodeToString(raw))
 	}
 	if next != "" && p.seen[next] {
 		return fail("repeated cursor")
@@ -147,4 +193,56 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 		p.request.query = q
 	}
 	return page, nil
+}
+
+// Resolve once per pager. The public Template list already applies the
+// edition's naming rules. Check all pages to distinguish one exact name from two.
+func (c *Client) resolveSandboxListName(ctx context.Context, team, name string) (string, error) {
+	page, err := c.Template.List(ctx, ListTemplatesRequest{TeamID: team, Prefix: Ptr(name), MaxResults: Ptr(int32(100))})
+	var id string
+	for err == nil {
+		for _, item := range page.Templates {
+			if pointerValue(item.Name) != name || pointerValue(item.TemplateType) == "layer" {
+				continue
+			}
+			if item.TemplateID == "" || (item.TeamID != nil && *item.TeamID != team) {
+				return "", &ContractError{Action: "ListTemplates", Field: "$.templates", StatusCode: page.ResponseMetadata.StatusCode, RequestID: page.ResponseMetadata.RequestID}
+			}
+			if id != "" && id != item.TemplateID {
+				return "", errors.New("sandbox: template name matches multiple ordinary templates in this Team")
+			}
+			id = item.TemplateID
+		}
+		page, err = page.NextPage(ctx)
+	}
+	if !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	if id == "" {
+		return "", errors.New("sandbox: no ordinary template in this Team matches the template name")
+	}
+	return id, nil
+}
+
+const templateNameCursor = "asbx-name-v1."
+
+func (p controlRequest) nameCursorRoute() string {
+	return "pop"
+}
+
+func (p *controlRequest) restoreTemplateCursor() error {
+	token, ok := strings.CutPrefix(p.query.Get("nextToken"), templateNameCursor)
+	if !ok {
+		return nil
+	}
+	encoded, err := base64.RawURLEncoding.DecodeString(token)
+	var parts []string
+	if err != nil || json.Unmarshal(encoded, &parts) != nil || len(parts) != 5 || p.templateName == "" ||
+		parts[0] != p.path["teamId"] || parts[1] != p.templateName || parts[2] == "" || parts[3] != p.nameCursorRoute() || parts[4] == "" {
+		return &ControlValidationError{p.action, "request", "$.query.nextToken"}
+	}
+	p.verifyTemplateCursor = true
+	p.query.Set("templateId", parts[2])
+	p.query.Set("nextToken", parts[4])
+	return nil
 }
