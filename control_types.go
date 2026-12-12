@@ -426,6 +426,9 @@ func validateCombinations(action string, body map[string]any) error {
 	bad := func(name string) error { return &ControlValidationError{action, "request", "$.body." + name} }
 	switch action {
 	case "CreateSandbox", "UpdateSandbox":
+		if body["onTimeout"] == "pause_filesystem" && body["autoPauseMemory"] == true {
+			return bad("autoPauseMemory")
+		}
 		timeout, idle := integer(body["timeout"]), integer(body["idleTimeout"])
 		if timeout > 0 && idle >= max(timeout, 60) {
 			return bad("idleTimeout")

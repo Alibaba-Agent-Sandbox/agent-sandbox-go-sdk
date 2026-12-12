@@ -21,11 +21,10 @@ const maxPreviewPageNumber = 10_000
 type nativePOPCall func(context.Context, string, string, string, string, url.Values, map[string]any) (wireResponse, error)
 
 type previewPOPRequest struct {
-	op           native.Operation
-	path         string
-	query        url.Values
-	body         map[string]any
-	cursorPrefix string
+	op    native.Operation
+	path  string
+	query url.Values
+	body  map[string]any
 }
 
 func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action string, path map[string]string, query url.Values, body map[string]any) (wireResponse, error) {
@@ -80,7 +79,7 @@ func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action 
 		}
 	}
 	r.Metadata.EnvelopeFields = previewSubset(r.Body, "success", "httpStatusCode", "ipWhitelist", "ipBlacklist")
-	if req.cursorPrefix != "" {
+	if action == "ListTeams" || action == "ListApiKeys" {
 		if err := req.completeNumberedPage(&r, data); err != nil {
 			return r, err
 		}
@@ -153,9 +152,6 @@ func makePreviewPOPRequest(op native.Operation, endpoint, action string, path ma
 			return req, fmt.Errorf("%s: %s expects one query value", action, k)
 		}
 		values[k] = vs[0]
-	}
-	if _, ok := values["qos"]; ok {
-		return req, &UnsupportedError{Action: action, Reason: "the current Team plans have no matching QoS value"}
 	}
 	if action == "CreateSnapshot" {
 		for _, k := range []string{"clientToken", "snapshotRetention"} {
@@ -235,11 +231,10 @@ func makePreviewPOPRequest(op native.Operation, endpoint, action string, path ma
 	}
 	switch action {
 	case "ListTeams", "ListApiKeys":
-		number, size, prefix, err := previewNumberedPage(endpoint, action, path, query)
+		number, size, err := previewNumberedPage(endpoint, action, path, query)
 		if err != nil {
 			return req, err
 		}
-		req.cursorPrefix = prefix
 		delete(values, "nextToken")
 		delete(values, "maxResults")
 		if number > 0 {
@@ -331,36 +326,51 @@ func previewTags(input any) ([]any, error) {
 	return result, nil
 }
 
-func previewNumberedPage(endpoint, action string, path map[string]string, query url.Values) (number, size int, prefix string, err error) {
+func previewNumberedPage(endpoint, action string, path map[string]string, query url.Values) (number, size int, err error) {
 	if query.Has("maxResults") {
 		size, err = strconv.Atoi(query.Get("maxResults"))
 		if err != nil || size < 1 || size > 100 {
-			return 0, 0, "", &UnsupportedError{Action: action, Reason: "MaxResults must be between 1 and 100"}
+			return 0, 0, &UnsupportedError{Action: action, Reason: "MaxResults must be between 1 and 100"}
 		}
 	}
-	filters := url.Values{}
-	for k, v := range query {
-		if k != "nextToken" && k != "maxResults" && k != "pageNumber" {
-			filters[k] = v
-		}
-	}
-	scope, _ := json.Marshal([]any{endpoint, action, path, filters.Encode(), size})
-	prefix = fmt.Sprintf("preview-go.%x.", sha256.Sum256(scope))
 	number = 1
 	if query.Has("pageNumber") {
+		if query.Has("nextToken") {
+			return 0, 0, &UnsupportedError{Action: action, Reason: "specify either PageNumber or NextToken"}
+		}
 		number, err = strconv.Atoi(query.Get("pageNumber"))
 		if err != nil || number < 1 || number > maxPreviewPageNumber {
-			return 0, 0, "", &UnsupportedError{Action: action, Reason: "PageNumber must be between 1 and 10000"}
+			return 0, 0, &UnsupportedError{Action: action, Reason: "PageNumber must be between 1 and 10000"}
 		}
 	}
 	if query.Has("nextToken") {
-		suffix, ok := strings.CutPrefix(query.Get("nextToken"), prefix)
-		number, err = strconv.Atoi(suffix)
-		if !ok || err != nil || strconv.Itoa(number) != suffix || number < 2 || number > maxPreviewPageNumber {
-			return 0, 0, "", &UnsupportedError{Action: action, Reason: "NextToken must come from the same preview query"}
+		page := query.Get("nextToken")
+		minimum := 1
+		if strings.HasPrefix(page, "preview-go.") {
+			// Earlier SDKs included the query fingerprint and the next page number.
+			filters := url.Values{}
+			for k, v := range query {
+				if k != "nextToken" && k != "maxResults" && k != "pageNumber" {
+					if k == "qos" {
+						k = "plan"
+					}
+					filters[k] = v
+				}
+			}
+			scope, _ := json.Marshal([]any{endpoint, action, path, filters.Encode(), size})
+			prefix := fmt.Sprintf("preview-go.%x.", sha256.Sum256(scope))
+			var ok bool
+			if page, ok = strings.CutPrefix(page, prefix); !ok {
+				return 0, 0, &UnsupportedError{Action: action, Reason: "this continuation belongs to a different query"}
+			}
+			minimum = 2
+		}
+		number, err = strconv.Atoi(page)
+		if err != nil || strconv.Itoa(number) != page || number < minimum || number > maxPreviewPageNumber {
+			return 0, 0, &UnsupportedError{Action: action, Reason: "NextToken must be a page number from 1 to 10000 or a continuation from the same query"}
 		}
 	}
-	return number, size, prefix, nil
+	return number, size, nil
 }
 
 func (req previewPOPRequest) completeNumberedPage(r *wireResponse, data map[string]any) error {
@@ -382,7 +392,7 @@ func (req previewPOPRequest) completeNumberedPage(r *wireResponse, data map[stri
 	maps.Copy(r.Metadata.EnvelopeFields, map[string]any{"pageNumber": number, "pageSize": size, "total": total})
 	data["maxResults"] = size
 	if number*size < total && number < maxPreviewPageNumber {
-		data["nextToken"] = req.cursorPrefix + strconv.FormatInt(number+1, 10)
+		data["nextToken"] = strconv.FormatInt(number+1, 10)
 	} else {
 		delete(data, "nextToken")
 	}

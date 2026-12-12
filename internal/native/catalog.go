@@ -55,6 +55,7 @@ var oldNames = map[string]string{
 	"agenticFsVolumeConfig": "agenticFSVolumeConfig", "juiceFsVolumeConfig": "juiceFSVolumeConfig",
 	"baseUrl": "baseURL", "allowedVpcs": "vpcBindings", "cpu": "cpuCores", "memorySize": "memoryGB",
 	"scalingCpuPerMinute": "scalingCpuCoresPerMinute", "createSandboxConcurrency": "createSandboxWithSnapshotConcurrency",
+	"qos": "plan", "teamQos": "teamPlan",
 }
 
 func WireName(name string) string {
@@ -128,22 +129,6 @@ func sourceField(obj map[string]any, entity, key string) (any, bool) {
 	}
 	if entity == "E2BVolume" && (key == "role" || key == "vpcConfig") {
 		source, _ = obj["mountConfig"].(map[string]any)
-	}
-	if key == "qos" || key == "teamQos" {
-		if v, ok := obj[key]; ok {
-			return v, true
-		}
-		old := "teamPlan"
-		if key == "qos" {
-			old = "plan"
-		}
-		v := obj[old]
-		switch v {
-		case "economy", "default", "performance":
-			return v, true
-		default:
-			return nil, false
-		}
 	}
 	v, ok := source[legacy]
 	return v, ok

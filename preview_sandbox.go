@@ -47,7 +47,7 @@ func keyPresent(m map[string]any, k string) bool { _, ok := m[k]; return ok }
 func encodeValue(v any) string                   { b, _ := json.Marshal(v); return string(b) }
 
 func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
-	allowed := []string{"allowInternetAccess", "allowOut", "denyOut", "rules"}
+	allowed := []string{"allowInternetAccess", "allowOut", "denyOut", "rules", "httpsPorts"}
 	if create {
 		allowed = append(allowed, "allowPublicTraffic", "maskRequestHost")
 	}
@@ -158,7 +158,7 @@ func legacyOAuth(oauth, network map[string]any) error {
 }
 
 func legacyCreate(b map[string]any) (map[string]any, error) {
-	if e := unsupportedFields("CreateSandbox", b, "templateId", "templateName", "snapshotId", "snapshotName", "timeout", "onTimeout", "autoResume", "envVars", "metadata", "network", "iam", "sandboxId", "ingressVpcConfig", "egressVpcConfig", "volumeMounts", "secure", "layerTemplateMounts"); e != nil {
+	if e := unsupportedFields("CreateSandbox", b, "templateId", "templateName", "snapshotId", "snapshotName", "timeout", "onTimeout", "autoResume", "autoPauseMemory", "envVars", "metadata", "network", "iam", "sandboxId", "ingressVpcConfig", "egressVpcConfig", "volumeMounts", "secure", "layerTemplateMounts", "mcp"); e != nil {
 		return nil, e
 	}
 	out := map[string]any{"secure": true}
@@ -169,20 +169,20 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 			break
 		}
 	}
-	for _, k := range []string{"envVars", "timeout", "volumeMounts", "secure"} {
+	for _, k := range []string{"envVars", "timeout", "volumeMounts", "secure", "mcp", "autoPauseMemory"} {
 		if v, ok := b[k]; ok {
 			out[k] = v
 		}
 	}
 	action := stringField(b, "onTimeout")
-	if action != "" {
-		if action != "pause" && action != "kill" {
-			return nil, &UnsupportedError{"CreateSandbox", "only full-memory pause is available"}
-		}
+	switch action {
+	case "pause_filesystem":
+		out["autoPause"], out["autoPauseMemory"] = true, false
+	case "pause", "kill":
 		out["autoPause"] = action == "pause"
 	}
 	if v, ok := b["autoResume"]; ok {
-		if v == true && action != "pause" {
+		if v == true && action != "pause" && action != "pause_filesystem" {
 			return nil, &UnsupportedError{"CreateSandbox", "AutoResume requires OnTimeout=pause"}
 		}
 		out["autoResume"] = map[string]any{"enabled": v}
@@ -207,7 +207,13 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 	if v, ok := b["sandboxId"]; ok {
 		meta["fc.sandbox.id"] = v
 	}
-	if id := obj(obj(b["iam"])["managedIdentity"]); id != nil {
+	iam := obj(b["iam"])
+	if tokens, present := iam["tokens"]; present {
+		out["iam"] = map[string]any{"tokens": tokens}
+	} else if iam != nil && len(iam) == 0 {
+		out["iam"] = map[string]any{}
+	}
+	if id := obj(iam["managedIdentity"]); id != nil {
 		if e := unsupportedFields("CreateSandbox", id, "name", "sessionPolicy", "roleDomains", "failStrategy", "oauth"); e != nil {
 			return nil, e
 		}
@@ -270,7 +276,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	switch action {
 	case "ListSandboxes":
 		for name := range q {
-			if name != "nextToken" && name != "state" && name != "maxResults" && name != "metadata" {
+			if name != "nextToken" && name != "state" && name != "maxResults" && name != "metadata" && name != "order" && name != "startedAfter" {
 				return r, &UnsupportedError{action, "unsupported filter " + name}
 			}
 		}
@@ -282,8 +288,10 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			limit = "20"
 		}
 		query.Set("limit", limit)
-		if q.Has("metadata") {
-			query.Set("metadata", q.Get("metadata"))
+		for _, field := range []string{"metadata", "order", "startedAfter"} {
+			if q.Has(field) {
+				query.Set(field, q.Get(field))
+			}
 		}
 		if t := q.Get("nextToken"); t != "" {
 			query.Set("nextToken", t)

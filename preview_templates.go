@@ -95,9 +95,6 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	if _, ok := public["clientToken"]; ok {
 		return nil, &UnsupportedError{Action: action, Reason: "ClientToken is unavailable for template creation"}
 	}
-	if v, ok := public["qos"]; ok && !(layer && v == nil) {
-		return nil, &UnsupportedError{Action: action, Reason: "template QoS override is unavailable"}
-	}
 	values := obj(public["runtimeConfig"])
 	for key, value := range public {
 		if create {
@@ -115,7 +112,10 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 			return nil, &UnsupportedError{Action: action, Reason: "the current template service cannot clear overrides with null"}
 		}
 	}
-	req := previewSubset(public, "plan")
+	req := map[string]any{}
+	if qos, ok := public["qos"]; !create && ok {
+		req["plan"] = qos
+	}
 	if create {
 		req["name"] = public["name"]
 		if team != "" {

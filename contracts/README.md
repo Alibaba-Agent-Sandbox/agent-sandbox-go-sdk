@@ -6,7 +6,7 @@ The generation script uses the Python standard library and the installed Go form
 
 An independent checkout of the Python SDK can be compared using `python3 scripts/check_python_parity.py /path/to/agent-sandbox-python-sdk`.
 
-The [preview extensions](preview-control-extensions.json) contain the reviewed native template-name prefix, plan, source image registry, copy destination and response fields. The generator combines them with the pinned December contract for the preview module. Prefix lookup covers ordinary names and the service names of managed templates. [Alibaba Cloud Sandbox API metadata](https://api.aliyun.com/meta/v1/products/Sandbox/versions/2026-08-20/api-docs.json)
+The [preview extensions](preview-control-extensions.json) contain the reviewed native template-name prefix, QoS, numbered pagination, sparse JuiceFS inputs, instance gateway options, source image registry, copy destination and response fields. The generator combines them with the pinned December contract for the preview module. Prefix lookup covers ordinary names and the service names of managed templates. [Alibaba Cloud Sandbox API metadata](https://api.aliyun.com/meta/v1/products/Sandbox/versions/2026-08-20/api-docs.json)
 
 The Team-key Sandbox detail and list can return named mounts with their paths. The current Sandbox detail specification documents this field separately from the POP API. [Alibaba Cloud named volume mounts](https://help.aliyun.com/zh/agent-sandbox/append-mount-volume)
 

@@ -164,14 +164,17 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `SnapshotID` | `*string` | 非必填 | 快照 UUID，由实例服务解析 |
 | `SnapshotName` | `*string` | 非必填 | 快照限定名，使用 `TeamName/name[:tag]` |
 | `Timeout` | `*int32` | 非必填 | 实例运行时限，0 至 604800 秒。显式的 0 和小于 60 的秒数均按原值提交 |
-| `OnTimeout` | `*string` | 非必填 | 到期动作。默认 `"kill"`，终止实例。`"pause"` 保存内存和文件系统，要求模板支持完整暂停 |
-| `AutoResume` | `*bool` | 非必填 | 默认 false。设为 true 时，OnTimeout 必须为 "pause" |
+| `OnTimeout` | `*string` | 非必填 | 到期动作。`"kill"` 终止，`"pause"` 请求完整暂停，`"pause_filesystem"` 请求只保留文件系统。省略时由服务采用默认值 |
+| `AutoPauseMemory` | `*bool` | 非必填 | 本次超时暂停是否保留内存。true、false 按原值提交，省略交由服务。`OnTimeout="pause_filesystem"` 自带 false，与显式 true 冲突 |
+| `AutoResume` | `*bool` | 非必填 | 默认 false。设为 true 时需选暂停动作，传入的设置由网关处理 |
 | `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 和调用方的 `abx:profile-*` |
 | `Secure` | `*bool` | 非必填 | 是否要求 envd 实例令牌。默认 true，业务端口的访问由网络策略控制 |
 | `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 每项的 MountDir 是实例目录，LayerTemplates 中的 LayerTemplateID 为 Layer 模板 ID |
+| `MCP` | `map[string]any` | 非必填 | 发给实例创建接口的 MCP JSON 对象。保留嵌套键、值和显式空对象；配置服务的运行由所选模板承接 |
 | `EnvVars` | `map[string]string` | 非必填 | 实例环境变量 |
 | `Network` | `*SandboxNetworkCreate` | 非必填 | 网络策略。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
+| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表。空切片提交空数组。杭州已受理，验证中从网关到实例的连接仍使用 HTTP |
 | `Network.AllowPublicTraffic` | `*bool` | 非必填 | 是否允许匿名访问实例的公网业务端口 |
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
@@ -183,7 +186,10 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Network.Rules[host][].Transform.HeaderValueReplacements` | `[]HeaderValueReplacement` | 非必填 | 请求头值的替换规则 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Placeholder` | `string` | 必填 | 要替换的占位文本 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Value` | `string` | 必填 | 替换后的值 |
-| `IAM` | `*SandboxIdentity` | 非必填 | 托管身份。可设置名称、会话策略、角色域名和失败策略 |
+| `IAM` | `*SandboxIdentity` | 非必填 | 工作负载令牌定义和托管身份配置 |
+| `IAM.Tokens` | `map[string]SandboxIAMToken` | 非必填 | 调用方命名的工作负载令牌定义。空映射发送空对象 |
+| `IAM.Tokens[name].Audience` | `string` | 必填 | 令牌的目标受众，按填写值提交 |
+| `IAM.Tokens[name].TokenType` | `string` | 必填 | 令牌类型，如 `JWT-SVID` |
 | `IAM.ManagedIdentity` | `*ManagedIdentity` | 非必填 | 托管身份配置 |
 | `IAM.ManagedIdentity.Name` | `string` | 必填 | 名称 |
 | `IAM.ManagedIdentity.SessionPolicy` | `map[string]any` | 非必填 | 会话权限策略 |
@@ -311,7 +317,11 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
 | `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
 | `Metadata` | `map[string]string` | 非必填 | 按实例元数据键值筛选。翻页时沿用相同条件 |
+| `Order` | `*string` | 非必填 | 按启动时间的排序请求，`asc` 或 `desc`。每页沿用 |
+| `StartedAfter` | `*string` | 非必填 | ISO 8601 时间字符串，如 `2026-12-01T00:00:00+08:00`。可用 `t.Format(time.RFC3339Nano)` 设置 |
 | `State` | `[]string` | 非必填 | 省略时按服务默认范围查询。可传显式状态，包括 `terminated` |
+
+`Order` 和 `StartedAfter` 随每页交给网关。杭州实测传入未来时间仍可返回较早实例，更换排序方向也可得到相同顺序。
 
 按普通模板名或资源标签查询时，SDK 使用 RAM 签名调用生产 POP 的 `ListSandboxes`。名称匹配实例记录的完整云模板名，历史模板也可以命中。普通物理名与多规格模板公开名相同时，优先返回原生名称匹配。首页为空且没有后续游标时，具备模板读取权限的调用者还可查询受管多规格模板的成员。普通名称没有匹配项时返回空页。省略状态时查询 running、paused。按已知物理 ID 查询保留已有的成员校验。
 
@@ -319,7 +329,7 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 
 **出参**
 
-返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateName` 和 `page.Query.MaxResults` 读取名称与请求页大小。按原生 POP 查询时，可从 `page.Code`、`page.Message`、`page.RequestID`、`page.MaxResults` 读取该次实收字段。从实例网关按 ID 过滤时，`page.MaxResults` 表示 SDK 采用的页大小。
+返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateName`、`page.Query.MaxResults`、`page.Query.Order` 和 `page.Query.StartedAfter` 读取名称、请求页大小及排序和时间条件。按原生 POP 查询时，可从 `page.Code`、`page.Message`、`page.RequestID`、`page.MaxResults` 读取该次实收字段。从实例网关按 ID 过滤时，`page.MaxResults` 表示 SDK 采用的页大小。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -490,6 +500,7 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
+| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表。空切片提交空数组。杭州已受理，验证中从网关到实例的连接仍使用 HTTP |
 | `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键的规则列表。服务身份规则可用 `@fc.sandbox.identity` |
 | `Network.Rules[host][].Transform` | `HTTPHeaderTransform` | 必填 | 请求头转换设置 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
@@ -905,7 +916,6 @@ fmt.Println(endpoint.Host, endpoint.Port)
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
 | `TemplateType` | `*string` | 非必填 | 默认 `"default"`，创建普通模板。传 `"layer"` 创建 Layer 模板，账号未开通 Layer 时返回 403 |
-| `QoS` | `Optional[string]` | 非必填 | 普通模板省略此字段。创建 Layer 时可显式传 `sandbox.Null[string]()`，请求不设置套餐 |
 
 本版在发送创建请求前拒绝 `ClientToken`。
 
@@ -926,7 +936,6 @@ fmt.Println(endpoint.Host, endpoint.Port)
 | `Template` | `TemplateInfo` | 必返 | 模板信息 |
 | `Template.TemplateID` | `string` | 必返 | 模板 ID |
 | `Template.Name` | `*string` | 可缺 | 名称 |
-| `Template.QoS` | `*string` | 始终为 nil | 模板的套餐 |
 | `Template.Profiles` | `[]TemplateProfile` | 多规格模板 | 本次成功创建的各档，默认档排第一 |
 | `Template.Profiles[].CPU` | `float32` | 多规格模板 | CPU 核数 |
 | `Template.Profiles[].MemorySize` | `int32` | 多规格模板 | 内存 MB |
@@ -1060,7 +1069,6 @@ for _, size := range result.Template.Profiles {
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `MaxResults` | `*int32` | 可缺 | 服务返回的物理模板页上限，服务省略时为 `nil`。合并后的实际条数用 `len(page.Templates)` 读取。 |
 | `Templates[].Profiles` | `[]TemplateProfile` | 此接口省略，为 nil | 各档 ID 与状态用 Template.GetInfo 读取 |
-| `Templates[].QoS` | `*string` | 此接口省略，为 nil | 模板套餐 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -1174,7 +1182,6 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Template.Profiles[].Status.FinishedAt` | `*string` | 多规格模板 | 服务返回的完成时间，可能缺省 |
 | `Template.Profiles[].Status.Reason.Step` | `*string` | 多规格模板 | 服务返回的构建步骤，Reason 可能为空 |
 | `Template.Profiles[].Status.Reason.Message` | `*string` | 多规格模板 | 服务返回的原因，可能缺省 |
-| `Template.QoS` | `*string` | 此接口省略，为 nil | 模板套餐 |
 | `Template.Profiles[].Status.Reason` | `*PublicTemplateStatusReasonInfo` | 可缺 | 该档构建错误的步骤与说明 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
@@ -1270,11 +1277,9 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.Steps[].Type` | `string` | 非必填 | `USER`、`WORKDIR`、`ENV` 或 `RUN` |
 | `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配方示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `Optional[bool]` | 非必填 | 是否安装存储客户端 |
-| `Plan` | `*string` | 非必填 | 模板订阅计划，可填 `eco`、`std`、`pro`。 |
+| `QoS` | `*string` | 非必填 | 模板订阅计划，可填 `eco`、`std`、`pro`。 |
 
 更新保留未填写的构建字段。`sandbox.Some(sandbox.TemplateBuildUpdateConfig{})` 提交空构建对象；仅指定源镜像时更新源设置。传入空的 `Steps` 切片会提交空数组；`buildConfig: null` 没有对应的清空操作。服务拒绝构建时可读取返回的错误码和请求 ID。
-
-本版在提交请求前拒绝 `QoS`。
 
 **出参**
 
@@ -1298,7 +1303,6 @@ for _, size := range result.Template.Profiles {
 | `Template.CreatedTime` | `*string` | 写入回执未提供时为 nil | 创建时间 |
 | `Template.Status` | `*PublicTemplateStatusInfo` | 写入回执未提供时为 nil | 构建状态与失败原因 |
 | `Template.TemplateType` | `*string` | 写入回执未提供时为 nil | 模板类型 |
-| `Template.QoS` | `*string` | 写入回执未提供时为 nil | 模板套餐 |
 | `Template.Profiles` | `[]TemplateProfile` | 写入回执未提供时为 nil | 多规格模板的档位信息 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
@@ -1349,7 +1353,7 @@ if errors.As(updateErr, &apiErr) { fmt.Println(apiErr.StatusCode, apiErr.Code) }
 400 InvalidParameter
 ```
 
-只操作已知的单个云模板 ID 时可调用 `client.Template.Update(ctx, sandbox.UpdateTemplateRequest{TeamID: teamID, TemplateID: templateID, Plan: sandbox.Ptr("std"), PhysicalOnly: true})`。
+只操作已知的单个云模板 ID 时可调用 `client.Template.Update(ctx, sandbox.UpdateTemplateRequest{TeamID: teamID, TemplateID: templateID, QoS: sandbox.Ptr("std"), PhysicalOnly: true})`。
 
 ### Template.Delete
 
@@ -1412,9 +1416,7 @@ if result.Message != nil {
 | `Name` | `*string` | 非必填 | 名称 |
 | `Description` | `*string` | 非必填 | 说明 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
-| `Plan` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。 |
-
-本版在提交请求前拒绝 `QoS`。
+| `QoS` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。 |
 
 **出参**
 
@@ -1435,8 +1437,7 @@ if result.Message != nil {
 | `Team.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Team.AllowUpdateTeamName` | `*bool` | 可缺 | 是否允许修改团队名称 |
 | `Team.Status` | `*string` | 可缺 | 状态 |
-| `Team.QoS` | `*string` | 可缺 | 服务套餐 |
-| `Team.Plan` | `*string` | 可缺 | 服务返回的原始套餐，可取 `eco`、`std`、`pro`、`ent`。 |
+| `Team.QoS` | `*string` | 可缺 | 团队套餐，服务提供时保留原值，可取 `eco`、`std`、`pro`、`ent` |
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
@@ -1471,11 +1472,9 @@ if result.Team.TeamID != nil && result.Team.Status != nil {
 | `Name` | `*string` | 非必填 | 名称 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `MaxResults` | `*int32` | 非必填 | 1 至 100，缺省由服务决定，当前为 10 |
-| `PageNumber` | `*int32` | 非必填 | 服务页码，1 至 10000。使用续页游标时按游标取页。 |
-| `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
-| `Plan` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。连续翻页沿用相同值。 |
-
-本版在提交请求前拒绝 `QoS`。
+| `PageNumber` | `*int32` | 非必填 | 服务页码，1 至 10000，与 `NextToken` 择一填写。 |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页标记，或 1 至 10000 的十进制页码字符串，如 `sandbox.Some("2")`。查第一页时可省略 |
+| `QoS` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。连续翻页沿用相同值。 |
 
 **出参**
 
@@ -1496,11 +1495,10 @@ if result.Team.TeamID != nil && result.Team.Status != nil {
 | `Teams[].ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Teams[].AllowUpdateTeamName` | `*bool` | 可缺 | 是否允许修改团队名称 |
 | `Teams[].Status` | `*string` | 可缺 | 状态 |
-| `Teams[].QoS` | `*string` | 可缺 | 服务套餐 |
-| `Teams[].Plan` | `*string` | 可缺 | 服务返回的原始套餐，可取 `eco`、`std`、`pro`、`ent`。 |
+| `Teams[].QoS` | `*string` | 可缺 | 团队套餐，服务提供时保留原值，可取 `eco`、`std`、`pro`、`ent` |
 | `Teams[].ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
 | `MaxResults` | `*int32` | 必返 | 服务返回的每页条数 |
-| `NextToken` | `*string` | 可缺 | 下一页游标 |
+| `NextToken` | `*string` | 可缺 | 还有下一页时返回下一页的十进制页码，如 `"2"`。末页为 nil |
 | `Total` | `*int32` | 必返 | 匹配查询的团队总数 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
@@ -1535,12 +1533,12 @@ true
 ```go
 info, err := client.Team.GetInfo(ctx, sandbox.GetTeamRequest{TeamID: teamID})
 if err != nil { return err }
-if info.Team.Plan == nil { return errors.New("team did not return a plan") }
+if info.Team.QoS == nil { return errors.New("team did not return a QoS value") }
 page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{
-    Plan: info.Team.Plan, MaxResults: sandbox.Ptr(int32(1)),
+    QoS: info.Team.QoS, MaxResults: sandbox.Ptr(int32(1)),
 })
 if err != nil { return err }
-match := len(page.Teams) == 1 && page.Teams[0].Plan != nil && *page.Teams[0].Plan == *info.Team.Plan
+match := len(page.Teams) == 1 && page.Teams[0].QoS != nil && *page.Teams[0].QoS == *info.Team.QoS
 fmt.Println(page.ResponseMetadata.StatusCode, len(page.Teams), match, page.ResponseMetadata.RequestID != "")
 ```
 
@@ -1575,8 +1573,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Teams), match, page.Respo
 | `Team.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Team.AllowUpdateTeamName` | `*bool` | 可缺 | 是否允许修改团队名称 |
 | `Team.Status` | `*string` | 可缺 | 状态 |
-| `Team.QoS` | `*string` | 可缺 | 服务套餐 |
-| `Team.Plan` | `*string` | 可缺 | 服务返回的原始套餐，可取 `eco`、`std`、`pro`、`ent`。 |
+| `Team.QoS` | `*string` | 可缺 | 团队套餐，服务提供时保留原值，可取 `eco`、`std`、`pro`、`ent` |
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
@@ -1612,9 +1609,7 @@ if result.Team.Name != nil && result.Team.ReadOnly != nil {
 | `Description` | `*string` | 非必填 | 说明 |
 | `Name` | `*string` | 非必填 | 新的团队名称，仅允许改名的团队可修改 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
-| `Plan` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。 |
-
-本版在提交请求前拒绝 `QoS`。
+| `QoS` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。 |
 
 **出参**
 
@@ -1635,8 +1630,7 @@ if result.Team.Name != nil && result.Team.ReadOnly != nil {
 | `Team.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Team.AllowUpdateTeamName` | `*bool` | 可缺 | 是否允许修改团队名称 |
 | `Team.Status` | `*string` | 可缺 | 状态 |
-| `Team.QoS` | `*string` | 可缺 | 服务套餐 |
-| `Team.Plan` | `*string` | 可缺 | 服务返回的原始套餐，可取 `eco`、`std`、`pro`、`ent`。 |
+| `Team.QoS` | `*string` | 可缺 | 团队套餐，服务提供时保留原值，可取 `eco`、`std`、`pro`、`ent` |
 | `Team.ReadOnly` | `*bool` | 可缺 | 团队是否只读 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
@@ -1748,8 +1742,7 @@ if result.Message != nil {
 | `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
-| `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。可识别的值为 `economy`、`default`、`performance` |
-| `APIKey.TeamPlan` | `*string` | 可缺 | Key 所属团队的订阅计划，保留服务原值。 |
+| `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。服务提供时保留原值，可取 `eco`、`std`、`pro`、`ent` |
 | `APIKey.Source` | `*string` | 可缺 | 凭据来源，如 `generated`（生成）或 `custom`（导入） |
 | `APIKey.IPWhitelist` | `[]IPConfigInfo` | 可缺 | 允许访问的来源 IP 规则 |
 | `APIKey.IPWhitelist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
@@ -1797,8 +1790,8 @@ if key.Status != nil {
 | `Name` | `*string` | 非必填 | 名称 |
 | `Status` | `*string` | 非必填 | 状态 |
 | `MaxResults` | `*int32` | 非必填 | 每页 1 至 100 个 Key，缺省由服务决定，当前为 10 |
-| `PageNumber` | `*int32` | 非必填 | 服务页码，1 至 10000。使用续页游标时按游标取页。 |
-| `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
+| `PageNumber` | `*int32` | 非必填 | 服务页码，1 至 10000，与 `NextToken` 择一填写。 |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页标记，或 1 至 10000 的十进制页码字符串，如 `sandbox.Some("2")`。查第一页时可省略 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `UserID` | `*string` | 非必填 | 用户 ID |
 
@@ -1826,8 +1819,7 @@ if key.Status != nil {
 | `APIKeys[].TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKeys[].ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKeys[].Status` | `*string` | 可缺 | 状态 |
-| `APIKeys[].TeamQoS` | `*string` | 可缺 | 所属团队的套餐。可识别的值为 `economy`、`default`、`performance` |
-| `APIKeys[].TeamPlan` | `*string` | 可缺 | Key 所属团队的订阅计划，保留服务原值。 |
+| `APIKeys[].TeamQoS` | `*string` | 可缺 | 所属团队的套餐。服务提供时保留原值，可取 `eco`、`std`、`pro`、`ent` |
 | `APIKeys[].Source` | `*string` | 可缺 | 凭据来源，如 `generated`（生成）或 `custom`（导入） |
 | `APIKeys[].IPWhitelist` | `[]IPConfigInfo` | 可缺 | 允许访问的来源 IP 规则 |
 | `APIKeys[].IPWhitelist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
@@ -1837,7 +1829,7 @@ if key.Status != nil {
 | `APIKeys[].IPBlacklist[].Description` | `*string` | 可缺 | 说明 |
 | `APIKeys[].AllowedVPCs` | `[]string` | 可缺 | 允许的入站来源 VPC ID |
 | `MaxResults` | `*int32` | 必返 | 服务返回的每页条数 |
-| `NextToken` | `*string` | 可缺 | 下一页游标 |
+| `NextToken` | `*string` | 可缺 | 还有下一页时返回下一页的十进制页码，如 `"2"`。末页为 nil |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -1897,8 +1889,7 @@ active 0 0
 | `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
-| `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。可识别的值为 `economy`、`default`、`performance` |
-| `APIKey.TeamPlan` | `*string` | 可缺 | Key 所属团队的订阅计划，保留服务原值。 |
+| `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。服务提供时保留原值，可取 `eco`、`std`、`pro`、`ent` |
 | `APIKey.Source` | `*string` | 可缺 | 凭据来源，如 `generated`（生成）或 `custom`（导入） |
 | `APIKey.IPWhitelist` | `[]IPConfigInfo` | 可缺 | 允许访问的来源 IP 规则 |
 | `APIKey.IPWhitelist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
@@ -1975,8 +1966,7 @@ active true
 | `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
-| `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。可识别的值为 `economy`、`default`、`performance` |
-| `APIKey.TeamPlan` | `*string` | 可缺 | Key 所属团队的订阅计划，保留服务原值。 |
+| `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。服务提供时保留原值，可取 `eco`、`std`、`pro`、`ent` |
 | `APIKey.Source` | `*string` | 可缺 | 凭据来源，如 `generated`（生成）或 `custom`（导入） |
 | `APIKey.IPWhitelist` | `[]IPConfigInfo` | 可缺 | 允许访问的来源 IP 规则 |
 | `APIKey.IPWhitelist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
@@ -2044,8 +2034,7 @@ if result.APIKey.Status != nil {
 | `APIKey.TeamName` | `*string` | 可缺 | API Key 所属的 Team 名称 |
 | `APIKey.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `APIKey.Status` | `*string` | 可缺 | 状态 |
-| `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。可识别的值为 `economy`、`default`、`performance` |
-| `APIKey.TeamPlan` | `*string` | 可缺 | Key 所属团队的订阅计划，保留服务原值。 |
+| `APIKey.TeamQoS` | `*string` | 可缺 | 所属团队的套餐。服务提供时保留原值，可取 `eco`、`std`、`pro`、`ent` |
 | `APIKey.Source` | `*string` | 可缺 | 凭据来源，如 `generated`（生成）或 `custom`（导入） |
 | `APIKey.IPWhitelist` | `[]IPConfigInfo` | 可缺 | 允许访问的来源 IP 规则 |
 | `APIKey.IPWhitelist[].IPAddress` | `*string` | 可缺 | IPv4 地址或 IPv4 CIDR 网段 |
@@ -2375,11 +2364,11 @@ if result.Message != nil {
 | `AgenticBucketVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `AgenticBucketVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
-| `JuiceFSVolumeConfig` | `*JuiceFSVolumeConfig` | 非必填 | JuiceFS 卷配置 |
-| `JuiceFSVolumeConfig.Name` | `string` | 必填 | 名称 |
-| `JuiceFSVolumeConfig.BaseURL` | `string` | 必填 | 服务地址 |
+| `JuiceFSVolumeConfig` | `*JuiceFSVolumeConfig` | 非必填 | JuiceFS 卷配置。仅发送已填字段，`&sandbox.JuiceFSVolumeConfig{}` 发送空对象 |
+| `JuiceFSVolumeConfig.Name` | `*string` | 非必填 | 名称 |
+| `JuiceFSVolumeConfig.BaseURL` | `*string` | 非必填 | 服务地址 |
 | `JuiceFSVolumeConfig.RemoteDir` | `*string` | 非必填 | 卷对应的远端目录 |
-| `JuiceFSVolumeConfig.Token` | `string` | 必填 | 访问存储服务的令牌 |
+| `JuiceFSVolumeConfig.Token` | `*string` | 非必填 | 访问存储服务的令牌 |
 | `JuiceFSVolumeConfig.Args` | `[]string` | 非必填 | 参数列表 |
 | `AgenticFSVolumeConfig` | `*CreateVolumeAgenticFSVolumeConfig` | 非必填 | Agentic FS 卷配置 |
 | `AgenticFSVolumeConfig.ServerAddr` | `string` | 必填 | 文件系统挂载地址 |
@@ -2675,11 +2664,11 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `AgenticBucketVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `AgenticBucketVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `AgenticBucketVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
-| `JuiceFSVolumeConfig` | `*JuiceFSVolumeConfig` | 非必填 | JuiceFS 卷配置 |
-| `JuiceFSVolumeConfig.Name` | `string` | 必填 | 名称 |
-| `JuiceFSVolumeConfig.BaseURL` | `string` | 必填 | 服务地址 |
+| `JuiceFSVolumeConfig` | `*JuiceFSVolumeConfig` | 非必填 | JuiceFS 卷配置。仅发送已填字段，`&sandbox.JuiceFSVolumeConfig{}` 发送空对象 |
+| `JuiceFSVolumeConfig.Name` | `*string` | 非必填 | 名称 |
+| `JuiceFSVolumeConfig.BaseURL` | `*string` | 非必填 | 服务地址 |
 | `JuiceFSVolumeConfig.RemoteDir` | `*string` | 非必填 | 卷对应的远端目录 |
-| `JuiceFSVolumeConfig.Token` | `string` | 必填 | 访问存储服务的令牌 |
+| `JuiceFSVolumeConfig.Token` | `*string` | 非必填 | 访问存储服务的令牌 |
 | `JuiceFSVolumeConfig.Args` | `[]string` | 非必填 | 参数列表 |
 | `AgenticFSVolumeConfig` | `*UpdateVolumeAgenticFSVolumeConfig` | 非必填 | Agentic FS 卷配置 |
 | `AgenticFSVolumeConfig.ServerAddr` | `string` | 必填 | 文件系统挂载地址 |
