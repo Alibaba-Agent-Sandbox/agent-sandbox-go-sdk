@@ -330,10 +330,10 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes[].SandboxID` | `*string` | 必返 | 实例 ID |
 | `Sandboxes[].TeamID` | `*string` | 可缺 | Team ID |
 | `Sandboxes[].State` | `*string` | 可缺 | 实例网关返回状态，原生 POP 省略该字段时为 nil |
-| `Sandboxes[].PauseMode` | `*string` | 始终为 nil | 最近一次暂停保存的内容。 |
+| `Sandboxes[].PauseMode` | `*string` | 可缺 | 原生 POP 返回时可读，表示最近一次暂停保存的内容 |
 | `Sandboxes[].StartedAt` | `*string` | 可缺 | 启动时间 |
-| `Sandboxes[].CreatedAt` | `*string` | 始终为 nil | 创建时间。 |
-| `Sandboxes[].UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
+| `Sandboxes[].CreatedAt` | `*string` | 可缺 | 原生 POP 返回时可读，表示实例创建时间 |
+| `Sandboxes[].UpdatedAt` | `*string` | 可缺 | 原生 POP 返回时可读，表示最后更新时间 |
 | `Sandboxes[].Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
 | `Sandboxes[].VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 实例当前挂载的卷。服务省略时为 nil，返回空数组时长度为 0。 |
 | `Sandboxes[].VolumeMounts[].Name` | `string` | 每项必返 | 卷名称。 |
@@ -356,15 +356,15 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 可缺 | 生产 POP 实例项实际返回的资源标签 |
 | `Sandboxes[].ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Sandboxes[].ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Sandboxes[].TemplateID` | `*string` | 可缺 | 按模板筛选时为固定模板或默认档的真实 ID。未按模板筛选时取服务返回的模板标识 |
+| `Sandboxes[].TemplateID` | `*string` | 可缺 | 原生名称或标签匹配时为实例记录的模板 ID。按真实 ID 或多规格模板成员筛选时为固定模板或默认档的真实 ID |
 | `Sandboxes[].TemplateName` | `*string` | 可缺 | 模板名称 |
 | `Sandboxes[].SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
 | `Sandboxes[].EndAt` | `*string` | 可缺 | 预计到期时间 |
-| `Sandboxes[].Timeout` | `*int64` | 始终为 nil | 实例总超时时长，单位秒。 |
+| `Sandboxes[].Timeout` | `*int64` | 可缺 | 原生 POP 返回时可读，表示实例总超时时长，单位为秒 |
 | `Sandboxes[].OnTimeout` | `*string` | 可缺 | 达到超时限制时执行的操作，如 `kill`（终止）或 `pause`（暂停） |
 | `Sandboxes[].AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
-| `Sandboxes[].IdleTimeout` | `*int64` | 始终为 nil | 空闲超时，单位秒。 |
-| `Sandboxes[].PausedRetention` | `*int64` | 始终为 nil | 暂停后的保留时长，单位秒。 |
+| `Sandboxes[].IdleTimeout` | `*int64` | 可缺 | 原生 POP 返回时可读，表示空闲超时，单位为秒 |
+| `Sandboxes[].PausedRetention` | `*int64` | 可缺 | 原生 POP 返回时可读，表示暂停后的保留时长，单位为秒 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `Sandboxes[].ExtraFields` | `map[string]any` | 可缺 | 生产 POP 实例项可含 teamName、resourceGroupID、autoPause，内存和磁盘以 MB 读取。实例网关可含 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion 和以 MiB 计的原始 memoryMB、diskSizeMB |
