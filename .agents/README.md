@@ -2,6 +2,7 @@
 
 Keep API decisions under `notes/` and designs under `design/`. Report check summaries in the pull request. Save detailed output outside the checkout or as CI artifacts.
 
+- [Regional preview fields in the upgrade guide](notes/implemented/2026-12-12-preview-field-migration.md)
 - [Sandbox list filters and readable service fields](notes/implemented/2026-12-12-list-filters-and-results.md)
 - [Custom domain examples and returned names](notes/implemented/2026-12-11-custom-domain-examples.md)
 - [Production POP operations and supported E2B methods](notes/implemented/2026-12-11-regional-pop-and-e2b-methods.md)
