@@ -63,7 +63,7 @@ client, err := sandbox.NewClient(sandbox.Config{
 | `Sandbox.Create` | 本版接口未公布 Action 名 | 当前 Team |
 | `Sandbox.GetInfo` | 本版接口未公布 Action 名 | 当前 Team 的指定实例 |
 | `Sandbox.Kill` | 本版接口未公布 Action 名 | 当前 Team 的指定实例 |
-| `Sandbox.List` | 本版接口未公布 Action 名 | 当前 Team |
+| `Sandbox.List` | 本版实例列表未公布具体 RAM Action。按模板名查询还需 `sandbox:ListTemplates`，独立分页器续接已解析的模板名时还需 `sandbox:GetTemplate` | 实例列表限当前 Team，模板读取范围见 `Template.List` 和 `Template.GetInfo` |
 | `Sandbox.Pause` | 本版接口未公布 Action 名 | 当前 Team 的指定实例 |
 | `Sandbox.Update` | 本版接口未公布 Action 名 | 当前 Team 的指定实例 |
 | `Snapshot.Create` | `sandbox:CreateSnapshot` | `teams/{teamId}/snapshots/*` |

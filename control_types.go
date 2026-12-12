@@ -92,11 +92,14 @@ func targetRoute(action string) (string, string, bool) {
 }
 
 type controlRequest struct {
-	templatePrefix string
-	action         string
-	path           map[string]string
-	query          url.Values
-	body           map[string]any
+	listQueryJSON        []byte
+	verifyTemplateCursor bool
+	templateName         string
+	templatePrefix       string
+	action               string
+	path                 map[string]string
+	query                url.Values
+	body                 map[string]any
 }
 
 //go:embed internal/contract/schemas.json
@@ -182,6 +185,18 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	if err != nil {
 		return p, fmt.Errorf("%s: encode parameters: %w", action, err)
 	}
+	switch req := request.(type) {
+	case ListSandboxesRequest:
+		p.listQueryJSON = wire
+		if req.TemplateName != nil {
+			if *req.TemplateName == "" || req.TemplateID != nil {
+				return p, &ControlValidationError{action, "request", "$.templateName"}
+			}
+			p.templateName = *req.TemplateName
+		}
+	case ListSnapshotsRequest:
+		p.listQueryJSON = wire
+	}
 	fields := map[string]any{}
 	decoder := json.NewDecoder(bytes.NewReader(wire))
 	decoder.UseNumber()
@@ -247,6 +262,11 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	}
 	if err := validateCombinations(action, p.body); err != nil {
 		return p, err
+	}
+	if action == "ListSandboxes" {
+		if err := p.restoreTemplateCursor(); err != nil {
+			return p, err
+		}
 	}
 	return p, nil
 }

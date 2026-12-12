@@ -322,6 +322,10 @@ class Writer:
                 lines.append('controlResultFields `json:"-"`')
                 if name.endswith("Page"):
                     lines.append(f'pageContinuation[{name}] `json:"-"`')
+                if name in ("SandboxPage", "SnapshotPage"):
+                    query_type = {"SandboxPage": "ListSandboxesRequest", "SnapshotPage": "ListSnapshotsRequest"}[name]
+                    lines.append("// Query is an independent copy of the caller's original list parameters.")
+                    lines.append(f'Query {query_type} `json:"-"`')
             for go, t, wire, req in fields:
                 if go == "EmptyBody" and wire == "-":
                     lines.append("// EmptyBody sends {} when no update fields are set.")
@@ -407,6 +411,8 @@ def generate():
             w.structs[req].append(("Connection", "*DataConnection", "-", False))
         if a == "ConnectSandbox":
             w.structs[req].append(("Retries", "*int", "-", False))
+        if a == "ListSandboxes":
+            w.structs[req].append(("TemplateName", "*string", "-", False))
         if a == "UpdateApiKey":
             w.structs[req].append(("EmptyBody", "bool", "-", False))
         code, shape = next(iter(success.items()))

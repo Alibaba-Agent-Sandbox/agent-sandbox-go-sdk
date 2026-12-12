@@ -181,6 +181,10 @@ def check(checkout):
             signature.update(snake(name) for name in sdk_inputs)
         block = re.search(r"^type " + request + r" struct \{(.*?)^\}", modelSrc, re.M | re.S).group(1)
         local = dict(re.findall(r'^\s*(\w+)\s+(\S+)\s+`json:"-"`', block, re.M))
+        if action == "ListSandboxes":
+            if local.get("TemplateName") != "*string":
+                raise ValueError("ListSandboxes: expected the optional SDK template name filter")
+            signature.add("template_name")
         if "PhysicalOnly" in local:
             assert local["PhysicalOnly"] == "bool"
             signature.add("physical_only")
