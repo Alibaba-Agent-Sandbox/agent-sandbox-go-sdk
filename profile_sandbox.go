@@ -153,10 +153,11 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 		rt := obj(seed["runtimeConfig"])
 		cpu, cok := wholeProfileCPU(rt["cpu"])
 		memory, mok := numberAsInt(rt["memorySize"])
-		if !cok || !mok {
+		size := TemplateSize{CPU: float32(cpu), MemorySize: int32(memory)}
+		if !cok || !mok || int64(size.CPU) != cpu || int64(size.MemorySize) != memory {
 			return wireResponse{}, errors.New("sandbox: template details did not return the requested CPU or MemorySize")
 		}
-		if _, err := templateProfileIndex([]TemplateProfile{{TemplateID: id, TemplateSize: TemplateSize{CPU: float32(cpu), MemorySize: int32(memory)}}}, requested); err != nil {
+		if _, err := templateProfileIndex([]TemplateProfile{{TemplateID: id, TemplateSize: size}}, requested); err != nil {
 			return wireResponse{}, err
 		}
 	}

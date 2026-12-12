@@ -28,7 +28,7 @@ created, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
     TeamID: sandbox.Ptr(teamID), Name: "reports",
     BuildConfig: sandbox.TemplateBuildConfig{Image: image},
     RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{
-        CPU: sandbox.Ptr(float32(1)), MemorySize: sandbox.Ptr(int32(2048)),
+        CPU: sandbox.Ptr(float64(1)), MemorySize: sandbox.Ptr(int32(2048)),
     }),
 })
 if err != nil { return err }

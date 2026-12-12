@@ -592,6 +592,54 @@ func TestAccountPagesAndNativeQuotaValues(t *testing.T) {
 	}
 }
 
+func TestLayerCreateUsesAccountDefaultTeam(t *testing.T) {
+	for _, status := range []int{http.StatusCreated, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				if _, supplied := body["teamID"]; supplied || body["templateType"] != "layer" || body["name"] != "demo" ||
+					r.Method != http.MethodPost || r.Header.Get("x-acs-action") != "CreateTemplate" || r.URL.RawQuery != "" {
+					t.Errorf("unexpected request: %s %s %#v", r.Method, r.URL, body)
+				}
+				w.Header().Set("x-acs-request-id", "create-layer")
+				w.WriteHeader(status)
+				if status == http.StatusCreated {
+					fmt.Fprint(w, `{"templateID":"service-id"}`)
+				} else {
+					fmt.Fprint(w, `{"code":"Forbidden","message":"denied"}`)
+				}
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := c.Template.Create(t.Context(), CreateTemplateRequest{
+				Name: "demo", TemplateType: Ptr("layer"),
+				RuntimeConfig: Some(TemplateRuntimeConfig{CPU: Ptr(float64(2)), MemorySize: Ptr(int32(2048))}),
+			})
+			if calls != 1 {
+				t.Fatalf("sent %d requests, expected one Layer creation", calls)
+			}
+			if status == http.StatusCreated {
+				if err != nil || result.Template.TemplateID != "service-id" || result.Template.TeamID != nil || result.ResponseMetadata.RequestID != "create-layer" {
+					t.Fatal(result, err)
+				}
+			} else {
+				var service *APIError
+				if !errors.As(err, &service) || service.StatusCode != status || service.Code != "Forbidden" || service.RequestID != "create-layer" {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestLayerUpdateReturnsNativeWriteReceipt(t *testing.T) {
 	for _, physical := range []bool{false, true} {
 		for _, accepted := range []bool{false, true} {

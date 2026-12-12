@@ -183,9 +183,6 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 		out["autoPause"] = action == "pause"
 	}
 	if v, ok := b["autoResume"]; ok {
-		if v == true && action != "pause" && action != "pause_filesystem" {
-			return nil, &UnsupportedError{"CreateSandbox", "AutoResume requires OnTimeout=pause"}
-		}
 		out["autoResume"] = map[string]any{"enabled": v}
 	}
 	meta := maps.Clone(obj(b["metadata"]))

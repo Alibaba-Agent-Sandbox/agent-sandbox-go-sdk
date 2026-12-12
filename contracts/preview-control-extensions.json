@@ -279,6 +279,18 @@
     },
     "CreateTemplateRuntimeConfig": {
       "properties": {
+        "cpu": {
+          "type": "number",
+          "format": "float"
+        },
+        "memorySize": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "diskSize": {
+          "type": "integer",
+          "format": "int32"
+        },
         "sandboxConfig": {
           "$ref": "#/components/schemas/TemplateGenerationConfig"
         }
@@ -286,6 +298,21 @@
     },
     "PublicUpdateTemplateRuntimeConfig": {
       "properties": {
+        "cpu": {
+          "type": "number",
+          "format": "float",
+          "nullable": true
+        },
+        "memorySize": {
+          "type": "integer",
+          "format": "int32",
+          "nullable": true
+        },
+        "diskSize": {
+          "type": "integer",
+          "format": "int32",
+          "nullable": true
+        },
         "sandboxConfig": {
           "$ref": "#/components/schemas/TemplateGenerationConfig"
         }
@@ -293,6 +320,18 @@
     },
     "PublicTemplateRuntimeConfig": {
       "properties": {
+        "cpu": {
+          "type": "number",
+          "format": "float"
+        },
+        "memorySize": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "diskSize": {
+          "type": "integer",
+          "format": "int32"
+        },
         "sandboxConfig": {
           "$ref": "#/components/schemas/TemplateGenerationConfig"
         }

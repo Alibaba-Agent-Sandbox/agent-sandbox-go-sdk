@@ -168,7 +168,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `Timeout` | `*int32` | 非必填 | 实例运行时限，0 至 604800 秒。显式的 0 和小于 60 的秒数均按原值提交 |
 | `OnTimeout` | `*string` | 非必填 | 到期动作。`"kill"` 终止，`"pause"` 请求完整暂停，`"pause_filesystem"` 请求只保留文件系统。省略时由服务采用默认值 |
 | `AutoPauseMemory` | `*bool` | 非必填 | 本次超时暂停是否保留内存。true、false 按原值提交，省略交由服务。`OnTimeout="pause_filesystem"` 自带 false，与显式 true 冲突 |
-| `AutoResume` | `*bool` | 非必填 | 默认 false。设为 true 时需选暂停动作，传入的设置由网关处理 |
+| `AutoResume` | `*bool` | 非必填 | 显式传值会作为网关的 `autoResume.enabled` 提交。杭州创建时设为 true 并省略 OnTimeout，或配合 OnTimeout="kill"，均收到带请求 ID 的 400。需要自动恢复时可搭配 OnTimeout="pause" |
 | `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 和调用方的 `abx:profile-*` |
 | `Secure` | `*bool` | 非必填 | 是否要求 envd 实例令牌。默认 true，业务端口的访问由网络策略控制 |
 | `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 每项的 MountDir 是实例目录，LayerTemplates 中的 LayerTemplateID 为 Layer 模板 ID |
@@ -176,7 +176,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `EnvVars` | `map[string]string` | 非必填 | 实例环境变量 |
 | `Network` | `*SandboxNetworkCreate` | 非必填 | 网络策略。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
-| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表。空切片提交空数组。杭州已受理，验证中从网关到实例的连接仍使用 HTTP |
+| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州创建时只传该网络字段返回 400，同时显式设置 AllowInternetAccess 和 AllowPublicTraffic 后返回 201。SDK 按传入值提交，该次网关到实例仍使用 HTTP |
 | `Network.AllowPublicTraffic` | `*bool` | 非必填 | 是否允许匿名访问实例的公网业务端口 |
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
@@ -502,7 +502,7 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
-| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表。空切片提交空数组。杭州已受理，验证中从网关到实例的连接仍使用 HTTP |
+| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州运行中显式更新端口返回 204，该次网关到实例的连接仍使用 HTTP |
 | `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键的规则列表。服务身份规则可用 `@fc.sandbox.identity` |
 | `Network.Rules[host][].Transform` | `HTTPHeaderTransform` | 必填 | 请求头转换设置 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
@@ -899,11 +899,11 @@ fmt.Println(len(page.Items), page.NextToken != nil, page.ResponseMetadata.Status
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `*string` | 非必填 | 单次创建普通模板可省略。多规格和 Layer 需 Team ID。创建需要 sandbox:CreateTemplate，多规格还需 sandbox:ListTemplates，清理已建档需 sandbox:DeleteTemplate |
+| `TeamID` | `*string` | 非必填 | 单次创建普通模板或 Layer 时，省略会使用账号的默认 Team。多规格模板必须指定 Team ID。创建需要 sandbox:CreateTemplate，多规格还需 sandbox:ListTemplates，清理已建档需 sandbox:DeleteTemplate |
 | `Name` | `string` | 必填 | Team 内唯一的模板名 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存与网络。Layer 可省略或传 null |
-| `RuntimeConfig.CPU` | `*float32` | 非必填 | vCPU 核数，至少 1 核，须为整核 |
-| `RuntimeConfig.MemorySize` | `*int32` | 非必填 | 内存容量，1 至 2,147,483,647 MB，实际可用规格取决于地域和模板 |
+| `RuntimeConfig.CPU` | `*float64` | 非必填 | 单次创建接受原生 float 范围内的 vCPU 数值。普通模板同时填写 CPU 和内存时按多规格创建，CPU 须为能以 float32 精确表示的正整核 |
+| `RuntimeConfig.MemorySize` | `*int32` | 非必填 | 内存容量，单位 MB，服务决定可用规格。多规格模板创建时必须为正数 |
 | `RuntimeConfig.SandboxConfig.Generation` | `*int32` | 非必填 | 普通模板的实例代际，1 表示一代，2 表示二代。创建省略时 SDK 使用第二代。 |
 | `RuntimeConfig.DiskSize` | `*int32` | 非必填 | 磁盘容量，单位 MB |
 | `RuntimeConfig.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
@@ -1009,7 +1009,7 @@ result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
     TeamID: sandbox.Ptr(teamID), Name: templateName, BuildConfig: sandbox.TemplateBuildConfig{Image: image},
     ResourceTags: []sandbox.CreateTemplateResourceTagsItem{{TagKey: &tagKey, TagValue: &tagValue}},
     RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{
-        CPU: sandbox.Ptr(float32(2)), MemorySize: sandbox.Ptr(int32(4096)), AllowInternetAccess: sandbox.Ptr(true),
+        CPU: sandbox.Ptr(float64(2)), MemorySize: sandbox.Ptr(int32(4096)), AllowInternetAccess: sandbox.Ptr(true),
     }),
 })
 if err != nil { return err }
@@ -1061,7 +1061,7 @@ for _, size := range result.Template.Profiles {
 | `Templates[].TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
 | `Templates[].ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Templates[].RuntimeConfig` | `*PublicTemplateRuntimeConfigInfo` | 可缺 | CPU、内存与网络配置 |
-| `Templates[].RuntimeConfig.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Templates[].RuntimeConfig.CPU` | `*float64` | 可缺 | vCPU 核数 |
 | `Templates[].RuntimeConfig.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Templates[].RuntimeConfig.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Templates[].RuntimeConfig.SandboxConfig.Generation` | `*int32` | 可缺 | 服务返回的实例代际 |
@@ -1167,7 +1167,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Template.TeamName` | `*string` | 可缺 | 模板所属的 Team 名称 |
 | `Template.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Template.RuntimeConfig` | `*PublicTemplateRuntimeConfigInfo` | 可缺 | CPU、内存与网络配置 |
-| `Template.RuntimeConfig.CPU` | `*float32` | 可缺 | vCPU 核数 |
+| `Template.RuntimeConfig.CPU` | `*float64` | 可缺 | vCPU 核数 |
 | `Template.RuntimeConfig.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Template.RuntimeConfig.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Template.RuntimeConfig.SandboxConfig.Generation` | `*int32` | 可缺 | 服务返回的实例代际 |
@@ -1267,8 +1267,8 @@ for _, size := range result.Template.Profiles {
 | `TemplateID` | `string` | 必填 | 普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。两档及以上可传其中任一档的 ID，还需 sandbox:ListTemplates |
 | `PhysicalOnly` | `bool` | 非必填 | 默认 false，按多规格模板处理。传 true 直接对指定云模板 ID 执行一次 sandbox:UpdateTemplate，只需该写权限 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeUpdateConfig]` | 非必填 | 只设置本次修改的字段。空 AllowedVPCs 列表清除绑定，`sandbox.Null[[]string]()` 保留原有绑定 |
-| `RuntimeConfig.CPU` | `Optional[float32]` | 非必填 | vCPU 核数，至少 1 核，须为整核。仅未使用规格清单创建的普通模板可修改 |
-| `RuntimeConfig.MemorySize` | `Optional[int32]` | 非必填 | 内存容量，1 至 2,147,483,647 MB，实际可用规格取决于地域和模板。仅未使用规格清单创建的普通模板可修改 |
+| `RuntimeConfig.CPU` | `Optional[float64]` | 非必填 | 普通模板可提交原生 float 范围内的 vCPU 数值，服务决定可用规格。受管多规格模板的 CPU 不能改 |
+| `RuntimeConfig.MemorySize` | `Optional[int32]` | 非必填 | 内存容量，单位 MB，服务决定可用规格。受管多规格模板的内存不能改 |
 | `RuntimeConfig.SandboxConfig.Generation` | `*int32` | 非必填 | 普通模板的实例代际，1 表示一代，2 表示二代。省略时保持原有代际。 |
 | `RuntimeConfig.DiskSize` | `Optional[int32]` | 非必填 | 磁盘容量，单位 MB |
 | `RuntimeConfig.AllowInternetAccess` | `Optional[bool]` | 非必填 | 默认是否允许实例访问互联网 |
@@ -2915,7 +2915,7 @@ if result.Message != nil {
 | `Snapshot.UserID` | `*string` | 可缺 | 快照所属用户 ID |
 | `Snapshot.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshot.Status` | `*string` | 可缺 | 状态 |
-| `Snapshot.CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
+| `Snapshot.CPUCount` | `*float64` | 可缺 | 创建快照时的 vCPU 核数 |
 | `Snapshot.MemoryMB` | `*int32` | 可缺 | 内存容量（MB） |
 | `Snapshot.SourceSandboxID` | `*string` | 可缺 | 源实例 ID |
 | `Snapshot.CreatedTime` | `*string` | 可缺 | 创建时间 |
@@ -2983,7 +2983,7 @@ if result.Snapshot.Status != nil {
 | `Snapshots[].UserID` | `*string` | 可缺 | 快照所属用户 ID |
 | `Snapshots[].ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshots[].Status` | `*string` | 可缺 | 状态 |
-| `Snapshots[].CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
+| `Snapshots[].CPUCount` | `*float64` | 可缺 | 创建快照时的 vCPU 核数 |
 | `Snapshots[].MemoryMB` | `*int32` | 可缺 | 内存容量（MB） |
 | `Snapshots[].SourceSandboxID` | `*string` | 可缺 | 源实例 ID |
 | `Snapshots[].CreatedTime` | `*string` | 可缺 | 创建时间 |
@@ -3068,7 +3068,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Snapshots),
 | `Snapshot.UserID` | `*string` | 可缺 | 快照所属用户 ID |
 | `Snapshot.ResourceGroupID` | `*string` | 可缺 | 资源组 ID |
 | `Snapshot.Status` | `*string` | 可缺 | 状态 |
-| `Snapshot.CPUCount` | `*float32` | 可缺 | 创建快照时的 vCPU 核数 |
+| `Snapshot.CPUCount` | `*float64` | 可缺 | 创建快照时的 vCPU 核数 |
 | `Snapshot.MemoryMB` | `*int32` | 可缺 | 内存容量（MB） |
 | `Snapshot.SourceSandboxID` | `*string` | 可缺 | 源实例 ID |
 | `Snapshot.CreatedTime` | `*string` | 可缺 | 创建时间 |

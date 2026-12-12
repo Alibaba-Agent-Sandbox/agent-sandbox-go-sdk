@@ -755,7 +755,7 @@ type PublicTemplateLogConfigInfo struct {
 
 type PublicTemplateRuntimeConfigInfo struct {
 	controlResultFields `json:"-"`
-	CPU                 *float32                      `json:"cpu,omitzero"`
+	CPU                 *float64                      `json:"cpu,omitzero"`
 	MemorySize          *int32                        `json:"memorySize,omitzero"`
 	DiskSize            *int32                        `json:"diskSize,omitzero"`
 	AllowInternetAccess *bool                         `json:"allowInternetAccess,omitzero"`
@@ -1174,7 +1174,7 @@ type SnapshotInfo struct {
 	UserID              *string                        `json:"userId,omitzero"`
 	ResourceGroupID     *string                        `json:"resourceGroupId,omitzero"`
 	Status              *string                        `json:"status,omitzero"`
-	CPUCount            *float32                       `json:"cpuCount,omitzero"`
+	CPUCount            *float64                       `json:"cpuCount,omitzero"`
 	MemoryMB            *int32                         `json:"memoryMB,omitzero"`
 	SourceSandboxID     *string                        `json:"sourceSandboxId,omitzero"`
 	CreatedTime         *string                        `json:"createdTime,omitzero"`
@@ -1394,7 +1394,7 @@ type TemplatePage struct {
 }
 
 type TemplateRuntimeConfig struct {
-	CPU                 *float32                  `json:"cpu,omitzero"`
+	CPU                 *float64                  `json:"cpu,omitzero"`
 	MemorySize          *int32                    `json:"memorySize,omitzero"`
 	DiskSize            *int32                    `json:"diskSize,omitzero"`
 	AllowInternetAccess *bool                     `json:"allowInternetAccess,omitzero"`
@@ -1405,7 +1405,7 @@ type TemplateRuntimeConfig struct {
 }
 
 type TemplateRuntimeUpdateConfig struct {
-	CPU                 Optional[float32]                       `json:"cpu,omitzero"`
+	CPU                 Optional[float64]                       `json:"cpu,omitzero"`
 	MemorySize          Optional[int32]                         `json:"memorySize,omitzero"`
 	DiskSize            Optional[int32]                         `json:"diskSize,omitzero"`
 	AllowInternetAccess Optional[bool]                          `json:"allowInternetAccess,omitzero"`

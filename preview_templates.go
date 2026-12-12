@@ -120,8 +120,6 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 		req["name"] = public["name"]
 		if team != "" {
 			req["teamID"] = team
-		} else if layer {
-			return nil, fmt.Errorf("Layer templates require TeamID")
 		}
 	}
 	if layer {

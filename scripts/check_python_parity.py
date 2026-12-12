@@ -184,6 +184,8 @@ def check(checkout):
             fmt = shape.get("format")
             if fmt in ("int32", "int64", "float", "double"):
                 expected = {{"float": "float32", "double": "float64"}.get(fmt, fmt)}
+            if fmt == "float" and path.endswith((".runtimeConfig.cpu", ".snapshot.cpuCount", ".snapshots[].cpuCount")):
+                expected = {"float64"}
             if base not in expected:
                 raise ValueError(f"{path}: {typ} does not represent {fmt or t}")
 

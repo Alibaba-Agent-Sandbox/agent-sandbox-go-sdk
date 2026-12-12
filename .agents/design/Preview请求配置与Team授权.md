@@ -8,9 +8,15 @@
 
 原生 POP 使用 RAM 签名，实例控制使用所选 Team 的 Key。更换服务地址或显式切换身份时，重新绑定凭据及请求头。跨域不能携带原会话的 Cookie、私有请求头和签名。实例的 envd 令牌仅属于原实例和相应服务。对写操作发生传输错误时，把不确定的结果返回调用者，供其用对象身份查询。同一请求的多层实现共享一次读重试配置。请求调试只记方法、主机名与状态。
 
+创建实例时，`AutoResume` 设置兼容网关的 `autoResume.enabled`，超时动作决定独立的 `autoPause`。两项可以一同传递，服务校验组合并返回请求 ID。`pause_filesystem` 和显式 `AutoPauseMemory=true` 对同一个 `autoPauseMemory` 值给出不同指示，SDK 在发送前返回参数错误。
+
 ## 同一 Team 下的两种资源列表
 
 原生模板列表可以返回标签并合并多规格模板。Team Key 的模板目录返回物理 ID、构建与可用规格字段。本次杭州两个入口各有 27 个相同 ID，但兼容入口忽略了不存在的名称前缀，也没有返回可识别多规格组的标签。保留原资源列表，另提供 Template.ListAvailable 和 Volume.ListAvailable。两者直接保留每项的原字段、类型以及本页 HTTP 元数据。模板清单接受 limit 和 nextToken，卷清单采用服务的单次列表。
+
+单次创建普通模板或 Layer 时，若未提供 Team ID，SDK 省略原生 CreateTemplate 的 `teamID`。服务按账号默认 Team 处理。多规格模板创建还需要按 Team 检查名称和定位各规格，因此必须明确 Team。
+
+现行 POP 把模板 CPU 和快照 CPU 标为 number/float。Go 已将未发行 preview 的四处公开 Go 字段从 float32 加宽至 float64，包括模板创建和更新的输入、模板详情及列表的运行时 CPU、快照 CPU。传入此前使用 `Ptr(float32(x))` 或 `Some(float32(x))` 的模板代码，应改用 float64。普通单次模板写入检查服务 float 的数值范围，保留实际 JSON 数字；内存和磁盘使用 int32。受管多规格模板的名字、归属和清单仍按可精确表示的正整核及正整数 MB 判定。
 
 ## 快照的身份与删除
 

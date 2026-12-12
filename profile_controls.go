@@ -126,7 +126,11 @@ func (c *Client) createTemplateProfiles(ctx context.Context, p controlRequest) (
 	if !ok || cpu <= 0 || !mok || memory <= 0 || memory > math.MaxInt32 {
 		return wireResponse{}, errors.New("sandbox: invalid default CPU or MemorySize")
 	}
-	sizes, err := creationSizes(name, TemplateSize{float32(cpu), int32(memory)}, os.Getenv(templateProfilesEnv))
+	size := TemplateSize{float32(cpu), int32(memory)}
+	if int64(size.CPU) != cpu {
+		return wireResponse{}, errors.New("sandbox: multi-size template CPU must be exactly representable without rounding")
+	}
+	sizes, err := creationSizes(name, size, os.Getenv(templateProfilesEnv))
 	if err != nil {
 		return wireResponse{}, err
 	}
