@@ -105,7 +105,7 @@ fmt.Print(result.Stdout)
 | `EgressVPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |
 | `VolumeMounts` | `[]SandboxVolumeMount` | 非必填 | 从模板创建时按卷名和绝对路径挂载 |
 | `VolumeMounts[].Name` | `string` | 必填 | 名称 |
-| `VolumeMounts[].Path` | `string` | 必填 | 实例内的绝对路径。规范化后各挂载位置必须不同，不能取 `/`、`/bin`、`/opt`、`/var`、`/dev`，也不能含以点开头的目录名 |
+| `VolumeMounts[].Path` | `string` | 必填 | 实例内的绝对路径。SDK 原样提交路径，由服务判断能否挂载到该位置 |
 | `SandboxID` | `*string` | 非必填 | 使用获准的自定义实例 ID |
 | `CPU` | `*float32` | 非必填 | 正整核，与 MemorySize 同时指定或同时省略，只填一项返回错误 |
 | `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB，1 至 2147483647，与 CPU 同时指定 |
@@ -131,8 +131,8 @@ fmt.Print(result.Stdout)
 | `Sandbox.UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
 | `Sandbox.Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
 | `Sandbox.CPU` | `*float64` | 可缺 | vCPU 核数 |
-| `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
-| `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
+| `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量。网关返回的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
+| `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量。网关返回的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
 | `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 网关返回的出站代理地址及用户名，密码不回显 |
 | `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
@@ -224,7 +224,7 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 
 按普通模板名或资源标签查询时，SDK 使用 RAM 签名调用生产 POP 的 `ListSandboxes`。名称匹配实例记录的完整云模板名，历史模板也可以命中。普通物理名与多规格模板公开名相同时，优先返回原生名称匹配。首页为空且没有后续游标时，具备模板读取权限的调用者还可查询受管多规格模板的成员。普通名称没有匹配项时返回空页。省略状态时查询 running、paused。按已知物理 ID 查询保留已有的成员校验。
 
-按历史物理 `TemplateID` 查询时，模板详情返回 `404 TemplateNotFound` 后，SDK 仍以该 ID 查询实例。仅用 ID、状态和资源标签筛选时，地域 POP 请求需要 `sandbox:ListSandboxes`，每页返回自己的请求 ID。模板读取被拒绝时会收到原服务错误。
+按 `TemplateID` 筛选时，SDK 先通过 `sandbox:GetTemplate` 识别多规格模板。对普通模板或返回 `TemplateNotFound` 的历史模板，未指定非空 `Metadata` 时，用 RAM 签名直接按原物理 ID 查询实例，无需读取 Team Key。查询历史实例请显式选择 `terminated`。服务可能省略实例元数据。模板读取被拒时返回对应错误。多规格模板按已核实的成员筛选。
 
 `TemplateName` 与非空 `Metadata` 同传时，SDK 需要模板读取权限，在当前 Team 解析唯一模板 ID 后按实例元数据查询。`Metadata` 和资源标签各自支持筛选，同时提供非空元数据和非空标签会返回错误。空映射和空标签数组保留在 `page.Query` 中。
 
@@ -250,8 +250,8 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes[].VolumeMounts[].Name` | `string` | 每项必返 | 卷名称。 |
 | `Sandboxes[].VolumeMounts[].Path` | `string` | 每项必返 | 实例内的挂载目录。 |
 | `Sandboxes[].CPU` | `*float64` | 可缺 | vCPU 核数 |
-| `Sandboxes[].MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
-| `Sandboxes[].DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
+| `Sandboxes[].MemorySize` | `*int32` | 可缺 | POP 返回的内存容量以 MB 计。实例网关的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
+| `Sandboxes[].DiskSize` | `*int32` | 可缺 | POP 返回的磁盘容量以 MB 计。实例网关的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
 | `Sandboxes[].Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
 | `Sandboxes[].Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 服务实际返回的出站代理资料 |
 | `Sandboxes[].Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
@@ -312,8 +312,6 @@ running 2
 
 **入参**
 
-TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的实际规格。
-
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
@@ -321,7 +319,7 @@ TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的�
 
 **出参**
 
-返回 `*sandbox.SandboxInfo`。
+返回 `*sandbox.SandboxInfo`。实例网关以 MiB 返回内存和磁盘容量。只有能精确换算为 32 位整数 MB 的容量才会填入 `MemorySize` 和 `DiskSize`。例如，网关返回 2048 MiB 时，`MemorySize` 为 `nil`，可用 `result.ExtraFields["memoryMB"]` 读取原值。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -606,8 +604,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
 | `Sandbox.Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
 | `Sandbox.CPU` | `*float64` | 可缺 | vCPU 核数 |
-| `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
-| `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
+| `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量。网关返回的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
+| `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量。网关返回的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
 | `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 网关返回的出站代理地址及用户名，密码不回显 |
 | `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
@@ -942,7 +940,7 @@ fmt.Println(u == "https://" + host + "/mcp")
 
 传入本次调用的 `context.Context`。实例持有 envd 所需连接信息。
 
-**出参**　返回 `(string, error)`。通过 envd 以 root 读取 `/etc/mcp-gateway/.token`，缓存非空值。缺少该文件时返回文件服务错误。
+**出参**　返回 `(string, error)`。通过 envd 以 root 读取 `/etc/mcp-gateway/.token`，保留文件内容。缺少该文件时返回文件服务错误。同一实例句柄缓存非空令牌。用 `sb.WithOptions(...)` 得到的新句柄首次调用此方法时会重新读取文件，原句柄的缓存保持不变。
 
 ```go
 token, err := sb.GetMCPToken(ctx)
@@ -967,9 +965,17 @@ fmt.Println(token != "")
 | `RequestTimeout`、`Retries` | `*time.Duration`、`*int` | 非必填 | 零时限保留 context 取消。限流响应有有效 Retry-After 时可重试，显式 0 禁用。 |
 | `Debug`、`ValidateAPIKey` | `*bool` | 非必填 | Debug 返回空列表。固定上游保留 ValidateAPIKey 选项并停用格式校验。 |
 | `Proxy` | `*sandbox.ProxyConfig` | 非必填 | 用 `sandbox.ProxyURL(address)` 设置代理地址。需要代理认证或自定义代理头时可填写 `URL`、`Auth` 和 `Headers`。 |
-| `SandboxURL` | `*string` | 非必填 | 实例数据路由。 |
+| `SandboxURL` | `*string` | 非必填 | 实例数据地址。查询指标使用 Team 服务，设置这个字段不会改变指标请求地址。 |
 
-**出参**　返回 `([]sandbox.SandboxMetrics, error)`。各项含 `Timestamp`、`CPUCount`、`CPUUsedPct`、`MemUsed`、`MemTotal`、`MemCache`、`DiskUsed`、`DiskTotal`。内存和磁盘以字节计，磁盘及页缓存的实际含义取决于地域服务。查询窗口内可能没有采样。
+**出参**　返回 `([]sandbox.SandboxMetrics, error)`。查询窗口内可能没有采样。每个采样点包含以下字段，磁盘和页缓存的统计口径取决于地域服务。
+
+| 出参字段 | Go 类型 | 含义 |
+| --- | --- | --- |
+| `Timestamp` | `time.Time` | 采样时间 |
+| `CPUCount` | `int64` | CPU 核数 |
+| `CPUUsedPct` | `float64` | CPU 使用率，单位为百分比 |
+| `MemUsed`、`MemTotal`、`MemCache` | `int64` | 已用内存、内存总量和页缓存，单位为字节 |
+| `DiskUsed`、`DiskTotal` | `int64` | 已用磁盘空间和磁盘总量，单位为字节 |
 
 ```go
 end := time.Now()

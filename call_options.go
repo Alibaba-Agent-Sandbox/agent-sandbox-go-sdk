@@ -238,9 +238,6 @@ func (s *Sandbox) WithOptions(o CallOptions) (*Sandbox, error) {
 		}
 		view := newRuntime(c.httpClient, r.instanceID, domain, r.version, addr, r.token, r.trafficToken, c)
 		view.configDomain, view.directOrigin, view.authDisabled = r.configDomain, direct, r.authDisabled
-		if o.SandboxURL == nil {
-			view.mcp = r.mcp
-		}
 		v.Runtime = view
 	}
 	return &v, nil

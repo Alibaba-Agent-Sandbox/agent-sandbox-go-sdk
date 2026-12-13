@@ -111,9 +111,6 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	if err == nil || calls.Load() != 8 {
 		t.Fatal("unexpected Team or control request count", calls.Load())
 	}
-	if _, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: Ptr("tmpl"), IdleTimeout: Ptr(int64(120))}); err == nil || calls.Load() != 8 {
-		t.Fatal("unavailable public option sent")
-	}
 	if _, err = c.Sandbox.FromConnection(sb.Result, DataConnection{URL: "https://49983-foreign.cn-test.e2b.fc.aliyuncs.com", Version: "0.6.1"}); err == nil {
 		t.Fatal("accepted a different instance")
 	}

@@ -152,9 +152,6 @@ func legacyOAuth(oauth, network map[string]any) error {
 }
 
 func legacyCreate(b map[string]any) (map[string]any, error) {
-	if e := unsupportedFields("CreateSandbox", b, "templateId", "templateName", "snapshotId", "snapshotName", "timeout", "onTimeout", "autoResume", "autoPauseMemory", "envVars", "metadata", "network", "iam", "sandboxId", "ingressVpcConfig", "egressVpcConfig", "volumeMounts", "secure", "layerTemplateMounts", "mcp"); e != nil {
-		return nil, e
-	}
 	out := map[string]any{"secure": true}
 	var source string
 	for _, k := range []string{"templateId", "templateName", "snapshotId", "snapshotName"} {

@@ -245,9 +245,6 @@ func TestPreviewRefusesLossyInputBeforeHTTP(t *testing.T) {
 	}{
 		{"UpdateTeamQuota", map[string]any{"memorySize": 1536}},
 		{"UpdateTeamQuota", map[string]any{"cpu": 1.5}},
-		{"CreateSnapshot", map[string]any{"clientToken": "token"}},
-		{"CreateSnapshot", map[string]any{"snapshotRetention": 180}},
-		{"CreateTemplate", map[string]any{"clientToken": "token"}},
 		{"UpdateTemplate", map[string]any{"runtimeConfig": map[string]any{"egressVpcConfig": nil}}},
 	} {
 		t.Run(ex.action, func(t *testing.T) {

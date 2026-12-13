@@ -20,6 +20,18 @@ for name, schema in EXTENSIONS["schemas"].items():
         SCHEMAS[name] = schema
 for name, optional in EXTENSIONS["optionalProperties"].items():
     SCHEMAS[name]["required"] = [key for key in SCHEMAS[name]["required"] if key not in optional]
+# Publish only the inputs accepted by the regional POP and Team gateway routes.
+for name, fields in {
+    "CreateSandboxRequest": ("clientToken", "idleTimeout", "pausedRetention", "resourceTags"),
+    "UpdateSandboxRequest": ("idleTimeout", "volumeMounts"),
+    "CreateDefaultTemplateInput": ("clientToken",),
+    "CreateLayerTemplateInput": ("clientToken",),
+    "CreateSnapshotInput": ("clientToken", "snapshotRetention"),
+}.items():
+    for field in fields:
+        del SCHEMAS[name]["properties"][field]
+update = SCHEMAS["UpdateSandboxRequest"]
+update["anyOf"] = [{"required": [field]} for field in update["properties"]]
 # The production volume operations receive the supplied backend configuration
 # and report unusable combinations in their own error response.
 for volume_operation in ("CreateVolumeInput", "UpdateVolumeInput"):

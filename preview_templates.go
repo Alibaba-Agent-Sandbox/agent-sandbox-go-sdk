@@ -86,9 +86,6 @@ func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Op
 func previewTemplateBody(action, team string, public map[string]any) (map[string]any, error) {
 	create := action == "CreateTemplate"
 	layer := public["templateType"] == "layer"
-	if _, ok := public["clientToken"]; ok {
-		return nil, &UnsupportedError{Action: action, Reason: "ClientToken is unavailable for template creation"}
-	}
 	values := obj(public["runtimeConfig"])
 	for key, value := range public {
 		if create {

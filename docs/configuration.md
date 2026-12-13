@@ -60,7 +60,7 @@
 | `Quota.GetInfo` | `sandbox:DescribeQuota` | `*` |
 | `Quota.List` | `sandbox:ListQuota` | `*` |
 | `Quota.Update` | `sandbox:UpdateQuota` | `*` |
-| `Sandbox.List` 按普通云模板名或资源标签筛选 | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
+| `Sandbox.List` 按普通云模板名、普通模板 ID 或资源标签筛选（无元数据条件） | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
 | `Sandbox.List` 按多规格模板的公开名查找当前成员 | `sandbox:ListTemplates`，读取成员详情时还需 `sandbox:GetTemplate` | 两个模板操作的授权资源均为 `*` |
 | `Snapshot.Create` | `sandbox:CreateSnapshot` | `*` |
 | `Snapshot.Delete` | `sandbox:DeleteSnapshot` | `*` |
@@ -84,7 +84,7 @@
 
 将 ARN 中的地域和账号替换为实际值。需要多项操作时，逐项授权。[阿里云 Sandbox 操作授权定义](https://api.aliyun.com/product/Sandbox)
 
-按普通模板名或资源标签筛选时，SDK 向所选地域发送 RAM 签名的 `ListSandboxes`。请在 RAM 控制台为运行程序的用户或角色授予实例列表读取权限。上表的 Action 和 ARN 来自阿里云的控制台授权说明。该版公开 POP 目录未单列此调用的授权条款。[实例列表的 RAM 授权](https://help.aliyun.com/en/agent-sandbox/authorize-ram-users-to-access-the-console)
+按普通模板 ID 筛选时需要 `sandbox:GetTemplate`（资源范围 `*`）来识别多规格成员。未指定非空元数据时，按普通模板 ID、普通模板名或资源标签筛选，SDK 向所选地域发送 RAM 签名的 `ListSandboxes`。请在 RAM 控制台为运行程序的用户或角色授予实例列表读取权限。上表的 Action 和 ARN 来自阿里云的控制台授权说明。该版公开 POP 目录未单列此调用的授权条款。[实例列表的 RAM 授权](https://help.aliyun.com/en/agent-sandbox/authorize-ram-users-to-access-the-console)
 
 ## 配置 Team API Key
 

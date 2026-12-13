@@ -10,13 +10,14 @@
 
 [给外部客户端生成文件签名](data.md#为文件操作生成签名) · [目录监听句柄](#目录监听句柄) · [关闭读取流](#文件读取流) · [从本地文件和 Base64 准备内容](#从本地路径或-base64-取得内容)
 
-示例中的 `ctx` 是调用的 `context.Context`，`sb` 是已连接实例。在沙箱内创建专用目录，并准备一个远端文件路径。
+示例中的 `ctx` 是调用的 `context.Context`，`sb` 是已连接实例。先为本次示例选择沙箱内的目录名和文件路径。
 
 ```go
 dir := fmt.Sprintf("/tmp/sdk-files-%d", time.Now().UnixNano())
-if _, err := sb.Files.MakeDir(ctx, dir, nil); err != nil { return err }
 file := dir + "/payload"
 ```
+
+先运行 [MakeDir](#filesmakedir) 创建目录，再运行 [Write](#fileswrite) 写入二进制文件 `payload` 和 [WriteFiles](#fileswritefiles) 的第一段示例写入文本文件 `a`、`b`。随后可读取文件和查询目录。移动和删除示例依次执行 [Rename](#filesrename)、[Remove](#filesremove)。
 
 示例中的运行结果来自杭州 Linux 实例（envd 0.6.1）。进程 ID、临时目录名和事件顺序因每次运行而异。
 
@@ -350,7 +351,7 @@ payload 6 0644 -rw-r--r--
 
 **调用**
 
-随后 `sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。
+先用 [Rename](#filesrename) 将 `payload` 移到 `moved`。删除后，`sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。
 
 ```go
 err := sb.Files.Remove(ctx, dir+"/moved", nil)
@@ -474,7 +475,7 @@ fmt.Printf("%T\n", w)
 
 **调用**　`err := watch.Stop(ctx)`
 
-**出参**　`error`。上例释放监听器后返回 `nil`。
+**出参**　`error`。上例释放监听器后返回 `nil`。轮询模式每次调用都请求服务移除监听器，重复调用可能收到服务错误。
 
 #### WatchHandle.GetNewEvents
 

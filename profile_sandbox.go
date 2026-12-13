@@ -14,58 +14,61 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 	if name == "" {
 		return nil, errors.New("sandbox: invalid template name")
 	}
-	page := controlRequest{action: "ListTemplates", path: map[string]string{"teamId": team}, query: url.Values{"maxResults": {"100"}}}
-	if managedOnly {
-		page.query.Set("prefix", "abx_"+name+"_")
+	prefixes := []string{"abx_" + name + "_"}
+	if !managedOnly {
+		prefixes = append([]string{name}, prefixes...)
 	}
 	var result map[string]any
-	seen := map[string]bool{}
-	for {
-		r, err := page.profileRead(ctx, c)
-		if err != nil {
-			return nil, err
-		}
-		for _, v := range r.Body["templates"].([]any) {
-			row := obj(v)
-			if row["templateType"] == "layer" {
-				continue
-			}
-			actual := stringField(row, "name")
-			match := physicalProfileName.FindStringSubmatch(actual)
-			if actual != name && (len(match) == 0 || match[1] != name || match[4] != "_d") {
-				continue
-			}
-			set, i, err := nativeMember(row)
+	for _, prefix := range prefixes {
+		page := controlRequest{action: "ListTemplates", path: map[string]string{"teamId": team}, query: url.Values{"maxResults": {"100"}, "prefix": {prefix}}}
+		seen := map[string]bool{}
+		for {
+			r, err := page.profileRead(ctx, c)
 			if err != nil {
 				return nil, err
 			}
-			if managedOnly && set == nil {
-				continue
-			}
-			if set != nil {
-				if i != 0 {
+			for _, v := range r.Body["templates"].([]any) {
+				row := obj(v)
+				if row["templateType"] == "layer" {
 					continue
 				}
-				actual = set.name
+				actual := stringField(row, "name")
+				match := physicalProfileName.FindStringSubmatch(actual)
+				if actual != name && (len(match) == 0 || match[1] != name || match[4] != "_d") {
+					continue
+				}
+				set, i, err := nativeMember(row)
+				if err != nil {
+					return nil, err
+				}
+				if managedOnly && set == nil {
+					continue
+				}
+				if set != nil {
+					if i != 0 {
+						continue
+					}
+					actual = set.name
+				}
+				if actual != name {
+					continue
+				}
+				candidate := stringField(row, "templateId")
+				if result != nil && candidate != stringField(result, "templateId") {
+					return nil, errors.New("sandbox: template name matches multiple templates")
+				}
+				result = row
 			}
-			if actual != name {
-				continue
+			token := stringField(r.Body, "nextToken")
+			if token == "" {
+				break
 			}
-			candidate := stringField(row, "templateId")
-			if result != nil && candidate != stringField(result, "templateId") {
-				return nil, errors.New("sandbox: template name matches multiple templates")
+			if seen[token] {
+				return nil, &ContractError{Action: page.action, Field: "nextToken"}
 			}
-			result = row
+			seen[token] = true
+			page.query.Set("nextToken", token)
 		}
-		token := stringField(r.Body, "nextToken")
-		if token == "" {
-			break
-		}
-		if seen[token] {
-			return nil, &ContractError{Action: page.action, Field: "nextToken"}
-		}
-		seen[token] = true
-		page.query.Set("nextToken", token)
 	}
 	return result, nil
 }
@@ -189,19 +192,19 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 }
 
 type sandboxListSource struct {
-	id, name   string
-	historical bool
-	memberIDs  map[string]string
-	names      map[string]bool
+	id, name  string
+	exact     bool
+	memberIDs map[string]string
+	names     map[string]bool
 }
 
-func (c *Client) sandboxListSource(ctx context.Context, team, requested string, allowHistorical bool) (sandboxListSource, error) {
+func (c *Client) sandboxListSource(ctx context.Context, team, requested string, allowExact bool) (sandboxListSource, error) {
 	q := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": requested}}
 	detail, err := q.profileRead(ctx, c)
 	if err != nil {
 		var api *APIError
-		if allowHistorical && errors.As(err, &api) && api.StatusCode == 404 && api.Code == "TemplateNotFound" {
-			return sandboxListSource{id: requested, historical: true, memberIDs: map[string]string{requested: ""}}, nil
+		if allowExact && errors.As(err, &api) && api.StatusCode == 404 && api.Code == "TemplateNotFound" {
+			return sandboxListSource{id: requested, exact: true, memberIDs: map[string]string{requested: ""}}, nil
 		}
 		return sandboxListSource{}, err
 	}
@@ -225,7 +228,7 @@ func (c *Client) sandboxListSource(ctx context.Context, team, requested string, 
 			names[m.CloudName] = true
 		}
 	}
-	return sandboxListSource{id: def, name: name, memberIDs: ids, names: names}, nil
+	return sandboxListSource{id: def, name: name, exact: allowExact && set == nil, memberIDs: ids, names: names}, nil
 }
 
 func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (wireResponse, error) {
@@ -241,8 +244,8 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 		source = &sandboxListSource{}
 	}
 	if source.memberIDs == nil {
-		allowHistorical := p.templateName == "" && p.query.Get("metadata") == ""
-		resolved, err := c.sandboxListSource(ctx, p.path["teamId"], requested, allowHistorical)
+		allowExact := p.templateName == "" && p.query.Get("metadata") == ""
+		resolved, err := c.sandboxListSource(ctx, p.path["teamId"], requested, allowExact)
 		if err != nil {
 			return wireResponse{}, err
 		}
@@ -251,7 +254,7 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 		}
 		*source = resolved
 	}
-	if source.historical {
+	if source.exact {
 		return c.popSandboxList(ctx, p, "")
 	}
 	p.query = maps.Clone(p.query)

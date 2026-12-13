@@ -85,7 +85,7 @@ func (c *Client) popSandboxList(ctx context.Context, p controlRequest, name stri
 		return result, &ContractError{Action: p.action, Field: "$.sandboxes"}
 	}
 	rows := make([]any, 0, len(items))
-	itemExtras := make([]map[string]any, len(items))
+	itemExtras := make([]map[string]any, 0, len(items))
 	for i, v := range items {
 		source := obj(v)
 		path := fmt.Sprintf("$.sandboxes[%d].", i)
@@ -122,7 +122,10 @@ func (c *Client) popSandboxList(ctx context.Context, p controlRequest, name stri
 				extras[key] = value
 			}
 		}
-		itemExtras[i] = extras
+		if query.Has("templateID") && stringField(row, "snapshotId") != "" {
+			continue
+		}
+		itemExtras = append(itemExtras, extras)
 		if network := obj(row["network"]); network != nil {
 			if proxy := obj(network["egressProxy"]); proxy != nil {
 				network["egressProxy"] = previewSubset(proxy, "address", "username")

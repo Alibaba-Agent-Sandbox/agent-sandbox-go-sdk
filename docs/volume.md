@@ -351,7 +351,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 
 **入参**
 
-至少填写一项修改。四种存储配置最多选一项。修改挂载设置时，`Role` 和 `VPCConfig` 必须同时提供。
+按需提交要修改的字段。挂载配置中的 `Role` 和 `VPCConfig` 可以分别传入，云服务会校验配置组合。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |

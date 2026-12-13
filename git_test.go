@@ -136,13 +136,21 @@ func TestGitPublicWorkflow(t *testing.T) {
 		t.Fatal(v, err)
 	}
 	check(git.Push(ctx, repo, &GitPushOptions{GitOptions: base, Remote: "origin", Branch: "main"}))
-	check(git.Clone(ctx, remote, &GitCloneOptions{GitOptions: base, Path: clone, Depth: 1, Branch: "main"}))
+	check(git.Clone(ctx, remote, &GitCloneOptions{GitOptions: base, Path: clone, Branch: "main"}))
 	write("second\n")
 	check(git.Add(ctx, repo, &GitAddOptions{GitOptions: base}))
 	check(git.Commit(ctx, repo, "second", &GitCommitOptions{GitOptions: base}))
 	check(git.Push(ctx, repo, &GitPushOptions{GitOptions: base, SetUpstream: &falseValue}))
 	check(git.Pull(ctx, clone, &GitPullOptions{GitOptions: base}))
 	read(filepath.Join(dir, clone, filename), "second\n")
+	// Git ignores --depth for a plain local path. Use the file transport after two pushes.
+	source := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(remote), "/")}
+	check(git.Clone(ctx, source.String(), &GitCloneOptions{GitOptions: base, Path: "shallow", Depth: 1, Branch: "main"}))
+	count, err := git.run(ctx, "shallow", base, "rev-list", "--count", "HEAD")
+	check(count, err)
+	if strings.TrimSpace(count.Stdout) != "1" {
+		t.Fatalf("depth=1 returned %s commits", strings.TrimSpace(count.Stdout))
+	}
 
 	check(git.run(ctx, bare, base, "update-server-info"))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

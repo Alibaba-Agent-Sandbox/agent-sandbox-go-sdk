@@ -179,7 +179,7 @@ v1_PsUEQnDSiCXHAJ+791AYo3hej5/0eDDdD8XL35zgrsI
 
 ## 手动指定实例地址
 
-如果使用自定义网关，请向服务提供方获取该实例的 envd 地址和版本。回执含实例 ID 和访问令牌时，即使没有 `Domain`，也可以用 `URL` 检查健康状态、运行命令、操作终端和读写文件。`GetHost(port)` 需要已确认的实例端口域名。有该域名时，SDK 会用它生成签名文件链接。缺少该域名或需要其他文件传输地址时，传入该实例在外部可访问的 `DirectURL`。
+如果使用自定义网关，请向服务提供方获取该实例的 envd 地址和版本。回执含实例 ID 和访问令牌时，即使没有 `Domain`，也可以用 `URL` 检查健康状态、运行命令、操作终端和读写文件。`GetHost(port)` 需要已确认的实例端口域名。使用 `FromConnection` 手动绑定时，需要生成文件链接就传入 `DirectURL`，或在客户端显式指定共用的 `SandboxURL`。仅指定请求地址和版本时仍可用 `Files` 直接读写。
 
 ```go
 data, err := client.Sandbox.FromConnection(sb.Result, sandbox.DataConnection{

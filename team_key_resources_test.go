@@ -101,9 +101,6 @@ func TestTeamKeyCatalogAndSnapshotRoutes(t *testing.T) {
 		t.Fatal(ack, err)
 	}
 	before := calls
-	if _, err = c.Snapshot.Create(ctx, CreateSnapshotRequest{TeamID: team, SandboxID: "s1", SnapshotRetention: Ptr(int64(1))}); err == nil {
-		t.Fatal("retention accepted")
-	}
 	if _, err = c.Snapshot.List(ctx, ListSnapshotsRequest{ResourceGroupID: Ptr("g")}); err == nil {
 		t.Fatal("resource group accepted")
 	}

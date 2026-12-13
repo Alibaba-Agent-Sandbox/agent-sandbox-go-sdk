@@ -235,6 +235,13 @@ func TestExplicitRegionalOriginsMatchReceipt(t *testing.T) {
 			t.Fatal("accepted a different instance region")
 		}
 	}
+	manual, err := c.Sandbox.FromConnection(receipt, DataConnection{URL: current, Version: "0.6.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manual.DownloadURL("/file", nil); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal("manual connection supplied no direct URL", err)
+	}
 	local, err := c.Sandbox.FromConnection(receipt, DataConnection{URL: "https://custom.example.test", DirectURL: current, Version: "0.6.1"})
 	if err != nil {
 		t.Fatal(err)
@@ -511,7 +518,10 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 	})
 	var n atomic.Int32
 	addUnary(mux, base+"RemoveWatcher", func(q *connect.Request[fs.RemoveWatcherRequest]) (*fs.RemoveWatcherResponse, error) {
-		if n.Add(1) == 1 {
+		switch n.Add(1) {
+		case 3:
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("already removed"))
+		case 1:
 			return nil, connect.NewError(connect.CodeUnavailable, errors.New("busy"))
 		}
 		return &fs.RemoveWatcherResponse{}, nil
@@ -563,7 +573,7 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 	if err := h.Stop(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Stop(ctx); err != nil || n.Load() != 2 {
+	if err := h.Stop(ctx); connect.CodeOf(err) != connect.CodeNotFound || n.Load() != 3 {
 		t.Fatal(err, n.Load())
 	}
 	if _, err := h.GetNewEvents(ctx); err == nil {

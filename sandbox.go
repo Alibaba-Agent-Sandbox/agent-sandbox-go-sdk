@@ -160,9 +160,7 @@ func (s *Sandbox) bindData(connection DataConnection, allowUnversioned bool) (*S
 	clone.Runtime = newRuntime(s.client.httpClient, s.SandboxID, knownDomain, connection.Version, addr, val(info.AccessToken), val(info.TrafficAccessToken), s.client)
 	clone.Runtime.authDisabled = s.Runtime.authDisabled
 	clone.Runtime.configDomain = domain
-	if direct != "" {
-		clone.Runtime.directOrigin = direct
-	}
+	clone.Runtime.directOrigin = direct
 	return &clone, nil
 }
 

@@ -89,6 +89,21 @@ func TestPreviewResourceScope(t *testing.T) {
 	}
 }
 
+func TestPreviewRequestFields(t *testing.T) {
+	for request, unavailable := range map[reflect.Type][]string{
+		reflect.TypeFor[CreateSandboxRequest]():  {"ClientToken", "IdleTimeout", "PausedRetention", "ResourceTags"},
+		reflect.TypeFor[UpdateSandboxRequest]():  {"IdleTimeout", "VolumeMounts"},
+		reflect.TypeFor[CreateTemplateRequest](): {"ClientToken"},
+		reflect.TypeFor[CreateSnapshotRequest](): {"ClientToken", "SnapshotRetention"},
+	} {
+		for _, name := range unavailable {
+			if _, ok := request.FieldByName(name); ok {
+				t.Errorf("%s exposes unsupported field %s", request.Name(), name)
+			}
+		}
+	}
+}
+
 // Public arguments and models follow the supplied OpenAPI. Separate HTTP tests
 // exercise the actual preview routes with their native service fixtures.
 func TestPublicControlExamples(t *testing.T) {
@@ -203,15 +218,6 @@ func TestControlInputPresence(t *testing.T) {
 	p, err = prepareControl("CreateSandbox", CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tpl"), AutoResume: Ptr(false), Timeout: Ptr(int32(0)), Metadata: map[string]string{}}, false)
 	if err != nil || p.body["autoResume"] != false || p.body["timeout"] != json.Number("0") || !reflect.DeepEqual(p.body["metadata"], map[string]any{}) {
 		t.Fatalf("zero values lost: %#v, %v", p.body, err)
-	}
-	// This preview gateway has no idle timeout field. Reject it only at mapping.
-	p, err = prepareControl("CreateSandbox", CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tpl"), Timeout: Ptr(int32(30)), IdleTimeout: Ptr(int64(60))}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var unsupported *UnsupportedError
-	if _, err = legacyCreate(p.body); !errors.As(err, &unsupported) {
-		t.Fatal(err)
 	}
 	for _, bad := range []CreateSandboxRequest{
 		{TeamID: "t"},

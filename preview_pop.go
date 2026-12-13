@@ -159,13 +159,6 @@ func makePreviewPOPRequest(op native.Operation, action string, path map[string]s
 		}
 		values[k] = vs[0]
 	}
-	if action == "CreateSnapshot" {
-		for _, k := range []string{"clientToken", "snapshotRetention"} {
-			if _, found := values[k]; found {
-				return req, &UnsupportedError{Action: action, Reason: "the current snapshot API cannot set " + k}
-			}
-		}
-	}
 	if v, ok := values["name"]; ok {
 		for _, name := range []string{"Team", "ApiKey", "Volume"} {
 			if strings.Contains(action, name) {
