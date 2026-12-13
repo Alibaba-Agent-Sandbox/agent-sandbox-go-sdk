@@ -179,28 +179,47 @@ func TestManualSparseReceiptKeepsControlIdentity(t *testing.T) {
 	}
 }
 
-func TestNetworkTLSFlagRequiresExplicitPort(t *testing.T) {
-	for _, tc := range []struct {
-		host     string
-		settings map[string]any
-		want     string
-		invalid  bool
-	}{
-		{"example.test", map[string]any{"tlsSkipVerify": false}, "", true},
-		{"example.test:443", map[string]any{"tlsSkipVerify": false}, "false", false},
-		{"example.test", map[string]any{}, "", false},
-	} {
-		rules := map[string]any{tc.host: []any{map[string]any{"transform": tc.settings}}}
-		_, err := legacyNetwork(map[string]any{"rules": rules}, true)
-		if (err != nil) != tc.invalid {
-			t.Fatalf("%s: %v", tc.host, err)
+func TestSandboxServiceEvaluatesNetworkAndMountInputs(t *testing.T) {
+	var sent []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
 		}
-		if err == nil {
-			header, ok := obj(tc.settings["headers"])["fc.sandbox.network.tls-skip-verify"]
-			if ok != (tc.want != "") || ok && header != tc.want {
-				t.Fatalf("%s: TLS header %v", tc.host, header)
-			}
+		sent = append(sent, body)
+		w.Header().Set("X-Request-ID", "rejected")
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"code":"InvalidInput"}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := map[string][]HTTPHeaderRule{
+		"example.test":      {{Transform: &HTTPHeaderTransform{TLSSkipVerify: Ptr(true)}}},
+		"[2001:db8::1]:443": {{Transform: &HTTPHeaderTransform{TLSSkipVerify: Ptr(false)}}},
+		"other.test:443":    {{Transform: &HTTPHeaderTransform{Headers: map[string]string{"X-Test": "ok"}}}},
+	}
+	_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tmpl"), Network: &SandboxNetworkCreate{Rules: rules}, VolumeMounts: []SandboxVolumeMount{{Name: "work", Path: "/mnt/.cache"}}})
+	var api *APIError
+	if !errors.As(err, &api) || api.RequestID != "rejected" || len(sent) != 1 {
+		t.Fatal(err)
+	}
+	if obj(sent[0]["volumeMounts"].([]any)[0])["path"] != "/mnt/.cache" {
+		t.Fatal(sent)
+	}
+	actual := obj(obj(sent[0]["network"])["rules"])
+	for host, expected := range map[string]string{"example.test": "true", "[2001:db8::1]:443": "false", "other.test:443": ""} {
+		rule := obj(actual[host].([]any)[0])
+		value, ok := obj(obj(rule["transform"])["headers"])["fc.sandbox.network.tls-skip-verify"]
+		if ok != (expected != "") || ok && value != expected {
+			t.Fatal(host, value)
 		}
+	}
+	_, err = c.Sandbox.AllocateL4Endpoint(t.Context(), AllocateSandboxL4EndpointRequest{TeamID: "t", SandboxID: "s", InternalPort: 49983, Protocol: Ptr("")})
+	if !errors.As(err, &api) || len(sent) != 2 || sent[1]["protocol"] != "" || sent[1]["internalPort"] != float64(49983) {
+		t.Fatal(err, sent)
 	}
 }
 

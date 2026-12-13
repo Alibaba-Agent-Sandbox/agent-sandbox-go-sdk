@@ -242,6 +242,17 @@ func TestExplicitRegionalOriginsMatchReceipt(t *testing.T) {
 	if addr, err := local.DownloadURL("/file", nil); err != nil || !strings.HasPrefix(addr, current+"/files?") {
 		t.Fatal("same-region file origin", err)
 	}
+	reset, err := local.WithOptions(CallOptions{SandboxURL: Ptr("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "https://49983-instance.cn-hangzhou.e2b.fc.aliyuncs.com"
+	if api, err := reset.EnvdAPIURL(); err != nil || api != want {
+		t.Fatal(api, err)
+	}
+	if direct, err := reset.EnvdDirectURL(); err != nil || direct != want {
+		t.Fatal(direct, err)
+	}
 	receipt.Sandbox.Domain = nil
 	if _, err := c.Sandbox.FromConnection(receipt, DataConnection{URL: current, DirectURL: foreign, Version: "0.6.1"}); err == nil {
 		t.Fatal("accepted conflicting regional origins for one instance")

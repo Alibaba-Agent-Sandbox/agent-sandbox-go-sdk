@@ -152,7 +152,11 @@ func (b TemplateBuildConfig) ToDockerfile() (string, error) {
 		case "ENV":
 			pairs := make([]string, 0, len(args)/2)
 			for i := 0; i < len(args); i += 2 {
-				pairs = append(pairs, args[i]+"="+args[i+1])
+				pair := args[i] + "=" + args[i+1]
+				if strings.ContainsAny(pair, "\r\n\x00") {
+					return "", errors.New("sandbox: Dockerfile ENV cannot encode a line break or NUL")
+				}
+				pairs = append(pairs, pair)
 			}
 			args = pairs
 		}

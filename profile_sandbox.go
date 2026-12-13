@@ -234,7 +234,7 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 		if p.templateName != "" || p.query.Has("resourceTags") {
 			return c.popSandboxList(ctx, p, p.templateName)
 		}
-		return p.profileRead(ctx, c)
+		return p.physical(ctx, c)
 	}
 	source := p.templateSource
 	if source == nil {

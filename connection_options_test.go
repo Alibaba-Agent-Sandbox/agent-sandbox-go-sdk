@@ -195,19 +195,33 @@ func TestExplicitProxyTransportsControlAndData(t *testing.T) {
 	defer proxy.Close()
 	url := proxy.URL
 	proxyURL, accepted := localSOCKS(t, strings.TrimPrefix(url, "http://"))
-	c, err := NewClient(Config{Endpoint: url, Credential: exampleRAM{}, SandboxEndpoint: url, APIKey: "test", APIKeyTeamID: "team"})
+	conf, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &url}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sb, err := c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "team", SandboxID: "instance", Connection: &DataConnection{
-		URL: url, DirectURL: url, Version: "0.6.1", Proxy: proxyURL}})
+	api, err := NewAPIClient(conf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := sb.IsRunning(t.Context()); err != nil || !ok {
-		t.Fatal(ok, err)
+	for _, injected := range []*APIClient{nil, api} {
+		before := accepted.Load()
+		c, err := NewClient(Config{Endpoint: url, Credential: exampleRAM{}, SandboxEndpoint: url, APIKey: "test", APIKeyTeamID: "team", APIClient: injected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sb, err := c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "team", SandboxID: "instance", Connection: &DataConnection{
+			URL: url, DirectURL: url, Version: "0.6.1", Proxy: proxyURL}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := sb.IsRunning(t.Context()); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if count := accepted.Load() - before; count != 2 {
+			t.Errorf("with APIClient=%t, expected both requests through proxy, got %d", injected != nil, count)
+		}
 	}
-	if controlCalls.Load() != 1 || dataCalls.Load() != 1 || accepted.Load() < 2 {
+	if controlCalls.Load() != 2 || dataCalls.Load() != 2 {
 		t.Fatal(controlCalls.Load(), dataCalls.Load())
 	}
 }

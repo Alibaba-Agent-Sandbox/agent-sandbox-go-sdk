@@ -23,32 +23,21 @@ type Sandbox struct {
 func (s *Sandbox) String() string   { return "Sandbox(" + s.SandboxID + ")" }
 func (s *Sandbox) GoString() string { return s.String() }
 
-func (c *Client) bindSandbox(r wireResponse, team, expected string) (*Sandbox, error) {
+func (c *Client) bindSandbox(r wireResponse, action, team, expected string) (*Sandbox, error) {
 	raw := obj(r.Body["sandbox"])
 	id := stringField(raw, "sandboxId")
 	actualTeam := stringField(raw, "teamId")
 	if id == "" || expected != "" && expected != id || actualTeam != "" && actualTeam != team {
-		return nil, &ContractError{Action: "connect", Field: "sandbox identity"}
+		return nil, &ContractError{Action: action, Field: "sandbox identity"}
 	}
 	result, err := c.decodeConnection(r)
 	if err != nil {
-		return nil, errors.Join(&ContractError{Action: "connect", Field: "sandbox", SandboxID: id}, err)
+		return nil, errors.Join(&ContractError{Action: action, Field: "sandbox", SandboxID: id}, err)
 	}
 	domain := stringField(raw, "domain")
 	token := stringField(raw, "accessToken")
 	traffic := stringField(raw, "trafficAccessToken")
-	verifiedDomain, envdURL := "", ""
-	sameDomain := false
-	if m := instanceDomain.FindStringSubmatch(domain); len(m) > 0 && strings.TrimSuffix(m[1], "-vpc") == c.region {
-		sameDomain = true
-	}
-	if u, err := origin(c.sandboxEndpoint); err == nil && u.Scheme == "https" && u.Host == "api."+domain {
-		sameDomain = true
-	}
-	if sameDomain && instanceID.MatchString(id) {
-		verifiedDomain = domain
-		envdURL = "https://49983-" + id + "." + domain
-	}
+	verifiedDomain, envdURL := c.automaticRoute(id, domain)
 	data := c.connection
 	if data.URL == "" {
 		data.URL = envdURL
@@ -58,7 +47,7 @@ func (c *Client) bindSandbox(r wireResponse, team, expected string) (*Sandbox, e
 	}
 	if issued := r.EnvdVersion; issued != "" {
 		if data.Version != "" && data.Version != issued {
-			return nil, &ContractError{Action: "connect", Field: "envdVersion", SandboxID: id}
+			return nil, &ContractError{Action: action, Field: "envdVersion", SandboxID: id}
 		}
 		data.Version = issued
 	}
@@ -70,9 +59,22 @@ func (c *Client) bindSandbox(r wireResponse, team, expected string) (*Sandbox, e
 	}
 	handle, err = handle.bindData(data, true)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(&ContractError{Action: action, Field: "data connection", SandboxID: id}, err)
 	}
 	return handle, nil
+}
+
+// Only the original control origin or its region can authenticate an automatic route.
+func (c *Client) automaticRoute(id, domain string) (string, string) {
+	if !instanceID.MatchString(id) {
+		return "", ""
+	}
+	m := instanceDomain.FindStringSubmatch(domain)
+	regional := len(m) > 0 && strings.TrimSuffix(m[1], "-vpc") == c.region
+	if regional || c.sandboxEndpoint == "https://api."+domain {
+		return domain, "https://49983-" + id + "." + domain
+	}
+	return "", ""
 }
 
 // FromConnection builds a handle from an existing service receipt and explicit

@@ -122,6 +122,19 @@ func TestRootEnvdAddressAndInstanceOverrides(t *testing.T) {
 	if ok, err := changed.IsRunning(t.Context()); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
+	reset, err := changed.WithOptions(CallOptions{SandboxURL: Ptr("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reset.EnvdAPIURL(); !errors.Is(err, ErrDataUnavailable) {
+		t.Error("reset retained the overridden data URL", err)
+	}
+	if _, err := reset.EnvdDirectURL(); !errors.Is(err, ErrDataUnavailable) {
+		t.Error("reset retained the overridden file link URL", err)
+	}
+	if _, err := reset.IsRunning(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+		t.Error("reset reused the old connection", err)
+	}
 	if ok, err := original.IsRunning(t.Context()); !ok || err != nil {
 		t.Fatal(ok, err)
 	}

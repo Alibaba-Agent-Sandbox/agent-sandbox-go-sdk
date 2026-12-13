@@ -13,7 +13,7 @@ import (
 )
 
 var previewRuntimeNames = map[string]string{"cpu": "cpu", "memorySize": "memorySize", "diskSize": "diskSize", "allowInternetAccess": "internetAccess", "egressVpcConfig": "vpcConfig", "allowedVpcs": "vpcBindings", "logConfig": "logConfig"}
-var previewBuildFields = []string{"image", "acrInstanceId", "osType", "steps", "startCommand", "readyCommand"}
+var previewBuildFields = []string{"image", "acrInstanceId", "registryType", "osType", "steps", "startCommand", "readyCommand"}
 
 func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Operation, path map[string]string, query url.Values, body map[string]any, memberVerified bool) (wireResponse, error) {
 	team := path["teamId"]
@@ -48,13 +48,7 @@ func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Op
 	if op.Action == "ListTemplates" {
 		return previewTemplatePage(ctx, send, req, team)
 	}
-	if op.Action == "CreateTemplate" || op.Action == "UpdateTemplate" {
-		b, err := previewTemplateBody(op.Action, team, body)
-		if err != nil {
-			return wireResponse{}, err
-		}
-		req.body = b
-	}
+	req.body = body
 	if op.Action != "CreateTemplate" && !memberVerified {
 		detail := req
 		detail.op, _ = native.Lookup("GetTemplate")
@@ -145,12 +139,6 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	}
 	build, _ := public["buildConfig"].(map[string]any)
 	sandbox := previewSubset(build, previewBuildFields...)
-	if registryType, ok := build["registryType"]; ok {
-		sandbox["registryType"] = registryType
-		if _, supplied := sandbox["acrInstanceId"]; create && registryType == "acree" && !supplied {
-			return nil, fmt.Errorf("source RegistryType acree requires ACRInstanceID")
-		}
-	}
 	if generation, set := obj(values["sandboxConfig"])["generation"]; set {
 		sandbox["generation"] = generation
 	} else if create && !layer {

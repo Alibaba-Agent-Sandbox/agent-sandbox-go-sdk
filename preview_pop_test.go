@@ -230,7 +230,7 @@ func TestPreviewStopsBeforeForeignMutation(t *testing.T) {
 				}
 				return wireResponse{Body: data, Metadata: ResponseMetadata{StatusCode: 200}}, nil
 			}
-			_, err := invokePreviewPOP(context.Background(), send, "https://example.test", action, path, nil, write)
+			_, err := invokePreviewPOP(context.Background(), send, action, path, nil, write)
 			if err == nil || calls != 1 {
 				t.Fatalf("wanted refusal after one GET; err=%v calls=%d", err, calls)
 			}
@@ -255,7 +255,7 @@ func TestPreviewRefusesLossyInputBeforeHTTP(t *testing.T) {
 				t.Fatal("unexpected HTTP request")
 				return wireResponse{}, nil
 			}
-			_, err := invokePreviewPOP(context.Background(), send, "https://example.test", ex.action, map[string]string{"teamId": "t", "templateId": "tpl"}, nil, ex.body)
+			_, err := invokePreviewPOP(context.Background(), send, ex.action, map[string]string{"teamId": "t", "templateId": "tpl"}, nil, ex.body)
 			var unsupported *UnsupportedError
 			if !errors.As(err, &unsupported) {
 				t.Fatalf("want UnsupportedError, got %v", err)
@@ -384,11 +384,12 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(obj(bodies[len(bodies)-1]["buildConfig"])["copy"], map[string]any{}) {
 		t.Fatal("missing explicit empty copy update", err)
 	}
-	before := len(actions)
 	_, err = c.Template.Create(ctx, CreateTemplateRequest{TeamID: Ptr("team"), Name: "demo", BuildConfig: TemplateBuildConfig{Image: "img", RegistryType: Ptr("acree")}})
-	if err == nil {
-		t.Fatal("accepted enterprise source without its instance ID")
+	src := obj(obj(bodies[len(bodies)-1]["runtimeConfig"])["sandboxConfig"])
+	if err != nil || src["registryType"] != "acree" || keyPresent(src, "acrInstanceId") {
+		t.Fatal(err, src)
 	}
+	before := len(actions)
 	var invalidQuota UpdateTeamQuotaRequest
 	err = json.Unmarshal([]byte(`{"teamId":"team","cpu":4294967296}`), &invalidQuota)
 	if err == nil || len(actions) != before {
@@ -524,6 +525,35 @@ func TestPhysicalTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
 	}
 	if !reflect.DeepEqual(actions, []string{"CreateTemplate", "UpdateTemplate", "DeleteTemplate", "ListTemplates"}) {
 		t.Fatal(actions)
+	}
+}
+
+func TestServiceEvaluatesQuotaAndKeyCombinations(t *testing.T) {
+	var bodies []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		bodies = append(bodies, body)
+		w.Header().Set("X-Acs-Request-Id", "decision")
+		w.WriteHeader(400)
+		io.WriteString(w, `{"code":"InvalidParameter"}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Quota.Update(t.Context(), UpdateTeamQuotaRequest{TeamID: "t", CPU: Ptr(int32(-1)), ScalingCPUPerMinute: Some(int64(-2))})
+	var api *APIError
+	if !errors.As(err, &api) || api.RequestID != "decision" || len(bodies) != 1 || bodies[0]["cpuCores"] != float64(-1) || bodies[0]["scalingCpuCoresPerMinute"] != float64(-2) || keyPresent(bodies[0], "memoryGB") {
+		t.Fatal(err, bodies)
+	}
+	rules := Some([]IPConfig{{IPAddress: Ptr("192.0.2.1")}})
+	_, err = c.APIKey.Update(t.Context(), UpdateAPIKeyRequest{APIKeyID: "k", IPWhitelist: rules, IPBlacklist: rules})
+	if !errors.As(err, &api) || api.RequestID != "decision" || len(bodies) != 2 || !reflect.DeepEqual(bodies[1]["ipWhitelist"], bodies[1]["ipBlacklist"]) || bodies[1]["ipBlacklist"] == nil {
+		t.Fatal(err, bodies)
 	}
 }
 

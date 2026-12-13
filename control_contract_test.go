@@ -204,14 +204,22 @@ func TestControlInputPresence(t *testing.T) {
 	if err != nil || p.body["autoResume"] != false || p.body["timeout"] != json.Number("0") || !reflect.DeepEqual(p.body["metadata"], map[string]any{}) {
 		t.Fatalf("zero values lost: %#v, %v", p.body, err)
 	}
+	// This preview gateway has no idle timeout field. Reject it only at mapping.
+	p, err = prepareControl("CreateSandbox", CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tpl"), Timeout: Ptr(int32(30)), IdleTimeout: Ptr(int64(60))}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unsupported *UnsupportedError
+	if _, err = legacyCreate(p.body); !errors.As(err, &unsupported) {
+		t.Fatal(err)
+	}
 	for _, bad := range []CreateSandboxRequest{
 		{TeamID: "t"},
 		{TeamID: "t", TemplateID: Ptr("tpl"), TemplateName: Ptr("name")},
 		{TeamID: "t", SnapshotID: Ptr("invalid-uuid")},
-		{TeamID: "t", TemplateID: Ptr("tpl"), Timeout: Ptr(int32(30)), IdleTimeout: Ptr(int64(60))},
 	} {
 		if _, err := prepareControl("CreateSandbox", bad, false); err == nil {
-			t.Fatalf("accepted invalid source/timeout %#v", bad)
+			t.Fatalf("accepted invalid source %#v", bad)
 		}
 	}
 }

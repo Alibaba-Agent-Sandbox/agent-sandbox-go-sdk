@@ -963,7 +963,7 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 | 地域构建配方方法 | 输入与作用 |
 | --- | --- |
 | `builder.FromTemplate(template)` | 从已有模板 ID 或别名开始。生成的 JSON 保留 `fromTemplate`，该来源无法导出为 Dockerfile。 |
-| `builder.FromDockerfile(contentOrPath)` | 读取本机 Dockerfile 路径或解析直接传入的文本，支持单一构建阶段。 |
+| `builder.FromDockerfile(contentOrPath)` | 读取本机 Dockerfile 路径或解析直接传入的文本，支持单一构建阶段，含 `FROM image AS name`。 |
 | `builder.FromAWSRegistry(image, accessKeyID, secretAccessKey, region)` | 使用指定镜像与 AWS ECR 的区域和身份。 |
 | `builder.FromGCPRegistry(image, serviceAccountJSON)` | 接受服务账号对象或本机 JSON 文件路径。镜像仓库凭据会出现在导出 JSON 中。 |
 | `builder.SkipCache()`、`cfg.SkipCache()` | 在选择来源前调用会同时跳过基础层缓存。在步骤之间调用只影响其后的步骤。 |
@@ -974,7 +974,7 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 
 复制符号链接时，`ResolveSymlinks: sandbox.Ptr(true)` 会读取目标内容，包括当前用户有权限读取的上下文外文件。省略或传 `sandbox.Ptr(false)` 会保留链接本身。选中指向目录的链接时，两种设置都会将目录子项加入归档。悬空链接可保留，要求读取其目标时会在准备上传归档时报文件不存在。
 
-`cfg.ToJSON()` 会为 COPY 读取本机文件并计算哈希。提交构建时 SDK 查询缓存，需要上传时使用地域服务提供的目标地址。杭州一次 COPY 查询返回缓存已存在，随后服务拒绝了构建步骤并返回 400。已启用的构建步骤和可用基础模板由地域服务决定。
+`cfg.ToJSON()` 会为 COPY 读取本机文件并计算哈希。SDK 在申请构建前读取本地文件并计算哈希。请在上传完成前保持文件不变。需要上传时，归档内容与缓存查询的哈希不一致会中止本次构建，不会上传变化后的内容。杭州一次 COPY 查询返回缓存已存在，随后服务拒绝了构建步骤并返回 400。已启用的构建步骤和可用基础模板由地域服务决定。
 
 以下方法在本机生成配方。传入镜像标签可以使用镜像仓库提供的其他版本，构建时由构建服务拉取镜像、执行步骤。
 
@@ -1072,7 +1072,7 @@ RUN pip install httpx
 
 **出参**　`*cfg.ReadyCommand == "curl -fsS localhost:8080/health"`
 
-`RunCmd` 可以再传一个用户名或 UID，例如 `cfg.RunCmd("id", "app")`。需要设置用户组时，先调用 `SetUser("app:staff")`，再调用 `RunCmd("id")`。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetUser` 同时指定组时用 `name:name` 或 `uid:gid`。`SetEnvs` 接受环境变量名到值的映射，值可为空字符串，但必须是单行文本且不含 NUL 字符。键按字典序生成参数，空映射保留已有步骤。若需保留特定的 ENV 参数顺序，可按该顺序填写 `TemplateBuildStep.Args` 中的键值对。命令和文本须非空且不含 NUL，启动和就绪命令不超过 16 KiB。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
+`cfg.RunCmd("id", "app:staff")` 只设置本条命令的用户和组。用 `SetUser` 设置后续步骤的用户。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetEnvs` 接受环境变量名到值的映射，JSON 配方保留空字符串和多行值。导出 Dockerfile 时，键和值不能含换行或 NUL。键按字典序生成参数，空映射保留已有步骤。若需保留特定的 ENV 参数顺序，可按该顺序填写 `TemplateBuildStep.Args` 中的键值对。命令和文本须非空且不含 NUL。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
 
 ## 打印模板构建日志
 

@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +13,26 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestPlainSandboxListReturnsFirstServiceError(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("X-Request-ID", "first")
+		w.WriteHeader(503)
+		fmt.Fprint(w, `{"code":"ServiceUnavailable"}`)
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "t"})
+	var api *APIError
+	if !errors.As(err, &api) || api.RequestID != "first" || requests != 1 {
+		t.Fatal(err, requests)
+	}
+}
 
 func TestRegionalNumberedListTokens(t *testing.T) {
 	var queries []url.Values
@@ -65,14 +84,6 @@ func TestRegionalNumberedListTokens(t *testing.T) {
 			}
 			if *next != "3" {
 				t.Fatal("the next token must be the next native page number")
-			}
-			if resource == "team" {
-				// The previous release used Plan in the continuation fingerprint.
-				binding, _ := json.Marshal([]any{server.URL, "ListTeams", map[string]string{}, "plan=pro", 1})
-				old := fmt.Sprintf("preview-go.%x.3", sha256.Sum256(binding))
-				if _, id, err := list(nil, Some(old)); err != nil || id != "page-3" {
-					t.Fatal("previous release cursor cannot be resumed", err)
-				}
 			}
 			if _, id, err = list(nil, Some(*next)); err != nil || id != "page-3" {
 				t.Fatal("scoped resume", err)

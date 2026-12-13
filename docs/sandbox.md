@@ -67,7 +67,7 @@ fmt.Print(result.Stdout)
 | `AutoResume` | `*bool` | 非必填 | 显式传值会作为网关的 `autoResume.enabled` 提交。杭州创建时设为 true 并省略 OnTimeout，或配合 OnTimeout="kill"，均收到带请求 ID 的 400。需要自动恢复时可搭配 OnTimeout="pause" |
 | `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 和调用方的 `abx:profile-*` |
 | `Secure` | `*bool` | 非必填 | 是否要求 envd 实例令牌。默认 true，业务端口的访问由网络策略控制 |
-| `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 每项的 MountDir 是实例目录，LayerTemplates 中的 LayerTemplateID 为 Layer 模板 ID |
+| `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 每项的 MountDir 是实例目录，LayerTemplates 中的 LayerTemplateID 为 Layer 模板 ID。同时传入 `Metadata["layerTemplateMounts"]` 时，以结构化参数为准 |
 | `MCP` | `map[string]any` | 非必填 | 发给实例创建接口的 MCP JSON 对象。保留嵌套键、值和显式空对象；配置服务的运行由所选模板承接 |
 | `EnvVars` | `map[string]string` | 非必填 | 实例环境变量 |
 | `Network` | `*SandboxNetworkCreate` | 非必填 | 网络策略。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌 |
@@ -80,7 +80,7 @@ fmt.Print(result.Stdout)
 | `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键。同一主机的多条规则按输入顺序提交，也可提交空规则。服务身份规则可用 `@fc.sandbox.identity` |
 | `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
 | `Network.Rules[host][].Transform` | `*HTTPHeaderTransform` | 非必填 | 省略时不发送 transform，传 `&sandbox.HTTPHeaderTransform{}` 时发送空对象 |
-| `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
+| `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。SDK 原样提交主机键，如 `example.com` 或 `example.com:443` |
 | `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对，保留服务识别的原始键名 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements` | `[]HeaderValueReplacement` | 非必填 | 请求头值的替换规则 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Placeholder` | `string` | 必填 | 要替换的占位文本 |
@@ -166,7 +166,7 @@ fmt.Print(result.Stdout)
 
 本次 HTTP 状态码和请求 ID 分别读取 `sb.Result.ResponseMetadata.StatusCode`、`sb.Result.ResponseMetadata.RequestID`。
 
-创建回包格式错误时，可用 `errors.As` 取得 `*sandbox.ContractError`，读取已核实的 `SandboxID`、`TemplateID`、`RequestID` 和 `StatusCode`。
+如果创建已返回 HTTP 201，但回包格式错误或数据连接绑定失败，可用 `errors.As` 取得 `*sandbox.ContractError`，读取已核实的 `SandboxID`、`TemplateID`、`RequestID` 和 `StatusCode`。先用 `client.Sandbox.GetInfo` 核对实例，再决定重连或调用 `client.Sandbox.Kill` 释放。没有 ID 时，先在对应 Team 列表中按创建时间和自定义元数据查找，避免重复创建。
 
 **调用**
 
@@ -363,7 +363,6 @@ TemplateID 为实例服务返回的模板标识。CPU、MemorySize 为实例的�
 | `ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
 | `ExtraFields["envdAccessToken"]` | `any` | 可缺 | 本次详情实际返回的实例令牌 |
 | `Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 返回的目标主机和请求头规则 |
-| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -406,13 +405,15 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键。同一主机的多条规则按输入顺序提交，也可提交空规则。服务身份规则可用 `@fc.sandbox.identity` |
 | `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
 | `Network.Rules[host][].Transform` | `*HTTPHeaderTransform` | 非必填 | 省略时不发送 transform，传 `&sandbox.HTTPHeaderTransform{}` 时发送空对象 |
-| `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。设置此字段时，规则的主机键须带端口，如 `example.com:443` |
+| `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。SDK 原样提交主机键，如 `example.com` 或 `example.com:443` |
 | `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对，保留服务识别的原始键名 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements` | `[]HeaderValueReplacement` | 非必填 | 请求头值的替换规则 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Placeholder` | `string` | 必填 | 要替换的占位文本 |
 | `Network.Rules[host][].Transform.HeaderValueReplacements[].Value` | `string` | 必填 | 替换后的值 |
 
 使用 `sandbox.Null[map[string][]sandbox.HTTPHeaderRule]()` 请求清空网络规则。给运行中的实例增加挂载使用 `sb.AppendMounts`。
+
+暂停后刚重连时，更新网络可能收到 HTTP 409。请先查看这次请求的错误信息和实例状态，确认实例可用后按需重新提交完整策略。SDK 不自动重发更新。
 
 **出参**
 

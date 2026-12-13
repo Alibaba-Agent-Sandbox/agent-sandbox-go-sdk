@@ -147,8 +147,12 @@ func TestPreviewCreateContractErrorRetainsVerifiedSource(t *testing.T) {
 	reply := map[string]any{"sandboxID": "instance", "teamID": "scope", "templateID": "actual", "domain": "host.test", "envdVersion": "0.6.1"}
 	var srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Request-Id", "this-create")
-		w.WriteHeader(http.StatusCreated)
+		if r.URL.Path == "/sandboxes" {
+			w.Header().Set("X-Request-Id", "this-create")
+			w.WriteHeader(http.StatusCreated)
+		} else {
+			w.Header().Set("X-Request-Id", "this-connect")
+		}
 		json.NewEncoder(w).Encode(reply)
 	}))
 	defer srv.Close()
@@ -168,11 +172,27 @@ func TestPreviewCreateContractErrorRetainsVerifiedSource(t *testing.T) {
 		}
 	}
 	reply["teamID"], reply["envdAccessToken"] = "scope", "instance-token"
-	request := CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("actual"), Connection: &DataConnection{Version: "0.5.2"}}
-	_, err = c.Sandbox.Create(t.Context(), request)
-	var binding *ContractError
-	if !errors.As(err, &binding) || binding.Field != "envdVersion" || binding.RequestID != "this-create" || binding.TemplateID != "actual" || binding.SandboxID != "instance" {
-		t.Fatal("binding failed without its original create receipt", err)
+	for _, test := range []struct {
+		version string
+		conn    DataConnection
+	}{
+		{"0.6.1", DataConnection{Version: "0.5.2"}},
+		{"0.6.1", DataConnection{URL: "https://49983-other.host.test"}},
+		{"0.6.1", DataConnection{URL: srv.URL, DirectURL: "https://49983-other.host.test"}},
+		{"unknown-version", DataConnection{URL: srv.URL}},
+	} {
+		reply["envdVersion"] = test.version
+		var binding *ContractError
+		_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("actual"), Connection: &test.conn})
+		if !errors.As(err, &binding) || binding.StatusCode != 201 || binding.RequestID != "this-create" || binding.TemplateID != "actual" || binding.SandboxID != "instance" {
+			t.Errorf("missing create receipt for %v: %v", test, err)
+		} else if test.conn.Version != "" && binding.Field != "envdVersion" {
+			t.Error("expected the mismatched version field", err)
+		}
+		_, err = c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "scope", SandboxID: "instance", Connection: &test.conn})
+		if !errors.As(err, &binding) || binding.StatusCode != 200 || binding.RequestID != "this-connect" {
+			t.Errorf("missing connect receipt for %v: %v", test, err)
+		}
 	}
 }
 

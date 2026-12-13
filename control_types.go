@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"path"
 	"reflect"
 	"strings"
 	"sync"
@@ -281,9 +280,6 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	if err := validateControl(action, "request", value); err != nil {
 		return p, err
 	}
-	if err := validateCombinations(action, p.body); err != nil {
-		return p, err
-	}
 	if action == "ListSandboxes" {
 		if err := p.restoreTemplateCursor(); err != nil {
 			return p, err
@@ -438,62 +434,6 @@ func fetchControlPage[T any](ctx context.Context, c *Client, p controlRequest, f
 }
 
 func obj(x any) map[string]any { m, _ := x.(map[string]any); return m }
-func integer(x any) int64      { n, _ := x.(json.Number); i, _ := n.Int64(); return i }
-
-func validateCombinations(action string, body map[string]any) error {
-	bad := func(name string) error { return &ControlValidationError{action, "request", "$.body." + name} }
-	switch action {
-	case "CreateSandbox", "UpdateSandbox":
-		if body["onTimeout"] == "pause_filesystem" && body["autoPauseMemory"] == true {
-			return bad("autoPauseMemory")
-		}
-		timeout, idle := integer(body["timeout"]), integer(body["idleTimeout"])
-		if timeout > 0 && idle >= max(timeout, 60) {
-			return bad("idleTimeout")
-		}
-		oauth := obj(obj(obj(body["iam"])["managedIdentity"])["oauth"])
-		_, ref := oauth["userAssertionRef"]
-		_, user := oauth["userId"]
-		_, state := oauth["authorizationState"]
-		_, callback := oauth["callbackUrl"]
-		if ref && user || keyPresent(oauth, "jwt") && (ref || user) || state != callback {
-			return bad("iam.managedIdentity.oauth")
-		}
-		mounts, _ := body["volumeMounts"].([]any)
-		used := map[string]bool{"/": true, "/bin": true, "/opt": true, "/var": true, "/dev": true}
-		for _, v := range mounts {
-			dest, _ := obj(v)["path"].(string)
-			dest = path.Clean("/" + strings.TrimLeft(dest, "/"))
-			if used[dest] || strings.Contains(dest, "/.") {
-				return bad("volumeMounts.path")
-			}
-			used[dest] = true
-		}
-	case "AllocateSandboxL4Endpoint":
-		if integer(body["internalPort"]) == 49983 {
-			return bad("internalPort")
-		}
-		if v, ok := body["protocol"].(string); ok && !strings.EqualFold(v, "tcp") {
-			return bad("protocol")
-		}
-	case "UpdateApiKey":
-		a, _ := body["ipWhitelist"].([]any)
-		b, _ := body["ipBlacklist"].([]any)
-		if len(a) > 0 && len(b) > 0 {
-			return bad("ipWhitelist")
-		}
-	case "UpdateTeamQuota":
-		cpu, _ := body["cpu"].(json.Number)
-		cores, _ := cpu.Float64()
-		if (cores == -1) != (integer(body["memorySize"]) == -1) {
-			return bad("memorySize")
-		}
-		if integer(body["scalingCpuPerMinute"]) < -1 {
-			return bad("scalingCpuPerMinute")
-		}
-	}
-	return nil
-}
 
 // Every typed control result, including list entries and nested configurations, carries
 // the originating request's metadata and additional fields allowed by its response schema.

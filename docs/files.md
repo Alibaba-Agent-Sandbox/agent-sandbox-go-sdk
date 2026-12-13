@@ -49,7 +49,7 @@ func uploadFile(ctx context.Context, sb *sandbox.Sandbox, localPath, remotePath 
 | `path` | `string` | 必填 | 实例内的路径 |
 | `opts` | `*ReadOptions` | 非必填 | 传 `nil` 使用默认设置 |
 | `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
-| `opts.Gzip` | `bool` | 非必填 | 接受 gzip 下载，服务也可能返回未压缩内容 |
+| `opts.Gzip` | `bool` | 非必填 | `true` 接受 gzip 下载，`false` 请求 identity。服务也可能返回未压缩内容 |
 | `opts.Format` | `ReadFormat` | 非必填 | 默认 `sandbox.ReadText`，从 `result.Text` 取文本。`sandbox.ReadBinary` 对应 `result.Bytes`，`sandbox.ReadStreaming` 对应读完后需要关闭的 `result.Stream`。 |
 | `opts.StreamIdleTimeout` | `*time.Duration` | 非必填 | 流式读取时等待响应头或下一个数据块的时限 |
 
@@ -109,7 +109,7 @@ fmt.Printf("% x\n", value.Bytes)
 | `path` | `string` | 必填 | 实例内的路径 |
 | `opts` | `*ReadOptions` | 非必填 | 传 `nil` 使用默认设置 |
 | `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
-| `opts.Gzip` | `bool` | 非必填 | 接受 gzip 下载，服务也可能返回未压缩内容 |
+| `opts.Gzip` | `bool` | 非必填 | `true` 接受 gzip 下载，`false` 请求 identity。服务也可能返回未压缩内容 |
 | `opts.StreamIdleTimeout` | `*time.Duration` | 非必填 | 等待响应头和每次读取的时限，默认 60 秒，指向 0 时关闭。`ctx` 的期限作用于整个下载 |
 
 **出参**
@@ -135,6 +135,8 @@ fmt.Printf("% x\n", data)
 ```
 
 ### Files.Write
+
+在部分 envd 0.6.1 实例上，直接覆盖 `/tmp` 下的同名文件会失败，原内容仍可读。遇到权限错误时，可在自己创建的子目录中写入并回读文件。
 
 **入参**
 

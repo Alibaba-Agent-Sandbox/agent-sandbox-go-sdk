@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,7 +44,7 @@ func TestPreviewTemplateMixedPagesAndPrivateBuildSettings(t *testing.T) {
 		}
 		return wireResponse{Body: v, Metadata: ResponseMetadata{StatusCode: 200}}, nil
 	}
-	r, err := invokePreviewPOP(context.Background(), send, "https://test.example", "ListTemplates", map[string]string{"teamId": "t"}, query, nil)
+	r, err := invokePreviewPOP(context.Background(), send, "ListTemplates", map[string]string{"teamId": "t"}, query, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +77,7 @@ func TestPreviewNumberedCursorsAndFailingAcknowledgements(t *testing.T) {
 		call++
 		return wireResponse{Body: first, Metadata: ResponseMetadata{StatusCode: 200}}, nil
 	}
-	page, err := invokePreviewPOP(context.Background(), send, "https://one.test", "ListApiKeys", scope, q, nil)
+	page, err := invokePreviewPOP(context.Background(), send, "ListApiKeys", scope, q, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,14 +85,14 @@ func TestPreviewNumberedCursorsAndFailingAcknowledgements(t *testing.T) {
 	if !ok || next != "2" || page.Metadata.EnvelopeFields["total"] != int64(2) {
 		t.Fatalf("expected cursor and real counters: %v", page)
 	}
-	binding, _ := json.Marshal([]any{"https://one.test", "ListApiKeys", scope, "status=active", 1})
-	q.Set("nextToken", fmt.Sprintf("preview-go.%x.2", sha256.Sum256(binding)))
-	_, err = invokePreviewPOP(context.Background(), send, "https://two.test", "ListApiKeys", scope, q, nil)
+	q.Set("nextToken", "invalid")
+	_, err = invokePreviewPOP(context.Background(), send, "ListApiKeys", scope, q, nil)
 	var unsupported *UnsupportedError
 	if !errors.As(err, &unsupported) || call != 1 {
-		t.Fatalf("cross-origin cursor reached the service: %v", err)
+		t.Fatalf("invalid cursor reached the service: %v", err)
 	}
-	_, err = invokePreviewPOP(context.Background(), send, "https://one.test", "ListApiKeys", scope, q, nil)
+	q.Set("nextToken", next)
+	_, err = invokePreviewPOP(context.Background(), send, "ListApiKeys", scope, q, nil)
 	if err == nil || call != 2 {
 		t.Fatal("inconsistent counters were accepted")
 	}
@@ -102,7 +101,7 @@ func TestPreviewNumberedCursorsAndFailingAcknowledgements(t *testing.T) {
 		n++
 		return wireResponse{Body: map[string]any{"code": "200", "httpStatusCode": 201, "snapshot": map[string]any{}}, Metadata: ResponseMetadata{StatusCode: 201}}, nil
 	}
-	_, err = invokePreviewPOP(context.Background(), bad, "https://one.test", "CreateSnapshot", scope, nil, map[string]any{"sandboxId": "source"})
+	_, err = invokePreviewPOP(context.Background(), bad, "CreateSnapshot", scope, nil, map[string]any{"sandboxId": "source"})
 	var malformed *ContractError
 	if !errors.As(err, &malformed) || n != 1 {
 		t.Fatalf("empty snapshot identity accepted or retried, calls=%d, err=%v", n, err)
@@ -134,7 +133,7 @@ func TestPreviewQuotaUnitsAndVolumeFields(t *testing.T) {
 func TestPreviewCurrentInputRejectionAndSafeURL(t *testing.T) {
 	op, _ := native.Lookup("UpdateVolume")
 	makeRequest := func(id string) (previewPOPRequest, error) {
-		return makePreviewPOPRequest(op, "https://example.test", "UpdateVolume",
+		return makePreviewPOPRequest(op, "UpdateVolume",
 			map[string]string{"teamId": "team", "volumeId": id}, nil,
 			map[string]any{"ossVolumeConfig": map[string]any{"readOnly": "invalid"}})
 	}

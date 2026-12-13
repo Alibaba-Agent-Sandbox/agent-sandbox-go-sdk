@@ -3,7 +3,6 @@ package sandbox
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -27,7 +26,7 @@ type previewPOPRequest struct {
 	body  map[string]any
 }
 
-func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action string, path map[string]string, query url.Values, body map[string]any) (wireResponse, error) {
+func invokePreviewPOP(ctx context.Context, send nativePOPCall, action string, path map[string]string, query url.Values, body map[string]any) (wireResponse, error) {
 	op, ok := native.Lookup(action)
 	if !ok {
 		return wireResponse{}, fmt.Errorf("unknown preview POP action %q", action)
@@ -37,9 +36,16 @@ func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action 
 	}
 	switch action {
 	case "CreateTemplate", "GetTemplate", "ListTemplates", "UpdateTemplate", "DeleteTemplate":
+		if action == "CreateTemplate" || action == "UpdateTemplate" {
+			wire, err := previewTemplateBody(action, path["teamId"], body)
+			if err != nil {
+				return wireResponse{}, err
+			}
+			body = wire
+		}
 		return invokePreviewTemplate(ctx, send, op, path, query, body, false)
 	}
-	req, err := makePreviewPOPRequest(op, endpoint, action, path, query, body)
+	req, err := makePreviewPOPRequest(op, action, path, query, body)
 	if err != nil {
 		return wireResponse{}, err
 	}
@@ -48,7 +54,7 @@ func invokePreviewPOP(ctx context.Context, send nativePOPCall, endpoint, action 
 		// The current mutation URL contains only the immutable Key ID. The
 		// caller's Team must match an independently returned record before use.
 		if team := path["teamId"]; team != "" {
-			checked, err := invokePreviewPOP(ctx, send, endpoint, "DescribeApiKey", path, nil, nil)
+			checked, err := invokePreviewPOP(ctx, send, "DescribeApiKey", path, nil, nil)
 			if err != nil {
 				return checked, err
 			}
@@ -137,7 +143,7 @@ func (req previewPOPRequest) send(ctx context.Context, send nativePOPCall) (wire
 	return r, nil
 }
 
-func makePreviewPOPRequest(op native.Operation, endpoint, action string, path map[string]string, query url.Values, body map[string]any) (previewPOPRequest, error) {
+func makePreviewPOPRequest(op native.Operation, action string, path map[string]string, query url.Values, body map[string]any) (previewPOPRequest, error) {
 	req := previewPOPRequest{op: op, path: op.Path, query: make(url.Values)}
 	if body != nil {
 		req.body = make(map[string]any)
@@ -231,7 +237,7 @@ func makePreviewPOPRequest(op native.Operation, endpoint, action string, path ma
 	}
 	switch action {
 	case "ListTeams", "ListApiKeys":
-		number, size, err := previewNumberedPage(endpoint, action, path, query)
+		number, size, err := previewNumberedPage(action, query)
 		if err != nil {
 			return req, err
 		}
@@ -326,7 +332,7 @@ func previewTags(input any) ([]any, error) {
 	return result, nil
 }
 
-func previewNumberedPage(endpoint, action string, path map[string]string, query url.Values) (number, size int, err error) {
+func previewNumberedPage(action string, query url.Values) (number, size int, err error) {
 	if query.Has("maxResults") {
 		size, err = strconv.Atoi(query.Get("maxResults"))
 		if err != nil || size < 1 || size > 100 {
@@ -345,29 +351,9 @@ func previewNumberedPage(endpoint, action string, path map[string]string, query 
 	}
 	if query.Has("nextToken") {
 		page := query.Get("nextToken")
-		minimum := 1
-		if strings.HasPrefix(page, "preview-go.") {
-			// Earlier SDKs included the query fingerprint and the next page number.
-			filters := url.Values{}
-			for k, v := range query {
-				if k != "nextToken" && k != "maxResults" && k != "pageNumber" {
-					if k == "qos" {
-						k = "plan"
-					}
-					filters[k] = v
-				}
-			}
-			scope, _ := json.Marshal([]any{endpoint, action, path, filters.Encode(), size})
-			prefix := fmt.Sprintf("preview-go.%x.", sha256.Sum256(scope))
-			var ok bool
-			if page, ok = strings.CutPrefix(page, prefix); !ok {
-				return 0, 0, &UnsupportedError{Action: action, Reason: "this continuation belongs to a different query"}
-			}
-			minimum = 2
-		}
 		number, err = strconv.Atoi(page)
-		if err != nil || strconv.Itoa(number) != page || number < minimum || number > maxPreviewPageNumber {
-			return 0, 0, &UnsupportedError{Action: action, Reason: "NextToken must be a page number from 1 to 10000 or a continuation from the same query"}
+		if err != nil || strconv.Itoa(number) != page || number < 1 || number > maxPreviewPageNumber {
+			return 0, 0, &UnsupportedError{Action: action, Reason: "NextToken must be a page number from 1 to 10000"}
 		}
 	}
 	return number, size, nil

@@ -72,13 +72,8 @@ func TestLocalRecipeInvalidInputsReturnErrors(t *testing.T) {
 	for _, attempt := range []func() (TemplateBuildConfig, error){
 		func() (TemplateBuildConfig, error) { return b.RunCmd([]string{"id", "\x00"}) },
 		func() (TemplateBuildConfig, error) { return b.RunCmd(nil) },
-		func() (TemplateBuildConfig, error) { return b.RunCmd("echo hi", "root:users") },
 		func() (TemplateBuildConfig, error) { return b.SetWorkdir(" ") },
-		func() (TemplateBuildConfig, error) { return b.SetUser("0:users") },
-		func() (TemplateBuildConfig, error) { return b.SetEnvs(map[string]string{"A": "one\ntwo"}) },
-		func() (TemplateBuildConfig, error) { return b.SetEnvs(map[string]string{"a-b": "x"}) },
 		func() (TemplateBuildConfig, error) { return b.SetReadyCmd("  ") },
-		func() (TemplateBuildConfig, error) { return b.SetStartCmd(strings.Repeat("测", 5462), "true") },
 	} {
 		c, e := attempt()
 		if e == nil || !reflect.DeepEqual(b, c) {

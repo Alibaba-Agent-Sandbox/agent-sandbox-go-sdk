@@ -78,6 +78,10 @@ func (s TemplateService) BuildInBackground(ctx context.Context, req BuildTemplat
 	if name == "" {
 		return nil, errors.New("sandbox: a template name is required")
 	}
+	recipe, uploads, err := req.Template.prepareBuildRecipe()
+	if err != nil {
+		return nil, err
+	}
 	body := map[string]any{"name": name}
 	if req.Tags != nil {
 		body["tags"] = req.Tags
@@ -119,10 +123,6 @@ func (s TemplateService) BuildInBackground(ctx context.Context, req BuildTemplat
 		delete(result.ExtraFields, field)
 	}
 	buildMessage(req.OnBuildLogs, slog.LevelInfo, fmt.Sprintf("Template created with ID: %s, Build ID: %s", result.TemplateID, result.BuildID))
-	recipe, uploads, err := req.Template.prepareBuildRecipe()
-	if err != nil {
-		return nil, result.failure(ResponseMetadata{}, err)
-	}
 	if req.SkipCache {
 		recipe.Force = true
 	}

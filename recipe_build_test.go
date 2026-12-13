@@ -156,7 +156,7 @@ func TestBuildRecipeFilesAndSources(t *testing.T) {
 	if _, err = final.ToDockerfile(); err == nil {
 		t.Fatal("invented an image for a template source")
 	}
-	input := "FROM alpine:3\nARG BIN=app\nENV Z=2 A=1\nRUN echo \"ok\"\nCMD [\"sleep\",\"5\"]"
+	input := "FROM alpine:3 AS builder\nARG BIN=app\nENV Z=2 A=1\nRUN echo \"ok\"\nCMD [\"sleep\",\"5\"]"
 	docker, err := FromDockerfile(input)
 	if err != nil {
 		t.Fatal(err)

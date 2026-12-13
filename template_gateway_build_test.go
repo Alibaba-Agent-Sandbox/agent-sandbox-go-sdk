@@ -22,6 +22,8 @@ import (
 func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 	var paths, offsets []string
 	mode := "background"
+	disk := 0
+	start := strings.Repeat("测", 5462)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.Method+" "+r.URL.EscapedPath())
 		if r.Header.Get("X-Api-Key") != "team-key" || r.Header.Get("X-Trace") != "mine" {
@@ -37,7 +39,7 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 		switch r.URL.Path {
 		case "/v3/templates":
 			w.Header().Set("x-request-id", "reserve")
-			if body["name"] != "my-name:version" || body["minFreeDiskMb"] != float64(0) || body["cpuCount"] != float64(2) || body["memoryMB"] != float64(2048) || !reflect.DeepEqual(body["tags"], []any{}) {
+			if body["name"] != "my-name:version" || body["minFreeDiskMb"] != float64(disk) || body["cpuCount"] != float64(2) || body["memoryMB"] != float64(2048) || !reflect.DeepEqual(body["tags"], []any{}) {
 				t.Errorf("reserve %v", body)
 			}
 			w.WriteHeader(202)
@@ -46,8 +48,14 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 			if !strings.Contains(r.URL.EscapedPath(), "build%2Fone") {
 				t.Error(r.URL.EscapedPath())
 			}
-			if body["fromImage"] != "alpine:3" || body["force"] != true || len(body["steps"].([]any)) != 1 || body["startCmd"] != "serve" || body["readyCmd"] != "true" {
-				t.Errorf("trigger %v", body)
+			if body["fromImage"] != "alpine:3" || body["force"] != true || body["startCmd"] != start || body["readyCmd"] != "true" {
+				t.Error("unexpected recipe settings")
+			}
+			steps := body["steps"].([]any)
+			if len(steps) != 3 || !reflect.DeepEqual(obj(steps[0])["args"], []any{"echo test", "app:staff"}) ||
+				!reflect.DeepEqual(obj(steps[1])["args"], []any{"0:users"}) ||
+				!reflect.DeepEqual(obj(steps[2])["args"], []any{"build-label", "one\nRUN echo two"}) {
+				t.Errorf("unexpected recipe steps %v", steps)
 			}
 			w.Header().Set("x-request-id", "start")
 			w.WriteHeader(202)
@@ -93,11 +101,22 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipe, err = recipe.RunCmd("echo test")
+	recipe, err = recipe.RunCmd("echo test", "app:staff")
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipe, err = recipe.SetStartCmd("serve", "true")
+	recipe, err = recipe.SetUser("0:users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err = recipe.SetEnvs(map[string]string{"build-label": "one\nRUN echo two"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recipe.ToDockerfile(); err == nil {
+		t.Fatal("Dockerfile exported an ENV value as a new instruction")
+	}
+	recipe, err = recipe.SetStartCmd(start, "true")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +137,8 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 		t.Fatal(paths, len(events))
 	}
 	mode, events = "wait", nil
+	disk = 1536
+	req.MinFreeDiskMB = Ptr(disk)
 	res, err = c.Template.Build(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +266,7 @@ func TestRegionalTemplateCopyUploadAndCachedContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	mode := "upload"
-	uploads, triggers := 0, 0
+	reservations, uploads, triggers := 0, 0, 0
 	var hash string
 	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		uploads++
@@ -290,6 +311,7 @@ func TestRegionalTemplateCopyUploadAndCachedContract(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/v3/templates":
+			reservations++
 			w.WriteHeader(202)
 			fmt.Fprint(w, `{"templateID":"t","buildID":"b","tags":[]}`)
 		case strings.HasPrefix(r.URL.Path, "/templates/t/files/"):
@@ -352,6 +374,13 @@ func TestRegionalTemplateCopyUploadAndCachedContract(t *testing.T) {
 				t.Fatal(mode, err)
 			}
 		}
+	}
+	if err := os.Remove(filepath.Join(dir, "input.txt")); err != nil {
+		t.Fatal(err)
+	}
+	before := reservations
+	if _, err := client.Template.BuildInBackground(t.Context(), req); err == nil || reservations != before {
+		t.Fatalf("missing file: %v, reservations %d", err, reservations)
 	}
 	if uploads != 2 || triggers != 2 {
 		t.Fatalf("uploads %d, starts %d", uploads, triggers)

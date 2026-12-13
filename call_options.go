@@ -134,7 +134,8 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 	}
 	newIdentity := v.apiKey != c.apiKey || v.keyTeam != c.keyTeam ||
 		((o.Credential != nil || o.APIKey != "") && !sameCredentialProvider(v.credential, c.credential))
-	if popChanged || gatewayChanged || newIdentity {
+	reset := popChanged || gatewayChanged || newIdentity
+	if reset {
 		v.headers, v.apiClient = nil, nil
 		v.createKey = false
 		v.keyState = &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}}
@@ -143,35 +144,45 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 		v.connection.URL, v.connection.DirectURL, v.connection.Version = "", "", ""
 		v.envdAuthDisabled = false
 	}
-	if o.SandboxURL != nil {
-		if *o.SandboxURL != "" {
-			if _, err := dataOrigin(*o.SandboxURL); err != nil {
-				return nil, err
-			}
-		}
-		v.connection.URL, v.connection.DirectURL = *o.SandboxURL, *o.SandboxURL
-	}
 	if o.APIKey != "" || o.Credential != nil {
 		v.useTeamKeyResources = o.APIKey != "" && o.Credential == nil
 	} else if v.apiKey == "" {
 		v.useTeamKeyResources = false
 	}
+	if err := v.applyTransportOptions(o, reset); err != nil {
+		return nil, err
+	}
+	v.Resources = newResources(&v)
+	return &v, nil
+}
+
+// All options apply to a new client or a private copy of the existing client.
+func (v *Client) applyTransportOptions(o CallOptions, reset bool) error {
+	if o.SandboxURL != nil {
+		if *o.SandboxURL != "" {
+			if _, err := dataOrigin(*o.SandboxURL); err != nil {
+				return err
+			}
+		}
+		v.connection.URL, v.connection.DirectURL = *o.SandboxURL, *o.SandboxURL
+	}
 	if o.Retries != nil {
 		if *o.Retries < 0 {
-			return nil, errors.New("sandbox: Retries cannot be negative")
+			return errors.New("sandbox: Retries cannot be negative")
 		}
 		v.retries, v.retriesSet = *o.Retries, true
 	}
 	if o.RequestTimeout != nil {
 		if *o.RequestTimeout < 0 {
-			return nil, errors.New("sandbox: RequestTimeout cannot be negative")
+			return errors.New("sandbox: RequestTimeout cannot be negative")
 		}
 		v.connection.RequestTimeout = cloneValue(o.RequestTimeout)
 	}
 	if o.APIHeaders != nil {
+		var err error
 		v.headers, err = validatedAPIHeaders(v.headers, o.APIHeaders)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if o.Logger != nil {
@@ -184,18 +195,15 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 		v.connection.Proxy = *o.Proxy
 		v.directProxy = *o.Proxy == ""
 	}
-	if popChanged || gatewayChanged || newIdentity || o.Proxy != nil || o.RequestTimeout != nil {
-		if err = v.configureHTTP(); err != nil {
-			return nil, err
+	if reset || o.Proxy != nil || o.RequestTimeout != nil {
+		if err := v.configureHTTP(); err != nil {
+			return err
 		}
 	}
 	if o.Proxy != nil {
-		if err := v.configureAPIProxy(*o.Proxy); err != nil {
-			return nil, err
-		}
+		return v.configureAPIProxy(*o.Proxy)
 	}
-	v.Resources = newResources(&v)
-	return &v, nil
+	return nil
 }
 
 // WithOptions returns a view of the same instance using the selected control
@@ -218,13 +226,21 @@ func (s *Sandbox) WithOptions(o CallOptions) (*Sandbox, error) {
 	v := *s
 	v.client, v.reconnectMu = c, new(sync.Mutex)
 	if r := s.Runtime; r != nil {
-		if o.SandboxURL != nil && *o.SandboxURL != "" {
-			conn := c.connection
-			conn.Version = r.version
-			return v.bindData(conn, true)
+		domain, addr, direct := r.domain, r.origin, r.directOrigin
+		if o.SandboxURL != nil {
+			if *o.SandboxURL != "" {
+				conn := c.connection
+				conn.Version = r.version
+				return v.bindData(conn, true)
+			}
+			domain, addr = c.automaticRoute(r.instanceID, r.configDomain)
+			direct = addr
 		}
-		view := newRuntime(c.httpClient, r.instanceID, r.domain, r.version, r.origin, r.token, r.trafficToken, c)
-		view.configDomain, view.directOrigin, view.authDisabled, view.mcp = r.configDomain, r.directOrigin, r.authDisabled, r.mcp
+		view := newRuntime(c.httpClient, r.instanceID, domain, r.version, addr, r.token, r.trafficToken, c)
+		view.configDomain, view.directOrigin, view.authDisabled = r.configDomain, direct, r.authDisabled
+		if o.SandboxURL == nil {
+			view.mcp = r.mcp
+		}
 		v.Runtime = view
 	}
 	return &v, nil

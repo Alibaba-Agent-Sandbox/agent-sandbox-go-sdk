@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -55,7 +53,7 @@ func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
 	if e := unsupportedFields("network", values, allowed...); e != nil {
 		return nil, e
 	}
-	for host, entry := range obj(values["rules"]) {
+	for _, entry := range obj(values["rules"]) {
 		rules, _ := entry.([]any)
 		for _, rule := range rules {
 			tr := obj(obj(rule)["transform"])
@@ -71,11 +69,6 @@ func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
 				delete(tr, "headerValueReplacements")
 			}
 			if v, ok := tr["tlsSkipVerify"]; ok {
-				_, p, e := net.SplitHostPort(host)
-				port, e2 := strconv.Atoi(p)
-				if e != nil || e2 != nil || port < 1 || port > 65535 {
-					return nil, errors.New("sandbox: TLS rule requires host:port")
-				}
 				h["fc.sandbox.network.tls-skip-verify"] = fmt.Sprint(v)
 				delete(tr, "tlsSkipVerify")
 			}
@@ -178,6 +171,9 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 	action := stringField(b, "onTimeout")
 	switch action {
 	case "pause_filesystem":
+		if b["autoPauseMemory"] == true {
+			return nil, &ControlValidationError{"CreateSandbox", "request", "$.body.autoPauseMemory"}
+		}
 		out["autoPause"], out["autoPauseMemory"] = true, false
 	case "pause", "kill":
 		out["autoPause"] = action == "pause"
@@ -326,14 +322,11 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	case "AllocateSandboxL4Endpoint":
 		path += "/fc-l4-ip"
 		body = b
-		if body == nil {
-			body = map[string]any{}
-		}
-		protocol := strings.ToLower(stringField(body, "protocol"))
-		if protocol == "" {
+		protocol, supplied := body["protocol"].(string)
+		if !supplied {
 			protocol = "tcp"
 		}
-		body["protocol"] = protocol
+		body["protocol"] = strings.ToLower(protocol)
 	}
 	if err != nil {
 		return r, err
@@ -442,7 +435,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		want, wok := numberAsInt(b["internalPort"])
 		got, gok := numberAsInt(m["internalPort"])
 		port, pok := numberAsInt(m["port"])
-		if status != 200 || !printableToken(stringField(m, "host")) || !wok || !gok || want != got || !pok || port < 1 || port > 65535 || m["protocol"] != "tcp" {
+		if status != 200 || !printableToken(stringField(m, "host")) || !wok || !gok || want != got || !pok || port < 1 || port > 65535 || m["protocol"] != body["protocol"] {
 			return r, bad("endpoint")
 		}
 		r.Body = map[string]any{"endpoint": m}

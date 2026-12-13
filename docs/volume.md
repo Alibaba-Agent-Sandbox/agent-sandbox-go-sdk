@@ -363,7 +363,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `OSSVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `OSSVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
 | `Role` | `Optional[string]` | 非必填 | 挂载卷使用的角色 |
-| `VPCConfig` | `Optional[UpdateVolumeVPCConfig]` | 非必填 | 挂载卷使用的网络 |
+| `VPCConfig` | `*UpdateVolumeVPCConfig` | 非必填 | 挂载卷使用的网络 |
 | `VPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
 | `VPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
 | `VPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |

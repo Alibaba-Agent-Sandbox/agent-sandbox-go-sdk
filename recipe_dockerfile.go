@@ -35,8 +35,10 @@ func (r *RecipeBuilder) FromDockerfile(contentOrPath string) (TemplateBuildConfi
 			if image != "" {
 				return TemplateBuildConfig{}, errors.New("sandbox: multi-stage Dockerfiles are not supported")
 			}
-			image = strings.TrimSpace(node.Original[len(node.Value):])
-			image, _, _ = strings.Cut(image, " as ")
+			if node.Next == nil || node.Next.Value == "" {
+				return TemplateBuildConfig{}, errors.New("sandbox: FROM requires a base image")
+			}
+			image = node.Next.Value
 		}
 	}
 	if image == "" {

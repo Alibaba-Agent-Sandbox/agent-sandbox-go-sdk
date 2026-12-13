@@ -4,14 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 )
-
-var envName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]*$`)
-var numericID = regexp.MustCompile(`^[0-9]+$`)
 
 // EmptyTemplateBuildConfig explicitly sends an empty template build object.
 // Leaving CreateTemplateRequest.BuildConfig at its zero value omits it.
@@ -140,7 +136,7 @@ func (b *TemplateBuildConfig) step(kind string, args ...string) (TemplateBuildCo
 	return *b, nil
 }
 
-// RunCmd adds one RUN step. An optional user name or UID sets its user.
+// RunCmd adds one RUN step. The optional user applies to this step only.
 func (b *TemplateBuildConfig) RunCmd(value any, user ...string) (TemplateBuildConfig, error) {
 	var command string
 	switch v := value.(type) {
@@ -168,9 +164,6 @@ func (b *TemplateBuildConfig) RunCmd(value any, user ...string) (TemplateBuildCo
 	if err := recipeText("user", user[0]); err != nil {
 		return *b, err
 	}
-	if strings.Contains(user[0], ":") {
-		return *b, errors.New("sandbox: the RUN user must be a user name or UID")
-	}
 	return b.step("RUN", command, user[0])
 }
 
@@ -182,14 +175,10 @@ func (b *TemplateBuildConfig) SetWorkdir(path string) (TemplateBuildConfig, erro
 	return b.step("WORKDIR", path)
 }
 
-// SetUser adds a USER step. Use name:name or uid:gid to include a group.
+// SetUser adds a USER step for subsequent commands.
 func (b *TemplateBuildConfig) SetUser(user string) (TemplateBuildConfig, error) {
 	if err := recipeText("user", user); err != nil {
 		return *b, err
-	}
-	parts := strings.Split(user, ":")
-	if len(parts) > 2 || parts[0] == "" || (len(parts) == 2 && (parts[1] == "" || numericID.MatchString(parts[0]) != numericID.MatchString(parts[1]))) {
-		return *b, errors.New("sandbox: invalid user/group pair")
 	}
 	return b.step("USER", user)
 }
@@ -203,10 +192,7 @@ func (b *TemplateBuildConfig) SetEnvs(values map[string]string) (TemplateBuildCo
 		return *b, nil
 	}
 	keys := make([]string, 0, len(values))
-	for k, v := range values {
-		if !envName.MatchString(k) || strings.ContainsAny(v, "\r\n\x00") {
-			return *b, errors.New("sandbox: invalid environment name or value")
-		}
+	for k := range values {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
@@ -217,19 +203,9 @@ func (b *TemplateBuildConfig) SetEnvs(values map[string]string) (TemplateBuildCo
 	return b.step("ENV", args...)
 }
 
-func templateCommand(name, value string) error {
-	if err := recipeText(name, value); err != nil {
-		return err
-	}
-	if len(value) > 16*1024 {
-		return fmt.Errorf("sandbox: %s exceeds 16 KiB", name)
-	}
-	return nil
-}
-
 // SetStartCmd sets the startup command and a readiness string or ReadyCmd.
 func (b TemplateBuildConfig) SetStartCmd(start string, ready any) (TemplateBuildConfig, error) {
-	if err := templateCommand("start command", start); err != nil {
+	if err := recipeText("start command", start); err != nil {
 		return b, err
 	}
 	b, err := b.SetReadyCmd(ready)
@@ -254,7 +230,7 @@ func (b TemplateBuildConfig) SetReadyCmd(ready any) (TemplateBuildConfig, error)
 	default:
 		return b, errors.New("sandbox: ready command must be a string or ReadyCmd")
 	}
-	if err := templateCommand("ready command", command); err != nil {
+	if err := recipeText("ready command", command); err != nil {
 		return b, err
 	}
 	b.ReadyCommand = &command
