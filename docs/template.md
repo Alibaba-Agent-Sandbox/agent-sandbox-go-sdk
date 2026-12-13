@@ -52,7 +52,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 要查询普通模板和 Layer 的 Team ID。需要 `sandbox:ListTemplates` 权限 |
 | `Prefix` | `*string` | 非必填 | 按模板公开名称前缀筛选，区分大小写。省略或传入空字符串时返回符合其他条件的全部模板。手动续页时保留相同前缀 |
-| `MaxResults` | `*int32` | 非必填 | 每页读取的云模板数上限，取 1 至 100，省略时采用服务默认值 |
+| `MaxResults` | `*int32` | 非必填 | 请求的每页物理模板数，省略时采用服务默认值 |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记 |
 | `ResourceTags` | `[]ListTemplatesResourceTagsItem` | 非必填 | 标签筛选。每一项中的 TagKey 和 TagValue 均非必填 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
@@ -309,7 +309,7 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.StartCommand` | `*string` | 非必填 | 启动命令 |
 | `BuildConfig.ReadyCommand` | `*string` | 非必填 | 就绪检查命令 |
 | `BuildConfig.Steps` | `[]TemplateBuildStep` | 非必填 | 按执行顺序排列的构建步骤 |
-| `BuildConfig.Steps[].Type` | `string` | 非必填 | `USER`、`WORKDIR`、`ENV` 或 `RUN` |
+| `BuildConfig.Steps[].Type` | `string` | 非必填 | 常见指令有 `USER`、`WORKDIR`、`ENV` 和 `RUN`，由服务判断是否支持。 |
 | `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配方示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `*bool` | 非必填 | 是否安装存储客户端 |
 | `ResourceTags` | `[]CreateTemplateResourceTagsItem` | 非必填 | 资源标签 |
@@ -446,10 +446,10 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.StartCommand` | `Optional[string]` | 非必填 | 启动命令 |
 | `BuildConfig.ReadyCommand` | `Optional[string]` | 非必填 | 就绪检查命令 |
 | `BuildConfig.Steps` | `Optional[[]TemplateBuildStep]` | 非必填 | 按执行顺序排列的构建步骤 |
-| `BuildConfig.Steps[].Type` | `string` | 非必填 | `USER`、`WORKDIR`、`ENV` 或 `RUN` |
+| `BuildConfig.Steps[].Type` | `string` | 非必填 | 常见指令有 `USER`、`WORKDIR`、`ENV` 和 `RUN`，由服务判断是否支持。 |
 | `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配方示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `Optional[bool]` | 非必填 | 是否安装存储客户端 |
-| `QoS` | `*string` | 非必填 | 模板订阅计划，可填 `eco`、`std`、`pro`。 |
+| `QoS` | `*string` | 非必填 | 模板订阅计划，如 `eco`、`std`、`pro`。可用值由服务决定。 |
 
 更新保留未填写的构建字段。`sandbox.Some(sandbox.TemplateBuildUpdateConfig{})` 提交空构建对象；仅指定源镜像时更新源设置。传入空的 `Steps` 切片会提交空数组；`buildConfig: null` 没有对应的清空操作。服务拒绝构建时可读取返回的错误码和请求 ID。
 

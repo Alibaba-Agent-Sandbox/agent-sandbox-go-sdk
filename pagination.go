@@ -155,14 +155,6 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 			}
 		}
 		p.done = true
-		counters := r.Metadata.EnvelopeFields
-		if number, _ := numberAsInt(counters["pageNumber"]); number == maxPreviewPageNumber {
-			size, _ := numberAsInt(counters["pageSize"])
-			total, _ := numberAsInt(counters["total"])
-			if number*size < total {
-				return fail(fmt.Sprintf("the service page limit (%d) was reached before all results were read", number))
-			}
-		}
 	} else {
 		p.seen[next] = true
 		// The caller's filters are already frozen in request. Some transports retain their query map.

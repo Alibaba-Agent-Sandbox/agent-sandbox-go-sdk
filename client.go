@@ -51,9 +51,7 @@ type Client struct {
 type keyState struct {
 	sync.Mutex
 	attempted map[string]bool
-	created   map[string]issuedKey
 }
-type issuedKey struct{ id, value string }
 
 var regionalPOP = regexp.MustCompile(`^sandbox\.([a-z0-9-]+)\.aliyuncs\.com$`)
 var regionalGateway = regexp.MustCompile(`^api\.([a-z0-9-]+)\.(?:e2b\.fc|sandbox)\.aliyuncs\.com$`)
@@ -104,7 +102,7 @@ func NewClient(config Config) (*Client, error) {
 		baseHTTP: &hc, credential: config.Credential, credentialGate: make(chan struct{}, 1),
 		apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing,
 		useTeamKeyResources: config.APIKey != "" && config.Credential == nil,
-		keyState:            &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}},
+		keyState:            &keyState{attempted: map[string]bool{}},
 		debug:               config.Debug,
 	}
 	if c.credential == nil {

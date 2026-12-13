@@ -15,7 +15,6 @@ import (
 )
 
 const previewPOPVersion = "2026-08-20"
-const maxPreviewPageNumber = 10_000
 
 type nativePOPCall func(context.Context, string, string, string, string, url.Values, map[string]any) (wireResponse, error)
 
@@ -173,7 +172,10 @@ func makePreviewPOPRequest(op native.Operation, action string, path map[string]s
 		delete(values, "teamId")
 		if v, ok := values["memorySize"]; ok {
 			n, valid := native.Int(v)
-			if !valid || (n != -1 && (n < 0 || n%1024 != 0)) {
+			if n == -1024 {
+				return req, &UnsupportedError{Action: action, Reason: "MemorySize=-1024 would be sent as the unlimited marker -1"}
+			}
+			if !valid || (n != -1 && n%1024 != 0) {
 				return req, &UnsupportedError{Action: action, Reason: "MemorySize must be expressible in whole GB"}
 			}
 			if n != -1 {
@@ -230,17 +232,23 @@ func makePreviewPOPRequest(op native.Operation, action string, path map[string]s
 	}
 	switch action {
 	case "ListTeams", "ListApiKeys":
-		number, size, err := previewNumberedPage(action, query)
-		if err != nil {
-			return req, err
+		if query.Has("maxResults") {
+			values["pageSize"] = values["maxResults"]
+			delete(values, "maxResults")
 		}
-		delete(values, "nextToken")
-		delete(values, "maxResults")
-		if number > 0 {
+		if query.Has("nextToken") {
+			if query.Has("pageNumber") {
+				return req, &UnsupportedError{Action: action, Reason: "specify either PageNumber or NextToken"}
+			}
+			token := query.Get("nextToken")
+			number, err := strconv.ParseInt(token, 10, 32)
+			if err != nil || strconv.FormatInt(number, 10) != token {
+				return req, &UnsupportedError{Action: action, Reason: "NextToken must be a decimal int32 page number"}
+			}
+			delete(values, "nextToken")
 			values["pageNumber"] = number
-		}
-		if size > 0 {
-			values["pageSize"] = size
+		} else if !query.Has("pageNumber") {
+			values["pageNumber"] = 1
 		}
 	}
 	switch action {
@@ -325,44 +333,14 @@ func previewTags(input any) ([]any, error) {
 	return result, nil
 }
 
-func previewNumberedPage(action string, query url.Values) (number, size int, err error) {
-	if query.Has("maxResults") {
-		size, err = strconv.Atoi(query.Get("maxResults"))
-		if err != nil || size < 1 || size > 100 {
-			return 0, 0, &UnsupportedError{Action: action, Reason: "MaxResults must be between 1 and 100"}
-		}
-	}
-	number = 1
-	if query.Has("pageNumber") {
-		if query.Has("nextToken") {
-			return 0, 0, &UnsupportedError{Action: action, Reason: "specify either PageNumber or NextToken"}
-		}
-		number, err = strconv.Atoi(query.Get("pageNumber"))
-		if err != nil || number < 1 || number > maxPreviewPageNumber {
-			return 0, 0, &UnsupportedError{Action: action, Reason: "PageNumber must be between 1 and 10000"}
-		}
-	}
-	if query.Has("nextToken") {
-		page := query.Get("nextToken")
-		number, err = strconv.Atoi(page)
-		if err != nil || strconv.Itoa(number) != page || number < 1 || number > maxPreviewPageNumber {
-			return 0, 0, &UnsupportedError{Action: action, Reason: "NextToken must be a page number from 1 to 10000"}
-		}
-	}
-	return number, size, nil
-}
-
 func (req previewPOPRequest) completeNumberedPage(r *wireResponse, data map[string]any) error {
 	number, nok := native.Int(r.Body["pageNumber"])
 	size, sok := native.Int(r.Body["pageSize"])
 	total, tok := native.Int(r.Body["total"])
 	items, _ := data[req.op.Items].([]any)
-	requestedPage := req.query.Get("pageNumber")
-	if requestedPage == "" {
-		requestedPage = "1"
-	}
-	if !nok || !sok || !tok || total < 0 || size <= 0 || strconv.FormatInt(number, 10) != requestedPage ||
-		(req.query.Has("pageSize") && strconv.FormatInt(size, 10) != req.query.Get("pageSize")) || int64(len(items)) > max(int64(0), min(size, total-(number-1)*size)) {
+	requestedPage, _ := strconv.ParseInt(req.query.Get("pageNumber"), 10, 32)
+	if !nok || !sok || !tok || total < 0 || size <= 0 || number <= 0 || (requestedPage > 0 && number != requestedPage) ||
+		int64(len(items)) > max(int64(0), min(size, total-(number-1)*size)) {
 		return &ContractError{Action: req.op.Action, Field: "$.pagination"}
 	}
 	if r.Metadata.EnvelopeFields == nil {
@@ -370,7 +348,7 @@ func (req previewPOPRequest) completeNumberedPage(r *wireResponse, data map[stri
 	}
 	maps.Copy(r.Metadata.EnvelopeFields, map[string]any{"pageNumber": number, "pageSize": size, "total": total})
 	data["maxResults"] = size
-	if number*size < total && number < maxPreviewPageNumber {
+	if number*size < total {
 		data["nextToken"] = strconv.FormatInt(number+1, 10)
 	} else {
 		delete(data, "nextToken")

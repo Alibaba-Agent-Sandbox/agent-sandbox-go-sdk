@@ -126,7 +126,7 @@ if result.Team.Name != nil {
 
 从 `client.WithAPIHeaders(headers)` 返回的客户端调用 `List`，设置的请求头适用于每一页。用 `page.NextPage(ctx, overrides)` 覆盖本页的同名请求头，其他请求头继续发送。再调用 `NextPage(ctx)` 时沿用该客户端的设置。
 
-用 `List(ctx, req)` 读取首页，从该页调用 `NextPage(ctx)` 继续读取。读完后返回 `io.EOF`。空页也可能带下一页游标。Team 和 API Key 最多可查询 10000 页；如果最后一页仍有未读记录，返回该页和 `*sandbox.PaginationError`。
+用 `List(ctx, req)` 读取首页，从该页调用 `NextPage(ctx)` 继续读取。读完后返回 `io.EOF`。空页也可能带下一页游标。Team 和 API Key 的续页标记按服务返回的页码、每页条数和总数计算。
 
 本例用同一前缀读完模板列表。第一列是每一页的 HTTP 状态码，第二列是该页匹配的模板数。
 

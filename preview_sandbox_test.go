@@ -275,9 +275,10 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 		req  CreateSandboxRequest
 		want string
 	}{
-		{CreateSandboxRequest{SnapshotID: Ptr(uuid)}, uuid}, {CreateSandboxRequest{SnapshotName: Ptr("Team/name:tag")}, "Team/name:tag"},
+		{CreateSandboxRequest{SnapshotID: Ptr(uuid)}, uuid}, {CreateSandboxRequest{SnapshotID: Ptr("opaque-id")}, "opaque-id"}, {CreateSandboxRequest{SnapshotName: Ptr("Team/name:tag")}, "Team/name:tag"},
 		{CreateSandboxRequest{TemplateID: Ptr(uuid)}, uuid}, {CreateSandboxRequest{TemplateID: Ptr("qual/looks")}, "qual/looks"},
 		{CreateSandboxRequest{TemplateName: Ptr("ordinary:tag")}, "ordinary:tag"},
+		{CreateSandboxRequest{TemplateID: Ptr("")}, ""}, {CreateSandboxRequest{TemplateName: Ptr("")}, ""},
 	} {
 		tc.req.TeamID, tc.req.Timeout = team, Ptr(int32(0))
 		sb, err := c.Sandbox.Create(ctx, tc.req)

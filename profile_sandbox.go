@@ -84,7 +84,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	if c.keyTeam != "" && c.keyTeam != team {
 		return wireResponse{}, errors.New("sandbox: Team must match the configured credential")
 	}
-	if !explicit && (id != "" || strings.Contains(name, ":")) {
+	if !explicit && (name == "" || strings.Contains(name, ":")) {
 		return p.physical(ctx, c)
 	}
 	if p.body["snapshotName"] != nil || p.body["snapshotId"] != nil {
@@ -233,7 +233,7 @@ func (c *Client) sandboxListSource(ctx context.Context, team, requested string, 
 
 func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (wireResponse, error) {
 	requested := p.query.Get("templateId")
-	if requested == "" {
+	if !p.query.Has("templateId") {
 		if p.templateName != "" || p.query.Has("resourceTags") {
 			return c.popSandboxList(ctx, p, p.templateName)
 		}

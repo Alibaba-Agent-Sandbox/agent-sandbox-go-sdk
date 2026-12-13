@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/native"
@@ -257,20 +256,12 @@ func previewTemplateRecord(row map[string]any) map[string]any {
 // Filter one native page at a time. The caller follows its cursor and retries
 // a failed read without replaying earlier pages.
 func previewTemplatePage(ctx context.Context, send nativePOPCall, req previewPOPRequest, team string) (wireResponse, error) {
-	limit := 0
-	if req.query.Has("maxResults") {
-		n, err := strconv.Atoi(req.query.Get("maxResults"))
-		if err != nil || n < 1 || n > 100 {
-			return wireResponse{}, fmt.Errorf("MaxResults must be between 1 and 100")
-		}
-		limit = n
-	}
 	r, err := req.send(ctx, send)
 	if err != nil {
 		return r, err
 	}
 	rows, ok := r.Body["templates"].([]any)
-	if !ok || (limit > 0 && len(rows) > limit) {
+	if !ok {
 		return r, &ContractError{Action: req.op.Action, Field: "$.templates"}
 	}
 	items := make([]any, 0, len(rows))

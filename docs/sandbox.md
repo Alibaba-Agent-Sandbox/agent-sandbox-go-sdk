@@ -59,7 +59,7 @@ fmt.Print(result.Stdout)
 | `TeamID` | `string` | 必填 | Team ID |
 | `TemplateID` | `*string` | 非必填 | 模板 ID。选规格需 sandbox:GetTemplate。用默认档 ID 启动默认档只查该 ID。需要查其他档时还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名 |
 | `TemplateName` | `*string` | 非必填 | 模板名称或 `名称:构建标签`。按受管公开名称选规格时需要模板列表权限。列表缺少规格时还需读取详情 |
-| `SnapshotID` | `*string` | 非必填 | 快照 UUID，由实例服务解析 |
+| `SnapshotID` | `*string` | 非必填 | 快照 ID，按原值提交，由实例服务解析 |
 | `SnapshotName` | `*string` | 非必填 | 快照限定名，使用 `TeamName/name[:tag]` |
 | `Timeout` | `*int32` | 非必填 | 实例运行时限，0 至 604800 秒。显式的 0 和小于 60 的秒数均按原值提交 |
 | `OnTimeout` | `*string` | 非必填 | 到期动作。`"kill"` 终止，`"pause"` 请求完整暂停，`"pause_filesystem"` 请求只保留文件系统。省略时由服务采用默认值 |
@@ -213,14 +213,14 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
 | `TemplateID` | `*string` | 非必填 | 固定模板的 ID，或多规格模板其中任一档的 ID |
 | `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |
-| `MaxResults` | `*int` | 非必填 | 服务默认 `20`，范围 1 至 100 |
+| `MaxResults` | `*int` | 非必填 | 请求的每页条数，省略时 SDK 使用 `20`。可用范围由服务决定 |
 | `ResourceTags` | `[]ResourceTag` | 非必填 | 全部标签应匹配，按原生 POP 查询 |
 | `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
 | `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
 | `Metadata` | `map[string]string` | 非必填 | 按实例元数据键值筛选。翻页时沿用相同条件 |
-| `Order` | `*string` | 非必填 | 按启动时间的排序请求，`asc` 或 `desc`。每页沿用 |
+| `Order` | `*string` | 非必填 | 按启动时间的排序请求，如 `asc`、`desc`。每页沿用 |
 | `StartedAfter` | `*string` | 非必填 | ISO 8601 时间字符串，如 `2026-12-01T00:00:00+08:00`。可用 `t.Format(time.RFC3339Nano)` 设置 |
-| `State` | `[]string` | 非必填 | 省略时按服务默认范围查询。可传显式状态，包括 `terminated` |
+| `State` | `[]string` | 非必填 | 可用状态由服务决定。省略时实例网关按服务默认范围查询，区域 POP 查询 `running`、`paused`。查历史终态请显式传 `[]string{"terminated"}` |
 
 `Order` 和 `StartedAfter` 随每页交给网关。杭州实测传入未来时间仍可返回较早实例，更换排序方向也可得到相同顺序。
 
@@ -942,7 +942,7 @@ fmt.Println(u == "https://" + host + "/mcp")
 
 传入本次调用的 `context.Context`。实例持有 envd 所需连接信息。
 
-**出参**　返回 `(string, error)`。通过 envd 以 root 读取 `/etc/mcp-gateway/.token`，保留文件内容。缺少该文件时返回文件服务错误。同一实例句柄缓存非空令牌。用 `sb.WithOptions(...)` 得到的新句柄首次调用此方法时会重新读取文件，原句柄的缓存保持不变。
+**出参**　返回 `(string, error)`。每次调用都通过 envd 以 root 读取 `/etc/mcp-gateway/.token`，原样返回当前文件内容。文件不存在时返回文件服务错误。
 
 ```go
 token, err := sb.GetMCPToken(ctx)

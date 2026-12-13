@@ -97,10 +97,10 @@ if key.Status != nil {
 | --- | --- | --- | --- |
 | `TeamID` | `*string` | 非必填 | 省略时查询当前身份有权访问的资源。 |
 | `Name` | `*string` | 非必填 | 名称 |
-| `Status` | `*string` | 非必填 | 状态 |
-| `MaxResults` | `*int32` | 非必填 | 每页 1 至 100 个 Key，缺省由服务决定，当前为 10 |
-| `PageNumber` | `*int32` | 非必填 | 服务页码，1 至 10000，与 `NextToken` 择一填写。 |
-| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页标记，或 1 至 10000 的十进制页码字符串，如 `sandbox.Some("2")`。查第一页时可省略 |
+| `Status` | `*string` | 非必填 | 按 Key 状态筛选，如 `active`、`inactive`。可用值由服务决定 |
+| `MaxResults` | `*int32` | 非必填 | 请求的每页条数。省略时使用服务默认值，当前为 10 |
+| `PageNumber` | `*int32` | 非必填 | 页码，从 1 开始。与 `NextToken` 选填一项 |
+| `NextToken` | `Optional[string]` | 非必填 | 下一页的十进制页码字符串，如 `sandbox.Some("2")`。分页器自动沿用本次筛选和请求的每页条数 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `UserID` | `*string` | 非必填 | 用户 ID |
 

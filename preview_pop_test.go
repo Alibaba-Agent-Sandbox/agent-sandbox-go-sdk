@@ -552,6 +552,17 @@ func TestServiceEvaluatesQuotaAndKeyCombinations(t *testing.T) {
 	if !errors.As(err, &api) || api.RequestID != "decision" || len(bodies) != 2 || !reflect.DeepEqual(bodies[1]["ipWhitelist"], bodies[1]["ipBlacklist"]) || bodies[1]["ipBlacklist"] == nil {
 		t.Fatal(err, bodies)
 	}
+	_, err = c.Quota.Update(t.Context(), UpdateTeamQuotaRequest{TeamID: "t", MemorySize: Ptr(int64(-1024))})
+	var unsupported *UnsupportedError
+	if !errors.As(err, &unsupported) || len(bodies) != 2 {
+		t.Fatal(err, bodies)
+	}
+	for mb, gb := range map[int64]float64{-1: -1, -2048: -2} {
+		_, err = c.Quota.Update(t.Context(), UpdateTeamQuotaRequest{TeamID: "t", MemorySize: &mb})
+		if !errors.As(err, &api) || bodies[len(bodies)-1]["memoryGB"] != gb {
+			t.Fatal(err, bodies)
+		}
+	}
 }
 
 func TestAccountPagesAndNativeQuotaValues(t *testing.T) {

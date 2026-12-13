@@ -38,7 +38,6 @@ update["anyOf"] = [{"required": [field]} for field in update["properties"]]
 # and report unusable combinations in their own error response.
 for volume_operation in ("CreateVolumeInput", "UpdateVolumeInput"):
     SCHEMAS[volume_operation].pop("oneOf", None)
-    SCHEMAS[volume_operation].pop("minProperties", None)
 # The regional template create and read operations have no subscription tier field.
 del SCHEMAS["CreateLayerTemplateInput"]["properties"]["qos"]
 del SCHEMAS["PublicTemplate"]["properties"]["qos"]
@@ -48,8 +47,6 @@ del SCHEMAS["PublicUpdateTemplateInput"]["anyOf"]
 del SCHEMAS["CreateSandboxRequest"]["not"]
 # The preview instance gateway accepts a list of rules for each host.
 # Its response identifies rejected rule combinations.
-SCHEMAS["NetworkRules"]["additionalProperties"].pop("maxItems", None)
-SCHEMAS["HTTPHeaderTransform"].pop("minProperties", None)
 # August publishes the instruction names and an array of strings. The
 # per-instruction December argument constraints do not apply to this endpoint.
 SCHEMAS["TemplateBuildStep"].pop("oneOf")
@@ -407,16 +404,15 @@ def normalized(s, mode, parent=None):
     if "$ref" in s:
         return {"$ref": "#/$defs/" + mode + "_" + ref(s)}
     x = copy.deepcopy(s)
-    # Go's regexp compiler needs a literal code point for ECMAScript's Unicode escape.
-    # The Python contract applies format assertions only to requests; response date
-    # strings and future service formats are carried through as returned.
-    if mode != "in":
+    # Preserve wire types and dispatch choices. Business values are evaluated by the API.
+    for key in ("pattern", "minimum", "maximum", "maxLength", "maxItems", "minItems", "uniqueItems", "minProperties"):
+        x.pop(key, None)
+    if parent != "path":
+        x.pop("minLength", None)
+    if parent not in ("templateType", "LifecycleOnTimeout"):
+        x.pop("enum", None)
+    if mode != "in" or x.get("format") in ("uri", "uuid"):
         x.pop("format", None)
-    if "pattern" in x:
-        x["pattern"] = x["pattern"].replace(r"\u0000", chr(0))
-    # Python accepts unknown future Sandbox state strings in results.
-    if mode != "in" and parent == "SandboxState":
-        return {"type": "string"}
     if mode == "preview":
         # Retain required identities while allowing the sparse current-service receipts.
         if "required" in x:
@@ -439,13 +435,13 @@ def normalized(s, mode, parent=None):
         if isinstance(x.get(k), dict):
             x[k] = normalized(x[k], mode)
     props = x.get("properties", {})
+    if props:
+        x["properties"] = {k: normalized(v, mode, k) for k, v in props.items()}
     if mode == "in" and parent in ("CreateTemplateRuntimeConfig", "PublicUpdateTemplateRuntimeConfig"):
         # All public Go values inside the documented float range are serialized
         # at their original float64 precision, as in the Python SDK.
         max_float32 = float.fromhex("0x1.fffffep127")
-        props["cpu"].update(minimum=-max_float32, maximum=max_float32)
-    if props:
-        x["properties"] = {k: normalized(v, mode) for k, v in props.items()}
+        x["properties"]["cpu"].update(minimum=-max_float32, maximum=max_float32)
     for k in ("anyOf", "oneOf", "allOf"):
         if k in x:
             x[k] = [normalized(v, mode) for v in x[k]]
@@ -459,12 +455,7 @@ def normalized(s, mode, parent=None):
     # Public numeric formats are encoded in Go types. Bounds here also cover shape-only inputs.
     intbits = {"int32": 32, "int64": 64}.get(x.get("format"))
     if intbits:
-        x["minimum"] = max(
-            x.get("minimum", -(1 << (intbits - 1))), -(1 << (intbits - 1))
-        )
-        x["maximum"] = min(
-            x.get("maximum", (1 << (intbits - 1)) - 1), (1 << (intbits - 1)) - 1
-        )
+        x["minimum"], x["maximum"] = -(1 << (intbits - 1)), (1 << (intbits - 1)) - 1
     if x.get("nullable"):
         del x["nullable"]
         return {"anyOf": [x, {"type": "null"}]}
@@ -514,7 +505,7 @@ def generate():
         locations = {}
         for loc in ("path", "query"):
             props = {
-                k: normalized(s, "in")
+                k: normalized(s, "in", loc)
                 for k, (location, s, r, e) in fs.items()
                 if location == loc
             }

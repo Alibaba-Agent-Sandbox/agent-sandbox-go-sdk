@@ -17,3 +17,11 @@ For an ordinary template ID without metadata filtering, list instances with sign
 Regression checks cover the real HTTP request paths, denied key lookup, URL derivation, signed list filtering and nonzero build and Git options. The cross-language checks use the matching preview projection. Live checks are scoped to the configured Team and supported fixtures.
 
 The generated input schema is also the validation source for network, identity and OAuth mapping. Remove the duplicate allowlists. Omit userAssertionRef and credentialRef from OAuth inputs. User federation takes only a provider name referenced in the destination header. M2M still accepts scopes and custom parameters. Python keeps the provider dictionary and narrows its annotation. Go callers using UserFederation switch from []OAuthProvider to []OAuthFederationProvider.
+
+## API-owned values and fresh reads
+
+Resolve the Team on each automatic credential lookup. Do not retain an issued key ID or plaintext for later selection. Never reconstruct a key from a mask or assume a product prefix. Preserve explicit credentials and the per-client guard against duplicate creation of long-lived keys. Read the MCP file on every request, including reads from the same handle. This deliberately differs from the upstream helper, which can return stale content.
+
+Remove duplicate business value constraints during generation. Keep route identifiers, structural types and the choices that select different wire representations. The server decides plan and state values, opaque snapshot identifiers, step types, pagination ranges and service quotas. Use the page size the service actually returns. Regression checks exercise credential rotation, masks, ambiguous keys, stale MCP reads, unlisted plan values and service rejection with a request ID.
+
+Quota conversion must keep the unlimited marker distinct from -1024 MB, which would become -1 GB. Forward empty create selectors without scanning templates, and never drop a supplied template ID from a filtered list.

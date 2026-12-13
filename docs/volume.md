@@ -176,12 +176,12 @@ if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
 | --- | --- | --- | --- |
 | `TeamID` | `*string` | 非必填 | 省略时查询当前身份有权访问的资源。 |
 | `Name` | `*string` | 非必填 | 名称 |
-| `Status` | `*string` | 非必填 | 状态 |
+| `Status` | `*string` | 非必填 | 按卷状态筛选，如 `CREATING`、`AVAILABLE`、`ERROR`、`DELETING`。可用值由服务决定 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `UserID` | `*string` | 非必填 | 用户 ID |
-| `MaxResults` | `*int32` | 非必填 | 1 至 100，省略时使用服务默认页长 |
+| `MaxResults` | `*int32` | 非必填 | 请求的每页条数，省略时使用服务默认页长 |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
-| `StorageClass` | `*string` | 非必填 | 存储类型 |
+| `StorageClass` | `*string` | 非必填 | 按存储类型筛选，如 `OSS`、`AGENTIC_BUCKET`、`AGENTIC_FS`、`JUICE_FS`。可用值由服务决定 |
 
 **出参**
 

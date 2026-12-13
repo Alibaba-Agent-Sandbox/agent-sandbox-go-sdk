@@ -26,7 +26,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 
 每行输出一个同时返回了 ID 和名称的 Team。当前页为空时没有记录输出。空页也可能带下一页游标，不能把空页当成全部为空。
 
-Team 和 API Key 最多可查询 10000 页。如果最后一页仍有未读记录，`NextPage` 返回该页和 `*sandbox.PaginationError`，可从 `LastResult` 读取该页记录。
+Team 和 API Key 的分页器根据服务返回的页码、每页条数和总数计算下一页。可查询的页码和页长由服务决定。
 
 ## Team
 
@@ -39,7 +39,7 @@ Team 和 API Key 最多可查询 10000 页。如果最后一页仍有未读记�
 | `Name` | `*string` | 非必填 | 名称 |
 | `Description` | `*string` | 非必填 | 说明 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
-| `QoS` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。 |
+| `QoS` | `*string` | 非必填 | 团队订阅计划，如 `eco`、`std`、`pro`、`ent`。可用值由服务决定。 |
 
 **出参**
 
@@ -94,10 +94,10 @@ if result.Team.TeamID != nil && result.Team.Status != nil {
 | --- | --- | --- | --- |
 | `Name` | `*string` | 非必填 | 名称 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
-| `MaxResults` | `*int32` | 非必填 | 1 至 100，缺省由服务决定，当前为 10 |
-| `PageNumber` | `*int32` | 非必填 | 服务页码，1 至 10000，与 `NextToken` 择一填写。 |
-| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页标记，或 1 至 10000 的十进制页码字符串，如 `sandbox.Some("2")`。查第一页时可省略 |
-| `QoS` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。连续翻页沿用相同值。 |
+| `MaxResults` | `*int32` | 非必填 | 请求的每页条数。省略时使用服务默认值，当前为 10 |
+| `PageNumber` | `*int32` | 非必填 | 页码，从 1 开始。与 `NextToken` 选填一项 |
+| `NextToken` | `Optional[string]` | 非必填 | 下一页的十进制页码字符串，如 `sandbox.Some("2")`。分页器自动沿用本次筛选和请求的每页条数 |
+| `QoS` | `*string` | 非必填 | 团队订阅计划，如 `eco`、`std`、`pro`、`ent`。可用值由服务决定。连续翻页沿用相同值。 |
 
 **出参**
 
@@ -232,7 +232,7 @@ if result.Team.Name != nil && result.Team.ReadOnly != nil {
 | `Description` | `*string` | 非必填 | 说明 |
 | `Name` | `*string` | 非必填 | 新的团队名称，仅允许改名的团队可修改 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
-| `QoS` | `*string` | 非必填 | 团队订阅计划，可填 `eco`、`std`、`pro`、`ent`。 |
+| `QoS` | `*string` | 非必填 | 团队订阅计划，如 `eco`、`std`、`pro`、`ent`。可用值由服务决定。 |
 
 **出参**
 

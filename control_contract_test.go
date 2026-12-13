@@ -225,7 +225,6 @@ func TestControlInputPresence(t *testing.T) {
 	for _, bad := range []CreateSandboxRequest{
 		{TeamID: "t"},
 		{TeamID: "t", TemplateID: Ptr("tpl"), TemplateName: Ptr("name")},
-		{TeamID: "t", SnapshotID: Ptr("invalid-uuid")},
 	} {
 		if _, err := prepareControl("CreateSandbox", bad, false); err == nil {
 			t.Fatalf("accepted invalid source %#v", bad)

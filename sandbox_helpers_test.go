@@ -27,10 +27,16 @@ func TestMetricWindowsAndMCP(t *testing.T) {
 			w.WriteHeader(404)
 			fmt.Fprint(w, `{"code":404,"message":"missing"}`)
 		case "/files":
-			if r.URL.Query().Get("path") != "/etc/mcp-gateway/.token" || r.Header.Get("X-Access-Token") != "envd-fixture" || r.Header.Get("X-API-Key") != "" {
+			if r.URL.Query().Get("path") != "/etc/mcp-gateway/.token" || r.URL.Query().Get("username") != "root" ||
+				r.Header.Get("X-Access-Token") != "envd-fixture" || r.Header.Get("X-API-Key") != "" {
 				t.Error("incorrect gateway token file or credential scope")
 			}
-			fmt.Fprintf(w, "gateway-fixture-%d\n", fileCalls.Add(1))
+			call := fileCalls.Add(1)
+			if call == 4 {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprintf(w, "gateway-fixture-%d\n", call)
 		default:
 			t.Error("unexpected request path")
 			w.WriteHeader(404)
@@ -82,11 +88,16 @@ func TestMetricWindowsAndMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, handle := range []*Sandbox{instance, view, instance, view} {
+	for i, handle := range []*Sandbox{instance, view, instance} {
 		token, err := handle.GetMCPToken(ctx)
-		if err != nil || token != fmt.Sprintf("gateway-fixture-%d\n", i%2+1) {
-			t.Fatal("each view must read and cache its own gateway token", err)
+		if err != nil || token != fmt.Sprintf("gateway-fixture-%d\n", i+1) {
+			t.Fatal("expected the current gateway token", err)
 		}
+	}
+	token, err := view.GetMCPToken(ctx)
+	var missing *EnvdHTTPError
+	if token != "" || !errors.As(err, &missing) || missing.StatusCode != http.StatusNotFound {
+		t.Fatal("expected the error for the deleted token file", err)
 	}
 }
 

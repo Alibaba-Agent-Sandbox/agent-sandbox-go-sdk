@@ -97,7 +97,7 @@ func TestTemplateBuildCombinationsReachService(t *testing.T) {
 			t.Fatal("lost the builder's response", err)
 		}
 	}
-	steps := []TemplateBuildStep{{Type: "ENV", Args: []string{"odd\x00arg"}}, {Type: "RUN", Args: []string{"run", "user:group"}}, {}, {Type: "RUN"}, {Args: []string{}}}
+	steps := []TemplateBuildStep{{Type: "ENV", Args: []string{"odd\x00arg"}}, {Type: "RUN", Args: []string{"run", "user:group"}}, {}, {Type: "RUN"}, {Args: []string{}}, {Type: "COPY", Args: []string{"src", "dest"}}}
 	longCommand := strings.Repeat("x", 17*1024)
 	create := TemplateBuildConfig{OSType: Ptr("android-36-osworld"), Steps: steps, StartCommand: &longCommand, InstallStorageClients: Ptr(true), EnvdInject: &TemplateEnvdInjectCreateConfig{Enabled: false}, Copy: &TemplateImageCopyConfig{Enabled: true, Image: Ptr("dest")}}
 	for _, kind := range []string{"default", "layer"} {
@@ -112,10 +112,10 @@ func TestTemplateBuildCombinationsReachService(t *testing.T) {
 	for i, body := range writes {
 		image := obj(obj(body["runtimeConfig"])["sandboxConfig"])
 		wireSteps := image["steps"].([]any)
-		if image["startCommand"] != longCommand || len(wireSteps) != 5 || obj(wireSteps[0])["args"].([]any)[0] != "odd\x00arg" || obj(wireSteps[1])["args"].([]any)[1] != "user:group" {
+		if image["startCommand"] != longCommand || len(wireSteps) != 6 || obj(wireSteps[0])["args"].([]any)[0] != "odd\x00arg" || obj(wireSteps[1])["args"].([]any)[1] != "user:group" {
 			t.Fatal("build arguments were modified")
 		}
-		if !reflect.DeepEqual(wireSteps[2:], []any{map[string]any{}, map[string]any{"type": "RUN"}, map[string]any{"args": []any{}}}) {
+		if !reflect.DeepEqual(wireSteps[2:], []any{map[string]any{}, map[string]any{"type": "RUN"}, map[string]any{"args": []any{}}, map[string]any{"type": "COPY", "args": []any{"src", "dest"}}}) {
 			t.Fatal("missing and empty step fields were changed")
 		}
 		actions := obj(body["buildConfig"])
