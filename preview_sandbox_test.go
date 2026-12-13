@@ -295,7 +295,7 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 		Network: &SandboxNetworkCreate{Rules: map[string][]HTTPHeaderRule{"service.example:443": {{Transform: &HTTPHeaderTransform{Headers: map[string]string{"Authorization": ref}}}}}},
 		IAM: &SandboxIdentity{ManagedIdentity: &ManagedIdentity{Name: "identity", OAuth: &OAuthConfiguration{
 			M2m:            []OAuthProvider{{Provider: "agent", Scopes: []string{"read"}, CustomParameters: map[string]any{"audience": "business"}}},
-			UserFederation: []OAuthProvider{{Provider: "delegate"}}, Jwt: Ptr("fixture-jwt"), AuthorizationState: Ptr("state"), CallbackURL: Ptr("https://example.test/return"),
+			UserFederation: []OAuthFederationProvider{{Provider: "delegate"}}, Jwt: Ptr("fixture-jwt"), AuthorizationState: Ptr("state"), CallbackURL: Ptr("https://example.test/return"),
 		}}}, LayerTemplateMounts: []LayerTemplateMount{{MountDir: "/opt/l", LayerTemplates: []LayerTemplateRef{{LayerTemplateID: "layer"}}}},
 	})
 	if err != nil {
@@ -324,6 +324,9 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 	var providers map[string]any
 	if e := json.Unmarshal([]byte(stringField(h, "fc.sandbox.identity.oauth.m2m.options")), &providers); e != nil || obj(obj(providers["agent"])["customParameters"])["audience"] != "business" {
 		t.Fatal(providers, e)
+	}
+	if got := encodeValue(obj(providers["agent"])["scopes"]); got != `["read"]` {
+		t.Fatal(got)
 	}
 	if _, err = sb.Connect(ctx, ConnectSandboxRequest{Memory: Ptr(false)}); err != nil {
 		t.Fatal(err)

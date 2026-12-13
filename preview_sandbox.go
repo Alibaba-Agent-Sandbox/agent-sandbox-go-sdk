@@ -45,14 +45,7 @@ func numberAsInt(v any) (int64, bool) {
 func keyPresent(m map[string]any, k string) bool { _, ok := m[k]; return ok }
 func encodeValue(v any) string                   { b, _ := json.Marshal(v); return string(b) }
 
-func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
-	allowed := []string{"allowInternetAccess", "allowOut", "denyOut", "rules", "httpsPorts", "egressProxy"}
-	if create {
-		allowed = append(allowed, "allowPublicTraffic", "maskRequestHost")
-	}
-	if e := unsupportedFields("network", values, allowed...); e != nil {
-		return nil, e
-	}
+func legacyNetwork(values map[string]any) map[string]any {
 	for _, entry := range obj(values["rules"]) {
 		rules, _ := entry.([]any)
 		for _, rule := range rules {
@@ -81,23 +74,17 @@ func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
 		values["allow_internet_access"] = v
 		delete(values, "allowInternetAccess")
 	}
-	return values, nil
+	return values
 }
 
 // legacyOAuth attaches the configuration to the gateway's identity rule. The
 // destination host/header supplied by the caller selects a user-delegated provider.
 func legacyOAuth(oauth, network map[string]any) error {
-	if err := unsupportedFields("CreateSandbox", oauth, "m2m", "userFederation", "userId", "jwt", "authorizationState", "callbackUrl"); err != nil {
-		return err
-	}
 	headers := map[string]any{}
 	if entries, ok := oauth["m2m"].([]any); ok {
 		providers := map[string]any{}
 		for _, value := range entries {
 			entry := obj(value)
-			if err := unsupportedFields("CreateSandbox", entry, "provider", "scopes", "customParameters"); err != nil {
-				return err
-			}
 			name := stringField(entry, "provider")
 			if _, duplicate := providers[name]; duplicate {
 				return errors.New("sandbox: duplicate OAuth M2M provider")
@@ -112,9 +99,6 @@ func legacyOAuth(oauth, network map[string]any) error {
 	entries, _ := oauth["userFederation"].([]any)
 	for _, value := range entries {
 		entry := obj(value)
-		if err := unsupportedFields("CreateSandbox", entry, "provider"); err != nil {
-			return err
-		}
 		ref := "${fc.sandbox.identity.oauth.userFederation:" + stringField(entry, "provider") + "}"
 		found := false
 		for host, values := range rules {
@@ -205,9 +189,6 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 		out["iam"] = map[string]any{}
 	}
 	if id := obj(iam["managedIdentity"]); id != nil {
-		if e := unsupportedFields("CreateSandbox", id, "name", "sessionPolicy", "roleDomains", "failStrategy", "oauth"); e != nil {
-			return nil, e
-		}
 		if oauth := obj(id["oauth"]); oauth != nil {
 			network := obj(b["network"])
 			if network == nil {
@@ -231,10 +212,7 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 		out["metadata"] = meta
 	}
 	if v := obj(b["network"]); v != nil {
-		n, err := legacyNetwork(v, true)
-		if err != nil {
-			return nil, err
-		}
+		n := legacyNetwork(v)
 		if allow, ok := n["allow_internet_access"]; ok {
 			out["allow_internet_access"] = allow
 			delete(n, "allow_internet_access")
@@ -312,7 +290,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		case len(b) == 1 && keyPresent(b, "network"):
 			method = "PUT"
 			path += "/network"
-			body, err = legacyNetwork(obj(b["network"]), false)
+			body = legacyNetwork(obj(b["network"]))
 		default:
 			return r, &UnsupportedError{action, "provide one timeout or one network update"}
 		}

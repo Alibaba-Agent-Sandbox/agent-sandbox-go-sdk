@@ -57,7 +57,7 @@ fmt.Println(len(page.Items), page.ResponseMetadata.StatusCode)
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `Name` | `string` | 必填 | 最多字符 `128`，正则 `^[a-zA-Z0-9_-]+$` |
-| `OSSVolumeConfig` | `*OSSVolumeConfig` | 非必填 | OSS 卷配置。各存储类型只选一种 |
+| `OSSVolumeConfig` | `*OSSVolumeConfig` | 非必填 | OSS 卷配置。服务按提交的字段检查存储配置 |
 | `OSSVolumeConfig.BucketName` | `*string` | 非必填 | 存放数据的 OSS Bucket 名称 |
 | `OSSVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `OSSVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |

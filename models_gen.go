@@ -677,19 +677,21 @@ type MetricsGetResult struct {
 }
 
 type OAuthConfiguration struct {
-	M2m                []OAuthProvider `json:"m2m,omitzero"`
-	UserFederation     []OAuthProvider `json:"userFederation,omitzero"`
-	UserAssertionRef   *string         `json:"userAssertionRef,omitzero"`
-	UserID             *string         `json:"userId,omitzero"`
-	AuthorizationState *string         `json:"authorizationState,omitzero"`
-	CallbackURL        *string         `json:"callbackUrl,omitzero"`
-	Jwt                *string         `json:"jwt,omitzero"`
+	M2m                []OAuthProvider           `json:"m2m,omitzero"`
+	UserFederation     []OAuthFederationProvider `json:"userFederation,omitzero"`
+	UserID             *string                   `json:"userId,omitzero"`
+	AuthorizationState *string                   `json:"authorizationState,omitzero"`
+	CallbackURL        *string                   `json:"callbackUrl,omitzero"`
+	Jwt                *string                   `json:"jwt,omitzero"`
+}
+
+type OAuthFederationProvider struct {
+	Provider string `json:"provider"`
 }
 
 type OAuthProvider struct {
 	Provider         string         `json:"provider"`
 	Scopes           []string       `json:"scopes,omitzero"`
-	CredentialRef    *string        `json:"credentialRef,omitzero"`
 	CustomParameters map[string]any `json:"customParameters,omitzero"`
 }
 

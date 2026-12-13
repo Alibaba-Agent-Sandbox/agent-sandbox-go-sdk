@@ -93,7 +93,9 @@ fmt.Print(result.Stdout)
 | `IAM.ManagedIdentity.Name` | `string` | 必填 | 名称 |
 | `IAM.ManagedIdentity.SessionPolicy` | `map[string]any` | 非必填 | 会话权限策略 |
 | `IAM.ManagedIdentity.RoleDomains` | `[]string` | 非必填 | 允许使用的角色域名 |
-| `IAM.ManagedIdentity.OAuth` | `*OAuthConfiguration` | 非必填 | M2M 的每项接受 Provider、Scopes 和 CustomParameters。UserFederation 的每项只填 Provider，委托身份使用 UserID 或 Jwt；授权可传 AuthorizationState、CallbackURL |
+| `IAM.ManagedIdentity.OAuth` | `*OAuthConfiguration` | 非必填 | 委托身份可指定 UserID 或 Jwt，授权可传 AuthorizationState、CallbackURL |
+| `IAM.ManagedIdentity.OAuth.M2m` | `[]OAuthProvider` | 非必填 | 每项填写 Provider（string），可选 Scopes（[]string）和 CustomParameters（map[string]any） |
+| `IAM.ManagedIdentity.OAuth.UserFederation` | `[]OAuthFederationProvider` | 非必填 | 每项填写 Provider（string），对应目标请求头中引用的提供商名称 |
 | `IAM.ManagedIdentity.FailStrategy` | `*string` | 非必填 | 身份准备失败时的处理方式，可取 `block`、`allow` |
 | `IngressVPCConfig` | `*VPCConfig` | 非必填 | 入站 VPC、交换机和安全组，须先开通入站 VPC |
 | `IngressVPCConfig.VPCID` | `*string` | 非必填 | VPC ID |

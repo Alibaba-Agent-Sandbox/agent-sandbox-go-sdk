@@ -91,10 +91,13 @@ func TestPreviewResourceScope(t *testing.T) {
 
 func TestPreviewRequestFields(t *testing.T) {
 	for request, unavailable := range map[reflect.Type][]string{
-		reflect.TypeFor[CreateSandboxRequest]():  {"ClientToken", "IdleTimeout", "PausedRetention", "ResourceTags"},
-		reflect.TypeFor[UpdateSandboxRequest]():  {"IdleTimeout", "VolumeMounts"},
-		reflect.TypeFor[CreateTemplateRequest](): {"ClientToken"},
-		reflect.TypeFor[CreateSnapshotRequest](): {"ClientToken", "SnapshotRetention"},
+		reflect.TypeFor[CreateSandboxRequest]():    {"ClientToken", "IdleTimeout", "PausedRetention", "ResourceTags"},
+		reflect.TypeFor[UpdateSandboxRequest]():    {"IdleTimeout", "VolumeMounts"},
+		reflect.TypeFor[CreateTemplateRequest]():   {"ClientToken"},
+		reflect.TypeFor[OAuthConfiguration]():      {"UserAssertionRef"},
+		reflect.TypeFor[OAuthProvider]():           {"CredentialRef"},
+		reflect.TypeFor[OAuthFederationProvider](): {"CredentialRef", "Scopes", "CustomParameters"},
+		reflect.TypeFor[CreateSnapshotRequest]():   {"ClientToken", "SnapshotRetention"},
 	} {
 		for _, name := range unavailable {
 			if _, ok := request.FieldByName(name); ok {
