@@ -317,8 +317,6 @@ for _, size := range result.Template.Profiles {
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
 | `TemplateType` | `*string` | 非必填 | 默认 `"default"`，创建普通模板。传 `"layer"` 创建 Layer 模板，账号未开通 Layer 时返回 403 |
 
-本版在发送创建请求前拒绝 `ClientToken`。
-
 普通模板省略代际时，SDK 发送第二代。仅填写源镜像时，SDK 将其发送到 `runtimeConfig.sandboxConfig.image`，服务可采用默认构建行为。普通模板与 Layer 均可提交本表的构建字段。SDK 将 `Copy`、`EnvdInject` 和 `InstallStorageClients` 发送到原生 `buildConfig`，将 `Steps` 发送到 `runtimeConfig.sandboxConfig.steps`。构建参数和目标镜像、代际、系统的组合由地域服务判定，服务拒绝时可从 `*sandbox.APIError` 读取错误码和请求 ID。
 
 **出参**

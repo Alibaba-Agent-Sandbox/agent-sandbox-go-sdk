@@ -64,8 +64,6 @@ fmt.Printf("%q\n", data.Bytes)
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
 
-本版在提交请求前拒绝 `ClientToken`、`SnapshotRetention`。
-
 **出参**
 
 返回 `*sandbox.SnapshotCreateResult`。
