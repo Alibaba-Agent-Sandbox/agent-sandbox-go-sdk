@@ -23,13 +23,9 @@ type Sandbox struct {
 func (s *Sandbox) String() string   { return "Sandbox(" + s.SandboxID + ")" }
 func (s *Sandbox) GoString() string { return s.String() }
 
-func (c *Client) bindSandbox(r wireResponse, action, team, expected string) (*Sandbox, error) {
+func (c *Client) bindSandbox(r wireResponse, action, team string) (*Sandbox, error) {
 	raw := obj(r.Body["sandbox"])
 	id := stringField(raw, "sandboxId")
-	actualTeam := stringField(raw, "teamId")
-	if id == "" || expected != "" && expected != id || actualTeam != "" && actualTeam != team {
-		return nil, &ContractError{Action: action, Field: "sandbox identity"}
-	}
 	result, err := c.decodeConnection(r)
 	if err != nil {
 		return nil, errors.Join(&ContractError{Action: action, Field: "sandbox", SandboxID: id}, err)

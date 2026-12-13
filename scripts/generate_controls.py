@@ -615,16 +615,11 @@ def generate():
         if bind:
             retries = "req.Retries" if a == "ConnectSandbox" else "nil"
             lines.append(f"s.c,err=s.c.connectionForCall(ctx,req.Connection,{retries});if err!=nil{{return nil,err}}")
-            expected = (
-                "req.SandboxID"
-                if a == "ConnectSandbox"
-                else "pointerValue(req.SandboxID)"
-            )
             lines.extend(
                 [
                     "r,err:=p.execute(ctx,s.c)",
                     "if err!=nil{return nil,err}",
-                    f"sb,err:=s.c.bindSandbox(r,p.action,req.TeamID,{expected})",
+                    "sb,err:=s.c.bindSandbox(r,p.action,req.TeamID)",
                     "return sb,p.receiptError(r,err)",
                 ]
             )
