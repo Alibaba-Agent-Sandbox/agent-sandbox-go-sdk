@@ -309,7 +309,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 
 	var data any
 	if (method == http.MethodGet || action == "ConnectSandbox") && c.retries > 0 {
-		r, err = c.readAttempts(ctx, func(current context.Context) (wireResponse, error) {
+		r, err = c.readAttempts(ctx, c.sandboxEndpoint, func(current context.Context) (wireResponse, error) {
 			attempt, _, e := c.request(current, method, c.sandboxEndpoint+path, query, body)
 			if e != nil {
 				return wireResponse{}, e

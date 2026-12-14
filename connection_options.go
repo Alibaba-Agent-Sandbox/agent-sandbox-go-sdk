@@ -137,7 +137,7 @@ func (c *Client) configureHTTP() error {
 }
 
 // Retry only a confirmed 429 with a valid delta-seconds Retry-After within the remaining call budget.
-func (c *Client) readAttempts(ctx context.Context, send func(context.Context) (wireResponse, error)) (wireResponse, error) {
+func (c *Client) readAttempts(ctx context.Context, endpoint string, send func(context.Context) (wireResponse, error)) (wireResponse, error) {
 	if c.retries == 0 {
 		return send(ctx)
 	}
@@ -147,6 +147,8 @@ func (c *Client) readAttempts(ctx context.Context, send func(context.Context) (w
 		if wait == 0 {
 			wait = time.Minute
 		}
+	} else if c.apiClient != nil && c.apiClient.matchesEndpoint(endpoint) {
+		wait = c.apiClient.retryWindow()
 	}
 	deadline := time.Now().Add(wait)
 	if existing, ok := ctx.Deadline(); ok && existing.Before(deadline) {

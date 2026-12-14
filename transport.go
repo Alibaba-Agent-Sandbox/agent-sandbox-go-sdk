@@ -85,7 +85,7 @@ func (c *Client) credentialForSigning(ctx context.Context, action string) (signi
 
 func (c *Client) pop(ctx context.Context, action, version, method, path string, query url.Values, body map[string]any) (wireResponse, error) {
 	if method == http.MethodGet && c.retries > 0 {
-		return c.readAttempts(ctx, func(attempt context.Context) (wireResponse, error) {
+		return c.readAttempts(ctx, c.endpoint, func(attempt context.Context) (wireResponse, error) {
 			return c.popOnce(attempt, action, version, method, path, query, body)
 		})
 	}

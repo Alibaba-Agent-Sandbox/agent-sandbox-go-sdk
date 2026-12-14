@@ -136,7 +136,11 @@ func (p controlRequest) profileRead(ctx context.Context, c *Client) (wireRespons
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
 	}
-	if !c.retriesSet && c.readTimeout > 0 {
+	var retryDeadline time.Time
+	if !c.retriesSet && c.connection.RequestTimeout == nil && c.apiClient != nil && c.apiClient.matchesEndpoint(c.endpoint) {
+		// Preserve HTTP phase timeouts on the initial attempt.
+		retryDeadline = time.Now().Add(c.apiClient.retryWindow())
+	} else if !c.retriesSet && c.readTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.readTimeout)
 		defer cancel()
@@ -161,6 +165,9 @@ func (p controlRequest) profileRead(ctx context.Context, c *Client) (wireRespons
 		} else if date, e := http.ParseTime(after); e == nil {
 			delay = max(delay, time.Until(date))
 		}
+		if !retryDeadline.IsZero() && time.Until(retryDeadline) <= delay {
+			return r, p.receiptError(r, err)
+		}
 		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= delay {
 			return r, errors.Join(err, context.DeadlineExceeded)
 		}
@@ -170,6 +177,11 @@ func (p controlRequest) profileRead(ctx context.Context, c *Client) (wireRespons
 			timer.Stop()
 			return r, ctx.Err()
 		case <-timer.C:
+		}
+		if attempt == 1 && !retryDeadline.IsZero() {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, retryDeadline)
+			defer cancel()
 		}
 	}
 }

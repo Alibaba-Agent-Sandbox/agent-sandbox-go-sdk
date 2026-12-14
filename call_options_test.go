@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -357,5 +358,105 @@ func TestScopedProxyUsesConfiguredResponseHeaderTimeout(t *testing.T) {
 		if !errors.As(err, &timeout) || !timeout.Timeout() {
 			t.Fatalf("scoped proxy ignored 10ms waiting for HTTP headers: %v", err)
 		}
+	}
+}
+
+func TestInjectedHTTPTimeoutCapsMatchingOriginRetries(t *testing.T) {
+	for _, operation := range []string{"POP", "Connect", "Team", "TemplateDefault"} {
+		t.Run(operation, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					w.Header().Set("Retry-After", "1")
+					w.Header().Set("Set-Cookie", "continued=yes; Path=/")
+					w.WriteHeader(429)
+					return
+				}
+				if r.Header.Get("Cookie") != "continued=yes" {
+					t.Error("lost the session across throttled calls")
+				}
+				w.WriteHeader(403)
+			}))
+			defer server.Close()
+			cfg, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &server.URL}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			api, err := NewAPIClient(cfg, APIClientOptions{Timeout: &HTTPTimeout{Read: Ptr(300 * time.Millisecond)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := Config{Endpoint: "https://pop.invalid", SandboxEndpoint: "https://gateway.invalid", Credential: exampleRAM{}, APIKey: "key", APIKeyTeamID: "team", APIClient: api}
+			if operation == "POP" || operation == "TemplateDefault" {
+				opts.Endpoint = server.URL
+			} else {
+				opts.SandboxEndpoint = server.URL
+			}
+			c, err := NewClient(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			view := CallOptions{Proxy: Ptr("")}
+			if operation != "TemplateDefault" {
+				view.Retries = Ptr(3)
+			}
+			c, err = c.WithOptions(view)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, status := range []int{429, 403} {
+				switch operation {
+				case "POP":
+					_, err = c.Team.GetInfo(t.Context(), GetTeamRequest{TeamID: "team"})
+				case "TemplateDefault":
+					_, err = c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "team", TemplateID: "template"})
+				case "Connect":
+					_, err = c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "team", SandboxID: "instance"})
+				case "Team":
+					_, err = c.Template.ListAvailable(t.Context(), ListAvailableTemplatesRequest{TeamID: "team"})
+				}
+				var rejection *APIError
+				if !errors.As(err, &rejection) || rejection.StatusCode != status {
+					t.Fatalf("expected %d, got %v after %d requests", status, err, calls.Load())
+				}
+			}
+			if calls.Load() != 2 {
+				t.Fatalf("expected two requests, got %d", calls.Load())
+			}
+		})
+	}
+}
+
+func TestTemplateDefaultRetryUsesRemainingHTTPTimeout(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		// Within the full 1.5s read timeout, but past the remaining 0.5s.
+		select {
+		case <-r.Context().Done():
+		case <-time.After(time.Second):
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer server.Close()
+	cfg, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &server.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := NewAPIClient(cfg, APIClientOptions{Timeout: &HTTPTimeout{Read: Ptr(1500 * time.Millisecond)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}, APIClient: api})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "team", TemplateID: "template"})
+	if !errors.Is(err, context.DeadlineExceeded) || calls.Load() != 2 {
+		t.Fatalf("expected deadline during the second attempt, got %v after %d calls", err, calls.Load())
 	}
 }
