@@ -69,6 +69,24 @@ func TestTemplateCreateBuildPresence(t *testing.T) {
 	}
 }
 
+func TestTemplateBuildStepTypePresence(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"type":""}`, `{"type":"NEW"}`} {
+		var step TemplateBuildStep
+		if err := json.Unmarshal([]byte(raw), &step); err != nil {
+			t.Fatal(err)
+		}
+		if payload, err := json.Marshal(step); err != nil || string(payload) != raw {
+			t.Errorf("step %s became %s, error %v", raw, payload, err)
+		}
+	}
+	for _, raw := range []string{`{"type":null}`, `{"type":42}`} {
+		var step TemplateBuildStep
+		if json.Unmarshal([]byte(raw), &step) == nil {
+			t.Error("non-string type accepted", raw)
+		}
+	}
+}
+
 func TestTemplateBuildCombinationsReachService(t *testing.T) {
 	var writes []map[string]any
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +115,13 @@ func TestTemplateBuildCombinationsReachService(t *testing.T) {
 			t.Fatal("lost the builder's response", err)
 		}
 	}
-	steps := []TemplateBuildStep{{Type: "ENV", Args: []string{"odd\x00arg"}}, {Type: "RUN", Args: []string{"run", "user:group"}}, {}, {Type: "RUN"}, {Args: []string{}}}
+	steps := []TemplateBuildStep{
+		{Type: Ptr("ENV"), Args: []string{"odd\x00arg"}},
+		{Type: Ptr("RUN"), Args: []string{"run", "user:group"}},
+		{}, {Type: Ptr("RUN")}, {Args: []string{}},
+		{Type: Ptr("COPY"), Args: []string{"src", "dest"}},
+		{Type: Ptr("")},
+	}
 	longCommand := strings.Repeat("x", 17*1024)
 	create := TemplateBuildConfig{OSType: Ptr("android-36-osworld"), Steps: steps, StartCommand: &longCommand, InstallStorageClients: Ptr(true), EnvdInject: &TemplateEnvdInjectCreateConfig{Enabled: false}, Copy: &TemplateImageCopyConfig{Enabled: true, Image: Ptr("dest")}}
 	for _, kind := range []string{"default", "layer"} {
@@ -112,10 +136,10 @@ func TestTemplateBuildCombinationsReachService(t *testing.T) {
 	for i, body := range writes {
 		image := obj(obj(body["runtimeConfig"])["sandboxConfig"])
 		wireSteps := image["steps"].([]any)
-		if image["startCommand"] != longCommand || len(wireSteps) != 5 || obj(wireSteps[0])["args"].([]any)[0] != "odd\x00arg" || obj(wireSteps[1])["args"].([]any)[1] != "user:group" {
+		if image["startCommand"] != longCommand || len(wireSteps) != 7 || obj(wireSteps[0])["args"].([]any)[0] != "odd\x00arg" || obj(wireSteps[1])["args"].([]any)[1] != "user:group" {
 			t.Fatal("build arguments were modified")
 		}
-		if !reflect.DeepEqual(wireSteps[2:], []any{map[string]any{}, map[string]any{"type": "RUN"}, map[string]any{"args": []any{}}}) {
+		if !reflect.DeepEqual(wireSteps[2:], []any{map[string]any{}, map[string]any{"type": "RUN"}, map[string]any{"args": []any{}}, map[string]any{"type": "COPY", "args": []any{"src", "dest"}}, map[string]any{"type": ""}}) {
 			t.Fatal("missing and empty step fields were changed")
 		}
 		actions := obj(body["buildConfig"])

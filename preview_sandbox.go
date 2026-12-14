@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -47,15 +45,8 @@ func numberAsInt(v any) (int64, bool) {
 func keyPresent(m map[string]any, k string) bool { _, ok := m[k]; return ok }
 func encodeValue(v any) string                   { b, _ := json.Marshal(v); return string(b) }
 
-func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
-	allowed := []string{"allowInternetAccess", "allowOut", "denyOut", "rules", "httpsPorts", "egressProxy"}
-	if create {
-		allowed = append(allowed, "allowPublicTraffic", "maskRequestHost")
-	}
-	if e := unsupportedFields("network", values, allowed...); e != nil {
-		return nil, e
-	}
-	for host, entry := range obj(values["rules"]) {
+func legacyNetwork(values map[string]any) map[string]any {
+	for _, entry := range obj(values["rules"]) {
 		rules, _ := entry.([]any)
 		for _, rule := range rules {
 			tr := obj(obj(rule)["transform"])
@@ -71,11 +62,6 @@ func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
 				delete(tr, "headerValueReplacements")
 			}
 			if v, ok := tr["tlsSkipVerify"]; ok {
-				_, p, e := net.SplitHostPort(host)
-				port, e2 := strconv.Atoi(p)
-				if e != nil || e2 != nil || port < 1 || port > 65535 {
-					return nil, errors.New("sandbox: TLS rule requires host:port")
-				}
 				h["fc.sandbox.network.tls-skip-verify"] = fmt.Sprint(v)
 				delete(tr, "tlsSkipVerify")
 			}
@@ -88,23 +74,17 @@ func legacyNetwork(values map[string]any, create bool) (map[string]any, error) {
 		values["allow_internet_access"] = v
 		delete(values, "allowInternetAccess")
 	}
-	return values, nil
+	return values
 }
 
 // legacyOAuth attaches the configuration to the gateway's identity rule. The
 // destination host/header supplied by the caller selects a user-delegated provider.
 func legacyOAuth(oauth, network map[string]any) error {
-	if err := unsupportedFields("CreateSandbox", oauth, "m2m", "userFederation", "userId", "jwt", "authorizationState", "callbackUrl"); err != nil {
-		return err
-	}
 	headers := map[string]any{}
 	if entries, ok := oauth["m2m"].([]any); ok {
 		providers := map[string]any{}
 		for _, value := range entries {
 			entry := obj(value)
-			if err := unsupportedFields("CreateSandbox", entry, "provider", "scopes", "customParameters"); err != nil {
-				return err
-			}
 			name := stringField(entry, "provider")
 			if _, duplicate := providers[name]; duplicate {
 				return errors.New("sandbox: duplicate OAuth M2M provider")
@@ -119,9 +99,6 @@ func legacyOAuth(oauth, network map[string]any) error {
 	entries, _ := oauth["userFederation"].([]any)
 	for _, value := range entries {
 		entry := obj(value)
-		if err := unsupportedFields("CreateSandbox", entry, "provider"); err != nil {
-			return err
-		}
 		ref := "${fc.sandbox.identity.oauth.userFederation:" + stringField(entry, "provider") + "}"
 		found := false
 		for host, values := range rules {
@@ -159,9 +136,6 @@ func legacyOAuth(oauth, network map[string]any) error {
 }
 
 func legacyCreate(b map[string]any) (map[string]any, error) {
-	if e := unsupportedFields("CreateSandbox", b, "templateId", "templateName", "snapshotId", "snapshotName", "timeout", "onTimeout", "autoResume", "autoPauseMemory", "envVars", "metadata", "network", "iam", "sandboxId", "ingressVpcConfig", "egressVpcConfig", "volumeMounts", "secure", "layerTemplateMounts", "mcp"); e != nil {
-		return nil, e
-	}
 	out := map[string]any{"secure": true}
 	var source string
 	for _, k := range []string{"templateId", "templateName", "snapshotId", "snapshotName"} {
@@ -178,6 +152,9 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 	action := stringField(b, "onTimeout")
 	switch action {
 	case "pause_filesystem":
+		if b["autoPauseMemory"] == true {
+			return nil, &ControlValidationError{"CreateSandbox", "request", "$.body.autoPauseMemory"}
+		}
 		out["autoPause"], out["autoPauseMemory"] = true, false
 	case "pause", "kill":
 		out["autoPause"] = action == "pause"
@@ -212,9 +189,6 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 		out["iam"] = map[string]any{}
 	}
 	if id := obj(iam["managedIdentity"]); id != nil {
-		if e := unsupportedFields("CreateSandbox", id, "name", "sessionPolicy", "roleDomains", "failStrategy", "oauth"); e != nil {
-			return nil, e
-		}
 		if oauth := obj(id["oauth"]); oauth != nil {
 			network := obj(b["network"])
 			if network == nil {
@@ -238,10 +212,7 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 		out["metadata"] = meta
 	}
 	if v := obj(b["network"]); v != nil {
-		n, err := legacyNetwork(v, true)
-		if err != nil {
-			return nil, err
-		}
+		n := legacyNetwork(v)
 		if allow, ok := n["allow_internet_access"]; ok {
 			out["allow_internet_access"] = allow
 			delete(n, "allow_internet_access")
@@ -283,13 +254,10 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			limit = "20"
 		}
 		query.Set("limit", limit)
-		for _, field := range []string{"metadata", "order", "startedAfter"} {
+		for _, field := range []string{"metadata", "order", "startedAfter", "nextToken"} {
 			if q.Has(field) {
 				query.Set(field, q.Get(field))
 			}
-		}
-		if t := q.Get("nextToken"); t != "" {
-			query.Set("nextToken", t)
 		}
 		method, path = "GET", "/v2/sandboxes"
 	case "CreateSandbox":
@@ -319,21 +287,18 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		case len(b) == 1 && keyPresent(b, "network"):
 			method = "PUT"
 			path += "/network"
-			body, err = legacyNetwork(obj(b["network"]), false)
+			body = legacyNetwork(obj(b["network"]))
 		default:
 			return r, &UnsupportedError{action, "provide one timeout or one network update"}
 		}
 	case "AllocateSandboxL4Endpoint":
 		path += "/fc-l4-ip"
 		body = b
-		if body == nil {
-			body = map[string]any{}
-		}
-		protocol := strings.ToLower(stringField(body, "protocol"))
-		if protocol == "" {
+		protocol, supplied := body["protocol"].(string)
+		if !supplied {
 			protocol = "tcp"
 		}
-		body["protocol"] = protocol
+		body["protocol"] = strings.ToLower(protocol)
 	}
 	if err != nil {
 		return r, err
@@ -435,14 +400,14 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			items = append(items, item)
 		}
 		r.Body = map[string]any{"sandboxes": items}
-		if t := r.nextToken; t != "" {
-			r.Body["nextToken"] = t
+		if r.nextTokenPresent {
+			r.Body["nextToken"] = r.nextToken
 		}
 	case "AllocateSandboxL4Endpoint":
 		want, wok := numberAsInt(b["internalPort"])
 		got, gok := numberAsInt(m["internalPort"])
 		port, pok := numberAsInt(m["port"])
-		if status != 200 || !printableToken(stringField(m, "host")) || !wok || !gok || want != got || !pok || port < 1 || port > 65535 || m["protocol"] != "tcp" {
+		if status != 200 || !printableToken(stringField(m, "host")) || !wok || !gok || want != got || !pok || port < 1 || port > 65535 || m["protocol"] != body["protocol"] {
 			return r, bad("endpoint")
 		}
 		r.Body = map[string]any{"endpoint": m}
@@ -543,7 +508,7 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 			mount := obj(item)
 			name, named := mount["name"].(string)
 			path, located := mount["path"].(string)
-			if !named || !located || name == "" || !strings.HasPrefix(path, "/") {
+			if !named || !located {
 				return nil, bad("volumeMounts")
 			}
 			public = append(public, map[string]any{"name": name, "path": path})

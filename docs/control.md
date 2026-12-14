@@ -126,7 +126,7 @@ if result.Team.Name != nil {
 
 从 `client.WithAPIHeaders(headers)` 返回的客户端调用 `List`，设置的请求头适用于每一页。用 `page.NextPage(ctx, overrides)` 覆盖本页的同名请求头，其他请求头继续发送。再调用 `NextPage(ctx)` 时沿用该客户端的设置。
 
-用 `List(ctx, req)` 读取首页，从该页调用 `NextPage(ctx)` 继续读取。读完后返回 `io.EOF`。空页也可能带下一页游标。Team 和 API Key 最多可查询 10000 页；如果最后一页仍有未读记录，返回该页和 `*sandbox.PaginationError`。
+用 `List(ctx, req)` 读取首页，从该页调用 `NextPage(ctx)` 继续读取。读完后返回 `io.EOF`。空页也可能带下一页游标。Team 和 API Key 的续页标记按服务返回的页码、每页条数和总数计算。
 
 本例用同一前缀读完模板列表。第一列是每一页的 HTTP 状态码，第二列是该页匹配的模板数。
 
@@ -158,12 +158,12 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `*sandbox.ControlValidationError` | 请求参数或返回字段不符合方法约定 | `Operation`、`Direction`、`Field`。请求阶段报错时尚未产生云端请求 ID |
 | `*sandbox.TemplateOperationError` | 多规格模板操作未完成 | 普通错误表示整次操作失败。需要核对云资源时读取 `TemplateID`（已知默认档）、`RemainingTemplateIDs`、`FailedTemplateID`、`MissingSizes`、`CreationMarker` 和 `RequestIDs`。可用 `errors.As` 检查 `Cause` 中保留的服务错误 |
 | `*sandbox.TeamKeyError` | 无法为 Team 选取可用的 API Key | `Reason` |
-| `*sandbox.ContractError` | 服务响应不符合约定 | `Action`、`Field`、`SandboxID`、`StatusCode`、`RequestID`。创建回执无法完整解码但已确认 `SandboxID` 时，可用该 ID 核对实例 |
-| `*sandbox.PaginationError` | 分页契约错误 | `Action`、`Reason`、`RequestID`、`LastResult`（服务返回的该页）。原因包括缺少条目列表、游标不是字符串、游标重复、达到页数上限仍有未读记录 |
+| `*sandbox.ContractError` | 服务响应不符合约定 | `Action`、`Field`、`StatusCode`、`RequestID`、`SandboxID` 和 `TemplateID`。创建回执无法完整解码时，用已确认的 `SandboxID` 核对实例。`TemplateID` 可能是别名或空字符串 |
+| `*sandbox.PaginationError` | 分页契约错误 | `Action`、`Reason`、`RequestID`、`LastResult`（服务返回的该页）。原因包括缺少条目列表、游标不是字符串、游标重复、域名列表的页码不符或服务提示有下一页却没有可用的续页信息 |
 | `*sandbox.CommandExitError` | 命令以非零状态退出 | `Result`（同一份输出和退出码） |
 | `*sandbox.EnvdVersionError` | 实例 envd 不支持所请求功能 | `Option`、`Required`、`Actual` |
 
-未显式设置 `Retries` 时，多规格模板所需的模板详情、模板列表及按模板筛选实例的读请求遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。显式设置后，仅在服务返回 429 且给出有效 `Retry-After` 时，按指定次数重试。权限或参数错误、证书错误和取消会直接返回。SDK 只提交一次模板写请求。写入结果未知时，先按资源 ID 核实，再决定是否重试。
+未显式设置 `Retries` 时，模板详情、模板列表，以及按模板筛选时通过 Team Key 读取的实例列表，遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。通过区域 POP 读取实例列表时不采用这项默认重试。显式设置后，仅在服务返回 429 且给出有效 `Retry-After` 时，按指定次数重试。权限或参数错误、证书错误和取消会直接返回。SDK 只提交一次模板写请求。写入结果未知时，先按资源 ID 核实，再决定是否重试。
 
 从本次结果的 `ResponseMetadata.EnvelopeFields` 读取服务实际返回的 `success`、`httpStatusCode`，以及 API Key 回包顶层的 `ipWhitelist` 和 `ipBlacklist`。实际 HTTP 状态在 `ResponseMetadata.StatusCode`。
 

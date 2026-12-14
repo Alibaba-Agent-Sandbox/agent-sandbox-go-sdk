@@ -8,8 +8,6 @@ import (
 	"net/url"
 	"os"
 	"slices"
-
-	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/native"
 )
 
 // TemplateOperationError reports one failed operation. Its fields can be
@@ -108,16 +106,6 @@ func (c *Client) checkProfileNames(ctx context.Context, team, name string, membe
 	}
 }
 
-func validateProfileRequest(p controlRequest) error {
-	body, err := previewTemplateBody(p.action, p.path["teamId"], p.body)
-	if err != nil {
-		return err
-	}
-	if field, err := native.Validate("body_"+p.action, body); err != nil {
-		return &ControlValidationError{Operation: p.action, Direction: "request", Field: "$.body" + field}
-	}
-	return nil
-}
 func (c *Client) createTemplateProfiles(ctx context.Context, p controlRequest) (wireResponse, error) {
 	name := stringField(p.body, "name")
 	conf := obj(p.body["runtimeConfig"])

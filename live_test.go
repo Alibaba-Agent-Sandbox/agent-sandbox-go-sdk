@@ -270,12 +270,32 @@ func TestLiveSandboxControl(t *testing.T) {
 		}
 	})
 	t.Run("Update", func(t *testing.T) {
-		r, e := sb.Update(t.Context(), UpdateSandboxRequest{Timeout: Ptr(1200)})
-		if e != nil {
-			t.Fatal(e)
+		expiry := func() time.Time {
+			t.Helper()
+			info, err := sb.GetInfo(t.Context())
+			if err != nil {
+				t.Fatalf("read timeout: %v", popLiveError(err))
+			}
+			end, err := time.Parse(time.RFC3339, val(info.EndAt))
+			if err != nil || val(info.SandboxID) != sb.SandboxID {
+				t.Fatal("missing expiry or incorrect sandbox identity")
+			}
+			return end
 		}
-		logSandboxIO(t, "Update", UpdateSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID, Timeout: Ptr(1200)}, r, r.ResponseMetadata)
-		t.Logf("Sandbox.Update -> *SandboxInfo, HTTP %d", r.ResponseMetadata.StatusCode)
+		before := expiry()
+		start := time.Now()
+		request := UpdateSandboxRequest{Timeout: Ptr(600)}
+		r, err := sb.Update(t.Context(), request)
+		if err != nil {
+			t.Fatal(popLiveError(err))
+		}
+		finish := time.Now()
+		after := expiry()
+		if r.ResponseMetadata.StatusCode != http.StatusNoContent || !updatedExpiry(before, after, start, finish) {
+			t.Fatal("expected HTTP 204 and a shorter lifetime of 600 seconds")
+		}
+		logSandboxIO(t, "Update", request, r, r.ResponseMetadata)
+		t.Logf("Sandbox.Update -> *SandboxInfo, HTTP %d; expiry change=%s", r.ResponseMetadata.StatusCode, after.Sub(before))
 	})
 	t.Run("Pause", func(t *testing.T) {
 		r, e := sb.Pause(t.Context(), nil)
@@ -343,4 +363,21 @@ func TestLiveSandboxControl(t *testing.T) {
 		logSandboxIO(t, "Kill", DeleteSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID}, result, result.ResponseMetadata)
 		t.Logf("Sandbox.Kill -> *OperationSuccessResult, HTTP %d; subsequent lookup=404", result.ResponseMetadata.StatusCode)
 	})
+}
+
+// Compare both server observations and the requested lifetime. Allow for
+// request latency, clock skew and the service's timestamp precision.
+func updatedExpiry(before, after, start, finish time.Time) bool {
+	return after.Before(before) && !after.Before(start.Add(585*time.Second)) && !after.After(finish.Add(615*time.Second))
+}
+
+func TestUpdatedExpiry(t *testing.T) {
+	now := time.Now()
+	before := now.Add(1200 * time.Second)
+	for _, seconds := range []int{1200, 0, 120, 900, 600} {
+		after := now.Add(time.Duration(seconds) * time.Second)
+		if updatedExpiry(before, after, now, now.Add(time.Second)) != (seconds == 600) {
+			t.Errorf("incorrect verdict for %d seconds remaining", seconds)
+		}
+	}
 }

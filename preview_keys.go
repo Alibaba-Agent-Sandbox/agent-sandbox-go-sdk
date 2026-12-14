@@ -48,12 +48,6 @@ func validTeamKey(k APIKeyInfo, team string) (bool, error) {
 }
 
 func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
-	c.keyState.Lock()
-	saved, owns := c.keyState.created[team]
-	c.keyState.Unlock()
-	if owns {
-		return c.describeTeamKey(ctx, team, saved.id)
-	}
 	page, err := c.APIKey.List(ctx, ListAPIKeysRequest{TeamID: Ptr(team), Status: Ptr("active"), MaxResults: Ptr(int32(100))})
 	if err != nil {
 		return "", err
@@ -95,7 +89,11 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 		return "", &TeamKeyError{"incomplete Team key listing"}
 	}
 	if selected != "" {
-		return c.describeTeamKey(ctx, team, selected)
+		r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr(team), APIKeyID: selected})
+		if err != nil {
+			return "", err
+		}
+		return resolvedKey(r.APIKey, team, selected)
 	}
 	if !c.createKey {
 		return "", &TeamKeyError{"no active key; configure a Team key or explicitly enable creation"}
@@ -118,18 +116,10 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 		}
 		return "", err
 	}
-	return c.resolvedKey(r.APIKey, team, "", true)
+	return resolvedKey(r.APIKey, team, "")
 }
 
-func (c *Client) describeTeamKey(ctx context.Context, team, id string) (string, error) {
-	r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr(team), APIKeyID: id})
-	if err != nil {
-		return "", err
-	}
-	return c.resolvedKey(r.APIKey, team, id, false)
-}
-
-func (c *Client) resolvedKey(k APIKeyInfo, team, expected string, created bool) (string, error) {
+func resolvedKey(k APIKeyInfo, team, expected string) (string, error) {
 	ok, err := validTeamKey(k, team)
 	if err != nil {
 		return "", err
@@ -139,26 +129,8 @@ func (c *Client) resolvedKey(k APIKeyInfo, team, expected string, created bool) 
 		return "", &TeamKeyError{"Team key does not match selected identity and status"}
 	}
 	value, mask := val(k.APIKeyValue), val(k.APIKeyMask)
-	c.keyState.Lock()
-	defer c.keyState.Unlock()
-	saved, ours := c.keyState.created[team]
-	if ours && saved.id != id {
-		return "", &TeamKeyError{"previously issued key identity changed"}
+	if !printableToken(value) || strings.Contains(value, "*") || value == mask {
+		return "", &TeamKeyError{"Team key plaintext unavailable; configure an explicit key"}
 	}
-	if strings.HasPrefix(value, "e2b_") && len(value) > 4 && printableToken(value) && !strings.Contains(value, "*") && value != mask {
-		if ours && saved.value != value {
-			return "", &TeamKeyError{"previously issued key was rotated"}
-		}
-		if created {
-			c.keyState.created[team] = issuedKey{id, value}
-		}
-		return value, nil
-	}
-	if ours && !created && len(saved.value) >= 12 {
-		savedMask := saved.value[:8] + "****" + saved.value[len(saved.value)-4:]
-		if (mask == "" || mask == savedMask) && (value == "" || value == savedMask) {
-			return saved.value, nil
-		}
-	}
-	return "", &TeamKeyError{"Team key plaintext unavailable; configure an explicit key"}
+	return value, nil
 }

@@ -8,6 +8,8 @@
 
 <a id="安装"></a>
 
+[从镜像创建模板并启动沙箱](docs/template-to-sandbox.md)
+
 ## 从源码安装
 
 需要 Go 1.25 或更高版本。在项目的 `go.mod` 所在目录安装 SDK。

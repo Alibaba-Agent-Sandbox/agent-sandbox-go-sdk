@@ -643,13 +643,11 @@
     "input": {
       "teamId": "t",
       "sandboxId": "s",
-      "timeout": 180,
-      "idleTimeout": null
+      "timeout": 180
     },
     "query": {},
     "body": {
-      "timeout": 180,
-      "idleTimeout": null
+      "timeout": 180
     },
     "status": 200,
     "payload": {
@@ -987,7 +985,6 @@
       "teamId": "t",
       "sandboxId": "s",
       "name": "daily",
-      "snapshotRetention": 86400,
       "resourceTags": [
         {
           "tagKey": "env",
@@ -999,7 +996,6 @@
     "body": {
       "sandboxId": "s",
       "name": "daily",
-      "snapshotRetention": 86400,
       "resourceTags": [
         {
           "tagKey": "env",

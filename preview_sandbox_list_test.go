@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -105,12 +106,20 @@ func TestMetadataNameResolutionPinsTemplateAcrossPages(t *testing.T) {
 		return map[string]any{"templateID": id, "teamID": "scope", "name": name}
 	}
 	f.templates["old-id"] = row("old-id", "app")
+	// A name lookup should not download thousands of unrelated templates.
+	for i := range 250 {
+		id := fmt.Sprintf("other-%d", i)
+		f.templates[id] = row(id, id)
+	}
 	f.sandboxes["instance-1"] = map[string]any{"sandboxID": "instance-1", "teamID": "scope", "templateID": "unrelated", "state": "running"}
 	f.sandboxes["instance-2"] = map[string]any{"sandboxID": "instance-2", "teamID": "scope", "templateID": "old-id", "state": "running"}
 	req := ListSandboxesRequest{TeamID: "scope", TemplateName: Ptr("app"), Metadata: map[string]string{"slug": "app"}, MaxResults: Ptr(1)}
 	first, err := c.Sandbox.List(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if f.listCalls != 2 {
+		t.Fatalf("expected ordinary and managed name searches, got %d pages", f.listCalls)
 	}
 	if len(first.Sandboxes) != 0 || first.NextToken == nil || !strings.HasPrefix(*first.NextToken, templateNameCursor) {
 		t.Fatal("missing fixed-source continuation")

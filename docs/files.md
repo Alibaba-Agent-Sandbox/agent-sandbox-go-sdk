@@ -10,13 +10,14 @@
 
 [给外部客户端生成文件签名](data.md#为文件操作生成签名) · [目录监听句柄](#目录监听句柄) · [关闭读取流](#文件读取流) · [从本地文件和 Base64 准备内容](#从本地路径或-base64-取得内容)
 
-示例中的 `ctx` 是调用的 `context.Context`，`sb` 是已连接实例。在沙箱内创建专用目录，并准备一个远端文件路径。
+示例中的 `ctx` 是调用的 `context.Context`，`sb` 是已连接实例。先为本次示例选择沙箱内的目录名和文件路径。
 
 ```go
 dir := fmt.Sprintf("/tmp/sdk-files-%d", time.Now().UnixNano())
-if _, err := sb.Files.MakeDir(ctx, dir, nil); err != nil { return err }
 file := dir + "/payload"
 ```
+
+先运行 [MakeDir](#filesmakedir) 创建目录，再运行 [Write](#fileswrite) 写入二进制文件 `payload` 和 [WriteFiles](#fileswritefiles) 的第一段示例写入文本文件 `a`、`b`。随后可读取文件和查询目录。移动和删除示例依次执行 [Rename](#filesrename)、[Remove](#filesremove)。
 
 示例中的运行结果来自杭州 Linux 实例（envd 0.6.1）。进程 ID、临时目录名和事件顺序因每次运行而异。
 
@@ -49,7 +50,7 @@ func uploadFile(ctx context.Context, sb *sandbox.Sandbox, localPath, remotePath 
 | `path` | `string` | 必填 | 实例内的路径 |
 | `opts` | `*ReadOptions` | 非必填 | 传 `nil` 使用默认设置 |
 | `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
-| `opts.Gzip` | `bool` | 非必填 | 接受 gzip 下载，服务也可能返回未压缩内容 |
+| `opts.Gzip` | `bool` | 非必填 | `true` 接受 gzip 下载，`false` 请求 identity。服务也可能返回未压缩内容 |
 | `opts.Format` | `ReadFormat` | 非必填 | 默认 `sandbox.ReadText`，从 `result.Text` 取文本。`sandbox.ReadBinary` 对应 `result.Bytes`，`sandbox.ReadStreaming` 对应读完后需要关闭的 `result.Stream`。 |
 | `opts.StreamIdleTimeout` | `*time.Duration` | 非必填 | 流式读取时等待响应头或下一个数据块的时限 |
 
@@ -109,7 +110,7 @@ fmt.Printf("% x\n", value.Bytes)
 | `path` | `string` | 必填 | 实例内的路径 |
 | `opts` | `*ReadOptions` | 非必填 | 传 `nil` 使用默认设置 |
 | `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
-| `opts.Gzip` | `bool` | 非必填 | 接受 gzip 下载，服务也可能返回未压缩内容 |
+| `opts.Gzip` | `bool` | 非必填 | `true` 接受 gzip 下载，`false` 请求 identity。服务也可能返回未压缩内容 |
 | `opts.StreamIdleTimeout` | `*time.Duration` | 非必填 | 等待响应头和每次读取的时限，默认 60 秒，指向 0 时关闭。`ctx` 的期限作用于整个下载 |
 
 **出参**
@@ -136,6 +137,8 @@ fmt.Printf("% x\n", data)
 
 ### Files.Write
 
+在部分 envd 0.6.1 实例上，直接覆盖 `/tmp` 下的同名文件会失败，原内容仍可读。遇到权限错误时，可在自己创建的子目录中写入并回读文件。
+
 **入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
@@ -157,7 +160,7 @@ fmt.Printf("% x\n", data)
 | --- | --- | --- |
 | `Name` | `string` | 文件名 |
 | `Path` | `string` | 实例内的完整路径 |
-| `Type` | `*FileType` | 条目类型，可为 `nil` |
+| `Type` | `*FileType` | 上传回执中的 `"file"` 或数字 `1` 表示文件，`"dir"` 或数字 `2` 表示目录。类型缺失或无法识别时为 `nil` |
 | `Metadata` | `map[string]string` | 文件属性，服务未提供时为 `nil` |
 
 **调用**
@@ -188,7 +191,7 @@ payload /tmp/<目录名>/payload file
 
 **出参**
 
-`([]WriteInfo, error)`。默认 multipart 可在一次请求中上传整批。使用 octet-stream 或一批 multipart 的路径含回车、换行时，按输入顺序逐文件请求，通过路径参数传递真实文件名。逐文件上传遇到错误时，同时返回此前已成功项的 `WriteInfo`。含 `io.Reader` 的请求由 `ctx` 或 `HTTPClient.Timeout` 控制。[上传选项和返回字段](#fileswrite)
+`([]WriteInfo, error)`。默认 multipart 可在一次请求中上传整批。使用 octet-stream 或一批 multipart 的路径含回车、换行时，按输入顺序逐文件请求，通过路径参数传递真实文件名。路径能否写入由实例文件服务决定。逐文件上传遇到错误时停止，返回此前已成功项的 `WriteInfo` 和本次错误。批量写入没有整批回滚，重传前请逐项读回核对。含 `io.Reader` 的请求由 `ctx` 或 `HTTPClient.Timeout` 控制。[上传选项和返回字段](#fileswrite)
 
 **调用**
 
@@ -348,7 +351,7 @@ payload 6 0644 -rw-r--r--
 
 **调用**
 
-随后 `sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。
+先用 [Rename](#filesrename) 将 `payload` 移到 `moved`。删除后，`sb.Files.Exists(ctx, dir+"/moved", nil)` 返回 `false, nil`。
 
 ```go
 err := sb.Files.Remove(ctx, dir+"/moved", nil)
@@ -472,7 +475,7 @@ fmt.Printf("%T\n", w)
 
 **调用**　`err := watch.Stop(ctx)`
 
-**出参**　`error`。上例释放监听器后返回 `nil`。
+**出参**　`error`。上例释放监听器后返回 `nil`。轮询模式每次调用都请求服务移除监听器，重复调用可能收到服务错误。
 
 #### WatchHandle.GetNewEvents
 

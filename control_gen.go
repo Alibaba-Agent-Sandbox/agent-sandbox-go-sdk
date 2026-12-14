@@ -196,7 +196,7 @@ func (s SandboxService) Create(ctx context.Context, req CreateSandboxRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	sb, err := s.c.bindSandbox(r, req.TeamID, pointerValue(req.SandboxID))
+	sb, err := s.c.bindSandbox(r, p.action, req.TeamID)
 	return sb, p.receiptError(r, err)
 }
 
@@ -259,7 +259,8 @@ func (s SandboxService) Connect(ctx context.Context, req ConnectSandboxRequest) 
 	if err != nil {
 		return nil, err
 	}
-	return s.c.bindSandbox(r, req.TeamID, req.SandboxID)
+	sb, err := s.c.bindSandbox(r, p.action, req.TeamID)
+	return sb, p.receiptError(r, err)
 }
 
 // AllocateL4Endpoint calls AllocateSandboxL4Endpoint for the selected resource.

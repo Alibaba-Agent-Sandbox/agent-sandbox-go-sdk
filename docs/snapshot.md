@@ -64,8 +64,6 @@ fmt.Printf("%q\n", data.Bytes)
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
 
-本版在提交请求前拒绝 `ClientToken`、`SnapshotRetention`。
-
 **出参**
 
 返回 `*sandbox.SnapshotCreateResult`。
@@ -131,7 +129,7 @@ if result.Snapshot.Status != nil {
 | `SandboxID` | `*string` | 非必填 | 实例 ID |
 | `Name` | `*string` | 非必填 | 名称 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
-| `MaxResults` | `*int32` | 非必填 | 每页条数，省略时使用服务默认页长，最多 100 |
+| `MaxResults` | `*int32` | 非必填 | 请求的每页条数，省略时使用服务默认页长 |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
 | `ResourceTags` | `[]ListSnapshotsResourceTagsItem` | 非必填 | 按资源标签筛选 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |

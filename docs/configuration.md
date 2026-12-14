@@ -19,6 +19,12 @@
 
 可通过 `client.WithOptions` 为单个调用或一组调用设置独立选项。配置顺序、分页、代理和日志的示例见[设置客户端默认值和单次覆盖](client-options.md#设置客户端默认值和单次覆盖)。
 
+## 参数校验和数据更新
+
+服务决定套餐、配额、每页条数和构建指令等业务取值是否可用。SDK 会传递接口能表达的值。服务拒绝时可读取错误码和请求 ID。缺少路径参数、字段类型无法编码或同一请求给出冲突的来源时，SDK 会在发送前报错。
+
+每次查询都向服务取数。要复用之前的结果，可在应用中自行保存。客户端会保留你提供的配置，已连接的实例会使用本次连接返回的访问令牌。需要获取新令牌时，按实例 ID 重新连接。
+
 ## 配置 RAM 凭据
 
 为实际运行 Go 程序的 RAM 用户或角色授予所需的操作。使用临时 STS 时，配置 `ALIBABA_CLOUD_ACCESS_KEY_ID`、`ALIBABA_CLOUD_ACCESS_KEY_SECRET`、`ALIBABA_CLOUD_SECURITY_TOKEN`；使用支持的角色凭据链时可省略这些环境变量。[官方 Go 凭据配置](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-go-access-credentials) · [RAM 授权](https://help.aliyun.com/zh/ram/user-guide/grant-permissions-to-a-ram-role)
@@ -60,8 +66,9 @@
 | `Quota.GetInfo` | `sandbox:DescribeQuota` | `*` |
 | `Quota.List` | `sandbox:ListQuota` | `*` |
 | `Quota.Update` | `sandbox:UpdateQuota` | `*` |
-| `Sandbox.List` 按普通云模板名或资源标签筛选 | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
-| `Sandbox.List` 按多规格模板的公开名查找当前成员 | `sandbox:ListTemplates`，读取成员详情时还需 `sandbox:GetTemplate` | 两个模板操作的授权资源均为 `*` |
+| `Sandbox.List` 按云模板名、普通模板 ID 或非空资源标签筛选（无元数据条件） | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
+| `Sandbox.List` 按模板 ID 识别模板 | `sandbox:GetTemplate`。多规格模板有两档及以上时还需 `sandbox:ListTemplates` | `*` |
+| `Sandbox.List` 按公开名查找多规格模板成员，或同时按模板名称和非空实例元数据筛选 | `sandbox:ListTemplates`、`sandbox:GetTemplate` | `*` |
 | `Snapshot.Create` | `sandbox:CreateSnapshot` | `*` |
 | `Snapshot.Delete` | `sandbox:DeleteSnapshot` | `*` |
 | `Snapshot.GetInfo` | `sandbox:GetSnapshot` | `*` |
@@ -84,7 +91,7 @@
 
 将 ARN 中的地域和账号替换为实际值。需要多项操作时，逐项授权。[阿里云 Sandbox 操作授权定义](https://api.aliyun.com/product/Sandbox)
 
-按普通模板名或资源标签筛选时，SDK 向所选地域发送 RAM 签名的 `ListSandboxes`。请在 RAM 控制台为运行程序的用户或角色授予实例列表读取权限。上表的 Action 和 ARN 来自阿里云的控制台授权说明。该版公开 POP 目录未单列此调用的授权条款。[实例列表的 RAM 授权](https://help.aliyun.com/en/agent-sandbox/authorize-ram-users-to-access-the-console)
+未指定非空元数据时，按普通模板 ID、模板名或非空资源标签筛选，SDK 向所选地域发送 RAM 签名的 `ListSandboxes`。请在 RAM 控制台为运行程序的用户或角色授予实例列表读取权限。上表的 Action 和 ARN 来自阿里云的控制台授权说明。该版公开 POP 目录未单列此调用的授权条款。[实例列表的 RAM 授权](https://help.aliyun.com/en/agent-sandbox/authorize-ram-users-to-access-the-console)
 
 ## 配置 Team API Key
 
@@ -99,8 +106,18 @@
 | 按标签列模板与卷、管理多规格模板 `Template.List`、查看卷配置 `Volume.List` | RAM，所需模板或卷 Action 及范围见上表 |
 | 调用 Team、Quota、API Key 管理、域名或资源组方法 | 有相应 Action 权限的 RAM 用户或角色，见上表 |
 
+创建、查询详情、更新、暂停、重连、释放实例，以及分配 TCP 端点和追加挂载都使用所属 Team 的 API Key。按模板 ID 启动并省略规格时，无须读取模板。指定规格时还需[模板读取权限](template.md#ram-权限)。
 
-普通实例查询及列表、创建、更新、暂停、重连、释放、TCP 端点分配和运行中追加挂载（`Sandbox.AppendMounts`）使用 Team API Key。在控制台或已有 Key 的创建回执中取得明文。它只用于所属 Team。
+[查询实例列表](sandbox.md#sandboxlist)时，根据筛选条件准备凭据。
+
+| `Sandbox.List` 的筛选条件 | 所需凭据 |
+| --- | --- |
+| 不按模板或资源标签筛选，如只指定实例状态 | Team Key |
+| 普通模板 ID、模板名称或非空资源标签，且没有非空的 `Metadata` | RAM 签名查询实例。按 ID 查询还需读取模板详情 |
+| 受管多规格模板的成员 ID，不带非空资源标签 | RAM 核对各档模板，Team Key 读取实例列表 |
+| 非空 `Metadata` | Team Key 读取实例列表。若同时按模板筛选，还需 RAM 确认模板。非空的实例元数据与非空的资源标签不能同时筛选 |
+
+将已有 Key 的明文和所属 Team ID 一起传给客户端。Team ID 可向管理员索取或通过 [Team 列表](team.md#查询云资源)取得。Key 由 Team 管理员提供，也可使用创建时安全保存的值。
 
 ```go
 client, err := sandbox.NewClient(sandbox.Config{
@@ -109,7 +126,11 @@ client, err := sandbox.NewClient(sandbox.Config{
 })
 ```
 
-只配置 RAM 凭据时，SDK 会查找目标 Team 唯一已启用、未过期并能读取完整值的 Key。Team 内有多把有效 Key，或查询只返回掩码时，传入要使用的明文及 Team ID。自动签发需要显式启用；已有明文和自动签发选项互斥。同一个客户端再次使用自己创建的 Key 时，按 ID 查询详情，只需要 `sandbox:DescribeApiKey` 权限。新客户端会重新查找。停用、重置或删除 Key 会影响使用它的客户端。
+只配置 RAM 凭据时，每次需要 Team Key，SDK 都会调用 `sandbox:ListApiKeys` 查找目标 Team 已启用且未过期的 Key。若只有一把，SDK 再调用 `sandbox:DescribeApiKey` 获取当前明文。若有多把有效 Key，或详情只返回掩码，请显式配置要使用的 Key 明文和 Team ID。
+
+若希望在没有有效 Key 时自动创建长期 Key，请设置 `CreateAPIKeyIfMissing: true` 并授予 `sandbox:CreateApiKey` 权限。此选项与显式 Key 互斥。创建回执中的明文只用于本次调用。SDK 不缓存自动获取的 Key ID 或明文，之后仍需上述两项查询权限。
+
+同一客户端对同一 Team 最多发送一次自动创建请求。若创建结果不明，请先在控制台核对。多个进程共用一个 Team 时，可以预先配置同一把 Key，避免重复创建。
 
 更新、重置或删除 Key 时，只提供 `APIKeyID` 即可直接调用相应写操作。另传 `TeamID` 时，SDK 先调用 `DescribeApiKey` 核对归属，核对成功后再提交写请求。删除前先用 `client.APIKey.Update` 将状态改为 `inactive`，再调用 `client.APIKey.Delete`。直接删除活动 Key 会收到 `InvalidApiKeyStatus`。[Key 的调用与返回](api-key.md#apikey)
 

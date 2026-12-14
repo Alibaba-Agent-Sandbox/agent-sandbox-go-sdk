@@ -68,20 +68,12 @@ func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wir
 	if err != nil {
 		return wireResponse{}, err
 	}
-	limit := 0
-	if s := q.Get("maxResults"); s != "" {
-		n, err := strconv.Atoi(s)
-		if err != nil || n < 1 {
-			return wireResponse{}, errors.New("sandbox: maxResults must be positive")
-		}
-		limit = n
-	}
 	r, err := p.profileRead(ctx, c)
 	if err != nil {
 		return r, err
 	}
 	raw, ok := r.Body["templates"].([]any)
-	if !ok || (limit > 0 && len(raw) > limit) {
+	if !ok {
 		return r, &ContractError{Action: p.action, Field: "templates"}
 	}
 	token := stringField(r.Body, "nextToken")

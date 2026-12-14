@@ -295,6 +295,13 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 	marker := hex.EncodeToString(nonce[:])
 	tags = append(slices.Clone(tags), map[string]any{"tagKey": profileSetTag, "tagValue": marker}, map[string]any{"tagKey": profileSizesTag, "tagValue": manifest})
 	team, name := p.path["teamId"], stringField(p.body, "name")
+	// All members share the same native inputs except for their name and size.
+	p.body = maps.Clone(p.body)
+	p.body["resourceTags"] = tags
+	wire, err := previewTemplateBody(p.action, team, p.body)
+	if err != nil {
+		return wireResponse{}, err
+	}
 	members := make([]TemplateProfile, len(sizes))
 	calls := make([]controlRequest, len(sizes))
 	for i, size := range sizes {
@@ -304,13 +311,10 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 		}
 		members[i] = TemplateProfile{TemplateSize: size, CloudName: cloudName}
 		call := p
-		call.body = maps.Clone(p.body)
-		runtime := maps.Clone(obj(p.body["runtimeConfig"]))
+		call.body = maps.Clone(wire)
+		runtime := maps.Clone(obj(wire["runtimeConfig"]))
 		runtime["cpu"], runtime["memorySize"] = int64(size.CPU), size.MemorySize
-		call.body["name"], call.body["resourceTags"], call.body["runtimeConfig"] = cloudName, tags, runtime
-		if err := validateProfileRequest(call); err != nil {
-			return wireResponse{}, err
-		}
+		call.body["name"], call.body["runtimeConfig"] = cloudName, runtime
 		calls[i] = call
 	}
 	if err := c.checkProfileNames(ctx, team, name, members); err != nil {
@@ -511,14 +515,15 @@ func (c *Client) nativeProfileControl(ctx context.Context, p controlRequest) (wi
 	case "ListTemplates":
 		r, err = c.templateProfilePage(ctx, p)
 	case "GetTemplate", "UpdateTemplate", "DeleteTemplate":
+		if p.action == "UpdateTemplate" {
+			p.body, err = previewTemplateBody(p.action, team, p.body)
+			if err != nil {
+				return r, true, err
+			}
+		}
 		if p.physicalOnly {
 			r, err = writePhysicalTemplate(ctx, c, p)
 			return r, true, err
-		}
-		if p.action == "UpdateTemplate" {
-			if err := validateProfileRequest(p); err != nil {
-				return r, true, err
-			}
 		}
 		read := controlRequest{action: "GetTemplate", path: p.path}
 		r, err = read.profileRead(ctx, c)

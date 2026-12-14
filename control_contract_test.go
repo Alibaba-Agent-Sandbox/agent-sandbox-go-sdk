@@ -89,6 +89,24 @@ func TestPreviewResourceScope(t *testing.T) {
 	}
 }
 
+func TestPreviewRequestFields(t *testing.T) {
+	for request, unavailable := range map[reflect.Type][]string{
+		reflect.TypeFor[CreateSandboxRequest]():    {"ClientToken", "IdleTimeout", "PausedRetention", "ResourceTags"},
+		reflect.TypeFor[UpdateSandboxRequest]():    {"IdleTimeout", "VolumeMounts"},
+		reflect.TypeFor[CreateTemplateRequest]():   {"ClientToken"},
+		reflect.TypeFor[OAuthConfiguration]():      {"UserAssertionRef"},
+		reflect.TypeFor[OAuthProvider]():           {"CredentialRef"},
+		reflect.TypeFor[OAuthFederationProvider](): {"CredentialRef", "Scopes", "CustomParameters"},
+		reflect.TypeFor[CreateSnapshotRequest]():   {"ClientToken", "SnapshotRetention"},
+	} {
+		for _, name := range unavailable {
+			if _, ok := request.FieldByName(name); ok {
+				t.Errorf("%s exposes unsupported field %s", request.Name(), name)
+			}
+		}
+	}
+}
+
 // Public arguments and models follow the supplied OpenAPI. Separate HTTP tests
 // exercise the actual preview routes with their native service fixtures.
 func TestPublicControlExamples(t *testing.T) {
@@ -207,11 +225,9 @@ func TestControlInputPresence(t *testing.T) {
 	for _, bad := range []CreateSandboxRequest{
 		{TeamID: "t"},
 		{TeamID: "t", TemplateID: Ptr("tpl"), TemplateName: Ptr("name")},
-		{TeamID: "t", SnapshotID: Ptr("invalid-uuid")},
-		{TeamID: "t", TemplateID: Ptr("tpl"), Timeout: Ptr(int32(30)), IdleTimeout: Ptr(int64(60))},
 	} {
 		if _, err := prepareControl("CreateSandbox", bad, false); err == nil {
-			t.Fatalf("accepted invalid source/timeout %#v", bad)
+			t.Fatalf("accepted invalid source %#v", bad)
 		}
 	}
 }

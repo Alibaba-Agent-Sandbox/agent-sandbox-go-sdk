@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestHistoricalSandboxFilterRetainsPhysicalIDAndCursor(t *testing.T) {
+func TestSandboxFilterRetainsPhysicalIDAndCursor(t *testing.T) {
 	status := 404
 	var actions []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -19,6 +19,10 @@ func TestHistoricalSandboxFilterRetainsPhysicalIDAndCursor(t *testing.T) {
 		actions = append(actions, action)
 		switch action {
 		case "GetTemplate":
+			if status == 200 {
+				fmt.Fprint(w, `{"teamID":"t","templateID":"old","name":"fixed"}`)
+				return
+			}
 			w.WriteHeader(status)
 			fmt.Fprint(w, `{"code":"TemplateNotFound","requestId":"detail"}`)
 		case "ListSandboxes":
@@ -50,6 +54,11 @@ func TestHistoricalSandboxFilterRetainsPhysicalIDAndCursor(t *testing.T) {
 	page, err = page.NextPage(t.Context())
 	if err != nil || page.ResponseMetadata.RequestID != "last" || len(page.Sandboxes) != 0 || !reflect.DeepEqual(actions, []string{"GetTemplate", "ListSandboxes", "ListSandboxes"}) {
 		t.Fatal("continuation", err, actions)
+	}
+	status, actions = 200, nil
+	page, err = c.Sandbox.List(t.Context(), req)
+	if err != nil || len(page.Sandboxes) != 1 || page.ResponseMetadata.RequestID != "first" || !reflect.DeepEqual(actions, []string{"GetTemplate", "ListSandboxes"}) {
+		t.Fatal("live template without a Team Key", err, actions)
 	}
 	status, actions = 403, nil
 	_, err = c.Sandbox.List(t.Context(), req)
@@ -121,6 +130,19 @@ func TestRootEnvdAddressAndInstanceOverrides(t *testing.T) {
 	}
 	if ok, err := changed.IsRunning(t.Context()); !ok || err != nil {
 		t.Fatal(ok, err)
+	}
+	reset, err := changed.WithOptions(CallOptions{SandboxURL: Ptr("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reset.EnvdAPIURL(); !errors.Is(err, ErrDataUnavailable) {
+		t.Error("reset retained the overridden data URL", err)
+	}
+	if _, err := reset.EnvdDirectURL(); !errors.Is(err, ErrDataUnavailable) {
+		t.Error("reset retained the overridden file link URL", err)
+	}
+	if _, err := reset.IsRunning(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+		t.Error("reset reused the old connection", err)
 	}
 	if ok, err := original.IsRunning(t.Context()); !ok || err != nil {
 		t.Fatal(ok, err)

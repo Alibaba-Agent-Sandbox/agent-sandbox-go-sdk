@@ -52,12 +52,7 @@ func (c *Client) connectionView(options *DataConnection, retries *int) (*Client,
 		return c, nil
 	}
 	view := *c
-	if retries != nil {
-		if *retries < 0 {
-			return nil, errors.New("sandbox: Retries cannot be negative")
-		}
-		view.retries, view.retriesSet = *retries, true
-	}
+	call := CallOptions{Retries: retries}
 	if options != nil {
 		d := &view.connection
 		if options.URL != "" {
@@ -78,29 +73,13 @@ func (c *Client) connectionView(options *DataConnection, retries *int) (*Client,
 			}
 			d.Version = options.Version
 		}
-		if options.RequestTimeout != nil {
-			if *options.RequestTimeout < 0 {
-				return nil, errors.New("sandbox: RequestTimeout cannot be negative")
-			}
-			value := *options.RequestTimeout
-			d.RequestTimeout = &value
-		}
-		if options.Logger != nil {
-			d.Logger = options.Logger
-		}
+		call.RequestTimeout, call.APIHeaders, call.Logger = options.RequestTimeout, options.APIHeaders, options.Logger
 		if options.Proxy != "" {
-			d.Proxy = options.Proxy
+			call.Proxy = &options.Proxy
 		}
-		if len(options.APIHeaders) > 0 {
-			h, err := view.WithAPIHeaders(options.APIHeaders)
-			if err != nil {
-				return nil, err
-			}
-			view.headers = h.headers
-		}
-		if err := view.configureHTTP(); err != nil {
-			return nil, err
-		}
+	}
+	if err := view.applyTransportOptions(call, false); err != nil {
+		return nil, err
 	}
 	view.Resources = newResources(&view)
 	return &view, nil

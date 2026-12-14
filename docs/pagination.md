@@ -18,4 +18,4 @@ Go 的 `List(ctx, req)` 直接返回首页。用当前页的 `NextPage(ctx)` 读
 | --- | --- |
 | `page.NextPage(ctx, headers...)` | `(*T, error)`。读完最后一页后返回 `io.EOF`。可用 context 设置单页期限，可选的 `http.Header` 只影响该次读取。传输失败保留游标。分页契约错误返回该页和 `*sandbox.PaginationError`（`Action`、`Reason`、`RequestID`、`LastResult`）。 |
 
-空页也可能带下一页游标，不能把空页当成全部为空。Team 和 API Key 最多可查询 10000 页；达到上限仍有未读记录时返回 `*sandbox.PaginationError`。
+页码和每页条数按传入值提交，服务决定可用范围。Team 和 API Key 的分页器根据服务响应中的 `pageNumber`、`pageSize` 和 `total` 计算续页标记。

@@ -51,9 +51,7 @@ type Client struct {
 type keyState struct {
 	sync.Mutex
 	attempted map[string]bool
-	created   map[string]issuedKey
 }
-type issuedKey struct{ id, value string }
 
 var regionalPOP = regexp.MustCompile(`^sandbox\.([a-z0-9-]+)\.aliyuncs\.com$`)
 var regionalGateway = regexp.MustCompile(`^api\.([a-z0-9-]+)\.(?:e2b\.fc|sandbox)\.aliyuncs\.com$`)
@@ -101,21 +99,11 @@ func NewClient(config Config) (*Client, error) {
 	hc.Jar = nil
 	c := &Client{
 		endpoint: endpoint, sandboxEndpoint: gateway, region: region,
-		httpClient: &hc, credential: config.Credential, credentialGate: make(chan struct{}, 1),
+		baseHTTP: &hc, credential: config.Credential, credentialGate: make(chan struct{}, 1),
 		apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing,
 		useTeamKeyResources: config.APIKey != "" && config.Credential == nil,
-		keyState:            &keyState{attempted: map[string]bool{}, created: map[string]issuedKey{}},
+		keyState:            &keyState{attempted: map[string]bool{}},
 		debug:               config.Debug,
-	}
-	c.baseHTTP = &hc
-	c.connection = DataConnection{Proxy: config.Proxy, Logger: config.Logger}
-	sandboxURL := config.SandboxURL
-	if sandboxURL == "" && config.APIClient != nil {
-		sandboxURL = config.APIClient.explicitSandboxURL
-	}
-	c, err = c.connectionView(&DataConnection{URL: sandboxURL, DirectURL: sandboxURL, APIHeaders: config.APIHeaders, RequestTimeout: config.RequestTimeout}, config.Retries)
-	if err != nil {
-		return nil, err
 	}
 	if c.credential == nil {
 		c.credential, err = credentials.NewCredential(nil)
@@ -136,10 +124,16 @@ func NewClient(config Config) (*Client, error) {
 		return nil, errors.New("sandbox: APIClient must match a configured control origin")
 	}
 	c.apiClient = config.APIClient
+	sandboxURL := config.SandboxURL
+	if sandboxURL == "" && config.APIClient != nil {
+		sandboxURL = config.APIClient.explicitSandboxURL
+	}
+	opts := CallOptions{SandboxURL: &sandboxURL, Retries: config.Retries, RequestTimeout: config.RequestTimeout, APIHeaders: config.APIHeaders, Logger: config.Logger}
 	if config.Proxy != "" {
-		if err := c.configureAPIProxy(config.Proxy); err != nil {
-			return nil, err
-		}
+		opts.Proxy = &config.Proxy
+	}
+	if err := c.applyTransportOptions(opts, true); err != nil {
+		return nil, err
 	}
 	c.Resources = newResources(c)
 	return c, nil
@@ -291,7 +285,7 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 	case "CreateSandbox", "ConnectSandbox", "ListSandboxes", "GetSandbox", "UpdateSandbox", "PauseSandbox", "DeleteSandbox", "AllocateSandboxL4Endpoint", "AppendSandboxMounts":
 		return c.previewSandbox(ctx, action, path, query, body)
 	}
-	return invokePreviewPOP(ctx, c.pop, c.endpoint, action, path, query, body)
+	return invokePreviewPOP(ctx, c.pop, action, path, query, body)
 }
 
 func escapeID(id string) string {

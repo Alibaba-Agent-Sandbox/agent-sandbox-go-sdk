@@ -195,20 +195,95 @@ func TestExplicitProxyTransportsControlAndData(t *testing.T) {
 	defer proxy.Close()
 	url := proxy.URL
 	proxyURL, accepted := localSOCKS(t, strings.TrimPrefix(url, "http://"))
-	c, err := NewClient(Config{Endpoint: url, Credential: exampleRAM{}, SandboxEndpoint: url, APIKey: "test", APIKeyTeamID: "team"})
+	conf, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &url}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sb, err := c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "team", SandboxID: "instance", Connection: &DataConnection{
-		URL: url, DirectURL: url, Version: "0.6.1", Proxy: proxyURL}})
+	api, err := NewAPIClient(conf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := sb.IsRunning(t.Context()); err != nil || !ok {
-		t.Fatal(ok, err)
+	for _, injected := range []*APIClient{nil, api} {
+		before := accepted.Load()
+		c, err := NewClient(Config{Endpoint: url, Credential: exampleRAM{}, SandboxEndpoint: url, APIKey: "test", APIKeyTeamID: "team", APIClient: injected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sb, err := c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "team", SandboxID: "instance", Connection: &DataConnection{
+			URL: url, DirectURL: url, Version: "0.6.1", Proxy: proxyURL}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := sb.IsRunning(t.Context()); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if count := accepted.Load() - before; count != 2 {
+			t.Errorf("with APIClient=%t, expected both requests through proxy, got %d", injected != nil, count)
+		}
 	}
-	if controlCalls.Load() != 1 || dataCalls.Load() != 1 || accepted.Load() < 2 {
+	if controlCalls.Load() != 2 || dataCalls.Load() != 2 {
 		t.Fatal(controlCalls.Load(), dataCalls.Load())
+	}
+}
+
+func TestHTTPProxyCarriesBothRequests(t *testing.T) {
+	for _, mode := range []string{"plain", "client", "connection"} {
+		t.Run(mode, func(t *testing.T) {
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				t.Error("direct request bypassed the selected proxy")
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			defer origin.Close()
+			var calls atomic.Int32
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch calls.Add(1) {
+				case 1:
+					if r.Method != "POST" || r.RequestURI != origin.URL+"/sandboxes/instance/connect" {
+						t.Error("expected connect through the proxy")
+					}
+					fmt.Fprint(w, `{"sandboxID":"instance","teamID":"team","envdVersion":"0.6.1","domain":"unit.test","envdAccessToken":"fixture"}`)
+				case 2:
+					if r.Method != "GET" || r.RequestURI != origin.URL+"/health" || r.Header.Get("X-Access-Token") != "fixture" {
+						t.Error("expected authenticated health through the proxy")
+					}
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					t.Error("unexpected extra proxy request")
+				}
+			}))
+			defer proxy.Close()
+			cfg := Config{Endpoint: origin.URL, SandboxEndpoint: origin.URL, APIKey: "test", APIKeyTeamID: "team", SandboxURL: origin.URL}
+			if mode != "plain" {
+				cc, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &origin.URL}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg.APIClient, err = NewAPIClient(cc)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			c, err := NewClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := ConnectSandboxRequest{TeamID: "team", SandboxID: "instance"}
+			if mode == "client" {
+				c, err = c.WithOptions(CallOptions{Proxy: &proxy.URL})
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				req.Connection = &DataConnection{Proxy: proxy.URL}
+			}
+			sb, err := c.Sandbox.Connect(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := sb.IsRunning(t.Context()); err != nil || !ok || calls.Load() != 2 {
+				t.Fatal(ok, err, calls.Load())
+			}
+		})
 	}
 }
 

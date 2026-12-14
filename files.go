@@ -714,9 +714,6 @@ func (h *WatchHandle) Stop(ctx context.Context) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.stopped {
-		return nil
-	}
 	_, err := h.files.rpc.RemoveWatcher(ctx, dataRequest(h.files.r, &fs.RemoveWatcherRequest{WatcherId: h.id}, &h.user, true, false))
 	if err == nil {
 		h.stopped = true

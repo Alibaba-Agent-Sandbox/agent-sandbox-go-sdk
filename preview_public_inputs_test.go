@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +13,142 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestPlainSandboxListReturnsFirstServiceError(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("X-Request-ID", "first")
+		w.WriteHeader(503)
+		fmt.Fprint(w, `{"code":"ServiceUnavailable"}`)
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "t"})
+	var api *APIError
+	if !errors.As(err, &api) || api.RequestID != "first" || requests != 1 {
+		t.Fatal(err, requests)
+	}
+}
+
+func TestSignedListsForwardPaginationLimitsToService(t *testing.T) {
+	queries := make(chan url.Values, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries <- r.URL.Query()
+		w.Header().Set("x-acs-request-id", "page-refused")
+		w.WriteHeader(400)
+		io.WriteString(w, `{"Code":"InvalidParameter"}`)
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	for _, pair := range [][2]int32{{0, 0}, {-2, -3}, {101, 10001}} {
+		size, number := pair[0], pair[1]
+		page := strconv.Itoa(int(number))
+		check := func(err error, sizeKey string, numbered bool) {
+			t.Helper()
+			var api *APIError
+			if !errors.As(err, &api) || api.StatusCode != 400 || api.RequestID != "page-refused" {
+				t.Fatalf("missing service refusal for %v: %v", pair, err)
+			}
+			q := <-queries
+			if q.Get(sizeKey) != strconv.Itoa(int(size)) || q.Has("nextToken") || numbered && q.Get("pageNumber") != page {
+				t.Fatalf("unexpected page query for %v: %v", pair, q)
+			}
+		}
+		_, err := client.Team.List(ctx, ListTeamsRequest{MaxResults: &size, PageNumber: &number})
+		check(err, "pageSize", true)
+		_, err = client.APIKey.List(ctx, ListAPIKeysRequest{MaxResults: &size, NextToken: Some(page)})
+		check(err, "pageSize", true)
+		_, err = client.Template.List(ctx, ListTemplatesRequest{TeamID: "t", MaxResults: &size})
+		check(err, "maxResults", false)
+		_, err = client.Volume.List(ctx, ListVolumesRequest{MaxResults: &size})
+		check(err, "maxResults", false)
+		_, err = client.Snapshot.List(ctx, ListSnapshotsRequest{MaxResults: &size})
+		check(err, "maxResults", false)
+		_, err = client.Quota.List(ctx, ListQuotaRequest{MaxResults: &size})
+		check(err, "maxResults", false)
+		_, err = client.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "t", ResourceTags: []ResourceTag{{TagKey: "a", TagValue: "b"}}, MaxResults: Ptr(int(size))})
+		check(err, "maxResults", false)
+		_, err = client.CustomDomain.List(ctx, ListCustomDomainsRequest{MaxResults: &size, PageNumber: Ptr(int(number))})
+		check(err, "maxResults", true)
+	}
+	_, err = client.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "t", TemplateID: Ptr(""), ResourceTags: []ResourceTag{{TagKey: "a", TagValue: "b"}}})
+	if err == nil || len(queries) != 0 {
+		t.Fatalf("empty template path must not turn into a tag-only list: %v", err)
+	}
+}
+
+func TestEmptyServiceCursorEndsOriginalPage(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if q := r.URL.Query(); !q.Has("nextToken") || q.Get("nextToken") != "" {
+			t.Error("lost explicitly empty nextToken", q)
+		}
+		switch r.URL.Path {
+		case "/pop/2026-08-20/templates":
+			io.WriteString(w, `{"templates":[],"nextToken":""}`)
+		case "/v2/sandboxes":
+			w.Header().Set("X-Next-Token", "")
+			io.WriteString(w, "[]")
+		default:
+			t.Error(r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, Credential: exampleRAM{}, APIKey: "fixture", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	templates, err := client.Template.List(ctx, ListTemplatesRequest{TeamID: "t", NextToken: Some("")})
+	if err != nil || templates.NextToken == nil || *templates.NextToken != "" {
+		t.Error("lost template cursor", templates, err)
+	} else if _, err = templates.NextPage(ctx); err != io.EOF {
+		t.Error(err)
+	}
+	sandboxes, err := client.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "t", NextToken: Some("")})
+	if err != nil || sandboxes.NextToken == nil || *sandboxes.NextToken != "" {
+		t.Error("lost sandbox cursor", sandboxes, err)
+	} else if _, err = sandboxes.NextPage(ctx); err != io.EOF {
+		t.Error(err)
+	}
+	if requests != 2 {
+		t.Fatal("unexpected request after final page", requests)
+	}
+}
+
+func TestNumberedPagesUseServicePageSize(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("pageSize") != "0" || q.Get("pageNumber") != "0" && q.Get("pageNumber") != "2" {
+			t.Error(q)
+		}
+		page, _ := strconv.Atoi(q.Get("pageNumber"))
+		fmt.Fprintf(w, `{"teams":[],"pageNumber":%d,"pageSize":1,"total":2}`, max(1, page))
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := client.Team.List(t.Context(), ListTeamsRequest{MaxResults: Ptr(int32(0)), PageNumber: Ptr(int32(0))})
+	if err != nil || val(page.NextToken) != "2" || pointerValue(page.MaxResults) != 1 {
+		t.Fatalf("first page: %v, %v", page, err)
+	}
+	next, err := page.NextPage(t.Context())
+	if err != nil || next.NextToken != nil {
+		t.Fatalf("next page: %v, %v", next, err)
+	}
+}
 
 func TestRegionalNumberedListTokens(t *testing.T) {
 	var queries []url.Values
@@ -53,7 +188,7 @@ func TestRegionalNumberedListTokens(t *testing.T) {
 				}
 				return p.NextToken, p.ResponseMetadata.RequestID, nil
 			}
-			for _, page := range []int{1, 2, 10000} {
+			for _, page := range []int{1, 2, 10000, 10001} {
 				_, id, err := list(nil, Some(strconv.Itoa(page)))
 				if err != nil || id != fmt.Sprintf("page-%d", page) {
 					t.Fatalf("decimal page %d returned %q, %v", page, id, err)
@@ -66,19 +201,11 @@ func TestRegionalNumberedListTokens(t *testing.T) {
 			if *next != "3" {
 				t.Fatal("the next token must be the next native page number")
 			}
-			if resource == "team" {
-				// The previous release used Plan in the continuation fingerprint.
-				binding, _ := json.Marshal([]any{server.URL, "ListTeams", map[string]string{}, "plan=pro", 1})
-				old := fmt.Sprintf("preview-go.%x.3", sha256.Sum256(binding))
-				if _, id, err := list(nil, Some(old)); err != nil || id != "page-3" {
-					t.Fatal("previous release cursor cannot be resumed", err)
-				}
-			}
 			if _, id, err = list(nil, Some(*next)); err != nil || id != "page-3" {
 				t.Fatal("scoped resume", err)
 			}
 			before := len(queries)
-			for _, bad := range []string{"0", "10001", "02", "+2", " 2", "２", "word"} {
+			for _, bad := range []string{"2147483648", "-2147483649", "02", "+2", " 2", "２", "word"} {
 				if _, _, err := list(nil, Some(bad)); err == nil {
 					t.Errorf("invalid token accepted: %q", bad)
 				}
@@ -101,16 +228,35 @@ func TestRegionalNumberedListTokens(t *testing.T) {
 	if err != nil || p.ResponseMetadata.RequestID != "page-3" {
 		t.Fatal("automatic resume from page number", err)
 	}
-	before := len(queries)
-	for _, invalid := range []string{"default", "enterprise", "Enterprise"} {
-		_, err = client.Team.List(t.Context(), ListTeamsRequest{QoS: Ptr(invalid)})
-		if err == nil {
-			t.Error("invalid Team QoS accepted")
+}
+
+func TestServiceEvaluatesNewPlanValues(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("x-acs-action") == "ListTeams" {
+			if r.URL.Query().Get("plan") != "future" {
+				t.Error("missing plan query")
+			}
+		} else {
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["plan"] != "future" {
+				t.Error("missing plan body", err)
+			}
 		}
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"code":"Rejected","requestId":"plan-request"}`)
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, err = client.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "team", TemplateID: "template", QoS: Ptr("ent"), PhysicalOnly: true})
-	if err == nil || len(queries) != before {
-		t.Error("unsupported template QoS was sent")
+	_, listErr := client.Team.List(t.Context(), ListTeamsRequest{QoS: Ptr("future")})
+	_, updateErr := client.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "team", TemplateID: "template", QoS: Ptr("future"), PhysicalOnly: true})
+	for _, e := range []error{listErr, updateErr} {
+		var api *APIError
+		if !errors.As(e, &api) || api.RequestID != "plan-request" {
+			t.Fatal(e)
+		}
 	}
 }
 

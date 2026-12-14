@@ -6,14 +6,13 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/native"
 )
 
 var previewRuntimeNames = map[string]string{"cpu": "cpu", "memorySize": "memorySize", "diskSize": "diskSize", "allowInternetAccess": "internetAccess", "egressVpcConfig": "vpcConfig", "allowedVpcs": "vpcBindings", "logConfig": "logConfig"}
-var previewBuildFields = []string{"image", "acrInstanceId", "osType", "steps", "startCommand", "readyCommand"}
+var previewBuildFields = []string{"image", "acrInstanceId", "registryType", "osType", "steps", "startCommand", "readyCommand"}
 
 func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Operation, path map[string]string, query url.Values, body map[string]any, memberVerified bool) (wireResponse, error) {
 	team := path["teamId"]
@@ -48,13 +47,7 @@ func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Op
 	if op.Action == "ListTemplates" {
 		return previewTemplatePage(ctx, send, req, team)
 	}
-	if op.Action == "CreateTemplate" || op.Action == "UpdateTemplate" {
-		b, err := previewTemplateBody(op.Action, team, body)
-		if err != nil {
-			return wireResponse{}, err
-		}
-		req.body = b
-	}
+	req.body = body
 	if op.Action != "CreateTemplate" && !memberVerified {
 		detail := req
 		detail.op, _ = native.Lookup("GetTemplate")
@@ -92,9 +85,6 @@ func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Op
 func previewTemplateBody(action, team string, public map[string]any) (map[string]any, error) {
 	create := action == "CreateTemplate"
 	layer := public["templateType"] == "layer"
-	if _, ok := public["clientToken"]; ok {
-		return nil, &UnsupportedError{Action: action, Reason: "ClientToken is unavailable for template creation"}
-	}
 	values := obj(public["runtimeConfig"])
 	for key, value := range public {
 		if create {
@@ -145,12 +135,6 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	}
 	build, _ := public["buildConfig"].(map[string]any)
 	sandbox := previewSubset(build, previewBuildFields...)
-	if registryType, ok := build["registryType"]; ok {
-		sandbox["registryType"] = registryType
-		if _, supplied := sandbox["acrInstanceId"]; create && registryType == "acree" && !supplied {
-			return nil, fmt.Errorf("source RegistryType acree requires ACRInstanceID")
-		}
-	}
 	if generation, set := obj(values["sandboxConfig"])["generation"]; set {
 		sandbox["generation"] = generation
 	} else if create && !layer {
@@ -272,20 +256,12 @@ func previewTemplateRecord(row map[string]any) map[string]any {
 // Filter one native page at a time. The caller follows its cursor and retries
 // a failed read without replaying earlier pages.
 func previewTemplatePage(ctx context.Context, send nativePOPCall, req previewPOPRequest, team string) (wireResponse, error) {
-	limit := 0
-	if req.query.Has("maxResults") {
-		n, err := strconv.Atoi(req.query.Get("maxResults"))
-		if err != nil || n < 1 || n > 100 {
-			return wireResponse{}, fmt.Errorf("MaxResults must be between 1 and 100")
-		}
-		limit = n
-	}
 	r, err := req.send(ctx, send)
 	if err != nil {
 		return r, err
 	}
 	rows, ok := r.Body["templates"].([]any)
-	if !ok || (limit > 0 && len(rows) > limit) {
+	if !ok {
 		return r, &ContractError{Action: req.op.Action, Field: "$.templates"}
 	}
 	items := make([]any, 0, len(rows))
@@ -312,9 +288,7 @@ func previewTemplatePage(ctx context.Context, send nativePOPCall, req previewPOP
 		if !ok {
 			return r, &ContractError{Action: req.op.Action, Field: "$.nextToken"}
 		}
-		if next != "" {
-			out["nextToken"] = next
-		}
+		out["nextToken"] = next
 	}
 	r.Body = out
 	return r, nil

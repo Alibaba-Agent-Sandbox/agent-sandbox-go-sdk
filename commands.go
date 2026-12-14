@@ -386,15 +386,7 @@ func (h *CommandHandle) wait(ctx context.Context, output []ProcessOutput) (Comma
 	defer h.Disconnect()
 	destination := h.output
 	if len(output) > 0 {
-		if output[0].Stdout != nil {
-			destination.Stdout = output[0].Stdout
-		}
-		if output[0].Stderr != nil {
-			destination.Stderr = output[0].Stderr
-		}
-		if output[0].PTY != nil {
-			destination.PTY = output[0].PTY
-		}
+		destination = output[0]
 	}
 	out := commandTextWriter(commandCapture{&h.progressMu, &h.stdout}, destination.Stdout)
 	errOut := commandTextWriter(commandCapture{&h.progressMu, &h.stderr}, destination.Stderr)

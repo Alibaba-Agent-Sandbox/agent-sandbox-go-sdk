@@ -9,27 +9,17 @@
     },
     "ListTeams": {
       "qos": {
-        "type": "string",
-        "enum": [
-          "eco",
-          "std",
-          "pro",
-          "ent"
-        ]
+        "type": "string"
       },
       "pageNumber": {
         "type": "integer",
-        "format": "int32",
-        "minimum": 1,
-        "maximum": 10000
+        "format": "int32"
       }
     },
     "ListApiKeys": {
       "pageNumber": {
         "type": "integer",
-        "format": "int32",
-        "minimum": 1,
-        "maximum": 10000
+        "format": "int32"
       }
     },
     "ListSandboxes": {
@@ -153,38 +143,21 @@
     "CreateTeamInput": {
       "properties": {
         "qos": {
-          "type": "string",
-          "enum": [
-            "eco",
-            "std",
-            "pro",
-            "ent"
-          ]
+          "type": "string"
         }
       }
     },
     "UpdateTeamInput": {
       "properties": {
         "qos": {
-          "type": "string",
-          "enum": [
-            "eco",
-            "std",
-            "pro",
-            "ent"
-          ]
+          "type": "string"
         }
       }
     },
     "PublicUpdateTemplateInput": {
       "properties": {
         "qos": {
-          "type": "string",
-          "enum": [
-            "eco",
-            "std",
-            "pro"
-          ]
+          "type": "string"
         }
       }
     },
@@ -380,26 +353,22 @@
       "properties": {
         "memorySize": {
           "type": "integer",
-          "format": "int64",
-          "minimum": -1
+          "format": "int64"
         },
         "cpu": {
           "type": "integer",
-          "format": "int32",
-          "minimum": -1
+          "format": "int32"
         }
       }
     },
     "QuotaUsage": {
       "properties": {
         "memorySize": {
-          "type": "number",
-          "minimum": 0
+          "type": "number"
         },
         "cpu": {
           "type": "number",
-          "format": "double",
-          "minimum": 0
+          "format": "double"
         }
       }
     },
@@ -407,8 +376,7 @@
       "properties": {
         "memorySize": {
           "type": "integer",
-          "format": "int64",
-          "minimum": -1
+          "format": "int64"
         },
         "createSnapshotConcurrency": {
           "type": "integer",
@@ -432,8 +400,7 @@
         },
         "cpu": {
           "type": "integer",
-          "format": "int32",
-          "minimum": -1
+          "format": "int32"
         }
       }
     },
@@ -468,13 +435,36 @@
           }
         },
         "egressProxy": {
-          "allOf": [{"$ref": "#/components/schemas/SandboxEgressProxyConfig"}],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/SandboxEgressProxyConfig"
+            }
+          ],
           "nullable": true
         }
       }
     },
+    "OAuthFederationProvider": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "provider"
+      ],
+      "additionalProperties": false
+    },
     "OAuthConfiguration": {
       "properties": {
+        "userFederation": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/OAuthFederationProvider"
+          }
+        },
         "jwt": {
           "type": "string"
         }
@@ -752,7 +742,11 @@
           }
         },
         "egressProxy": {
-          "allOf": [{"$ref": "#/components/schemas/SandboxEgressProxyConfig"}],
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/SandboxEgressProxyConfig"
+            }
+          ],
           "nullable": true
         }
       }

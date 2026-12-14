@@ -70,7 +70,8 @@ func (b TemplateBuildConfig) recipeInstructions() (portableRecipe, error) {
 	for index, step := range b.Steps {
 		size := len(step.Args)
 		valid := false
-		switch step.Type {
+		kind := pointerValue(step.Type)
+		switch kind {
 		case "ENV":
 			valid = size > 0 && size%2 == 0
 		case "RUN":
@@ -83,7 +84,7 @@ func (b TemplateBuildConfig) recipeInstructions() (portableRecipe, error) {
 		if !valid {
 			return recipe, errors.New("sandbox: recipe steps require RUN, ENV, USER or WORKDIR with their arguments")
 		}
-		inst := recipeInstruction{Type: step.Type, Args: step.Args}
+		inst := recipeInstruction{Type: kind, Args: step.Args}
 		if state := b.recipe; state != nil {
 			inst.Force = state.forceFrom != nil && index >= *state.forceFrom
 			if copy, ok := state.copies[index]; ok {
@@ -152,7 +153,11 @@ func (b TemplateBuildConfig) ToDockerfile() (string, error) {
 		case "ENV":
 			pairs := make([]string, 0, len(args)/2)
 			for i := 0; i < len(args); i += 2 {
-				pairs = append(pairs, args[i]+"="+args[i+1])
+				pair := args[i] + "=" + args[i+1]
+				if strings.ContainsAny(pair, "\r\n\x00") {
+					return "", errors.New("sandbox: Dockerfile ENV cannot encode a line break or NUL")
+				}
+				pairs = append(pairs, pair)
 			}
 			args = pairs
 		}

@@ -2,6 +2,8 @@
 
 先在所属团队创建卷配置，再将卷名和实例内目录交给实例。读取卷内文件时，在已挂载的沙箱中按实际路径读写。[创建或追加挂载](sandbox.md) · [读写文件](files.md)
 
+挂载 OSS 卷时，使用与存储桶地域匹配的完整 endpoint，例如杭州的 `https://oss-cn-hangzhou.aliyuncs.com`。卷配置创建成功后，还需确认模板已安装存储客户端，实例执行角色有权读取目标对象。
+
 [初始化客户端](control.md#如何调用资源方法) · [读取请求 ID](control.md#读取请求-id-和公共响应信息)
 
 **管理团队的卷配置**　[`List`](#volumelist)、[`GetInfo`](#volumegetinfo)、[`Create`](#volumecreate)、[`Update`](#volumeupdate)、[`Delete`](#volumedelete)
@@ -57,7 +59,7 @@ fmt.Println(len(page.Items), page.ResponseMetadata.StatusCode)
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `Name` | `string` | 必填 | 最多字符 `128`，正则 `^[a-zA-Z0-9_-]+$` |
-| `OSSVolumeConfig` | `*OSSVolumeConfig` | 非必填 | OSS 卷配置。各存储类型只选一种 |
+| `OSSVolumeConfig` | `*OSSVolumeConfig` | 非必填 | OSS 卷配置。服务按提交的字段检查存储配置 |
 | `OSSVolumeConfig.BucketName` | `*string` | 非必填 | 存放数据的 OSS Bucket 名称 |
 | `OSSVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
 | `OSSVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
@@ -176,12 +178,12 @@ if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
 | --- | --- | --- | --- |
 | `TeamID` | `*string` | 非必填 | 省略时查询当前身份有权访问的资源。 |
 | `Name` | `*string` | 非必填 | 名称 |
-| `Status` | `*string` | 非必填 | 状态 |
+| `Status` | `*string` | 非必填 | 按卷状态筛选，如 `CREATING`、`AVAILABLE`、`ERROR`、`DELETING`。可用值由服务决定 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `UserID` | `*string` | 非必填 | 用户 ID |
-| `MaxResults` | `*int32` | 非必填 | 1 至 100，省略时使用服务默认页长 |
+| `MaxResults` | `*int32` | 非必填 | 请求的每页条数，省略时使用服务默认页长 |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
-| `StorageClass` | `*string` | 非必填 | 存储类型 |
+| `StorageClass` | `*string` | 非必填 | 按存储类型筛选，如 `OSS`、`AGENTIC_BUCKET`、`AGENTIC_FS`、`JUICE_FS`。可用值由服务决定 |
 
 **出参**
 
@@ -351,7 +353,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 
 **入参**
 
-至少填写一项修改。四种存储配置最多选一项。修改挂载设置时，`Role` 和 `VPCConfig` 必须同时提供。
+按需提交要修改的字段。挂载配置中的 `Role` 和 `VPCConfig` 可以分别传入，云服务会校验配置组合。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -363,7 +365,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `OSSVolumeConfig.Endpoint` | `*string` | 非必填 | Bucket 的访问地址 |
 | `OSSVolumeConfig.ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载卷 |
 | `Role` | `Optional[string]` | 非必填 | 挂载卷使用的角色 |
-| `VPCConfig` | `Optional[UpdateVolumeVPCConfig]` | 非必填 | 挂载卷使用的网络 |
+| `VPCConfig` | `*UpdateVolumeVPCConfig` | 非必填 | 挂载卷使用的网络 |
 | `VPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
 | `VPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
 | `VPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |

@@ -37,18 +37,33 @@ func (r *temporarilyUnavailableRAM) GetCredential() (*credentials.CredentialMode
 	return exampleRAM{}.GetCredential()
 }
 
-func TestPreviewOwnedKeyResolvesByIDAndRecoversFromUnsignedCreate(t *testing.T) {
+func TestPreviewKeyReselectionAndRecoveryFromUnsignedCreate(t *testing.T) {
 	var listed, created, described, instances atomic.Int32
+	const (
+		inactive int32 = iota + 1
+		expired
+		masked
+		wrongTeam
+		wrongID
+		multipleKeys
+		displayOnly
+		invalidHeader
+		missing
+		maskedOnly
+	)
 	var detailStatus atomic.Int32
 	svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.Header.Get("x-acs-action") {
 		case "ListApiKeys":
 			listed.Add(1)
-			if created.Load() != 0 {
-				http.Error(w, "list permission removed", 403)
-				return
+			switch {
+			case created.Load() == 0 || detailStatus.Load() == missing:
+				io.WriteString(w, `{"apiKeys":[],"pageNumber":1,"pageSize":100,"total":0}`)
+			case detailStatus.Load() == multipleKeys:
+				io.WriteString(w, `{"apiKeys":[{"teamID":"team","apiKeyID":"issued","status":"active"},{"teamID":"team","apiKeyID":"second","status":"active"}],"pageNumber":1,"pageSize":100,"total":2}`)
+			default:
+				io.WriteString(w, `{"apiKeys":[{"teamID":"team","apiKeyID":"issued","status":"active"}],"pageNumber":1,"pageSize":100,"total":1}`)
 			}
-			io.WriteString(w, `{"apiKeys":[],"pageNumber":1,"pageSize":100,"total":0}`)
 		case "CreateApiKey":
 			created.Add(1)
 			io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":"e2b_local_fixture"}}`)
@@ -61,22 +76,31 @@ func TestPreviewOwnedKeyResolvesByIDAndRecoversFromUnsignedCreate(t *testing.T) 
 			case 403, 404:
 				w.WriteHeader(int(status))
 				io.WriteString(w, `{"code":"Unavailable"}`)
-			case 1:
+			case inactive:
 				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"inactive"}}`)
-			case 2:
+			case expired:
 				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","expireTime":"2000-01-01T00:00:00Z"}}`)
-			case 3:
-				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":"e2b_rotated_fixture"}}`)
-			case 4:
+			case masked:
+				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":"e2b_loca****ture"}}`)
+			case wrongTeam:
 				io.WriteString(w, `{"apiKey":{"teamID":"other","apiKeyID":"issued","status":"active"}}`)
-			case 5:
+			case wrongID:
 				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"replacement","status":"active"}}`)
-			default:
+			case displayOnly:
+				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":"display","apiKeyMask":"display"}}`)
+			case invalidHeader:
+				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":"invalid\nheader"}}`)
+			case maskedOnly:
 				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyMask":"e2b_loca****ture"}}`)
+			default:
+				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":"rotated-fixture"}}`)
 			}
 		case "":
-			instances.Add(1)
-			if req.URL.Path != "/sandboxes/instance" || req.Header.Get("X-API-Key") != "e2b_local_fixture" {
+			expected := "e2b_local_fixture"
+			if instances.Add(1) > 1 {
+				expected = "rotated-fixture"
+			}
+			if req.URL.Path != "/sandboxes/instance" || req.Header.Get("X-API-Key") != expected {
 				t.Error("wrong instance or Team key")
 			}
 			io.WriteString(w, `{"sandboxID":"instance","state":"running"}`)
@@ -98,11 +122,18 @@ func TestPreviewOwnedKeyResolvesByIDAndRecoversFromUnsignedCreate(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	for _, status := range []int32{1, 2, 3, 4, 5, 403, 404} {
+	if listed.Load() != 3 || created.Load() != 1 || described.Load() != 1 || instances.Load() != 2 {
+		t.Fatal("expected a new lookup and the current plaintext on the next call")
+	}
+	for _, status := range []int32{inactive, expired, masked, wrongTeam, wrongID, multipleKeys, displayOnly, invalidHeader, missing, maskedOnly, 403, 404} {
+		lists, details := listed.Load(), described.Load()
+		if status != multipleKeys && status != missing {
+			details++
+		}
 		detailStatus.Store(status)
 		_, err := c.Sandbox.GetInfo(t.Context(), request)
-		if err == nil {
-			t.Fatalf("unusable owned key (case %d) was accepted", status)
+		if err == nil || listed.Load() != lists+1 || described.Load() != details {
+			t.Fatalf("unexpected lookup for case %d: %v", status, err)
 		}
 		if status >= 400 {
 			var remote *APIError
@@ -111,21 +142,19 @@ func TestPreviewOwnedKeyResolvesByIDAndRecoversFromUnsignedCreate(t *testing.T) 
 			}
 		}
 	}
-	if listed.Load() != 2 || created.Load() != 1 || described.Load() != 8 || instances.Load() != 2 {
+	if created.Load() != 1 || instances.Load() != 2 {
 		t.Fatalf("lists %d, creates %d, describes %d, instance requests %d", listed.Load(), created.Load(), described.Load(), instances.Load())
 	}
 }
 
-// Both explicit page resumes and reading the next page must expose the received last
-// page when the current service still has records beyond its page-number range.
-func TestPreviewNumberedPageLimit(t *testing.T) {
+func TestPreviewNumberedPagesUseServiceTotalsPastPage10000(t *testing.T) {
 	for _, total := range []int{10_000, 10_001} {
 		t.Run(strconv.Itoa(total), func(t *testing.T) {
 			var requests atomic.Int32
 			svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				requests.Add(1)
 				number, _ := strconv.Atoi(req.URL.Query().Get("pageNumber"))
-				if number != 1 && number != 9_999 && number != 10_000 {
+				if number != 1 && (number < 9_999 || number > total) {
 					t.Errorf("unexpected page %d", number)
 				}
 				payload := map[string]any{"pageNumber": number, "pageSize": 1, "total": total}
@@ -155,12 +184,14 @@ func TestPreviewNumberedPageLimit(t *testing.T) {
 				t.Fatalf("page 9999: %v, %v", before, err)
 			}
 			last, err := before.NextPage(t.Context())
-			var limit *PaginationError
-			if total == 10_000 && err != nil || total > 10_000 && (!errors.As(err, &limit) || limit.LastResult != last) {
-				t.Fatalf("page 10000: %v", err)
+			if total > 10_000 {
+				if err != nil || val(last.NextToken) != "10001" {
+					t.Fatalf("page 10000: %v, %v", last, err)
+				}
+				last, err = last.NextPage(t.Context())
 			}
-			if last == nil || len(last.Teams) != 1 || last.NextToken != nil || last.ResponseMetadata.EnvelopeFields["total"] != int64(total) {
-				t.Fatalf("missing last Team page: %#v", last)
+			if err != nil || last == nil || len(last.Teams) != 1 || last.NextToken != nil || last.ResponseMetadata.EnvelopeFields["total"] != int64(total) {
+				t.Fatalf("missing last Team page: %#v, %v", last, err)
 			}
 			if _, err := last.NextPage(t.Context()); !errors.Is(err, io.EOF) {
 				t.Fatal(err)
@@ -172,11 +203,16 @@ func TestPreviewNumberedPageLimit(t *testing.T) {
 			}
 			keys.NextToken = Some("10000")
 			got, err := c.APIKey.List(t.Context(), keys)
-			if total == 10_000 && err != nil || total > 10_000 && (!errors.As(err, &limit) || limit.LastResult != got) {
-				t.Fatalf("last key page: %v", err)
+			want := int32(5)
+			if total > 10_000 {
+				if err != nil || val(got.NextToken) != "10001" {
+					t.Fatalf("key page 10000: %v, %v", got, err)
+				}
+				got, err = got.NextPage(t.Context())
+				want += 2
 			}
-			if got == nil || len(got.APIKeys) != 1 || got.NextToken != nil || requests.Load() != 5 {
-				t.Fatalf("missing last key page or unexpected request count %d", requests.Load())
+			if err != nil || got == nil || len(got.APIKeys) != 1 || got.NextToken != nil || requests.Load() != want {
+				t.Fatalf("missing last key page or unexpected request count %d: %v", requests.Load(), err)
 			}
 		})
 	}

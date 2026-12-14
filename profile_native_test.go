@@ -739,7 +739,7 @@ func TestFixedTemplatePermissionsAndSinglePageFiltering(t *testing.T) {
 	}
 	clear(f.fail)
 	page := func() (*SandboxPage, error) {
-		return c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id})
+		return c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id, Metadata: map[string]string{"owner": "qa"}})
 	}
 	_, err = page()
 	if err == nil || !strings.Contains(err.Error(), "instance-1") || !strings.Contains(err.Error(), "base") {
@@ -754,7 +754,7 @@ func TestFixedTemplatePermissionsAndSinglePageFiltering(t *testing.T) {
 		t.Fatal(all, err)
 	}
 	before := f.sandboxPages
-	empty, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id, MaxResults: Ptr(1)})
+	empty, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id, Metadata: map[string]string{"owner": "qa"}, MaxResults: Ptr(1)})
 	if err != nil || len(empty.Sandboxes) != 0 || empty.NextToken == nil || pointerValue(empty.MaxResults) != 1 || f.sandboxPages != before+1 {
 		t.Fatal(empty, err)
 	}
@@ -848,11 +848,6 @@ func TestTemplateCreationKeepsAllRejectionsAndValidatesInputs(t *testing.T) {
 	c := f.client()
 	ctx := context.Background()
 	req := nativeCreateRequest()
-	req.ClientToken = Ptr("unsupported")
-	if _, err := c.Template.Create(ctx, req); err == nil || len(f.writes) != 0 {
-		t.Fatal(err)
-	}
-	req.ClientToken = nil
 	req.ResourceTags = []CreateTemplateResourceTagsItem{{TagKey: Ptr(profileSetTag), TagValue: Ptr("user")}}
 	if _, err := c.Template.Create(ctx, req); err == nil || len(f.writes) != 0 {
 		t.Fatal(err)
@@ -945,7 +940,7 @@ func TestManagedCreateWithMissingSourcePreservesSandboxID(t *testing.T) {
 	}
 }
 
-func TestFixedTemplateConflictingCreateReceipt(t *testing.T) {
+func TestFixedTemplateCreateReceiptID(t *testing.T) {
 	f := newTemplateHTTPFixture(t)
 	const id = "fixed-physical"
 	f.templates[id] = map[string]any{"templateID": id, "teamID": "scope", "name": "fixed", "runtimeConfig": map[string]any{"cpu": 2, "memorySize": 2048, "sandboxConfig": map[string]any{"generation": 2}}}
@@ -954,6 +949,11 @@ func TestFixedTemplateConflictingCreateReceipt(t *testing.T) {
 	var invalid *ContractError
 	if !errors.As(err, &invalid) || invalid.SandboxID != "instance-1" || invalid.Field != "templateID" || len(f.selected) != 1 {
 		t.Fatal(err)
+	}
+	f.sandboxReply = func(row map[string]any) { row["templateID"] = "" }
+	sb, err := f.client().Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("fixed"), CPU: Ptr(float32(2)), MemorySize: Ptr(int32(2048))})
+	if err != nil || sb.Result.Sandbox.TemplateID == nil || *sb.Result.Sandbox.TemplateID != "" || sb.SandboxID != "instance-2" {
+		t.Fatalf("empty ID receipt: %v, %v", sb, err)
 	}
 }
 

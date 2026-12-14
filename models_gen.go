@@ -149,7 +149,6 @@ type CreateCustomDomainRequest struct {
 // CreateSandboxRequest supplies the parameters to CreateSandbox.
 type CreateSandboxRequest struct {
 	TeamID              string                `json:"teamId"`
-	ClientToken         *string               `json:"clientToken,omitzero"`
 	TemplateID          *string               `json:"templateId,omitzero"`
 	TemplateName        *string               `json:"templateName,omitzero"`
 	SnapshotID          *string               `json:"snapshotId,omitzero"`
@@ -157,11 +156,8 @@ type CreateSandboxRequest struct {
 	Timeout             *int32                `json:"timeout,omitzero"`
 	OnTimeout           *string               `json:"onTimeout,omitzero"`
 	AutoResume          *bool                 `json:"autoResume,omitzero"`
-	IdleTimeout         *int64                `json:"idleTimeout,omitzero"`
-	PausedRetention     *int64                `json:"pausedRetention,omitzero"`
 	Metadata            map[string]string     `json:"metadata,omitzero"`
 	EnvVars             map[string]string     `json:"envVars,omitzero"`
-	ResourceTags        []ResourceTag         `json:"resourceTags,omitzero"`
 	Network             *SandboxNetworkCreate `json:"network,omitzero"`
 	IAM                 *SandboxIdentity      `json:"iam,omitzero"`
 	IngressVPCConfig    *VPCConfig            `json:"ingressVpcConfig,omitzero"`
@@ -179,12 +175,10 @@ type CreateSandboxRequest struct {
 
 // CreateSnapshotRequest supplies the parameters to CreateSnapshot.
 type CreateSnapshotRequest struct {
-	TeamID            string                           `json:"teamId"`
-	ClientToken       *string                          `json:"clientToken,omitzero"`
-	SandboxID         string                           `json:"sandboxId"`
-	SnapshotRetention *int64                           `json:"snapshotRetention,omitzero"`
-	Name              *string                          `json:"name,omitzero"`
-	ResourceTags      []CreateSnapshotResourceTagsItem `json:"resourceTags,omitzero"`
+	TeamID       string                           `json:"teamId"`
+	SandboxID    string                           `json:"sandboxId"`
+	Name         *string                          `json:"name,omitzero"`
+	ResourceTags []CreateSnapshotResourceTagsItem `json:"resourceTags,omitzero"`
 }
 
 type CreateSnapshotResourceTagsItem struct {
@@ -228,7 +222,6 @@ type CreateTemplateRegistryConfig struct {
 // CreateTemplateRequest supplies the parameters to CreateTemplate.
 type CreateTemplateRequest struct {
 	TeamID        *string                          `json:"teamId,omitzero"`
-	ClientToken   *string                          `json:"clientToken,omitzero"`
 	Name          string                           `json:"name"`
 	RuntimeConfig Optional[TemplateRuntimeConfig]  `json:"runtimeConfig,omitzero"`
 	BuildConfig   TemplateBuildConfig              `json:"buildConfig,omitzero"`
@@ -684,19 +677,21 @@ type MetricsGetResult struct {
 }
 
 type OAuthConfiguration struct {
-	M2m                []OAuthProvider `json:"m2m,omitzero"`
-	UserFederation     []OAuthProvider `json:"userFederation,omitzero"`
-	UserAssertionRef   *string         `json:"userAssertionRef,omitzero"`
-	UserID             *string         `json:"userId,omitzero"`
-	AuthorizationState *string         `json:"authorizationState,omitzero"`
-	CallbackURL        *string         `json:"callbackUrl,omitzero"`
-	Jwt                *string         `json:"jwt,omitzero"`
+	M2m                []OAuthProvider           `json:"m2m,omitzero"`
+	UserFederation     []OAuthFederationProvider `json:"userFederation,omitzero"`
+	UserID             *string                   `json:"userId,omitzero"`
+	AuthorizationState *string                   `json:"authorizationState,omitzero"`
+	CallbackURL        *string                   `json:"callbackUrl,omitzero"`
+	Jwt                *string                   `json:"jwt,omitzero"`
+}
+
+type OAuthFederationProvider struct {
+	Provider string `json:"provider"`
 }
 
 type OAuthProvider struct {
 	Provider         string         `json:"provider"`
 	Scopes           []string       `json:"scopes,omitzero"`
-	CredentialRef    *string        `json:"credentialRef,omitzero"`
 	CustomParameters map[string]any `json:"customParameters,omitzero"`
 }
 
@@ -1286,7 +1281,7 @@ type TemplateBuildConfig struct {
 }
 
 type TemplateBuildStep struct {
-	Type string   `json:"type,omitzero"`
+	Type *string  `json:"type,omitzero"`
 	Args []string `json:"args,omitzero"`
 }
 
@@ -1460,12 +1455,10 @@ type UpdateCustomDomainRequest struct {
 
 // UpdateSandboxRequest supplies the parameters to UpdateSandbox.
 type UpdateSandboxRequest struct {
-	TeamID       string                `json:"teamId"`
-	SandboxID    string                `json:"sandboxId"`
-	Timeout      *int                  `json:"timeout,omitzero"`
-	IdleTimeout  Optional[int64]       `json:"idleTimeout,omitzero"`
-	Network      *SandboxNetworkUpdate `json:"network,omitzero"`
-	VolumeMounts []SandboxVolumeMount  `json:"volumeMounts,omitzero"`
+	TeamID    string                `json:"teamId"`
+	SandboxID string                `json:"sandboxId"`
+	Timeout   *int                  `json:"timeout,omitzero"`
+	Network   *SandboxNetworkUpdate `json:"network,omitzero"`
 }
 
 // UpdateTeamQuotaRequest supplies the parameters to UpdateTeamQuota.

@@ -8,6 +8,8 @@ Start with the [quickstart](#create-a-sandbox-from-a-template-and-run-python), o
 
 <a id="install"></a>
 
+[Build a template and run a sandbox (Chinese)](docs/template-to-sandbox.md)
+
 ## Install from source
 
 Use Go 1.25 or later. In the directory containing your project's `go.mod`, install the SDK.

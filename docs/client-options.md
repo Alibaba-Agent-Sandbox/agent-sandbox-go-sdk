@@ -32,13 +32,13 @@ if !errors.Is(err, io.EOF) { return err }
 | Sandbox 网关 | `SandboxEndpoint` 为完整网关地址，或用 `Domain` 指定基础域名。显式切换网关时须同时提供对应 `APIKey`、`APIKeyTeamID`。 |
 | 认证 | `Credential` 使用 RAM 签名，Team Key 通过 `APIKey` 和 `APIKeyTeamID` 提供。只向派生客户端提供 Key 和 Team 时，该客户端只使用这把 Key。若还需调用原生 POP，请同时提供 `Credential`，或另取使用 RAM 的客户端。Team Key 适用的操作见[凭据配置](configuration.md#配置-team-api-key)。更换端点或身份时重新填写所需的自定义请求头。已有实例切换地域或 Team 时，使用新客户端按实例 ID 重新连接。 |
 | 超时和附加请求头 | `RequestTimeout` 使用 `*time.Duration`，指向 0 可关闭 SDK 超时，调用的 context 仍可取消。`APIHeaders` 按头名覆盖，认证、签名等专用头由 SDK 设置。 |
-| 代理 | `Proxy: sandbox.Ptr("http://proxy.example:8080")` 设置 HTTP 代理，也支持 HTTPS、SOCKS5、SOCKS5H。传 `sandbox.Ptr("")` 可跳过已配置的代理和环境代理。要在 Go 传输层调整代理，使用 SDK 内置传输或可配置的 `*http.Transport`。 |
+| 代理 | `Proxy: sandbox.Ptr("http://proxy.example:8080")` 设置 HTTP 代理，也支持 HTTPS、SOCKS5、SOCKS5H。传 `sandbox.Ptr("")` 可跳过已配置的代理和环境代理。注入同源 `APIClient` 后，创建或连接时提供的 `Connection.Proxy` 也用于本次控制请求。要在 Go 传输层调整代理，使用 SDK 内置传输或可配置的 `*http.Transport`。 |
 | 日志 | `Debug: sandbox.Ptr(true)` 记录 POP、实例网关和 envd 的方法、主机名、状态码，`Logger` 可指定日志器。传 `sandbox.Ptr(false)` 关闭强制诊断。指标方法自己的 `GetMetricsOptions.Debug` 保留 E2B 行为，值为 true 时直接返回空样本。 |
 | 重试 | `Retries: sandbox.Ptr(2)` 允许一次原始 GET 或实例 Connect，加上最多两次限流重试。服务需返回 429 和非负整数秒的 `Retry-After`，等待不得超过本次期限。指向 0 关闭此类重试。创建、更新、删除，以及 envd 命令和上传等写操作只提交一次。 |
 
 `Config.Retries` 省略时沿用各方法的默认策略。用 `sandbox.Config{Retries: sandbox.Ptr(0)}` 关闭重试，单次覆盖用 `CallOptions.Retries`。已有程序把 `Retries: 2` 改写为 `Retries: sandbox.Ptr(2)`。
 
-`Config.SandboxURL` 可以为多个实例设置共用的 envd 请求和直连地址。向注入的 `APIClient` 显式配置 `APIParams.SandboxURL` 时，根客户端也可继承它。`client.WithOptions(sandbox.CallOptions{SandboxURL: &origin})` 为派生客户端换址（指向空字符串恢复自动路由）。单个实例可在创建或连接时用 `DataConnection.URL` 覆盖请求地址，用 `DirectURL` 单独覆盖文件直连地址。切换控制地址、Team Key 或 RAM 身份后，派生客户端按新实例回执选取路由。要在新身份下使用自定义数据地址，请在同次 `WithOptions` 中显式设置 `SandboxURL`。已经连接的实例可用 `view, err := sb.WithOptions(sandbox.CallOptions{SandboxURL: sandbox.Ptr(url)})` 直接从新地址访问同一个实例。每次请求使用所属实例的令牌。
+`Config.SandboxURL` 可以为多个实例设置共用的 envd 请求和直连地址。向注入的 `APIClient` 显式配置 `APIParams.SandboxURL` 时，根客户端也可继承它。`client.WithOptions(sandbox.CallOptions{SandboxURL: &origin})` 为派生客户端换址（指向空字符串恢复自动路由）。单个实例可在创建或连接时用 `DataConnection.URL` 覆盖请求地址，用 `DirectURL` 单独覆盖文件直连地址。切换控制地址、Team Key 或 RAM 身份后，派生客户端按新实例回执选取路由。要在新身份下使用自定义数据地址，请在同次 `WithOptions` 中显式设置 `SandboxURL`。已经连接的实例可用 `view, err := sb.WithOptions(sandbox.CallOptions{SandboxURL: sandbox.Ptr(url)})` 直接从新地址访问同一个实例。传 `sandbox.Ptr("")` 会在新视图上同时清除请求地址和直连地址。无法从实例回包确定可信地址时，数据连接不可用。原实例的配置保持不变。
 
 ## 自定义 HTTP 客户端
 

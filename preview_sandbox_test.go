@@ -18,7 +18,10 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	const id = "test-instance"
 	const key = "test-fixture"
 	base := map[string]any{"sandboxID": id, "teamID": team, "domain": "cn-test.e2b.fc.aliyuncs.com", "envdVersion": "0.6.1", "envdAccessToken": "fixture-envd", "state": "running", "templateID": "tmpl", "metadata": map[string]string{"userKey": "ok", "fc.sandbox.private": "hidden"}}
-	base["volumeMounts"] = []any{map[string]any{"name": "reports", "path": "/mnt/reports", "unusedToken": "hidden"}}
+	base["volumeMounts"] = []any{
+		map[string]any{"name": "reports", "path": "/mnt/reports", "unusedToken": "hidden"},
+		map[string]any{"name": "", "path": "relative/path"},
+	}
 	var calls atomic.Int32
 	serve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -42,6 +45,9 @@ func TestPreviewSandboxMethods(t *testing.T) {
 			w.WriteHeader(201)
 			_ = json.NewEncoder(w).Encode(base)
 		case "GET /v2/sandboxes":
+			if q := r.URL.Query(); !q.Has("nextToken") || q.Get("nextToken") != "" {
+				t.Error("explicitly empty nextToken lost", q)
+			}
 			w.Header().Set("X-Next-Token", "next")
 			_ = json.NewEncoder(w).Encode([]any{base})
 		case "GET /sandboxes/" + id, "POST /sandboxes/" + id + "/connect":
@@ -73,7 +79,7 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	if sb.SandboxID != id || sb.Result.ResponseMetadata.StatusCode != 201 || sb.Result.ResponseMetadata.Headers.Get("Should-Retry") != "false" || sb.Result.ResponseMetadata.Headers.Get("Set-Cookie") != "" {
 		t.Fatal("create receipt or public headers differ")
 	}
-	page, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: team, State: []string{"running"}})
+	page, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: team, State: []string{"running"}, NextToken: Some("")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +91,11 @@ func TestPreviewSandboxMethods(t *testing.T) {
 		t.Fatal(info, err)
 	}
 	for _, mounts := range [][]SandboxVolumeMountInfo{info.VolumeMounts, page.Sandboxes[0].VolumeMounts} {
-		if len(mounts) != 1 || mounts[0].Name != "reports" || mounts[0].Path != "/mnt/reports" || len(mounts[0].ExtraFields) != 0 {
+		if len(mounts) != 2 || mounts[0].Name != "reports" || mounts[0].Path != "/mnt/reports" || len(mounts[0].ExtraFields) != 0 {
 			t.Fatal("missing or unfiltered named volume mount")
+		}
+		if mounts[1].Name != "" || mounts[1].Path != "relative/path" {
+			t.Fatal("service mount values changed", mounts[1])
 		}
 	}
 	if _, err = sb.Update(ctx, UpdateSandboxRequest{Timeout: Ptr(25)}); err != nil {
@@ -110,9 +119,6 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	_, err = c.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: "other", SandboxID: id})
 	if err == nil || calls.Load() != 8 {
 		t.Fatal("unexpected Team or control request count", calls.Load())
-	}
-	if _, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: Ptr("tmpl"), IdleTimeout: Ptr(int64(120))}); err == nil || calls.Load() != 8 {
-		t.Fatal("unavailable public option sent")
 	}
 	if _, err = c.Sandbox.FromConnection(sb.Result, DataConnection{URL: "https://49983-foreign.cn-test.e2b.fc.aliyuncs.com", Version: "0.6.1"}); err == nil {
 		t.Fatal("accepted a different instance")
@@ -179,28 +185,47 @@ func TestManualSparseReceiptKeepsControlIdentity(t *testing.T) {
 	}
 }
 
-func TestNetworkTLSFlagRequiresExplicitPort(t *testing.T) {
-	for _, tc := range []struct {
-		host     string
-		settings map[string]any
-		want     string
-		invalid  bool
-	}{
-		{"example.test", map[string]any{"tlsSkipVerify": false}, "", true},
-		{"example.test:443", map[string]any{"tlsSkipVerify": false}, "false", false},
-		{"example.test", map[string]any{}, "", false},
-	} {
-		rules := map[string]any{tc.host: []any{map[string]any{"transform": tc.settings}}}
-		_, err := legacyNetwork(map[string]any{"rules": rules}, true)
-		if (err != nil) != tc.invalid {
-			t.Fatalf("%s: %v", tc.host, err)
+func TestSandboxServiceEvaluatesNetworkAndMountInputs(t *testing.T) {
+	var sent []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
 		}
-		if err == nil {
-			header, ok := obj(tc.settings["headers"])["fc.sandbox.network.tls-skip-verify"]
-			if ok != (tc.want != "") || ok && header != tc.want {
-				t.Fatalf("%s: TLS header %v", tc.host, header)
-			}
+		sent = append(sent, body)
+		w.Header().Set("X-Request-ID", "rejected")
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"code":"InvalidInput"}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := map[string][]HTTPHeaderRule{
+		"example.test":      {{Transform: &HTTPHeaderTransform{TLSSkipVerify: Ptr(true)}}},
+		"[2001:db8::1]:443": {{Transform: &HTTPHeaderTransform{TLSSkipVerify: Ptr(false)}}},
+		"other.test:443":    {{Transform: &HTTPHeaderTransform{Headers: map[string]string{"X-Test": "ok"}}}},
+	}
+	_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tmpl"), Network: &SandboxNetworkCreate{Rules: rules}, VolumeMounts: []SandboxVolumeMount{{Name: "work", Path: "/mnt/.cache"}}})
+	var api *APIError
+	if !errors.As(err, &api) || api.RequestID != "rejected" || len(sent) != 1 {
+		t.Fatal(err)
+	}
+	if obj(sent[0]["volumeMounts"].([]any)[0])["path"] != "/mnt/.cache" {
+		t.Fatal(sent)
+	}
+	actual := obj(obj(sent[0]["network"])["rules"])
+	for host, expected := range map[string]string{"example.test": "true", "[2001:db8::1]:443": "false", "other.test:443": ""} {
+		rule := obj(actual[host].([]any)[0])
+		value, ok := obj(obj(rule["transform"])["headers"])["fc.sandbox.network.tls-skip-verify"]
+		if ok != (expected != "") || ok && value != expected {
+			t.Fatal(host, value)
 		}
+	}
+	_, err = c.Sandbox.AllocateL4Endpoint(t.Context(), AllocateSandboxL4EndpointRequest{TeamID: "t", SandboxID: "s", InternalPort: 49983, Protocol: Ptr("")})
+	if !errors.As(err, &api) || len(sent) != 2 || sent[1]["protocol"] != "" || sent[1]["internalPort"] != float64(49983) {
+		t.Fatal(err, sent)
 	}
 }
 
@@ -259,9 +284,10 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 		req  CreateSandboxRequest
 		want string
 	}{
-		{CreateSandboxRequest{SnapshotID: Ptr(uuid)}, uuid}, {CreateSandboxRequest{SnapshotName: Ptr("Team/name:tag")}, "Team/name:tag"},
+		{CreateSandboxRequest{SnapshotID: Ptr(uuid)}, uuid}, {CreateSandboxRequest{SnapshotID: Ptr("opaque-id")}, "opaque-id"}, {CreateSandboxRequest{SnapshotName: Ptr("Team/name:tag")}, "Team/name:tag"},
 		{CreateSandboxRequest{TemplateID: Ptr(uuid)}, uuid}, {CreateSandboxRequest{TemplateID: Ptr("qual/looks")}, "qual/looks"},
 		{CreateSandboxRequest{TemplateName: Ptr("ordinary:tag")}, "ordinary:tag"},
+		{CreateSandboxRequest{TemplateID: Ptr("")}, ""}, {CreateSandboxRequest{TemplateName: Ptr("")}, ""},
 	} {
 		tc.req.TeamID, tc.req.Timeout = team, Ptr(int32(0))
 		sb, err := c.Sandbox.Create(ctx, tc.req)
@@ -279,7 +305,7 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 		Network: &SandboxNetworkCreate{Rules: map[string][]HTTPHeaderRule{"service.example:443": {{Transform: &HTTPHeaderTransform{Headers: map[string]string{"Authorization": ref}}}}}},
 		IAM: &SandboxIdentity{ManagedIdentity: &ManagedIdentity{Name: "identity", OAuth: &OAuthConfiguration{
 			M2m:            []OAuthProvider{{Provider: "agent", Scopes: []string{"read"}, CustomParameters: map[string]any{"audience": "business"}}},
-			UserFederation: []OAuthProvider{{Provider: "delegate"}}, Jwt: Ptr("fixture-jwt"), AuthorizationState: Ptr("state"), CallbackURL: Ptr("https://example.test/return"),
+			UserFederation: []OAuthFederationProvider{{Provider: "delegate"}}, Jwt: Ptr("fixture-jwt"), AuthorizationState: Ptr("state"), CallbackURL: Ptr("https://example.test/return"),
 		}}}, LayerTemplateMounts: []LayerTemplateMount{{MountDir: "/opt/l", LayerTemplates: []LayerTemplateRef{{LayerTemplateID: "layer"}}}},
 	})
 	if err != nil {
@@ -308,6 +334,9 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 	var providers map[string]any
 	if e := json.Unmarshal([]byte(stringField(h, "fc.sandbox.identity.oauth.m2m.options")), &providers); e != nil || obj(obj(providers["agent"])["customParameters"])["audience"] != "business" {
 		t.Fatal(providers, e)
+	}
+	if got := encodeValue(obj(providers["agent"])["scopes"]); got != `["read"]` {
+		t.Fatal(got)
 	}
 	if _, err = sb.Connect(ctx, ConnectSandboxRequest{Memory: Ptr(false)}); err != nil {
 		t.Fatal(err)
