@@ -162,6 +162,7 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 	useViewTimeout := scoped && opts.RequestTimeout == nil && baseParams.RequestTimeout == nil
 	if useViewTimeout {
 		view.connection.RequestTimeout = nil
+		timeout = 0 // HTTP phases and the caller's context govern the first attempt.
 	}
 	if opts.Proxy != nil && opts.Proxy.URL == "" {
 		view.directProxy = true
@@ -218,16 +219,10 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 			query.Set(field, strconv.FormatInt(seconds, 10))
 		}
 	}
-	retryView := view
-	if useViewTimeout {
-		budget := view.apiClient.retryWindow()
-		retryView.connection.RequestTimeout = &budget
-		timeout = 0 // HTTP phases and the caller's context govern the first attempt.
-	}
 	ctx, cancel := envd.RequestContext(ctx, &timeout)
 	defer cancel()
 	var payload any
-	_, err = retryView.readAttempts(ctx, func(ctx context.Context) (wireResponse, error) {
+	_, err = view.readAttempts(ctx, u.String(), func(ctx context.Context) (wireResponse, error) {
 		req, _, err := view.request(ctx, http.MethodGet, u.String()+"/sandboxes/"+escapeID(id)+"/metrics", query, nil)
 		if err != nil {
 			return wireResponse{}, err

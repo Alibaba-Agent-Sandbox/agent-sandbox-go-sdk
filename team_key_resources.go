@@ -108,7 +108,7 @@ func (c *Client) teamResourceHTTP(ctx context.Context, team, method, path string
 	var r wireResponse
 	var err error
 	if method == http.MethodGet {
-		r, err = c.readAttempts(ctx, send)
+		r, err = c.readAttempts(ctx, c.sandboxEndpoint, send)
 	} else {
 		r, err = send(ctx)
 	}
