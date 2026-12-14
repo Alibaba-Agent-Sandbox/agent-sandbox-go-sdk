@@ -25,15 +25,15 @@
 | `ctx` | `context.Context` | 必填 | 可设置取消和超时 |
 | `TeamID` | `string` | 必填 | 当前 Key 绑定的 Team ID。使用 RAM 查找已有 Key 时用于限定 Team |
 
-**出参**　`AvailableResourcePage`。
+**出参**　`*sandbox.AvailableResourcePage`。
 
-| 出参字段 | 类型 | 含义 |
-| --- | --- | --- |
-| `page.Items` | `[]map[string]any` | 网关返回的每条记录，保留原字段名及值 |
-| `page.NextToken` | `*string` | 响应中的续页游标。缺省或空串表示已结束 |
-| `page.ResponseMetadata` | `ResponseMetadata` | 本次 HTTP 状态、请求 ID 和公共响应头 |
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `page.Items` | `[]map[string]any` | 必返 | 可为空列表。每项都包含非空的 `volumeID` 字符串，其他字段按服务返回读取 |
+| `page.NextToken` | `*string` | 可缺 | 取自响应头 `X-Next-Token`。缺省为 `nil`。此方法没有续页入参 |
+| `page.ResponseMetadata` | `ResponseMetadata` | 必返 | 本次 HTTP 状态和公共响应头。服务提供请求 ID 时可从这里读取 |
 
-卷条目包含 `volumeID`、`name`。空的 `items` 表示这次查询没有返回卷。
+卷名称 `name` 可能缺省。
 
 通过 `page.ResponseMetadata.RequestID` 读取本次请求 ID。
 
