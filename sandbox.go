@@ -121,7 +121,7 @@ func (s *Sandbox) bindData(connection DataConnection, bound bool) (*Sandbox, err
 
 	matched := false
 	checked := func(raw string, direct bool) (string, error) {
-		if raw == "" && bound {
+		if raw == "" {
 			return "", nil
 		}
 		u, err := dataOrigin(raw)
@@ -141,7 +141,7 @@ func (s *Sandbox) bindData(connection DataConnection, bound bool) (*Sandbox, err
 		if hasSuffix && (suffix == hostDomain || regional != nil) {
 			switch {
 			case label == "49983-"+strings.ToLower(s.SandboxID):
-				matched = matched || suffix == domain
+				matched = matched || suffix == domain || strings.EqualFold(u.Host, label+"."+domain)
 			case routedPort.MatchString(label):
 				return "", errors.New("sandbox: data origin identifies a different instance or port")
 			case direct && label == "sandbox":

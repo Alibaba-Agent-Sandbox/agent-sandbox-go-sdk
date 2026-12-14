@@ -19,6 +19,29 @@ import (
 	"time"
 )
 
+func TestNamedSandboxListKeepsEmptyPOPPageForIncompleteSizeTags(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	f.templates["t-1"] = map[string]any{
+		"teamID": "scope", "templateID": "t-1", "name": "abx_reports_1_2048_d",
+		"resourceTags":  []map[string]any{{"tagKey": "abx-profile-set", "tagValue": strings.Repeat("a", 32)}},
+		"runtimeConfig": map[string]any{"cpu": 1, "memorySize": 2048},
+	}
+	req := ListSandboxesRequest{TeamID: "scope", TemplateName: Ptr("reports")}
+	page, err := c.Sandbox.List(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Sandboxes) != 0 || pointerValue(page.NextToken) != "" || page.ResponseMetadata.RequestID != "regional-1" || f.listCalls != 1 {
+		t.Fatal("lost the original empty regional page")
+	}
+	_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "scope", TemplateName: req.TemplateName, CPU: Ptr(float32(1)), MemorySize: Ptr(int32(2048))})
+	var invalid *ContractError
+	if !errors.As(err, &invalid) || len(f.selected) != 0 {
+		t.Fatal("size selection must still require valid tags", err)
+	}
+}
+
 func TestNativeTemplateReadRetries(t *testing.T) {
 	for _, tc := range []struct {
 		status []int

@@ -990,8 +990,8 @@ type ResourceTag struct {
 
 type ResourceTagInfo struct {
 	controlResultFields `json:"-"`
-	TagKey              string `json:"tagKey"`
-	TagValue            string `json:"tagValue"`
+	TagKey              *string `json:"tagKey,omitzero"`
+	TagValue            *string `json:"tagValue,omitzero"`
 }
 
 type ResourceUsageGetResult struct {

@@ -296,8 +296,8 @@ if !errors.Is(err, io.EOF) {
 | `Sandboxes[].Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandboxes[].Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
 | `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 可缺 | 生产 POP 实例项实际返回的资源标签 |
-| `Sandboxes[].ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
-| `Sandboxes[].ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
+| `Sandboxes[].ResourceTags[].TagKey` | `*string` | 可缺 | 标签键。省略时为 `nil` |
+| `Sandboxes[].ResourceTags[].TagValue` | `*string` | 可缺 | 标签值。省略时为 `nil` |
 | `Sandboxes[].TemplateID` | `*string` | 可缺 | 服务返回的模板标识，实例网关有时只返回模板名称。汇总多规格模板时为默认档 ID。 |
 | `Sandboxes[].TemplateName` | `*string` | 可缺 | 模板名称 |
 | `Sandboxes[].SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
@@ -961,7 +961,7 @@ fmt.Println(host)
 
 创建或重连时，SDK 取得 envd 地址后会尝试绑定数据连接。若服务返回的版本无法解析，绑定会返回 `*sandbox.ContractError`。没有可用的 envd 地址时，仍可拿到实例句柄用于查询或释放。此时调用 `EnvdAPIURL()` 会返回 `sandbox.ErrDataUnavailable`。
 
-`FromConnection` 的 `URL` 与 `Version` 必填。`DirectURL` 可选。手动绑定使用可信的实例地址。回执给出 envd 版本时需与其一致。回执缺少版本时，可以更正显式版本并取得新的句柄。缺少有效实例令牌时仍能读取已确认的地址，发送数据请求需要有效令牌。[手动指定实例地址](data.md#手动指定实例地址)
+`FromConnection` 需要 `Version`。发送数据请求需提供 `URL` 或客户端的默认地址。仅生成文件签名链接时，可单独提供 `DirectURL` 作为文件地址。手动绑定使用可信的实例地址。回执给出 envd 版本时需与其一致。回执缺少版本时，可以更正显式版本并取得新的句柄。缺少有效实例令牌时仍能读取已确认的地址，发送数据请求需要有效令牌。[手动指定实例地址](data.md#手动指定实例地址)
 
 ## 实例指标与 MCP 网关
 

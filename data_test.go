@@ -145,6 +145,66 @@ func TestDataRoutesAndSignatures(t *testing.T) {
 	}
 }
 
+func TestOfflineFileSigningWithoutRPC(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "sandbox.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: Ptr("sandbox.example"), AccessToken: Ptr("instance-token")}}
+	const direct = "https://files.sandbox.example"
+	sb, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1", DirectURL: direct})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sign := range []func(string, *FileURLOptions) (string, error){sb.DownloadURL, sb.UploadURL} {
+		if link, err := sign("/demo", nil); err != nil || !strings.HasPrefix(link, direct+"/files?") || !strings.Contains(link, "signature=") {
+			t.Fatal("missing signed file address", err)
+		}
+	}
+	if _, err := sb.Commands.List(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	empty, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := empty.DownloadURL("/demo", nil); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := empty.IsRunning(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1", DirectURL: "https://sandbox.sandbox.example"}); err == nil {
+		t.Fatal("accepted shared address for file links")
+	}
+}
+
+func TestOfflineInstanceOriginMatchesReceiptPort(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "sandbox.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: Ptr("customer.test:8443"), AccessToken: Ptr("instance-token")}}
+	const origin = "https://49983-instance.customer.test"
+	sb, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1", URL: origin + ":8443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host, err := sb.GetHost(8080); err != nil || host != "8080-instance.customer.test:8443" {
+		t.Fatal(host, err)
+	}
+	if address, err := sb.GetMCPURL(); err != nil || address != "https://50005-instance.customer.test:8443/mcp" {
+		t.Fatal(address, err)
+	}
+	other, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1", URL: origin + ":9443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.GetHost(8080); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+}
+
 func TestExplicitEnvdWithoutDomain(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })

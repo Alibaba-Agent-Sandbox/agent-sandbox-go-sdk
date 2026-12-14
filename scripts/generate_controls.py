@@ -47,8 +47,8 @@ SCHEMAS["CreateDefaultTemplateInput"]["properties"]["templateType"] = {"type": "
 del SCHEMAS["PublicUpdateTemplateInput"]["anyOf"]
 # The instance gateway receives explicit pause memory and auto-resume options.
 del SCHEMAS["CreateSandboxRequest"]["not"]
-# The preview instance gateway accepts a list of rules for each host.
-# Its response identifies rejected rule combinations.
+# Regional sandbox tags can omit fields in both filters and results.
+SCHEMAS["Tag"].pop("required")
 # August publishes the instruction names and an array of strings. The
 # per-instruction December argument constraints do not apply to this endpoint.
 SCHEMAS["TemplateBuildStep"].pop("oneOf")
@@ -362,9 +362,6 @@ class Writer:
             if shape.get("writeOnly" if out else "readOnly"):
                 continue
             required = k in s.get("required", [])
-            # A key-only ListSandboxes filter differs from an explicit empty value.
-            if not out and name == "ResourceTag":
-                required = False
             if out and (
                 k in (sparse or ())
                 or k in ("requestId", "code", "message")
@@ -437,8 +434,6 @@ def normalized(s, mode, parent=None):
     if mode == "in" and parent in NULL_INPUT:
         for k in NULL_INPUT[parent]:
             x["properties"][k]["nullable"] = True
-    if mode == "in" and parent == "Tag":
-        x.pop("required")
     for k in ("items", "not", "additionalProperties"):
         if isinstance(x.get(k), dict):
             x[k] = normalized(x[k], mode)
@@ -454,6 +449,8 @@ def normalized(s, mode, parent=None):
         if k in x:
             x[k] = [normalized(v, mode) for v in x[k]]
     if mode != "in":
+        if x.get("additionalProperties") is False:
+            del x["additionalProperties"]
         forbidden = [k for k, v in props.items() if v.get("writeOnly")]
         if forbidden:
             x["required"] = [k for k in x.get("required", []) if k not in forbidden]

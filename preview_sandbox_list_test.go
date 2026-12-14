@@ -372,3 +372,56 @@ func TestManagedNameUsesOnePOPStreamAndResumesByPhysicalID(t *testing.T) {
 		t.Fatal("resumed by name rather than physical ID")
 	}
 }
+
+func TestRegionalResponsesAcceptNewNestedFieldsAndSparseTags(t *testing.T) {
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := r.Header.Get("x-acs-action")
+		w.Header().Set("x-acs-request-id", action)
+		switch action {
+		case "ListSandboxes":
+			fmt.Fprint(w, `{"sandboxes":[{"teamID":"t","sandboxID":"one","futureItem":"item",
+				"network":{"allowPublicTraffic":false,"futureNetwork":"network","egressProxy":{"address":"proxy","password":"private"}},
+				"resourceTags":[{"tagKey":"owner","futureTag":"tag"},{"tagValue":""}]}]}`)
+		case "GetTemplate":
+			fmt.Fprint(w, `{"teamID":"t","templateID":"tpl","name":"demo","buildConfig":{"envdInject":{"enabled":true,"futureMode":"auto"}}}`)
+		default:
+			t.Error("unexpected operation", action)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer svc.Close()
+	client, err := NewClient(Config{Endpoint: svc.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("sandbox", func(t *testing.T) {
+		page, err := client.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "t", TemplateName: Ptr("demo")})
+		if err != nil || page.ResponseMetadata.RequestID != "ListSandboxes" || len(page.Sandboxes) != 1 {
+			t.Fatal(page, err)
+		}
+		item := page.Sandboxes[0]
+		if item.ExtraFields["futureItem"] != "item" || item.Network == nil || item.Network.AllowPublicTraffic == nil || *item.Network.AllowPublicTraffic || item.Network.ExtraFields["futureNetwork"] != "network" {
+			t.Fatal(item)
+		}
+		proxy, ok := item.Network.EgressProxy.Get()
+		address, present := proxy.Address.Get()
+		if !ok || !present || address != "proxy" || proxy.ExtraFields["password"] != nil {
+			t.Fatal("unexpected proxy response")
+		}
+		tags := item.ResourceTags
+		if len(tags) != 2 || pointerValue(tags[0].TagKey) != "owner" || tags[0].TagValue != nil || tags[0].ExtraFields["futureTag"] != "tag" ||
+			tags[1].TagKey != nil || tags[1].TagValue == nil || *tags[1].TagValue != "" {
+			t.Fatal(tags)
+		}
+	})
+	t.Run("template", func(t *testing.T) {
+		result, err := client.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "t", TemplateID: "tpl"})
+		if err != nil || result.ResponseMetadata.RequestID != "GetTemplate" || result.Template.BuildConfig == nil {
+			t.Fatal(result, err)
+		}
+		inject := result.Template.BuildConfig.EnvdInject
+		if inject == nil || inject.Enabled == nil || !*inject.Enabled || inject.ExtraFields["futureMode"] != "auto" {
+			t.Fatal(inject)
+		}
+	})
+}

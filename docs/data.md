@@ -181,7 +181,19 @@ true true
 
 创建或重连时，若只需生成上传或下载链接，可以单独指定实例专属的 `DataConnection.DirectURL`。SDK 用回执里的 envd 版本及相应凭据在本地签名，无需连接实例。运行命令和直接读写文件仍需 envd 请求地址。共享网关 `https://sandbox.<地域>.e2b.fc.aliyuncs.com` 依赖请求头定位实例，生成链接时请另填实例专属地址。
 
-如果使用自定义网关，请向服务提供方获取该实例的 envd 地址和版本。回执含实例 ID 和访问令牌时，即使没有 `Domain`，也可以用 `URL` 检查健康状态、运行命令、操作终端和读写文件。`GetHost(port)` 需要已确认的实例端口域名。使用 `FromConnection` 手动绑定时，需要生成文件链接就传入 `DirectURL`，或在客户端显式指定共用的 `SandboxURL`。仅指定请求地址和版本时仍可用 `Files` 直接读写。
+已有 `sb.Result` 时，可以用回执和实例的 `Version` 在本地构造句柄。只需签名时，传入外部程序能访问的实例专属地址即可。
+
+```go
+signer, err := client.Sandbox.FromConnection(sb.Result, sandbox.DataConnection{
+    Version: envdVersion, DirectURL: fileOrigin,
+})
+if err != nil { return err }
+link, err := signer.DownloadURL("/work/report.csv", nil)
+if err != nil { return err }
+fmt.Println("已生成下载链接", link != "")
+```
+
+如果使用自定义网关，请向服务提供方获取该实例的 envd 地址和版本。回执含实例 ID 和访问令牌时，即使没有 `Domain`，也可以用 `URL` 检查健康状态、运行命令、操作终端和读写文件。若未配置任何实例地址，句柄仍可读取回执，调用需要地址的方法时会返回 `sandbox.ErrDataUnavailable`。
 
 ```go
 data, err := client.Sandbox.FromConnection(sb.Result, sandbox.DataConnection{
@@ -193,7 +205,9 @@ if err != nil { return err }
 fmt.Print(result.Stdout)
 ```
 
-`URL` 和 `Version` 必填。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。手动连接只使用已有的实例，需释放自己创建的实例时，调用 `sb.Kill(ctx)`。
+手动构造句柄时，`GetHost(port)` 需要已确认的实例域名。例如回执的 `Domain` 为 `customer.test:8443`，实例地址为 `https://49983-<实例ID>.customer.test:8443`，则 `GetHost(8080)` 返回 `8080-<实例ID>.customer.test:8443`。
+
+`Version` 必填。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。手动连接只使用已有的实例，需释放自己创建的实例时，调用 `sb.Kill(ctx)`。
 
 
 `sandbox.FileContent.FromPath(path)` 和 `FromBase64(value)` 省略第二个参数或传 `nil` 时返回 `[]byte`。指定文本编码（如 `"utf-8"`、`"utf-7"` 或 `"cp1252"`）或传入实现 `golang.org/x/text/encoding.Encoding` 的解码器时返回 `string`，保留换行。`sandbox.FileContent.Open(path)` 返回由调用方关闭的文件流。

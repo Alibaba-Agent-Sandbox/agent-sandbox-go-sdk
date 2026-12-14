@@ -38,6 +38,9 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 				}
 				set, i, err := nativeMember(row)
 				if err != nil {
+					if managedOnly {
+						continue
+					}
 					return nil, err
 				}
 				if managedOnly && set == nil {
