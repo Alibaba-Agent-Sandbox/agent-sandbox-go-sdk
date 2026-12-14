@@ -28,6 +28,10 @@ func TestOrdinaryTemplateWritesKeepRegionalRuntimeNumbers(t *testing.T) {
 		t.Run(input.name, func(t *testing.T) {
 			writes := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("X-Acs-Action") == "GetTemplate" {
+					fmt.Fprint(w, `{"teamID":"t","templateID":"tpl"}`)
+					return
+				}
 				writes++
 				var body struct {
 					RuntimeConfig map[string]json.RawMessage `json:"runtimeConfig"`
@@ -47,7 +51,7 @@ func TestOrdinaryTemplateWritesKeepRegionalRuntimeNumbers(t *testing.T) {
 			if err != nil || created.ResponseMetadata.RequestID != "runtime-write" {
 				t.Fatal(created, err)
 			}
-			updated, err := c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "t", TemplateID: "tpl", PhysicalOnly: true, RuntimeConfig: Some(input.update)})
+			updated, err := c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "t", TemplateID: "tpl", RuntimeConfig: Some(input.update)})
 			if err != nil || updated.ResponseMetadata.RequestID != "runtime-write" || writes != 2 {
 				t.Fatal(updated, err, writes)
 			}
@@ -140,6 +144,10 @@ func TestTemplateSizesReachTheServiceUnchanged(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				action := r.Header.Get("X-Acs-Action")
 				actions = append(actions, action)
+				if action == "GetTemplate" {
+					fmt.Fprint(w, `{"teamID":"t","templateID":"tpl"}`)
+					return
+				}
 				var body struct {
 					Name          string
 					ResourceTags  []any
@@ -165,7 +173,7 @@ func TestTemplateSizesReachTheServiceUnchanged(t *testing.T) {
 			}
 			_, createErr := c.Template.Create(t.Context(), CreateTemplateRequest{TeamID: Ptr("t"), Name: "fixture",
 				RuntimeConfig: Some(TemplateRuntimeConfig{CPU: &size.cpu, MemorySize: &size.memory})})
-			_, updateErr := c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "t", TemplateID: "tpl", PhysicalOnly: true,
+			_, updateErr := c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "t", TemplateID: "tpl",
 				RuntimeConfig: Some(TemplateRuntimeUpdateConfig{CPU: Some(size.cpu), MemorySize: Some(size.memory)})})
 			for _, err := range []error{createErr, updateErr} {
 				var api *APIError
@@ -173,7 +181,7 @@ func TestTemplateSizesReachTheServiceUnchanged(t *testing.T) {
 					t.Fatalf("service error lost: %v", err)
 				}
 			}
-			if fmt.Sprint(actions) != "[CreateTemplate UpdateTemplate]" {
+			if fmt.Sprint(actions) != "[CreateTemplate GetTemplate UpdateTemplate]" {
 				t.Fatal(actions)
 			}
 		})

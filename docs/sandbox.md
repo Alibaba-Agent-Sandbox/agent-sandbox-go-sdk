@@ -63,7 +63,14 @@ fmt.Print(result.Stdout)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
+| `Connection` | `*DataConnection` | 非必填 | 本次调用及返回的实例句柄使用的连接设置。省略时沿用客户端设置 |
+| `Connection.URL` | `string` | 非必填 | 实例的 envd 地址，供命令、文件和健康检查等请求使用 |
+| `Connection.DirectURL` | `string` | 非必填 | 生成文件上传和下载链接使用的直连地址，须能从使用链接的一端访问 |
+| `Connection.Version` | `string` | 非必填 | 实例运行的 envd 版本。回执包含版本时，显式填写的版本应与回执一致 |
+| `Connection.RequestTimeout` | `*time.Duration` | 非必填 | 本次控制请求及新句柄的请求超时。指向零值时关闭 SDK 超时，仍可通过 context 取消 |
+| `Connection.APIHeaders` | `http.Header` | 非必填 | 控制请求的附加 HTTP 头。同名字段覆盖客户端设置，认证和签名头由 SDK 生成 |
+| `Connection.Proxy` | `string` | 非必填 | 本次控制请求及新句柄的代理 URL，例如 `http://proxy.example:8080` |
+| `Connection.Logger` | `*slog.Logger` | 非必填 | 记录本次控制请求及新句柄的请求日志 |
 | `TeamID` | `string` | 必填 | Team ID |
 | `TemplateID` | `*string` | 非必填 | 模板 ID。选规格需 sandbox:GetTemplate。用默认档 ID 启动默认档只查该 ID。需要查其他档时还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名 |
 | `TemplateName` | `*string` | 非必填 | 模板名称或 `名称:构建标签`。按受管公开名称选规格时需要模板列表权限。列表缺少规格时还需读取详情 |
@@ -75,7 +82,10 @@ fmt.Print(result.Stdout)
 | `AutoResume` | `*bool` | 非必填 | 显式传值会作为网关的 `autoResume.enabled` 提交。杭州创建时设为 true 并省略 OnTimeout，或配合 OnTimeout="kill"，均收到带请求 ID 的 400。需要自动恢复时可搭配 OnTimeout="pause" |
 | `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 等值。选档不会向元数据添加字段。结构化参数和元数据写入同一键时，以结构化参数为准，例如 `SandboxID` 优先于 `Metadata["fc.sandbox.id"]`。其他键按原值提交 |
 | `Secure` | `*bool` | 非必填 | 是否要求 envd 实例令牌。默认 true，业务端口的访问由网络策略控制 |
-| `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 每项的 MountDir 是实例目录，LayerTemplates 中的 LayerTemplateID 为 Layer 模板 ID。同时传入 `Metadata["layerTemplateMounts"]` 时，以结构化参数为准 |
+| `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 要挂载的 Layer 模板。同时传入 `Metadata["layerTemplateMounts"]` 时，以该结构化配置为准 |
+| `LayerTemplateMounts[].MountDir` | `string` | 必填 | 实例内的挂载目录 |
+| `LayerTemplateMounts[].LayerTemplates` | `[]LayerTemplateRef` | 必填 | 挂载到该目录的 Layer 模板列表 |
+| `LayerTemplateMounts[].LayerTemplates[].LayerTemplateID` | `string` | 必填 | Layer 模板的 ID |
 | `MCP` | `map[string]any` | 非必填 | 发给实例创建接口的 MCP JSON 对象。保留嵌套键、值和显式空对象；配置服务的运行由所选模板承接 |
 | `EnvVars` | `map[string]string` | 非必填 | 实例环境变量 |
 | `Network` | `*SandboxNetworkCreate` | 非必填 | 网络策略。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌 |
@@ -86,7 +96,10 @@ fmt.Print(result.Stdout)
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.MaskRequestHost` | `*string` | 非必填 | 转发到实例时使用的 Host 模板 |
 | `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键。同一主机的多条规则按输入顺序提交，也可提交空规则。服务身份规则可用 `@fc.sandbox.identity` |
-| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 实例出站代理。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `Network.EgressProxy.Address` | `*string` | 非必填 | 实例出站流量使用的 SOCKS5 代理地址 |
+| `Network.EgressProxy.Username` | `*string` | 非必填 | 代理认证用户名 |
+| `Network.EgressProxy.Password` | `*string` | 非必填 | 代理认证密码 |
 | `Network.Rules[host][].Transform` | `*HTTPHeaderTransform` | 非必填 | 省略时不发送 transform，传 `&sandbox.HTTPHeaderTransform{}` 时发送空对象 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。SDK 原样提交主机键，如 `example.com` 或 `example.com:443` |
 | `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对，保留服务识别的原始键名 |
@@ -102,8 +115,16 @@ fmt.Print(result.Stdout)
 | `IAM.ManagedIdentity.SessionPolicy` | `map[string]any` | 非必填 | 会话权限策略 |
 | `IAM.ManagedIdentity.RoleDomains` | `[]string` | 非必填 | 允许使用的角色域名 |
 | `IAM.ManagedIdentity.OAuth` | `*OAuthConfiguration` | 非必填 | 委托身份可指定 UserID 或 Jwt，授权可传 AuthorizationState、CallbackURL |
-| `IAM.ManagedIdentity.OAuth.M2m` | `[]OAuthProvider` | 非必填 | 每项填写 Provider（string），可选 Scopes（[]string）和 CustomParameters（map[string]any）。M2M 配置按提供商名称发送，同一名称只能出现一次。 |
-| `IAM.ManagedIdentity.OAuth.UserFederation` | `[]OAuthFederationProvider` | 非必填 | 每项填写 Provider（string），对应目标请求头中引用的提供商名称 |
+| `IAM.ManagedIdentity.OAuth.M2m` | `[]OAuthProvider` | 非必填 | 配置机器间授权。同一提供商名称只能出现一次 |
+| `IAM.ManagedIdentity.OAuth.M2m[].Provider` | `string` | 必填 | 身份提供商名称 |
+| `IAM.ManagedIdentity.OAuth.M2m[].Scopes` | `[]string` | 非必填 | 请求的授权范围 |
+| `IAM.ManagedIdentity.OAuth.M2m[].CustomParameters` | `map[string]any` | 非必填 | 传给提供商的自定义参数 |
+| `IAM.ManagedIdentity.OAuth.UserFederation` | `[]OAuthFederationProvider` | 非必填 | 用户委托授权使用的身份提供商列表 |
+| `IAM.ManagedIdentity.OAuth.UserFederation[].Provider` | `string` | 必填 | 目标网络规则中引用的身份提供商名称 |
+| `IAM.ManagedIdentity.OAuth.UserID` | `*string` | 非必填 | 委托用户的标识 |
+| `IAM.ManagedIdentity.OAuth.Jwt` | `*string` | 非必填 | 用户身份令牌 |
+| `IAM.ManagedIdentity.OAuth.AuthorizationState` | `*string` | 非必填 | 授权回调携带的状态值 |
+| `IAM.ManagedIdentity.OAuth.CallbackURL` | `*string` | 非必填 | 接收授权回调的 URL |
 | `IAM.ManagedIdentity.FailStrategy` | `*string` | 非必填 | 身份准备失败时的处理方式，可取 `block`、`allow` |
 | `IngressVPCConfig` | `*VPCConfig` | 非必填 | 入站 VPC、交换机和安全组，须先开通入站 VPC |
 | `IngressVPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
@@ -120,7 +141,7 @@ fmt.Print(result.Stdout)
 | `CPU` | `*float64` | 非必填 | 要匹配的 vCPU 核数，可含小数。与 `MemorySize` 同时指定或同时省略，只填一项返回错误 |
 | `MemorySize` | `*int32` | 非必填 | 要匹配的内存容量（MB）。按快照创建时与 `CPU` 一起省略 |
 
-应用 OAuth 配置可在 M2m 中按提供商填写 Scopes 和 CustomParameters。用户委托的提供商通过访问目标的 `Network.Rules` 请求头或 `HeaderValueReplacements` 的 `Value` 引用，例如 `${fc.sandbox.identity.oauth.userFederation:提供商名}`。UserID 与 Jwt 中选一项。授权回调同时填写 AuthorizationState、CallbackURL。
+用户委托的提供商通过访问目标的 `Network.Rules` 请求头或 `HeaderValueReplacements` 的 `Value` 引用，例如 `${fc.sandbox.identity.oauth.userFederation:提供商名}`。UserID 与 Jwt 中选一项。授权回调同时填写 AuthorizationState、CallbackURL。
 
 **出参**
 
@@ -256,7 +277,7 @@ if !errors.Is(err, io.EOF) {
 
 - 同时传 `TemplateID` 和 `TemplateName` 时，请使用云端的物理模板 ID 和名称。SDK 将两项原样提交给区域 POP，由服务决定筛选结果，无需读取模板或汇总其他规格。
 - 只按非空 `TemplateID` 查询时，SDK 用 `GetTemplate` 识别多规格模板。普通模板以及详情返回 `404 TemplateNotFound` 的历史模板按原 ID 查询，保留服务返回的快照恢复记录。读取权限不足时返回服务错误。
-- 只按非空 `TemplateName` 查询时，云模板名精确匹配优先，已删除的同名模板也可能命中。首页为空且没有后续游标时，SDK 再查找可见的同名多规格模板。
+- 只按非空 `TemplateName` 查询时，云模板名精确匹配优先，已删除的同名模板也可能命中。首页为空且没有后续游标时，SDK 再查找可见的同名多规格模板。如果这次补查模板列表收到 401 或 403，SDK 返回原来的空页。
 - 汇总多规格模板时，SDK 按各档真实 ID 匹配当前页，返回默认档 ID 和公开名，排除快照恢复的实例。可通过 `item.ExtraFields["templateID"]` 读取实例对应的真实档位 ID。服务返回档位名称时，可通过 `item.ExtraFields["templateName"]` 读取。空页仍可能有下一页，完整遍历可能读取 Team 内所有符合其他条件的实例。见[分页续读](pagination.md)。
 
 单独按 `Metadata` 查询时，使用 Team Key。实例网关与区域 POP 没有同时按元数据和模板或资源标签筛选的接口。非空 `Metadata` 与 `TemplateID`、`TemplateName` 或非空 `ResourceTags` 同传时，SDK 在发请求前返回 `*sandbox.UnsupportedError`。需要交集时，可用相同的 Team 和状态分别查完两组结果，按 `SandboxID` 取交集。两次查询之间实例状态可能变化。
@@ -435,7 +456,10 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
 | `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州运行中显式更新端口返回 204，该次网关到实例的连接仍使用 HTTP |
 | `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键。同一主机的多条规则按输入顺序提交，也可提交空规则。服务身份规则可用 `@fc.sandbox.identity` |
-| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 可填写指针字段 Address、Username、Password。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 实例出站代理。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `Network.EgressProxy.Address` | `*string` | 非必填 | 实例出站流量使用的 SOCKS5 代理地址 |
+| `Network.EgressProxy.Username` | `*string` | 非必填 | 代理认证用户名 |
+| `Network.EgressProxy.Password` | `*string` | 非必填 | 代理认证密码 |
 | `Network.Rules[host][].Transform` | `*HTTPHeaderTransform` | 非必填 | 省略时不发送 transform，传 `&sandbox.HTTPHeaderTransform{}` 时发送空对象 |
 | `Network.Rules[host][].Transform.TLSSkipVerify` | `*bool` | 非必填 | 是否跳过目标服务 TLS 证书验证。SDK 原样提交主机键，如 `example.com` 或 `example.com:443` |
 | `Network.Rules[host][].Transform.Headers` | `map[string]string` | 非必填 | 请求头键值对，保留服务识别的原始键名 |
@@ -529,11 +553,42 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Timeout == nil)
 | `TeamID` | `string` | 必填 | 实例所属 Team，使用已绑定的实例调用时自动提供 |
 | `SandboxID` | `string` | 必填 | 运行中的实例，使用已绑定的实例调用时自动提供 |
 | `NamedVolumeMounts` | `[]SandboxVolumeMount` | 非必填 | 新增的已注册卷，每项填写 Name 和实例内目录 Path |
+| `NamedVolumeMounts[].Name` | `string` | 必填 | 已注册卷的名称 |
+| `NamedVolumeMounts[].Path` | `string` | 必填 | 卷在实例内的绝对挂载路径 |
 | `InlineVolumeMounts` | `*InlineVolumeMounts` | 非必填 | 新增的内联挂载，可传 OSS、AgenticFS、AgenticBucket、JuiceFS |
+| `InlineVolumeMounts.OSS` | `*InlineOSSMounts` | 非必填 | 直接挂载 OSS 存储桶的配置 |
+| `InlineVolumeMounts.OSS.MountPoints` | `[]InlineOSSPoint` | 非必填 | 本次新增的挂载点列表 |
+| `InlineVolumeMounts.OSS.MountPoints[].BucketName` | `*string` | 非必填 | 存储桶名称 |
+| `InlineVolumeMounts.OSS.MountPoints[].BucketPath` | `*string` | 非必填 | 存储桶内要挂载的路径 |
+| `InlineVolumeMounts.OSS.MountPoints[].Endpoint` | `*string` | 非必填 | 存储桶所在地域的访问端点 |
+| `InlineVolumeMounts.OSS.MountPoints[].MountDir` | `*string` | 非必填 | 实例内的挂载目录 |
+| `InlineVolumeMounts.OSS.MountPoints[].ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载 |
+| `InlineVolumeMounts.AgenticFS` | `*InlineAgenticFSMounts` | 非必填 | 直接挂载 AgenticFS 文件系统的配置 |
+| `InlineVolumeMounts.AgenticFS.UserID` | `*int` | 非必填 | 访问文件系统使用的用户 ID |
+| `InlineVolumeMounts.AgenticFS.GroupID` | `*int` | 非必填 | 访问文件系统使用的用户组 ID |
+| `InlineVolumeMounts.AgenticFS.MountPoints` | `[]InlineAgenticFSPoint` | 非必填 | 本次新增的挂载点列表 |
+| `InlineVolumeMounts.AgenticFS.MountPoints[].ServerAddr` | `*string` | 非必填 | 文件系统挂载地址 |
+| `InlineVolumeMounts.AgenticFS.MountPoints[].MountDir` | `*string` | 非必填 | 实例内的挂载目录 |
+| `InlineVolumeMounts.AgenticBucket` | `*InlineAgenticBucketMounts` | 非必填 | 直接挂载 AgenticBucket 的配置 |
+| `InlineVolumeMounts.AgenticBucket.MountPoints` | `[]InlineAgenticBucketPoint` | 非必填 | 本次新增的挂载点列表 |
+| `InlineVolumeMounts.AgenticBucket.MountPoints[].AgenticBucket` | `*string` | 非必填 | 关联的 Agentic Bucket 名称 |
+| `InlineVolumeMounts.AgenticBucket.MountPoints[].BucketName` | `*string` | 非必填 | 存储桶名称 |
+| `InlineVolumeMounts.AgenticBucket.MountPoints[].BucketPath` | `*string` | 非必填 | 存储桶内要挂载的路径 |
+| `InlineVolumeMounts.AgenticBucket.MountPoints[].Endpoint` | `*string` | 非必填 | 存储桶所在地域的访问端点 |
+| `InlineVolumeMounts.AgenticBucket.MountPoints[].MountDir` | `*string` | 非必填 | 实例内的挂载目录 |
+| `InlineVolumeMounts.AgenticBucket.MountPoints[].ReadOnly` | `*bool` | 非必填 | 是否以只读方式挂载 |
+| `InlineVolumeMounts.JuiceFS` | `*InlineJuiceFSMounts` | 非必填 | 直接挂载 JuiceFS 文件系统的配置 |
+| `InlineVolumeMounts.JuiceFS.Envs` | `map[string]string` | 非必填 | JuiceFS 环境变量。保留 `BASE_URL` 等变量名的原始拼写 |
+| `InlineVolumeMounts.JuiceFS.MountPoints` | `[]InlineJuiceFSPoint` | 非必填 | 本次新增的挂载点列表 |
+| `InlineVolumeMounts.JuiceFS.MountPoints[].VolumeName` | `*string` | 非必填 | JuiceFS 卷名 |
+| `InlineVolumeMounts.JuiceFS.MountPoints[].MountDir` | `*string` | 非必填 | 实例内的挂载目录 |
+| `InlineVolumeMounts.JuiceFS.MountPoints[].RemoteDir` | `*string` | 非必填 | JuiceFS 卷内要挂载的目录 |
+| `InlineVolumeMounts.JuiceFS.MountPoints[].Token` | `*string` | 非必填 | 访问 JuiceFS 卷的令牌 |
+| `InlineVolumeMounts.JuiceFS.MountPoints[].Args` | `[]string` | 非必填 | 传给 JuiceFS 客户端的挂载参数列表 |
 
 创建模板时将 `BuildConfig.InstallStorageClients` 设为 `sandbox.Ptr(true)`，安装存储客户端。给实例配置可访问目标 Bucket 的执行角色，启动实例后即可追加已注册的 OSS 卷。
 
-用 `sb.AppendMounts` 时省略 `TeamID`、`SandboxID` 即可。显式传入与该句柄不符的 ID 会在发请求前返回错误。每次只提交新增的挂载。省略两类挂载时会发送 `{}`，由服务判断是否接受。重复提交同一个挂载时可收到服务错误。OSS 的 MountPoints 项含 BucketName、BucketPath、Endpoint、MountDir、ReadOnly。AgenticFS 支持 UserID、GroupID，挂载点含 ServerAddr、MountDir。AgenticBucket 的挂载点还可传 AgenticBucket。JuiceFS 可传 Envs（保留 `BASE_URL` 等键的原始拼写），每个挂载点含 VolumeName、MountDir、RemoteDir、Token、Args。字段是否适用取决于后端和实例权限。[阿里云追加挂载说明](https://help.aliyun.com/zh/agent-sandbox/append-mount-volume)
+用 `sb.AppendMounts` 时省略 `TeamID`、`SandboxID` 即可。显式传入与该句柄不符的 ID 会在发请求前返回错误。每次只提交新增的挂载。省略两类挂载时会发送 `{}`，由服务判断是否接受。重复提交同一个挂载时可收到服务错误。字段是否适用取决于后端和实例权限。[阿里云追加挂载说明](https://help.aliyun.com/zh/agent-sandbox/append-mount-volume)
 
 **出参**
 
@@ -625,7 +680,14 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
+| `Connection` | `*DataConnection` | 非必填 | 本次调用及返回的实例句柄使用的连接设置。省略时沿用客户端设置 |
+| `Connection.URL` | `string` | 非必填 | 实例的 envd 地址，供命令、文件和健康检查等请求使用 |
+| `Connection.DirectURL` | `string` | 非必填 | 生成文件上传和下载链接使用的直连地址，须能从使用链接的一端访问 |
+| `Connection.Version` | `string` | 非必填 | 实例运行的 envd 版本。回执包含版本时，显式填写的版本应与回执一致 |
+| `Connection.RequestTimeout` | `*time.Duration` | 非必填 | 本次控制请求及新句柄的请求超时。指向零值时关闭 SDK 超时，仍可通过 context 取消 |
+| `Connection.APIHeaders` | `http.Header` | 非必填 | 控制请求的附加 HTTP 头。同名字段覆盖客户端设置，认证和签名头由 SDK 生成 |
+| `Connection.Proxy` | `string` | 非必填 | 本次控制请求及新句柄的代理 URL，例如 `http://proxy.example:8080` |
+| `Connection.Logger` | `*slog.Logger` | 非必填 | 记录本次控制请求及新句柄的请求日志 |
 | `Retries` | `*int` | 非必填 | 同一实例连接的 429 重试次数，要求有效 Retry-After 且在截止时间内。默认 0 |
 | `TeamID` | `string` | 必填 | Team ID |
 | `SandboxID` | `string` | 必填 | 实例 ID。连接已暂停的实例会恢复运行 |

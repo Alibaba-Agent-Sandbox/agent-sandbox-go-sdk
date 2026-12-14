@@ -259,7 +259,7 @@ func (s popLive) releaseBuild(t *testing.T, background bool) {
 	}
 	if id != "" {
 		defer func() {
-			r, e := tpl.Delete(ctx, DeleteTemplateRequest{TeamID: s.team, TemplateID: id, PhysicalOnly: true})
+			r, e := tpl.Delete(ctx, DeleteTemplateRequest{TeamID: s.team, TemplateID: id})
 			releaseCheck(t, "delete temporary template", e, r != nil && releaseReceipt(r.ResponseMetadata, 200))
 			popUntil(t, time.Minute, func() (bool, error) {
 				_, e := tpl.GetInfo(ctx, GetTemplateRequest{TeamID: s.team, TemplateID: id})

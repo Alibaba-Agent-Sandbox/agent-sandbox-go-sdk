@@ -15,8 +15,7 @@
 | `TeamID` | `*string` | 非必填 | 按 Team 查询时填写。省略时查询当前账号 |
 | `TemplateID` | `*string` | 非必填 | 要查询的模板 ID。请同时填写模板所属的 teamID |
 | `SnapshotID` | `*string` | 非必填 | 指定要查询历史用量的快照 ID |
-| `QoS` | `*string` | 非必填 | 要查询的沙箱版本，可选 eco、std、pro、ent |
-| `SandboxPlan` | `*string` | 非必填 | 与 QoS 同义。两项均填写时取值须一致。 |
+| `SandboxPlan` | `*string` | 非必填 | 要查询的沙箱版本，可选 eco、std、pro、ent |
 | `GroupBy` | `[]string` | 非必填 | 可按 teamID、templateID、snapshotID、sandboxPlan 的任意组合分组，各键只填一次。不填时按整个查询范围汇总。按 snapshotID 分组时，仅返回关联到快照的用量 |
 | `UsageNames` | `[]string` | 必填 | 每次请求指定 1～8 个不同的用量项名称。可选用量项见资源用量指标目录 |
 | `StartTime` | `string` | 必填 | 查询的开始时间，包含此时刻。请填写 UTC 整点，例如 00:00 UTC |

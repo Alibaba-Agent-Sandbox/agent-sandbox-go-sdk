@@ -281,6 +281,14 @@ true
 
 #### CommandHandle.Wait
 
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 控制等待的取消和截止时间。 |
+| `output` | `ProcessOutput` | 非必填 | 最多传一组输出目标。若在启动或连接命令时已指定输出目标，调用 `Wait` 时请省略。 |
+| `output.Stdout`、`output.Stderr`、`output.PTY` | `io.Writer` | 非必填 | 分别接收标准输出、标准错误和终端输出。 |
+
 **调用**　`result, err := h.Wait(ctx)`
 
 **出参**　`(CommandResult, error)`，读取输出直到进程退出
@@ -296,6 +304,13 @@ true
 **示例结果**　对上一步断开输出的进程返回 `true, nil`
 
 #### CommandHandle.SendStdin
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 控制请求的取消和截止时间。 |
+| `data` | `string` 或 `[]byte` | 必填 | 写入该命令标准输入的文本或字节。 |
 
 **调用**　`err := h.SendStdin(ctx, []byte("handle-input"))`
 

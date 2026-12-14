@@ -454,10 +454,11 @@ func TestPreviewSnapshotReceiptFieldsAndTemplatePageLimit(t *testing.T) {
 	}
 }
 
-func TestPhysicalTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
+func TestOrdinaryTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
 	actions := []string{}
 	replies := []string{
-		`{"templateID":"t1"}`, `{"templateID":"t1"}`, `{}`,
+		`{"templateID":"t1"}`, `{"templateID":"t1","teamID":"t"}`,
+		`{"templateID":"t1"}`, `{"templateID":"t1","teamID":"t"}`, `{}`,
 		`{"templates":[{"templateID":"t1","teamID":"t","name":"plain","runtimeConfig":{"sandboxConfig":{"generation":1}},"status":{},"resourceTags":[{"tagKey":"abx-profile-set"}],"buildConfig":{"envdInject":{"enabled":false},"copy":{"image":"r/destination","registryType":"acr"}}}]}`,
 	}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -484,9 +485,9 @@ func TestPhysicalTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
 			if r.URL.Query().Has("maxResults") {
 				t.Errorf("list added a limit")
 			}
-		case "DeleteTemplate":
+		case "GetTemplate", "DeleteTemplate":
 		default:
-			t.Errorf("unexpected pre-read %s", action)
+			t.Errorf("unexpected action %s", action)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, replies[len(actions)-1])
@@ -501,12 +502,12 @@ func TestPhysicalTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Template.Update(t.Context(), UpdateTemplateRequest{TemplateID: "t1", TeamID: "t", QoS: Ptr("pro"), PhysicalOnly: true,
+	_, err = c.Template.Update(t.Context(), UpdateTemplateRequest{TemplateID: "t1", TeamID: "t", QoS: Ptr("pro"),
 		RuntimeConfig: Some(TemplateRuntimeUpdateConfig{AllowedVPCs: Null[[]string]()})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Template.Delete(t.Context(), DeleteTemplateRequest{TemplateID: "t1", TeamID: "t", PhysicalOnly: true})
+	_, err = c.Template.Delete(t.Context(), DeleteTemplateRequest{TemplateID: "t1", TeamID: "t"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -523,7 +524,7 @@ func TestPhysicalTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
 		*item.BuildConfig.EnvdInject.Enabled || pointerValue(item.BuildConfig.Copy.Image) != "r/destination" {
 		t.Fatal(item)
 	}
-	if !reflect.DeepEqual(actions, []string{"CreateTemplate", "UpdateTemplate", "DeleteTemplate", "ListTemplates"}) {
+	if !reflect.DeepEqual(actions, []string{"CreateTemplate", "GetTemplate", "UpdateTemplate", "GetTemplate", "DeleteTemplate", "ListTemplates"}) {
 		t.Fatal(actions)
 	}
 }
@@ -682,58 +683,53 @@ func TestLayerCreateUsesAccountDefaultTeam(t *testing.T) {
 }
 
 func TestLayerUpdateReturnsNativeWriteReceipt(t *testing.T) {
-	for _, physical := range []bool{false, true} {
-		for _, accepted := range []bool{false, true} {
-			t.Run(fmt.Sprintf("physical=%t/accepted=%t", physical, accepted), func(t *testing.T) {
-				var methods []string
-				backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					methods = append(methods, r.Method)
-					if r.URL.Path != "/pop/2026-08-20/templates/tpl" || r.URL.Query().Get("teamID") != "team" {
-						t.Errorf("unexpected target %s", r.URL)
-					}
-					w.Header().Set("Content-Type", "application/json")
-					if r.Method == http.MethodGet {
-						w.Header().Set("X-Acs-Request-Id", "detail")
-						io.WriteString(w, `{"templateID":"tpl","teamID":"team","templateType":"layer"}`)
-						return
-					}
-					var body map[string]any
-					if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !reflect.DeepEqual(body, map[string]any{"runtimeConfig": map[string]any{"memorySize": float64(3072)}}) {
-						t.Errorf("write body %v, %v", body, err)
-					}
-					w.Header().Set("X-Acs-Request-Id", "layer-write")
-					if accepted {
-						io.WriteString(w, `{"templateID":"tpl"}`)
-					} else {
-						w.WriteHeader(http.StatusForbidden)
-						io.WriteString(w, `{"Code":"Forbidden","Message":"denied"}`)
-					}
-				}))
-				defer backend.Close()
-				c, err := NewClient(Config{Endpoint: backend.URL, Credential: exampleRAM{}})
-				if err != nil {
+	for _, accepted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("accepted=%t", accepted), func(t *testing.T) {
+			var methods []string
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				methods = append(methods, r.Method)
+				if r.URL.Path != "/pop/2026-08-20/templates/tpl" || r.URL.Query().Get("teamID") != "team" {
+					t.Errorf("unexpected target %s", r.URL)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet {
+					w.Header().Set("X-Acs-Request-Id", "detail")
+					io.WriteString(w, `{"templateID":"tpl","teamID":"team","templateType":"layer"}`)
+					return
+				}
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !reflect.DeepEqual(body, map[string]any{"runtimeConfig": map[string]any{"memorySize": float64(3072)}}) {
+					t.Errorf("write body %v, %v", body, err)
+				}
+				w.Header().Set("X-Acs-Request-Id", "layer-write")
+				if accepted {
+					io.WriteString(w, `{"templateID":"tpl"}`)
+				} else {
+					w.WriteHeader(http.StatusForbidden)
+					io.WriteString(w, `{"Code":"Forbidden","Message":"denied"}`)
+				}
+			}))
+			defer backend.Close()
+			c, err := NewClient(Config{Endpoint: backend.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "team", TemplateID: "tpl", RuntimeConfig: Some(TemplateRuntimeUpdateConfig{MemorySize: Some(int32(3072))})})
+			if accepted {
+				if err != nil || result.Template.TemplateID != "tpl" || result.Template.TemplateType != nil || result.ResponseMetadata.RequestID != "layer-write" {
+					t.Fatal(result, err)
+				}
+			} else {
+				var service *APIError
+				if !errors.As(err, &service) || service.StatusCode != 403 || service.Code != "Forbidden" || service.RequestID != "layer-write" {
 					t.Fatal(err)
 				}
-				result, err := c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "team", TemplateID: "tpl", PhysicalOnly: physical, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{MemorySize: Some(int32(3072))})})
-				if accepted {
-					if err != nil || result.Template.TemplateID != "tpl" || result.Template.TemplateType != nil || result.ResponseMetadata.RequestID != "layer-write" {
-						t.Fatal(result, err)
-					}
-				} else {
-					var service *APIError
-					if !errors.As(err, &service) || service.StatusCode != 403 || service.Code != "Forbidden" || service.RequestID != "layer-write" {
-						t.Fatal(err)
-					}
-				}
-				want := []string{http.MethodPut}
-				if !physical {
-					want = []string{http.MethodGet, http.MethodPut}
-				}
-				if !reflect.DeepEqual(methods, want) {
-					t.Fatalf("service calls %v, expected %v", methods, want)
-				}
-			})
-		}
+			}
+			want := []string{http.MethodGet, http.MethodPut}
+			if !reflect.DeepEqual(methods, want) {
+				t.Fatalf("service calls %v, expected %v", methods, want)
+			}
+		})
 	}
 }
 

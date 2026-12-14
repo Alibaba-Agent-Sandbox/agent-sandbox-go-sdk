@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -64,6 +65,18 @@ func (s popLive) exerciseOwnedKey(t *testing.T) {
 	items, ok := page["apiKeys"].([]any)
 	if err != nil || !ok || len(items) != 0 || popStr(page, "nextToken") != "" {
 		t.Fatal("refusing to create a key in a nonempty or unverified Team")
+	}
+
+	// With an empty Team, a gateway read must stop before any key is created.
+	_, err = s.client.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: teamID, MaxResults: Ptr(1)})
+	var missing *TeamKeyError
+	if !errors.As(err, &missing) || !strings.Contains(missing.Reason, "no active key") {
+		t.Fatalf("expected a missing key on the empty Team: %v", popLiveError(err))
+	}
+	page, err = s.call(t, "APIKey.List", liveObject{"teamId": teamID, "maxResults": 1})
+	items, ok = page["apiKeys"].([]any)
+	if err != nil || !ok || len(items) != 0 || popStr(page, "nextToken") != "" {
+		t.Fatal("RAM lookup did not leave the Team key list empty")
 	}
 
 	var id, original, replacement string

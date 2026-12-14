@@ -513,6 +513,10 @@ case <-ctx.Done(): return ctx.Err()
 
 #### sandbox.WriteInfoFromMap
 
+**入参**　`payload`（必填，`map[string]any`）为文件上传回执。请提供字符串 `name`、`path`，可带 `type`（`"file"` 或 `"dir"`）和 `metadata`。
+
+**出参**　`(WriteInfo, error)`。
+
 `sandbox.WriteInfoFromMap` 将已有上传响应解析成 `WriteInfo`。正常的单个、批量文件写入均已返回类型化结果。
 
 ```go

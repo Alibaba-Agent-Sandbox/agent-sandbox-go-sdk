@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aliyun/credentials-go/credentials"
@@ -44,14 +43,7 @@ type Client struct {
 	credential                        CredentialProvider
 	credentialGate                    chan struct{} // shared with clients returned by WithAPIHeaders
 	apiKey, keyTeam                   string
-	createKey                         bool
-	keyState                          *keyState
 	headers                           http.Header
-}
-
-type keyState struct {
-	sync.Mutex
-	attempted map[string]bool
 }
 
 var regionalPOP = regexp.MustCompile(`^sandbox(-vpc)?\.([a-z0-9-]+)\.aliyuncs\.com$`)
@@ -101,9 +93,8 @@ func NewClient(config Config) (*Client, error) {
 	c := &Client{
 		endpoint: endpoint, sandboxEndpoint: gateway, region: region,
 		baseHTTP: &hc, credential: config.Credential, credentialGate: make(chan struct{}, 1),
-		apiKey: config.APIKey, keyTeam: config.APIKeyTeamID, createKey: config.CreateAPIKeyIfMissing,
+		apiKey: config.APIKey, keyTeam: config.APIKeyTeamID,
 		useTeamKeyResources: config.APIKey != "" && config.Credential == nil,
-		keyState:            &keyState{attempted: map[string]bool{}},
 		debug:               config.Debug,
 	}
 	if c.credential == nil {
@@ -115,10 +106,7 @@ func NewClient(config Config) (*Client, error) {
 	if !validTeamBinding(c.apiKey, c.keyTeam) {
 		return nil, errors.New("sandbox: configure APIKey and APIKeyTeamID together")
 	}
-	if c.apiKey != "" && c.createKey {
-		return nil, errors.New("sandbox: explicit key and automatic key creation are mutually exclusive")
-	}
-	if c.sandboxEndpoint == "" && (c.apiKey != "" || c.createKey) {
+	if c.sandboxEndpoint == "" && c.apiKey != "" {
 		return nil, errors.New("sandbox: set SandboxEndpoint for a custom control origin")
 	}
 	if config.APIClient != nil && !config.APIClient.matchesEndpoint(c.endpoint) && !config.APIClient.matchesEndpoint(c.sandboxEndpoint) {

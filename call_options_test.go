@@ -142,7 +142,7 @@ func TestCallOptionsOriginAndTeamIsolation(t *testing.T) {
 	if _, err = view.Team.List(t.Context(), ListTeamsRequest{}); err != nil || probes.Load() != 1 {
 		t.Fatalf("new signed origin: %v", err)
 	}
-	if view.apiKey != "" || view.keyTeam != "" || view.sandboxEndpoint != "" || view.apiClient != nil || view.keyState == original.keyState || view.useTeamKeyResources || !original.useTeamKeyResources {
+	if view.apiKey != "" || view.keyTeam != "" || view.sandboxEndpoint != "" || view.apiClient != nil || view.useTeamKeyResources || !original.useTeamKeyResources {
 		t.Error("new origin retained prior auth state")
 	}
 	fresh, err := original.WithOptions(CallOptions{Credential: exampleRAM{}})
@@ -311,7 +311,7 @@ func TestBoundMetricsLookupOnlyReadsTheKnownTeam(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, Credential: exampleRAM{}, CreateAPIKeyIfMissing: true})
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}

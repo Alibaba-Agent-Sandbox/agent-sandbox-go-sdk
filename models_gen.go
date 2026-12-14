@@ -355,9 +355,8 @@ type DeleteTeamRequest struct {
 
 // DeleteTemplateRequest supplies the parameters to DeleteTemplate.
 type DeleteTemplateRequest struct {
-	TeamID       string `json:"teamId"`
-	TemplateID   string `json:"templateId"`
-	PhysicalOnly bool   `json:"-"`
+	TeamID     string `json:"teamId"`
+	TemplateID string `json:"templateId"`
 }
 
 // DeleteVolumeRequest supplies the parameters to DeleteVolume.
@@ -379,8 +378,6 @@ type GetCustomDomainRequest struct {
 
 // GetMetricDataRequest supplies the parameters to GetMetricData.
 type GetMetricDataRequest struct {
-	// QoS selects the service's sandboxPlan filter. SandboxPlan remains accepted.
-	QoS         *string  `json:"qos,omitzero"`
 	TeamID      *string  `json:"teamID,omitzero"`
 	TemplateID  *string  `json:"templateID,omitzero"`
 	SandboxPlan *string  `json:"sandboxPlan,omitzero"`
@@ -395,8 +392,6 @@ type GetMetricDataRequest struct {
 
 // GetResourceUsageRequest supplies the parameters to GetResourceUsage.
 type GetResourceUsageRequest struct {
-	// QoS selects the service's sandboxPlan filter. SandboxPlan remains accepted.
-	QoS         *string  `json:"qos,omitzero"`
 	TeamID      *string  `json:"teamID,omitzero"`
 	TemplateID  *string  `json:"templateID,omitzero"`
 	SnapshotID  *string  `json:"snapshotID,omitzero"`
@@ -1441,8 +1436,6 @@ type UpdateAPIKeyRequest struct {
 	IPWhitelist Optional[[]IPConfig] `json:"ipWhitelist,omitzero"`
 	IPBlacklist Optional[[]IPConfig] `json:"ipBlacklist,omitzero"`
 	AllowedVPCs Optional[[]string]   `json:"allowedVpcs,omitzero"`
-	// EmptyBody sends {} when no update fields are set.
-	EmptyBody bool `json:"-"`
 }
 
 // UpdateCustomDomainRequest supplies the parameters to UpdateCustomDomain.
@@ -1490,7 +1483,6 @@ type UpdateTemplateRequest struct {
 	RuntimeConfig Optional[TemplateRuntimeUpdateConfig] `json:"runtimeConfig,omitzero"`
 	BuildConfig   Optional[TemplateBuildUpdateConfig]   `json:"buildConfig,omitzero"`
 	QoS           *string                               `json:"qos,omitzero"`
-	PhysicalOnly  bool                                  `json:"-"`
 }
 
 type UpdateVolumeAgenticFSVolumeConfig struct {

@@ -27,7 +27,6 @@ func TestLivePreviewPOP(t *testing.T) {
 	cfg, team := liveConfig(t)
 	// Snapshot ownership checks require POP fields missing from the Team gateway.
 	cfg.APIKey, cfg.APIKeyTeamID = "", ""
-	cfg.CreateAPIKeyIfMissing = false
 	c, err := NewClient(cfg)
 	if err != nil {
 		t.Fatal("could not configure SDK client")

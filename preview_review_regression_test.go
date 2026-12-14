@@ -329,7 +329,7 @@ func TestRegionalProjectionAndNetworkParameters(t *testing.T) {
 
 }
 
-func TestNewClientZeroRetriesAndQoSFilter(t *testing.T) {
+func TestNewClientZeroRetriesAndSandboxPlanFilter(t *testing.T) {
 	var hits int
 	f := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
@@ -355,14 +355,10 @@ func TestNewClientZeroRetriesAndQoSFilter(t *testing.T) {
 	if !errors.As(e, &api) || hits != 1 {
 		t.Fatal(hits, e)
 	}
-	p := GetMetricDataRequest{MetricNames: []string{"sandboxCount"}, StartTime: Ptr("2026-12-10T00:00:00Z"), EndTime: Ptr("2026-12-10T00:01:00Z"), Period: 60, QoS: Ptr("pro")}
+	p := GetMetricDataRequest{MetricNames: []string{"sandboxCount"}, StartTime: Ptr("2026-12-10T00:00:00Z"), EndTime: Ptr("2026-12-10T00:01:00Z"), Period: 60, SandboxPlan: Ptr("pro")}
 	_, e = c.Metrics.GetInfo(t.Context(), p)
 	if !errors.As(e, &api) || api.RequestID != "call" || hits != 2 {
-		t.Fatal("qos", e, hits)
-	}
-	p.SandboxPlan = Ptr("std")
-	if _, e = c.Metrics.GetInfo(t.Context(), p); e == nil || hits != 2 {
-		t.Fatal("conflicting qos")
+		t.Fatal("sandboxPlan", e, hits)
 	}
 }
 

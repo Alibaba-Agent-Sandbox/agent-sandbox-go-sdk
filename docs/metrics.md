@@ -14,8 +14,7 @@
 | --- | --- | --- | --- |
 | `TeamID` | `*string` | 非必填 | 按 Team 查询时填写。省略时查询当前账号。账号配额和 Team 配额须分别查询 |
 | `TemplateID` | `*string` | 非必填 | 要查询的模板 ID。请同时填写模板所属的 teamID |
-| `QoS` | `*string` | 非必填 | 按沙箱版本查询沙箱数量。仅适用于 sandboxCount，可选 eco、std、pro、ent |
-| `SandboxPlan` | `*string` | 非必填 | 与 QoS 同义。两项均填写时取值须一致。 |
+| `SandboxPlan` | `*string` | 非必填 | 按沙箱版本查询沙箱数量。仅适用于 sandboxCount，可选 eco、std、pro、ent |
 | `GroupBy` | `[]string` | 非必填 | 例如，按 teamID 分组可分别查看各 Team 的指标。可组合最多 4 个不同的分组键，可用键因指标而异。不填时返回查询范围的整体结果 |
 | `MetricNames` | `[]string` | 必填 | 每次请求指定 1～16 个不同的指标名称。可选指标及适用范围见监控指标目录 |
 | `SandboxID` | `*string` | 非必填 | 要查询的沙箱 ID。请同时填写所属的 teamID 和 templateID，并选择支持按沙箱查询的指标 |

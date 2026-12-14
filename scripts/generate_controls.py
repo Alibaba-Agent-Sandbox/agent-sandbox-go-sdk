@@ -376,9 +376,6 @@ class Writer:
             if name.endswith("Request"):
                 lines.append(f"// {name} supplies the parameters to {name[:-7]}.")
             lines.append(f"type {name} struct {{")
-            if name in ("GetMetricDataRequest", "GetResourceUsageRequest"):
-                lines.extend(["// QoS selects the service's sandboxPlan filter. SandboxPlan remains accepted.",
-                              'QoS *string `json:"qos,omitzero"`'])
             if name == "TemplateBuildConfig":
                 lines.extend(["explicitEmpty bool", "imagePresent bool", "recipeFinal bool", "recipe *buildRecipeState"])
             if name in self.outputs:
@@ -394,8 +391,6 @@ class Writer:
             if name == "OperationSuccessResult":
                 lines.append("headerOnlyID bool")
             for go, t, wire, req in fields:
-                if go == "EmptyBody" and wire == "-":
-                    lines.append("// EmptyBody sends {} when no update fields are set.")
                 tag = wire + ("" if wire == "-" or req else ",omitzero")
                 lines.append(f'{go} {t} `json:"{tag}"`')
             lines.extend(["}", ""])
@@ -482,16 +477,12 @@ def generate():
         if a == "CreateSandbox":
             # Client-side selection is resolved to one physical template before sending.
             w.structs[req].extend([("CPU", "*float64", "-", False), ("MemorySize", "*int32", "-", False)])
-        if a in ("UpdateTemplate", "DeleteTemplate"):
-            w.structs[req].append(("PhysicalOnly", "bool", "-", False))
         if a in ("CreateSandbox", "ConnectSandbox"):
             w.structs[req].append(("Connection", "*DataConnection", "-", False))
         if a == "ConnectSandbox":
             w.structs[req].append(("Retries", "*int", "-", False))
         if a == "ListSandboxes":
             w.structs[req].append(("TemplateName", "*string", "-", False))
-        if a == "UpdateApiKey":
-            w.structs[req].append(("EmptyBody", "bool", "-", False))
         code, shape = next(iter(success.items()))
         ret = output_name(a, resource, method, shape)
         w.responses.add(ret)
@@ -603,16 +594,12 @@ def generate():
                 "",
                 f"// {m} calls {a} for the selected resource.",
                 f"func (s {r}Service) {m}(ctx context.Context, req {req}) (*{dest},error) {{",
-                f"p,err:=prepareControl({jsonlit(a)}, req, "
-                + ("req.EmptyBody" if a == "UpdateApiKey" else "false")
-                + ")",
+                f"p,err:=prepareControl({jsonlit(a)}, req)",
                 "if err!=nil { return nil,err }",
             ]
         )
         if a == "CreateSandbox":
             lines.append("p.profileCPU,p.profileMemory = req.CPU,req.MemorySize")
-        if a in ("UpdateTemplate", "DeleteTemplate"):
-            lines.append("p.physicalOnly = req.PhysicalOnly")
         if bind:
             retries = "req.Retries" if a == "ConnectSandbox" else "nil"
             lines.append(f"s.c,err=s.c.connectionForCall(ctx,req.Connection,{retries});if err!=nil{{return nil,err}}")

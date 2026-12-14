@@ -943,6 +943,13 @@ func TestFixedTemplatePermissionsAndSinglePageFiltering(t *testing.T) {
 		if !errors.As(err, &api) || api.StatusCode != status || api.RequestID != "rejection" || f.sandboxPages != 0 {
 			t.Fatal("GetTemplate permission failure should stop the list", err)
 		}
+		_, updateErr := c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "scope", TemplateID: id, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(3072))})})
+		_, deleteErr := c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: id})
+		for _, err := range []error{updateErr, deleteErr} {
+			if !errors.As(err, &api) || api.StatusCode != status || api.RequestID != "rejection" || len(f.writes) != 0 {
+				t.Fatal("GetTemplate permission failure should stop the write", err, f.writes)
+			}
+		}
 	}
 	sb, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("base"), CPU: Ptr(float64(2)), MemorySize: Ptr(int32(2048))})
 	if err != nil {
