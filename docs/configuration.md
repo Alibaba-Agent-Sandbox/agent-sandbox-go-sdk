@@ -5,6 +5,7 @@
 | 配置 | 类型 | 用途 |
 | --- | --- | --- |
 | `Endpoint`、`APIURL` | `string` | POP 管理地址。任选一个，同时提供时须指向同一协议、主机和端口。 |
+| `APIClient` | `*APIClient` | 可选。仅用于与其同源的 POP 或 Team 网关请求。未指定 `SandboxURL` 时会继承该客户端显式配置的实例地址。[自定义 HTTP 客户端](client-options.md#自定义-http-客户端) |
 | `Credential` | `CredentialProvider` | RAM 凭据提供者。省略时使用阿里云 Go SDK 的默认凭据链，包括环境中的访问密钥、STS 或实例角色。 |
 | `APIKey`、`APIKeyTeamID` | `string` | 成对填写已有 Team API Key 的明文和它所属的 Team ID。 |
 | `CreateAPIKeyIfMissing` | `bool` | 默认 `false`。显式启用后，若目标 Team 缺少有效 Key，客户端可创建一把长期 Key。需要该 Team 的建 Key 权限。 |
