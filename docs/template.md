@@ -119,7 +119,7 @@
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Template.TemplateType` | `*string` | 必返 | 模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer` |
+| `Template.TemplateType` | `*string` | 必返 | 模板类型，例如 `default`、`layer`。服务省略该字段或返回空字符串时按 `default` 读取，其他字符串原样保留 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
 | `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
@@ -217,7 +217,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Templates[].ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Templates[].ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Templates[].ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Templates[].TemplateType` | `*string` | 必返 | 模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer` |
+| `Templates[].TemplateType` | `*string` | 必返 | 模板类型，例如 `default`、`layer`。服务省略该字段或返回空字符串时按 `default` 读取，其他字符串原样保留 |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
@@ -310,7 +310,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Template.TemplateType` | `*string` | 必返 | 模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer` |
+| `Template.TemplateType` | `*string` | 必返 | 模板类型，例如 `default`、`layer`。服务省略该字段或返回空字符串时按 `default` 读取，其他字符串原样保留 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
 | `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
@@ -436,7 +436,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Template.TemplateType` | `*string` | 必返 | 模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer` |
+| `Template.TemplateType` | `*string` | 必返 | 模板类型，例如 `default`、`layer`。服务省略该字段或返回空字符串时按 `default` 读取，其他字符串原样保留 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
 | `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |

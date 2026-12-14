@@ -527,7 +527,7 @@ def render(root, models, ops, mode, schemas, go_name):
                         desc = "套餐。取值为 economy、default、performance"
                     elif go == "TemplateType":
                         required_text = "必返"
-                        desc = "模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer`"
+                        desc = "模板类型，例如 `default`、`layer`。服务省略该字段或返回空字符串时按 `default` 读取，其他字符串原样保留"
                 desc = desc.strip("。").replace("|", r"\|") or "—"
                 lines.append(f"| `{pos}` | `{typ}` | {required_text} | {desc} |")
                 inner = unwrap(typ)

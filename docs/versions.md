@@ -528,7 +528,7 @@
   - `Name`、`ResourceTags`、`Status` 改为必返。
   - `RuntimeConfig`、`BuildConfig` 可包含最近一次已受理的更新。
   - preview 的普通模板回执返回传入的 ID。用任一成员 ID 查询多规格模板时，回执返回默认档真实 ID。**0.0.1 的历史模板缺少 ID 时，`TemplateID` 可返回模板名称。**
-  - `TemplateType`（`*string`）两版都保留服务返回的类型。旧模板记录省略类型时，SDK 返回 `"default"`。
+  - `TemplateType`（`*string`）两版均原样保留非空类型。服务省略该字段或返回空字符串时，SDK 返回 `"default"`。
   - **`Status.State="error"` 也可能表示删除失败。**
   - `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
 
@@ -557,7 +557,7 @@
   - `Name`、`ResourceTags`、`Status` 改为必返。
   - `RuntimeConfig`、`BuildConfig` 可包含最近一次已受理的更新。
   - **历史模板缺少 ID 时 `TemplateID` 可返回模板名称。**
-  - `TemplateType`（`*string`）两版都保留服务返回的类型。旧模板记录省略类型时，SDK 返回 `"default"`。
+  - `TemplateType`（`*string`）两版均原样保留非空类型。服务省略该字段或返回空字符串时，SDK 返回 `"default"`。
   - **`Status.State="error"` 也可能表示删除失败。**
   - **`MaxResults`（`*int32`）由必返改为可能缺失。**
 
