@@ -603,13 +603,13 @@ if result.Message != nil {
 | `Limit` | `*int` | 非必填 | 可选整数。省略时由网关决定页大小，显式值按原值提交 |
 | `NextToken` | `*string` | 非必填 | 使用上一页返回的游标 |
 
-**出参**　`AvailableResourcePage`。
+**出参**　`*sandbox.AvailableResourcePage`。
 
-| 出参字段 | 类型 | 含义 |
-| --- | --- | --- |
-| `page.Items` | `[]map[string]any` | 网关返回的每条记录，保留原字段名及值 |
-| `page.NextToken` | `*string` | 响应中的续页游标。缺省或空串表示已结束 |
-| `page.ResponseMetadata` | `ResponseMetadata` | 本次 HTTP 状态、请求 ID 和公共响应头 |
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `page.Items` | `[]map[string]any` | 必返 | 可为空列表。每项都包含非空的 `templateID` 字符串，其他字段按服务返回读取 |
+| `page.NextToken` | `*string` | 可缺 | 取自响应头 `X-Next-Token`。缺省为 `nil`。缺省或空字符串表示已结束 |
+| `page.ResponseMetadata` | `ResponseMetadata` | 必返 | 本次 HTTP 状态和公共响应头。服务提供请求 ID 时可从这里读取 |
 
 每项的 `templateID` 可用于启动实例。杭州回包还提供了 `aliases`、`names`、`public`、`cpuCount`、`memoryMB`、`diskSizeMB`、`buildID`、`buildStatus`、`buildCount`、`spawnCount`、`envdVersion`、`createdAt`、`updatedAt`、`lastSpawnedAt`、`createdBy`、`accountID`、`userID`。请按字段是否存在读取。
 
@@ -821,21 +821,21 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 | `BuildID` | `string` | 必填 | 要查询的构建 ID |
 | `LogsOffset` | `*int` | 非必填 | 日志起始偏移，省略时由服务决定 |
 
-**出参**
+**出参**　`*sandbox.TemplateBuildStatusResult`。
 
-| 出参字段 | 类型 | 含义 |
-| --- | --- | --- |
-| `TemplateID` | `string` | 模板 ID |
-| `BuildID` | `string` | 构建 ID |
-| `Status` | `string` | 构建状态 |
-| `Logs` | `[]string` | 服务的文本日志 |
-| `LogEntries` | `[]map[string]any` | 结构化日志，保留服务字段 |
-| `Reason` | `Optional[map[string]any]` | 服务返回的原因对象或空值 |
-| `ExtraFields` | `map[string]any` | 附加响应字段 |
-| `ResponseMetadata.StatusCode` | `int` | 本次响应的 HTTP 状态 |
-| `ResponseMetadata.RequestID` | `string` | 本次请求 ID；服务省略时为空字符串 |
-| `ResponseMetadata.Headers` | `http.Header` | 本次响应可读的公共头 |
-| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 本次外层公共信息 |
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `TemplateID` | `string` | 必返 | 模板 ID |
+| `BuildID` | `string` | 必返 | 构建 ID |
+| `Status` | `string` | 必返 | 构建状态 |
+| `Logs` | `[]string` | 必返 | 服务的文本日志，可为空列表 |
+| `LogEntries` | `[]map[string]any` | 必返 | 结构化日志，保留服务字段，可为空列表 |
+| `Reason` | `Optional[map[string]any]` | 可缺 | 可为对象或显式 `null`，省略时未设置 |
+| `ExtraFields` | `map[string]any` | 必返 | 其余响应字段，没有附加字段时为空映射 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次响应的 HTTP 状态 |
+| `ResponseMetadata.RequestID` | `string` | 可缺 | 服务未提供请求 ID 时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 本次响应可读的公共头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 为 `nil` | 此调用没有外层响应字段 |
 
 **调用**
 
@@ -861,18 +861,18 @@ fmt.Println(v.Status, len(v.LogEntries), v.ResponseMetadata.StatusCode, v.Respon
 | `TeamID` | `string` | 必填 | 此地域的 Team Key 所属 Team |
 | `TemplateID` | `string` | 必填 | 物理 ID 用于查源构建，模板名称用于查新增或已移除的标签 |
 
-**出参**
+**出参**　`*sandbox.TemplateTagsResult`。
 
-| 出参字段 | 类型 | 含义 |
-| --- | --- | --- |
-| `Items` | `[]map[string]any` | 每项保留网关原字段 |
-| `Items[i]["tag"]` | `string` | 构建标签 |
-| `Items[i]["buildID"]` | `string` | 标签关联的构建 ID |
-| `Items[i]["createdAt"]` | `string` | 服务返回的创建时间 |
-| `ResponseMetadata.StatusCode` | `int` | 本次响应的 HTTP 状态 |
-| `ResponseMetadata.RequestID` | `string` | 本次请求 ID；服务省略时为空字符串 |
-| `ResponseMetadata.Headers` | `http.Header` | 本次响应可读的公共头 |
-| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 本次外层公共信息 |
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `Items` | `[]map[string]any` | 必返 | 列表可为空。每项保留网关原字段 |
+| `Items[i]["tag"]` | `string` | 每项必返 | 构建标签 |
+| `Items[i]["buildID"]` | `string` | 每项必返 | 标签关联的构建 ID |
+| `Items[i]["createdAt"]` | `string` | 每项必返 | 服务返回的创建时间 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次响应的 HTTP 状态 |
+| `ResponseMetadata.RequestID` | `string` | 可缺 | 服务未提供请求 ID 时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 本次响应可读的公共头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 为 `nil` | 此调用没有外层响应字段 |
 
 **调用**
 
@@ -913,17 +913,17 @@ fmt.Println(v.ResponseMetadata.StatusCode, len(v.Items), v.ResponseMetadata.Requ
 | `TargetName` | `string` | 必填 | 如 templateName:sourceTag，指向目标构建 |
 | `Tags` | `[]string` | 必填 | 一个或多个标签，元素保持传入的顺序 |
 
-**出参**
+**出参**　`*sandbox.AssignedTemplateTags`。
 
-| 出参字段 | 类型 | 含义 |
-| --- | --- | --- |
-| `BuildID` | `string` | 服务指定的构建 ID |
-| `Tags` | `[]string` | 服务返回的标签 |
-| `ExtraFields` | `map[string]any` | 附加响应字段 |
-| `ResponseMetadata.StatusCode` | `int` | 本次响应的 HTTP 状态 |
-| `ResponseMetadata.RequestID` | `string` | 本次请求 ID；服务省略时为空字符串 |
-| `ResponseMetadata.Headers` | `http.Header` | 本次响应可读的公共头 |
-| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 本次外层公共信息 |
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `BuildID` | `string` | 必返 | 服务指定的构建 ID |
+| `Tags` | `[]string` | 必返 | 服务返回的标签，可为空列表 |
+| `ExtraFields` | `map[string]any` | 必返 | 其余响应字段，没有附加字段时为空映射 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次响应的 HTTP 状态 |
+| `ResponseMetadata.RequestID` | `string` | 可缺 | 服务未提供请求 ID 时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 本次响应可读的公共头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 为 `nil` | 此调用没有外层响应字段 |
 
 **调用**
 
@@ -948,18 +948,18 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 | `Name` | `string` | 必填 | 模板名称 |
 | `Tags` | `[]string` | 必填 | 要移除的标签 |
 
-**出参**
+**出参**　`*sandbox.OperationSuccessResult`。
 
-| 出参字段 | 类型 | 含义 |
-| --- | --- | --- |
-| `RequestID` | `*string` | 正文或响应头中的请求 ID |
-| `Code` | `*string` | 服务可返回的状态码 |
-| `Message` | `*string` | 服务消息 |
-| `ExtraFields` | `map[string]any` | 附加响应字段 |
-| `ResponseMetadata.StatusCode` | `int` | 本次响应的 HTTP 状态 |
-| `ResponseMetadata.RequestID` | `string` | 本次请求 ID；服务省略时为空字符串 |
-| `ResponseMetadata.Headers` | `http.Header` | 本次响应可读的公共头 |
-| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 本次外层公共信息 |
+| 出参字段 | Go 类型 | 返回情况 | 含义 |
+| --- | --- | --- | --- |
+| `RequestID` | `*string` | 可缺 | 响应头中的请求 ID，服务未提供时为 `nil` |
+| `Code` | `*string` | 为 `nil` | 成功时 HTTP 204 无正文 |
+| `Message` | `*string` | 为 `nil` | 成功时 HTTP 204 无正文 |
+| `ExtraFields` | `map[string]any` | 必返 | 其余响应字段，没有附加字段时为空映射 |
+| `ResponseMetadata.StatusCode` | `int` | 必返 | 本次响应的 HTTP 状态 |
+| `ResponseMetadata.RequestID` | `string` | 可缺 | 服务未提供请求 ID 时为空字符串 |
+| `ResponseMetadata.Headers` | `http.Header` | 必返 | 本次响应可读的公共头 |
+| `ResponseMetadata.EnvelopeFields` | `map[string]any` | 为 `nil` | 此调用没有外层响应字段 |
 
 **调用**
 

@@ -12,7 +12,7 @@ Read the supplied template and apply a managed change to its members. Return rea
 
 ## API design
 
-Metrics and usage take the single service filter `SandboxPlan`. API key updates support explicit empty lists for both IP rules and allowed VPCs. Omitting all optional fields sends no body. The dedicated empty-object switch has been removed. The resource guides list the corresponding inputs and connection options.
+Metrics and usage take the single service filter `SandboxPlan`. API key updates support explicit empty lists for both IP rules and allowed VPCs. Omitting all optional fields sends no body. The dedicated empty-object switch has been removed. The resource guides list the corresponding inputs and connection options. The physical template and volume catalogs identify required item IDs, optional fields and header cursors. Only the template catalog accepts a continuation token. The build and tag tables also distinguish required results, optional metadata and the empty HTTP 204 acknowledgement.
 
 ## Alternatives considered
 
