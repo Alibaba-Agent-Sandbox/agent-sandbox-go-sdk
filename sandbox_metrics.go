@@ -16,7 +16,7 @@ import (
 
 // SandboxMetrics contains one sample from the Team-key instance monitoring endpoint.
 type SandboxMetrics struct {
-	CPUCount   int64     `json:"cpuCount"`
+	CPUCount   float64   `json:"cpuCount"`
 	CPUUsedPct float64   `json:"cpuUsedPct"`
 	DiskTotal  int64     `json:"diskTotal"`
 	DiskUsed   int64     `json:"diskUsed"`

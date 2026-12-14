@@ -212,7 +212,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Template.TemplateType` | `*string` | 必返 | 普通模板为 `default`，Layer 为 `layer`。服务省略类型或返回空字符串时按 `default` 读取，其他非空字符串原样返回。 |
 | `Template.Profiles` | `[]TemplateProfile` | 多规格模板 | 第一项为默认档 |
 | `Template.Profiles[].CloudName` | `string` | 多规格模板 | 该档在控制台显示的名称 |
-| `Template.Profiles[].CPU` | `float32` | 多规格模板 | vCPU 核数 |
+| `Template.Profiles[].CPU` | `float64` | 多规格模板 | vCPU 核数 |
 | `Template.Profiles[].MemorySize` | `int32` | 多规格模板 | 内存 MB |
 | `Template.Profiles[].TemplateID` | `string` | 多规格模板 | 该档自己的真实 ID |
 | `Template.Profiles[].Status` | `*PublicTemplateStatusInfo` | 多规格模板 | 云端本次可见的构建状态，可为空 |
@@ -256,17 +256,21 @@ for _, size := range result.Template.Profiles {
 
 **入参**
 
-普通模板同时填写 `RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize` 时，这组值就是默认规格。默认档先创建。去重后共 10 档时，默认档取得真实 ID 后，SDK 并发提交其余 9 档。SDK 不另设并发档数上限，每档分别占用云模板配额。
+创建普通模板时，如果指定了 `TeamID` 和非空名称，且 CPU 核数和内存容量（MB）都是清单能精确表示的正整数，SDK 会按[规格清单](#用同一个模板启动不同规格的实例)创建模板。你填写的规格是默认档，每档占一个云模板配额。
 
-服务明确拒绝默认档创建时，调用返回原服务错误。默认档的写入结果未知或任一附加档创建失败时，整次调用返回 `*sandbox.TemplateOperationError`。用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的其余规格，传 `[]` 只创建默认档。[自定义规格](#自定义规格)
+例如，`RuntimeConfig` 中填写 `CPU: sandbox.Ptr(0.5), MemorySize: sandbox.Ptr(int32(2048))` 只提交一次创建请求，服务决定是否接受这组规格。省略 Team 或任一规格字段，设置零值、负数或无法按档位格式精确表示的规格，或创建 Layer 时，SDK 也只提交一次，并保留已填的规格值。
+
+创建时若提供 `Copy` 或 `EnvdInject`，服务文档要求同时填写该动作的 `Enabled`。SDK 保留省略状态，是否接受由服务决定。
+
+创建成功表示已取得模板 ID。要确认构建结果，请读取 `Template.GetInfo` 的 `result.Template.Status.State` 和 `result.Template.Status.Reason.Message`（如有）。例如，杭州一次使用 0.5 核、2048 MB 的请求返回了模板 ID，随后构建状态为 `error`，原因是该运行时要求整数核。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `*string` | 非必填 | 单次创建普通模板或 Layer 时，省略会使用账号的默认 Team。多规格模板必须指定 Team ID。创建需要 sandbox:CreateTemplate，多规格还需 sandbox:ListTemplates，清理已建档需 sandbox:DeleteTemplate |
 | `Name` | `string` | 必填 | Team 内唯一的模板名。多规格模板需填写非空名称，服务按各档完整名称校验 |
-| `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存与网络。Layer 可省略或传 null |
-| `RuntimeConfig.CPU` | `*float64` | 非必填 | 单次创建接受原生 float 范围内的 vCPU 数值。普通模板同时填写 CPU 和内存时按多规格创建，CPU 须为能以 float32 精确表示的正整核 |
-| `RuntimeConfig.MemorySize` | `*int32` | 非必填 | 内存容量，单位 MB，服务决定可用规格。多规格模板创建时必须为正数 |
+| `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存与网络。创建 Layer 时传 null 与省略运行配置等价，仍会提交指定的源镜像等设置 |
+| `RuntimeConfig.CPU` | `*float64` | 非必填 | vCPU 核数，可含小数。服务决定可用规格 |
+| `RuntimeConfig.MemorySize` | `*int32` | 非必填 | 内存容量（MB），例如 `8192` |
 | `RuntimeConfig.SandboxConfig.Generation` | `*int32` | 非必填 | 普通模板的实例代际，1 表示一代，2 表示二代。创建省略时 SDK 使用第二代。 |
 | `RuntimeConfig.DiskSize` | `*int32` | 非必填 | 磁盘容量，单位 MB |
 | `RuntimeConfig.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
@@ -279,13 +283,13 @@ for _, size := range result.Template.Profiles {
 | `RuntimeConfig.LogConfig` | `*CreateTemplateLogConfig` | 非必填 | 日志投递位置 |
 | `RuntimeConfig.LogConfig.Project` | `*string` | 非必填 | 日志服务 Project 名称 |
 | `RuntimeConfig.LogConfig.Logstore` | `*string` | 非必填 | 日志服务 Logstore 名称 |
-| `BuildConfig` | `TemplateBuildConfig` | 非必填 | 源镜像和构建动作。零值省略，`sandbox.EmptyTemplateBuildConfig()` 显式发送空构建对象。普通模板也接受 FromImage 构造的配方 |
+| `BuildConfig` | `TemplateBuildConfig` | 非必填 | 普通模板与 Layer 均可提交源镜像设置、构建动作或[镜像配方](#模板构建配方)。零值省略，`sandbox.EmptyTemplateBuildConfig()` 显式发送空构建对象 |
 | `BuildConfig.Image` | `string` | 非必填 | 源镜像地址。需要显式发送空字符串时可用 `sandbox.TemplateBuildConfig{}.WithImage("")` |
 | `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
 | `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填，字符串原值交由服务校验。 |
 | `BuildConfig.Copy` | `*TemplateImageCopyConfig` | 非必填 | 目标镜像仓库的复制配置，凭据、TLS 和网络可与源镜像仓库分别设置。 |
-| `BuildConfig.Copy.Enabled` | `bool` | 必填 | 是否启用镜像复制。传 `false` 明确关闭。 |
-| `BuildConfig.EnvdInject.Enabled` | `bool` | 必填 | 仅在填写 EnvdInject 时必填。是否请求向镜像注入 envd，可显式指定 false |
+| `BuildConfig.Copy.Enabled` | `*bool` | 非必填 | 是否启用镜像复制。用 `sandbox.Ptr(false)` 明确关闭，`nil` 省略该字段，由服务判断 |
+| `BuildConfig.EnvdInject.Enabled` | `*bool` | 非必填 | 是否请求注入 envd。用 `sandbox.Ptr(false)` 明确关闭，`nil` 省略该字段，由服务判断 |
 | `BuildConfig.Copy.Image` | `*string` | 非必填 | 目标镜像地址。启用复制且省略地址时由服务派生目标标签。 |
 | `BuildConfig.Copy.RegistryType` | `*string` | 非必填 | 目标仓库类型，可取 `oci`、`acr`、`acree`。 |
 | `BuildConfig.Copy.ACRInstanceID` | `*string` | 非必填 | 目标 ACR 企业版实例 ID，请使用目标仓库的实例 ID。 |
@@ -339,7 +343,7 @@ for _, size := range result.Template.Profiles {
 | `Template.TemplateID` | `string` | 必返 | 模板 ID |
 | `Template.Name` | `*string` | 可缺 | 名称 |
 | `Template.Profiles` | `[]TemplateProfile` | 多规格模板 | 本次成功创建的各档，默认档排第一 |
-| `Template.Profiles[].CPU` | `float32` | 多规格模板 | CPU 核数 |
+| `Template.Profiles[].CPU` | `float64` | 多规格模板 | CPU 核数 |
 | `Template.Profiles[].MemorySize` | `int32` | 多规格模板 | 内存 MB |
 | `Template.Profiles[].CloudName` | `string` | 多规格模板 | 控制台显示的云模板名 |
 | `Template.Profiles[].TemplateID` | `string` | 多规格模板 | 创建该档返回的真实 ID |
@@ -394,15 +398,17 @@ for _, size := range result.Template.Profiles {
 
 **入参**
 
-多规格模板会更新各档的共同配置。使用 `[]` 只创建默认档时，CPU 和内存同样保留创建时的值。任一档更新失败，整次更新返回 `*sandbox.TemplateOperationError`，SDK 停止提交后续档。对 Layer 调用更新时，服务返回本次写入结果或错误。
+下表中的 `Optional[T]` 字段留零值表示省略，用 `sandbox.Some(value)` 提交具体值，用 `sandbox.Null[T]()` 显式提交 JSON `null`。例如，在 `TemplateBuildUpdateConfig` 中填写 `RegistryConfig: sandbox.Null[sandbox.PublicUpdateTemplateRegistryConfig]()`，会向服务提交 `"registryConfig": null`。服务决定是否接受该值以及是否清除已有设置。
+
+多规格模板会更新各档的共同配置。请省略各档的 CPU 和内存，也不要将整个 `RuntimeConfig` 设为 `null`，使用 `[]` 只创建默认档时同样适用。任一档更新失败，整次更新返回 `*sandbox.TemplateOperationError`，SDK 停止提交后续档。对 Layer 调用更新时，服务返回本次写入结果或错误。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `TemplateID` | `string` | 必填 | 普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。两档及以上可传其中任一档的 ID，还需 sandbox:ListTemplates |
 | `PhysicalOnly` | `bool` | 非必填 | 默认 false，按多规格模板处理。传 true 直接对指定云模板 ID 执行一次 sandbox:UpdateTemplate，只需该写权限 |
-| `RuntimeConfig` | `Optional[TemplateRuntimeUpdateConfig]` | 非必填 | 只设置本次修改的字段。空 AllowedVPCs 列表清除绑定，`sandbox.Null[[]string]()` 保留原有绑定 |
-| `RuntimeConfig.CPU` | `Optional[float64]` | 非必填 | 普通模板可提交原生 float 范围内的 vCPU 数值，服务决定可用规格。受管多规格模板的 CPU 不能改 |
+| `RuntimeConfig` | `Optional[TemplateRuntimeUpdateConfig]` | 非必填 | 只设置本次修改的字段。用 `sandbox.Null[sandbox.TemplateRuntimeUpdateConfig]()` 提交 `null` |
+| `RuntimeConfig.CPU` | `Optional[float64]` | 非必填 | 普通模板可提交含小数的 vCPU 数值，服务决定可用规格。受管多规格模板的 CPU 不能改 |
 | `RuntimeConfig.MemorySize` | `Optional[int32]` | 非必填 | 内存容量，单位 MB，服务决定可用规格。受管多规格模板的内存不能改 |
 | `RuntimeConfig.SandboxConfig.Generation` | `*int32` | 非必填 | 普通模板的实例代际，1 表示一代，2 表示二代。省略时保持原有代际。 |
 | `RuntimeConfig.DiskSize` | `Optional[int32]` | 非必填 | 磁盘容量，单位 MB |
@@ -412,11 +418,11 @@ for _, size := range result.Template.Profiles {
 | `RuntimeConfig.EgressVPCConfig.SecurityGroupID` | `Optional[string]` | 非必填 | 安全组 ID |
 | `RuntimeConfig.EgressVPCConfig.VSwitchIDs` | `Optional[[]string]` | 非必填 | 交换机 ID 列表 |
 | `RuntimeConfig.EgressVPCConfig.Role` | `Optional[string]` | 非必填 | 用于配置出站网络的 RAM 角色 |
-| `RuntimeConfig.AllowedVPCs` | `Optional[[]string]` | 非必填 | 可传 VPC ID 列表。空列表清除绑定，`sandbox.Null[[]string]()` 或省略时保留原有绑定 |
+| `RuntimeConfig.AllowedVPCs` | `Optional[[]string]` | 非必填 | 可传 VPC ID 列表。用 `sandbox.Some([]string{})` 请求清除绑定，`sandbox.Null[[]string]()` 发送 `null` |
 | `RuntimeConfig.LogConfig` | `Optional[PublicUpdateTemplateLogConfig]` | 非必填 | 日志投递位置 |
 | `RuntimeConfig.LogConfig.Project` | `Optional[string]` | 非必填 | 日志服务 Project 名称 |
 | `RuntimeConfig.LogConfig.Logstore` | `Optional[string]` | 非必填 | 日志服务 Logstore 名称 |
-| `BuildConfig` | `Optional[TemplateBuildUpdateConfig]` | 非必填 | 只设置本次修改的构建字段，不能传 null |
+| `BuildConfig` | `Optional[TemplateBuildUpdateConfig]` | 非必填 | 只设置本次修改的构建字段。用 `sandbox.Null[sandbox.TemplateBuildUpdateConfig]()` 提交 `null` |
 | `BuildConfig.Image` | `Optional[string]` | 非必填 | 镜像地址 |
 | `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
 | `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填，字符串原值交由服务校验。 |
@@ -455,7 +461,12 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.InstallStorageClients` | `Optional[bool]` | 非必填 | 是否安装存储客户端 |
 | `QoS` | `*string` | 非必填 | 模板订阅计划，如 `eco`、`std`、`pro`。可用值由服务决定。 |
 
-更新保留未填写的构建字段。`sandbox.Some(sandbox.TemplateBuildUpdateConfig{})` 提交空构建对象；仅指定源镜像时更新源设置。传入空的 `Steps` 切片会提交空数组；`buildConfig: null` 没有对应的清空操作。服务拒绝构建时可读取返回的错误码和请求 ID。
+`sandbox.Some(sandbox.TemplateBuildUpdateConfig{})` 提交空构建对象。传入空的 `Steps` 切片会提交空数组。服务拒绝更新时可读取返回的错误码和请求 ID。
+
+同一请求无法同时将对象设为 `null` 并设置其子字段。以下两种组合会在发送请求前返回 `*sandbox.UnsupportedError`。
+
+- 将 `RuntimeConfig` 设为 `null`，同时设置源镜像、仓库、构建网络、操作系统、启动命令、就绪命令或步骤。这些设置都写入 `runtimeConfig.sandboxConfig`。
+- 将 `BuildConfig.RegistryConfig` 设为 `null`，同时填写 `BuildConfig.NetworkConfig`。构建网络属于源仓库配置。
 
 **出参**
 
@@ -686,7 +697,7 @@ fmt.Println(v)
 | `Name` | `string` | 非必填 | 名称，可含 name:tag。与 Alias 至少填写一项 |
 | `Alias` | `string` | 非必填 | 兼容名称；与 Name 同传时按 Name 提交 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
-| `CPUCount` | `*int` | 非必填 | CPU 核数 |
+| `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，使用 `sandbox.Ptr(2.0)` 或 `sandbox.Ptr(0.5)`。服务决定可用规格 |
 | `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
 | `MinFreeDiskMB` | `*int` | 非必填 | 构建后请求的最小空闲空间，单位 MiB。传 sandbox.Ptr(0) 保留零值 |
 | `SkipCache` | `bool` | 非必填 | 跳过构建缓存，默认 false |
@@ -746,7 +757,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 | `Name` | `string` | 非必填 | 名称，可含 name:tag。与 Alias 至少填写一项 |
 | `Alias` | `string` | 非必填 | 兼容名称；与 Name 同传时按 Name 提交 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
-| `CPUCount` | `*int` | 非必填 | CPU 核数 |
+| `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，使用 `sandbox.Ptr(2.0)` 或 `sandbox.Ptr(0.5)`。服务决定可用规格 |
 | `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
 | `MinFreeDiskMB` | `*int` | 非必填 | 构建后请求的最小空闲空间，单位 MiB。传 sandbox.Ptr(0) 保留零值 |
 | `SkipCache` | `bool` | 非必填 | 跳过构建缓存，默认 false |
@@ -1092,7 +1103,9 @@ RUN pip install httpx
 
 **出参**　`*cfg.ReadyCommand == "curl -fsS localhost:8080/health"`
 
-`cfg.RunCmd("id", "app:staff")` 只设置本条命令的用户和组。用 `SetUser` 设置后续步骤的用户。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetEnvs` 接受环境变量名到值的映射，JSON 配方保留空字符串和多行值。导出 Dockerfile 时，键和值不能含换行或 NUL。键按字典序生成参数，空映射保留已有步骤。若需保留特定的 ENV 参数顺序，可按该顺序填写 `TemplateBuildStep.Args` 中的键值对。命令和文本须非空且不含 NUL。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
+`cfg.RunCmd("id", "app:staff")` 只设置本条命令的用户和组。用 `SetUser` 设置后续步骤的用户。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetEnvs` 接受环境变量名到值的映射，JSON 配方保留空字符串和多行值。导出 Dockerfile 时，键和值不能含换行或 NUL。键按字典序生成参数，空映射保留已有步骤。若需保留特定的 ENV 参数顺序，可按该顺序填写 `TemplateBuildStep.Args` 中的键值对。
+
+JSON 配方会保留镜像名、`SetUser` 指定的用户、工作目录和命令中的空字符串、空白和 NUL。服务决定能否用于构建。创建普通模板或 Layer 时，将镜像配方赋给 `sandbox.CreateTemplateRequest.BuildConfig`。
 
 ## 打印模板构建日志
 
@@ -1110,7 +1123,11 @@ log(slog.Record{Time: time.Now(), Level: slog.LevelWarn, Message: "重试镜像�
 
 ## 用同一个模板启动不同规格的实例
 
-创建普通模板时同时填写 CPU 和内存，SDK 会准备多个规格。模板有一个公开名称，默认档使用你填写的 CPU 和内存，即使其他档更小。每次调用 `Sandbox.Create` 只启动一台实例。
+创建普通模板时，提供 `TeamID` 和非空名称，并填写完整规格，例如 1 核、2048 MB。SDK 以这组规格为默认档，按下方清单创建其他档位。每次调用 `Sandbox.Create` 只启动一台实例。
+
+默认档使用正整数核和正整数 MB。默认规格含小数核、零值或负值，或者无法用原有默认档格式精确表示时，SDK 以你填写的名称和规格只提交一个模板。
+
+附加档的 CPU 可以填小数，例如 `0.5`。每档的 CPU 和内存都原样提交。服务决定是否接受以及能否完成构建。拿到模板 ID 后，启动前请查询该档的构建状态。
 
 <a id="自定义规格清单"></a>
 
@@ -1122,7 +1139,7 @@ log(slog.Record{Time: time.Now(), Level: slog.LevelWarn, Message: "重试镜像�
 export AGENT_SANDBOX_TEMPLATE_PROFILES='[{"cpu":4,"memory_size":12288}]'
 ```
 
-变量值是 JSON 数组，每项填写 `cpu`（正整数，单位核）和 `memory_size`（正整数，单位 MB）。下面的示例用 1 核、2048 MB 创建模板，最终只有 1 核、2048 MB（默认）和 4 核、12288 MB 两档。设为 `[]` 只创建填写的默认档。未设置或空字符串时使用内置三档。更改变量只影响以后创建的模板。
+变量值是 JSON 数组，每项填写 `cpu`（数值，单位核）和 `memory_size`（有符号 32 位整数，单位 MB）。下面的示例用 1 核、2048 MB 创建模板，最终只有 1 核、2048 MB（默认）和 4 核、12288 MB 两档。设为 `[]` 只创建填写的默认档。未设置或空字符串时使用内置三档。更改变量只影响以后创建的模板。
 
 ### 创建模板
 
@@ -1154,8 +1171,6 @@ for _, p := range created.Template.Profiles {
 
 未配置自定义规格时，本例会创建四档。默认档为 1 核、2048 MB，内置三档为 2 核、4096 MB，4 核、8192 MB 和 8 核、16384 MB。相同规格只创建一次。如果去重后一共有 10 档，SDK 先创建默认档，取得它的真实 ID 后并发提交其余 9 档。若另外配置 10 个不同的附加档，SDK 就在同一次调用中提交全部 10 个附加请求。每档各占一个云模板配额，分别构建。
 
-只填 CPU、只填内存或都不填时，SDK 只提交一次普通模板创建请求，只发送已填的规格字段。服务拒绝时返回原错误。要明确只建指定的一档，填齐 CPU 和内存，并将 `AGENT_SANDBOX_TEMPLATE_PROFILES` 设为 `[]`。Layer 模板单独创建。
-
 使用上面的自定义清单时，控制台显示 `abx_reports_1_2048_d`（默认档）和 `abx_reports_4_12288`。SDK 为每档添加两个资源标签。`abx-profile-set` 标识同一次创建的模板，`abx-profile-sizes` 记录规格，例如 `1x2048.4x12288`。服务按各档的完整云模板名和全部标签校验名称、标签数量及长度。
 
 <a id="查询和启动"></a>
@@ -1167,7 +1182,7 @@ for _, p := range created.Template.Profiles {
 ```go
 sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
     TeamID: teamID, TemplateID: &id,
-    CPU: sandbox.Ptr(float32(4)), MemorySize: sandbox.Ptr(int32(12288)),
+    CPU: sandbox.Ptr(float64(4)), MemorySize: sandbox.Ptr(int32(12288)),
 })
 if err != nil { return err }
 defer func() {
@@ -1183,7 +1198,7 @@ fmt.Println(out.Stdout)
 | 输入 | 结果 |
 | --- | --- |
 | 省略 `CPU` 和 `MemorySize` | 传物理 ID 时直接启动该档，无需读取模板。成功查到受管公开名称时使用该模板的默认档。 |
-| 同时传两项 | 按 ID 或名称查询云模板，选择 CPU 和内存都匹配的一档，启动一台实例。单规格模板也须匹配。没有匹配档时返回错误，列出可选规格。 |
+| 同时传两项 | 按 ID 或名称查询云模板。单规格和多规格都按 CPU 和内存精确匹配，包括服务返回的小数核。用匹配的真实模板 ID 启动实例。没有匹配档时返回错误，不创建实例。 |
 | 只传一项 | 返回参数错误，不发送云请求。 |
 | 用 `SnapshotID` 或 `SnapshotName` 恢复 | 使用快照规格，不能指定 CPU 或内存。 |
 

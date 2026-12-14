@@ -12,7 +12,7 @@ import (
 )
 
 func TestAPIClientMetricsRespectOriginViewsAndExplicitOverrides(t *testing.T) {
-	const sample = `[{"timestamp":"2026-12-11T10:00:00Z","timestampUnix":1796983200,"cpuCount":2,"cpuUsedPct":7.25,"diskTotal":16,"diskUsed":4,"memTotal":32,"memUsed":11,"memCache":3}]`
+	const sample = `[{"timestamp":"2026-12-11T10:00:00Z","timestampUnix":1796983200,"cpuCount":1.5,"cpuUsedPct":7.25,"diskTotal":16,"diskUsed":4,"memTotal":32,"memUsed":11,"memCache":3}]`
 	type capture struct {
 		path, host string
 		headers    http.Header
@@ -76,7 +76,7 @@ func TestAPIClientMetricsRespectOriginViewsAndExplicitOverrides(t *testing.T) {
 	read := func(id string) ([]SandboxMetrics, error) {
 		return client.Sandbox.GetMetrics(context.Background(), id, opts)
 	}
-	if data, err := read("sandbox"); err != nil || len(data) != 1 || data[0].CPUUsedPct != 7.25 {
+	if data, err := read("sandbox"); err != nil || len(data) != 1 || data[0].CPUCount != 1.5 || data[0].CPUUsedPct != 7.25 {
 		t.Fatalf("retry or metrics decode: %v, %v", data, err)
 	}
 	if _, err := read("slow"); !errors.Is(err, context.DeadlineExceeded) {

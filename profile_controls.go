@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"net/url"
-	"os"
 	"slices"
 )
 
@@ -109,24 +107,14 @@ func (c *Client) checkProfileNames(ctx context.Context, team, name string, membe
 	}
 }
 
-func (c *Client) createTemplateProfiles(ctx context.Context, p controlRequest) (wireResponse, error) {
-	name := stringField(p.body, "name")
-	conf := obj(p.body["runtimeConfig"])
-	cpu, ok := wholeProfileCPU(conf["cpu"])
+// Keep the original automatic expansion rule even when additional sizes use fractional CPUs.
+func profileDefault(conf map[string]any) (TemplateSize, bool) {
+	cpu, cok := wholeProfileCPU(conf["cpu"])
 	memory, mok := numberAsInt(conf["memorySize"])
-	if !ok || cpu <= 0 || !mok || memory <= 0 || memory > math.MaxInt32 {
-		return wireResponse{}, errors.New("sandbox: invalid default CPU or MemorySize")
-	}
-	size := TemplateSize{float32(cpu), int32(memory)}
-	if int64(size.CPU) != cpu {
-		return wireResponse{}, errors.New("sandbox: multi-size template CPU must be exactly representable without rounding")
-	}
-	sizes, err := creationSizes(name, size, os.Getenv(templateProfilesEnv))
-	if err != nil {
-		return wireResponse{}, err
-	}
-	return c.createNativeProfiles(ctx, p, sizes)
+	size := TemplateSize{float64(cpu), int32(memory)}
+	return size, cok && mok && cpu > 0 && int64(float32(cpu)) == cpu && memory > 0 && int64(size.MemorySize) == memory
 }
+
 func definiteProfileRejection(err error) bool {
 	switch cause := err.(type) {
 	case *APIError:

@@ -145,7 +145,7 @@ func (p *pager[T]) executeListPage(ctx context.Context, client *Client) (wireRes
 	if req.action != "ListSandboxes" {
 		return req.execute(ctx, client)
 	}
-	if req.query.Get("resourceTags") == "[]" && !req.query.Has("templateId") && !req.query.Has("templateName") {
+	if req.query.Has("metadata") && req.query.Get("resourceTags") == "[]" && !req.query.Has("templateId") && !req.query.Has("templateName") {
 		req.query.Del("resourceTags")
 	}
 	team, name := req.path["teamId"], req.query.Get("templateName")
@@ -162,7 +162,7 @@ func (p *pager[T]) executeListPage(ctx context.Context, client *Client) (wireRes
 	}
 	// An empty native page is authoritative for ordinary names. A visible SDK
 	// managed default can additionally identify the other physical sizes.
-	row, err := client.lookupNativeName(ctx, team, name, true)
+	row, err := client.lookupNativeName(ctx, team, name, true, false)
 	if err != nil {
 		var api *APIError
 		if unsignedCredentialFailure(err) || errors.As(err, &api) && (api.StatusCode == 401 || api.StatusCode == 403) {

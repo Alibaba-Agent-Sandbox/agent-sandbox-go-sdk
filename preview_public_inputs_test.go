@@ -166,6 +166,12 @@ func TestRegionalNumberedListTokens(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		queries = append(queries, q)
+		if n := q.Get("pageNumber"); n == "2147483648" || n == "-2147483649" {
+			w.Header().Set("x-acs-request-id", n)
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"Code":"InvalidPage"}`)
+			return
+		}
 		page, _ := strconv.Atoi(q.Get("pageNumber"))
 		field := "teams"
 		if r.Header.Get("x-acs-action") == "ListApiKeys" {
@@ -215,8 +221,15 @@ func TestRegionalNumberedListTokens(t *testing.T) {
 			if _, id, err = list(nil, Some(*next)); err != nil || id != "page-3" {
 				t.Fatal("scoped resume", err)
 			}
+			for _, token := range []string{"2147483648", "-2147483649"} {
+				_, _, err := list(nil, Some(token))
+				var api *APIError
+				if !errors.As(err, &api) || api.RequestID != token || api.StatusCode != 400 {
+					t.Fatal(err)
+				}
+			}
 			before := len(queries)
-			for _, bad := range []string{"2147483648", "-2147483649", "02", "+2", " 2", "２", "word"} {
+			for _, bad := range []string{"02", "+2", " 2", "２", "word"} {
 				if _, _, err := list(nil, Some(bad)); err == nil {
 					t.Errorf("invalid token accepted: %q", bad)
 				}

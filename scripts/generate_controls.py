@@ -440,11 +440,6 @@ def normalized(s, mode, parent=None):
     props = x.get("properties", {})
     if props:
         x["properties"] = {k: normalized(v, mode, k) for k, v in props.items()}
-    if mode == "in" and parent in ("CreateTemplateRuntimeConfig", "PublicUpdateTemplateRuntimeConfig"):
-        # All public Go values inside the documented float range are serialized
-        # at their original float64 precision, as in the Python SDK.
-        max_float32 = float.fromhex("0x1.fffffep127")
-        x["properties"]["cpu"].update(minimum=-max_float32, maximum=max_float32)
     for k in ("anyOf", "oneOf", "allOf"):
         if k in x:
             x[k] = [normalized(v, mode) for v in x[k]]
@@ -457,10 +452,6 @@ def normalized(s, mode, parent=None):
             x.setdefault("allOf", []).extend(
                 {"not": {"required": [k]}} for k in forbidden
             )
-    # Public numeric formats are encoded in Go types. Bounds here also cover shape-only inputs.
-    intbits = {"int32": 32, "int64": 64}.get(x.get("format"))
-    if intbits:
-        x["minimum"], x["maximum"] = -(1 << (intbits - 1)), (1 << (intbits - 1)) - 1
     if x.get("nullable"):
         del x["nullable"]
         return {"anyOf": [x, {"type": "null"}]}
@@ -490,7 +481,7 @@ def generate():
         ]
         if a == "CreateSandbox":
             # Client-side selection is resolved to one physical template before sending.
-            w.structs[req].extend([("CPU", "*float32", "-", False), ("MemorySize", "*int32", "-", False)])
+            w.structs[req].extend([("CPU", "*float64", "-", False), ("MemorySize", "*int32", "-", False)])
         if a in ("UpdateTemplate", "DeleteTemplate"):
             w.structs[req].append(("PhysicalOnly", "bool", "-", False))
         if a in ("CreateSandbox", "ConnectSandbox"):

@@ -240,7 +240,7 @@ fmt.Println(len(rows), string(first.Bytes), string(second.Bytes))
 | `path` | `string` | 必填 | 实例内的路径 |
 | `opts` | `*ListOptions` | 非必填 | 传 `nil` 使用默认设置 |
 | `opts.User` | `*string` | 非必填 | 执行操作的实例内用户 |
-| `opts.Depth` | `Optional[uint32]` | 非必填 | 默认一层。`sandbox.Some(uint32(n))` 查询正数 `n` 层，`sandbox.Null[uint32]()` 查询全部层级 |
+| `opts.Depth` | `Optional[uint32]` | 非必填 | 列举的目录层数，默认为一层。`sandbox.Some(uint32(0))` 或 `sandbox.Null[uint32]()` 均使用协议默认值 0，遍历范围由 envd 决定 |
 
 **出参**
 

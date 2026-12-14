@@ -366,7 +366,7 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 		t.Fatalf("Template.List returned %d templates for the test tag; expected one", listed)
 	}
 
-	sb, err := client.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: &defaultID, CPU: Ptr(float32(4)), MemorySize: Ptr(int32(12288)),
+	sb, err := client.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: &defaultID, CPU: Ptr(float64(4)), MemorySize: Ptr(int32(12288)),
 		Timeout: Ptr(int32(300)), Network: &SandboxNetworkCreate{AllowPublicTraffic: Ptr(false)}, Metadata: map[string]string{"go-sdk-test": marker}})
 	if err != nil {
 		var ce *ContractError

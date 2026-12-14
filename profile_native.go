@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -33,7 +35,7 @@ type nativeTemplateSet struct {
 func manifestFor(sizes []TemplateSize) string {
 	parts := make([]string, len(sizes))
 	for i, s := range sizes {
-		parts[i] = strings.Replace(s.String(), "/", "x", 1)
+		parts[i] = s.encoded("x")
 	}
 	return strings.Join(parts, ".")
 }
@@ -73,22 +75,20 @@ func (p controlRequest) listedMember(r wireResponse, row map[string]any, index i
 	return set, i, p.receiptError(r, err)
 }
 
+func hasProfileMarker(row map[string]any) bool {
+	// A user tag with the same key is insufficient to claim ownership.
+	tags, _ := row["resourceTags"].([]any)
+	return row["templateType"] == "default" && slices.ContainsFunc(tags, func(raw any) bool {
+		tag := obj(raw)
+		return tag["tagKey"] == profileSetTag && nativeSetID.MatchString(stringField(tag, "tagValue"))
+	})
+}
+
 func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet, int, error) {
-	if row["templateType"] != "default" {
-		return nil, 0, nil
-	}
 	invalid := func(field string) error { return &ContractError{Action: action, Field: path + "." + field} }
 	cloudName := stringField(row, "name")
 	match := physicalProfileName.FindStringSubmatch(cloudName)
-	if len(match) == 0 {
-		return nil, 0, nil
-	}
-	// A user tag with the same key is insufficient to claim ownership.
-	tags, _ := row["resourceTags"].([]any)
-	if !slices.ContainsFunc(tags, func(raw any) bool {
-		tag := obj(raw)
-		return tag["tagKey"] == profileSetTag && nativeSetID.MatchString(stringField(tag, "tagValue"))
-	}) {
+	if len(match) == 0 || !hasProfileMarker(row) {
 		return nil, 0, nil
 	}
 	id, manifest, _, err := profileTags(row)
@@ -97,16 +97,16 @@ func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet
 	}
 	set := &nativeTemplateSet{id: id, name: match[1], manifest: manifest}
 	runtime := obj(row["runtimeConfig"])
-	actualCPU, hasCPU := wholeProfileCPU(runtime["cpu"])
 	actualMemory, hasMemory := numberAsInt(runtime["memorySize"])
 	seen := map[TemplateSize]bool{}
 	index := -1
 	for i, spec := range strings.Split(manifest, ".") {
 		c, m, ok := strings.Cut(spec, "x")
-		cpu, ec := strconv.ParseInt(c, 10, 64)
+		var size TemplateSize
+		ec := json.Unmarshal([]byte(strings.Replace(c, "p", ".", 1)), &size.CPU)
 		mem, em := strconv.ParseInt(m, 10, 32)
-		size := TemplateSize{float32(cpu), int32(mem)}
-		if !ok || ec != nil || em != nil || cpu <= 0 || int64(size.CPU) != cpu || mem <= 0 || seen[size] || strings.Replace(size.String(), "/", "x", 1) != spec {
+		size.MemorySize = int32(mem)
+		if !ok || ec != nil || em != nil || seen[size] || size.encoded("x") != spec {
 			return nil, 0, invalid("resourceTags")
 		}
 		if i > 1 {
@@ -119,7 +119,7 @@ func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet
 		name := profileName(set.name, size, i == 0)
 		member := TemplateProfile{TemplateSize: size, CloudName: name}
 		if name == cloudName {
-			if !hasCPU || !hasMemory || actualCPU != cpu || actualMemory != mem {
+			if !hasMemory || !size.matchesCPU(fmt.Sprint(runtime["cpu"])) || actualMemory != mem {
 				return nil, 0, invalid("runtimeConfig")
 			}
 			index = i
@@ -205,6 +205,12 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 					conflicts[stringField(row, "name")] = true
 				}
 				continue
+			}
+			if len(selectedNames) > 0 && slices.Contains(selectedNames, name) {
+				row, err = c.selectionCandidate(ctx, team, row, s.rows)
+				if err != nil {
+					return err
+				}
 			}
 			other, i, err := p.listedMember(r, row, index)
 			if err != nil {
@@ -311,7 +317,7 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 		call := p
 		call.body = maps.Clone(wire)
 		runtime := maps.Clone(obj(wire["runtimeConfig"]))
-		runtime["cpu"], runtime["memorySize"] = int64(size.CPU), size.MemorySize
+		runtime["cpu"], runtime["memorySize"] = json.Number(size.cpuText()), size.MemorySize
 		call.body["name"], call.body["runtimeConfig"] = cloudName, runtime
 		calls[i] = call
 	}
@@ -492,18 +498,21 @@ func (c *Client) nativeProfileControl(ctx context.Context, p controlRequest) (wi
 	team := p.path["teamId"]
 	switch p.action {
 	case "CreateTemplate":
-		tags, _ := p.body["resourceTags"].([]any)
-		conf := obj(p.body["runtimeConfig"])
-		if kind := p.body["templateType"]; (kind != nil && kind != "default") || conf["cpu"] == nil || conf["memorySize"] == nil {
+		size, managed := profileDefault(obj(p.body["runtimeConfig"]))
+		name := stringField(p.body, "name")
+		if kind := p.body["templateType"]; (kind != nil && kind != "default") || team == "" || name == "" || !managed {
 			return r, false, nil
 		}
-		if team == "" {
-			return r, true, errors.New("sandbox: multi-size templates require TeamID")
-		}
+		tags, _ := p.body["resourceTags"].([]any)
 		if err := checkUserProfileTags(tags); err != nil {
 			return r, true, err
 		}
-		r, err = c.createTemplateProfiles(ctx, p)
+		sizes, err := creationSizes(name, size, os.Getenv(templateProfilesEnv))
+		if err != nil {
+			return r, true, err
+		}
+		r, err = c.createNativeProfiles(ctx, p, sizes)
+		return r, true, err
 	case "ListTemplates":
 		r, err = c.templateProfilePage(ctx, p)
 	case "GetTemplate", "UpdateTemplate", "DeleteTemplate":

@@ -184,23 +184,63 @@ func TestOfflineInstanceOriginMatchesReceiptPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: Ptr("customer.test:8443"), AccessToken: Ptr("instance-token")}}
-	const origin = "https://49983-instance.customer.test"
-	sb, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1", URL: origin + ":8443"})
+	for _, tc := range []struct {
+		receiptPort, dataPort string
+		matches               bool
+	}{
+		{":443", "", true}, {"", ":443", true}, {":8443", ":8443", true},
+		{"", ":8443", false}, {":8443", "", false}, {":8443", ":9443", false},
+	} {
+		domain := "customer.test" + tc.receiptPort
+		receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: &domain, AccessToken: Ptr("instance-token")}}
+		origin := "https://49983-instance.customer.test" + tc.dataPort
+		for _, addr := range []DataConnection{{Version: "0.6.1", URL: origin}, {Version: "0.6.1", DirectURL: origin}} {
+			sb, err := c.Sandbox.FromConnection(receipt, addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			read := sb.EnvdAPIURL
+			if addr.DirectURL != "" {
+				read = sb.EnvdDirectURL
+			}
+			if actual, err := read(); err != nil || actual != origin {
+				t.Fatalf("explicit origin %s became %s: %v", origin, actual, err)
+			}
+			host, err := sb.GetHost(8080)
+			if !tc.matches {
+				if !errors.Is(err, ErrDataUnavailable) {
+					t.Errorf("receipt %s, origin %s: unexpected business route %q, %v", domain, origin, host, err)
+				}
+				continue
+			}
+			if err != nil || host != "8080-instance."+domain {
+				t.Errorf("receipt %s, origin %s: got %q, %v", domain, origin, host, err)
+			}
+			if address, err := sb.GetMCPURL(); err != nil || address != "https://50005-instance."+domain+"/mcp" {
+				t.Error(address, err)
+			}
+		}
+	}
+}
+
+func TestOfflineLoopbackHTTPPreservesOriginWithoutConfirmingHTTPS(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "sandbox.example"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if host, err := sb.GetHost(8080); err != nil || host != "8080-instance.customer.test:8443" {
-		t.Fatal(host, err)
-	}
-	if address, err := sb.GetMCPURL(); err != nil || address != "https://50005-instance.customer.test:8443/mcp" {
-		t.Fatal(address, err)
-	}
-	other, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1", URL: origin + ":9443"})
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: Ptr("localhost:443")}}
+	conn := DataConnection{Version: "0.6.1", URL: "http://localhost", DirectURL: "http://127.0.0.1"}
+	sb, err := c.Sandbox.FromConnection(receipt, conn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.GetHost(8080); !errors.Is(err, ErrDataUnavailable) {
+	if origin, err := sb.EnvdAPIURL(); err != nil || origin != conn.URL {
+		t.Fatal(origin, err)
+	}
+	if direct, err := sb.EnvdDirectURL(); err != nil || direct != conn.DirectURL {
+		t.Fatal(direct, err)
+	}
+	if _, err := sb.GetHost(8080); !errors.Is(err, ErrDataUnavailable) {
 		t.Fatal(err)
 	}
 }
@@ -541,7 +581,8 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 		return &fs.StatResponse{Entry: e}, nil
 	})
 	addUnary(mux, base+"ListDir", func(q *connect.Request[fs.ListDirRequest]) (*fs.ListDirResponse, error) {
-		if q.Msg.Depth != 2 || q.Header().Get("Authorization") != "Basic Z3Vlc3Q6" {
+		want := map[string]uint32{"/zero": 0, "/": 2, "/default": 1}
+		if q.Msg.Depth != want[q.Msg.Path] || q.Header().Get("Authorization") != "Basic Z3Vlc3Q6" {
 			t.Error("lost depth or requested user")
 		}
 		return &fs.ListDirResponse{Entries: []*fs.EntryInfo{e}}, nil
@@ -603,6 +644,14 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 	depth := uint32(2)
 	if rows, err := f.List(ctx, "/", &ListOptions{User: Ptr("guest"), Depth: Some(depth)}); err != nil || len(rows) != 1 || rows[0].Name != "f" {
 		t.Fatal(rows, err)
+	}
+	if rows, err := f.List(ctx, "/default", &ListOptions{User: Ptr("guest")}); err != nil || len(rows) != 1 || rows[0].Name != "f" {
+		t.Fatal(rows, err)
+	}
+	for _, zero := range []Optional[uint32]{Some(uint32(0)), Null[uint32]()} {
+		if rows, err := f.List(ctx, "/zero", &ListOptions{User: Ptr("guest"), Depth: zero}); err != nil || len(rows) != 1 || rows[0].Name != "f" {
+			t.Fatal(rows, err)
+		}
 	}
 	if ok, err := f.MakeDir(ctx, "/new", nil); err != nil || !ok {
 		t.Fatal(ok, err)

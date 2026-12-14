@@ -5,11 +5,35 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
+	"math/big"
 	"net/url"
 	"strings"
 )
 
-func (c *Client) lookupNativeName(ctx context.Context, team, name string, managedOnly bool) (map[string]any, error) {
+func (c *Client) selectionCandidate(ctx context.Context, team string, row map[string]any, known []map[string]any) (map[string]any, error) {
+	if rt := obj(row["runtimeConfig"]); rt["cpu"] != nil && rt["memorySize"] != nil {
+		return row, nil
+	}
+	for _, prior := range known {
+		if prior["templateId"] == row["templateId"] && prior["name"] == row["name"] {
+			row["runtimeConfig"] = prior["runtimeConfig"]
+			return row, nil
+		}
+	}
+	read := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": stringField(row, "templateId")}}
+	detail, err := read.profileRead(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	item := obj(detail.Body["template"])
+	if item["name"] != row["name"] {
+		return nil, resourceContract(read.action, "$.template.name", detail)
+	}
+	return item, nil
+}
+
+func (c *Client) lookupNativeName(ctx context.Context, team, name string, managedOnly, selectingSize bool) (map[string]any, error) {
 	if name == "" {
 		return nil, errors.New("sandbox: invalid template name")
 	}
@@ -28,13 +52,19 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 			}
 			for index, v := range r.Body["templates"].([]any) {
 				row := obj(v)
-				if row["templateType"] == "layer" {
+				if !selectingSize && row["templateType"] == "layer" {
 					continue
 				}
 				actual := stringField(row, "name")
 				match := physicalProfileName.FindStringSubmatch(actual)
-				if actual != name && (len(match) == 0 || match[1] != name || match[4] != "_d") {
+				if actual != name && (len(match) == 0 || match[1] != name || match[4] != "_d" || !hasProfileMarker(row)) {
 					continue
+				}
+				if selectingSize {
+					row, err = c.selectionCandidate(ctx, team, row, nil)
+					if err != nil {
+						return nil, err
+					}
 				}
 				set, i, err := page.listedMember(r, row, index)
 				if err != nil {
@@ -78,11 +108,13 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wireResponse, error) {
 	team := p.path["teamId"]
 	id, name := stringField(p.body, "templateId"), stringField(p.body, "templateName")
-	if err := validateSelector(p.profileCPU, p.profileMemory); err != nil {
-		return wireResponse{}, err
+	if (p.profileCPU == nil) != (p.profileMemory == nil) {
+		return wireResponse{}, errors.New("sandbox: CPU and MemorySize must be supplied together")
+	}
+	if p.profileCPU != nil && (math.IsInf(*p.profileCPU, 0) || math.IsNaN(*p.profileCPU)) {
+		return wireResponse{}, errors.New("sandbox: CPU must be a JSON number")
 	}
 	explicit := p.profileCPU != nil
-	requested := TemplateSize{CPU: pointerValue(p.profileCPU), MemorySize: pointerValue(p.profileMemory)}
 	if c.keyTeam != "" && c.keyTeam != team {
 		return wireResponse{}, errors.New("sandbox: Team must match the configured credential")
 	}
@@ -99,7 +131,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	var detail wireResponse
 	var err error
 	if name != "" {
-		seed, err = c.lookupNativeName(ctx, team, name, false)
+		seed, err = c.lookupNativeName(ctx, team, name, false, explicit)
 		if err != nil {
 			var api *APIError
 			if !explicit && (unsignedCredentialFailure(err) || errors.As(err, &api) && (api.StatusCode == 401 || api.StatusCode == 403)) {
@@ -111,21 +143,17 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 			if !explicit {
 				return p.physical(ctx, c)
 			}
-			return wireResponse{}, errors.New("sandbox: template name must match exactly one ordinary template in the specified Team")
+			return wireResponse{}, errors.New("sandbox: template name must match exactly one template in the specified Team")
 		}
 		id = stringField(seed, "templateId")
 	}
-	runtimeConfig := obj(seed["runtimeConfig"])
-	if seed == nil || explicit && (runtimeConfig["cpu"] == nil || runtimeConfig["memorySize"] == nil) {
+	if seed == nil {
 		read := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": id}}
 		detail, err = read.profileRead(ctx, c)
 		if err != nil {
 			return wireResponse{}, err
 		}
 		seed = obj(detail.Body["template"])
-	}
-	if seed["templateType"] == "layer" {
-		return wireResponse{}, &UnsupportedError{p.action, "launch requires an ordinary template"}
 	}
 	set, seedIndex, err := nativeMember(seed)
 	if err != nil {
@@ -139,7 +167,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	if set != nil {
 		index := 0
 		if explicit {
-			index, err = templateProfileIndex(set.members, requested)
+			index, err = templateProfileIndex(set.members, *p.profileCPU, *p.profileMemory)
 			if err != nil {
 				return wireResponse{}, err
 			}
@@ -157,14 +185,15 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 		defaultID, physicalID, publicName, cloudName = set.members[0].TemplateID, chosen.TemplateID, set.name, chosen.CloudName
 	} else if explicit {
 		rt := obj(seed["runtimeConfig"])
-		cpu, cok := wholeProfileCPU(rt["cpu"])
+		// Compare the original decimal CPU so a larger integer cannot round to a match.
+		cpu, cok := new(big.Rat).SetString(fmt.Sprint(rt["cpu"]))
+		wanted, _ := new(big.Rat).SetString(fmt.Sprint(*p.profileCPU))
 		memory, mok := numberAsInt(rt["memorySize"])
-		size := TemplateSize{CPU: float32(cpu), MemorySize: int32(memory)}
-		if !cok || !mok || int64(size.CPU) != cpu || int64(size.MemorySize) != memory {
+		if !cok || !mok {
 			return wireResponse{}, errors.New("sandbox: template details did not return the requested CPU or MemorySize")
 		}
-		if _, err := templateProfileIndex([]TemplateProfile{{TemplateID: id, TemplateSize: size}}, requested); err != nil {
-			return wireResponse{}, err
+		if cpu.Cmp(wanted) != 0 || memory != int64(*p.profileMemory) {
+			return wireResponse{}, fmt.Errorf("sandbox: no matching template size; available (vCPU/MB): %v/%d", rt["cpu"], memory)
 		}
 	}
 	p.body = maps.Clone(p.body)

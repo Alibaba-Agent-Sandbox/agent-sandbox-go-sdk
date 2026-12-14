@@ -93,7 +93,7 @@ type controlRequest struct {
 	path           map[string]string
 	query          url.Values
 	body           map[string]any
-	profileCPU     *float32
+	profileCPU     *float64
 	profileMemory  *int32
 }
 

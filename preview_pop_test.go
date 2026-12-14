@@ -245,7 +245,7 @@ func TestPreviewRefusesLossyInputBeforeHTTP(t *testing.T) {
 	}{
 		{"UpdateTeamQuota", map[string]any{"memorySize": 1536}},
 		{"UpdateTeamQuota", map[string]any{"cpu": 1.5}},
-		{"UpdateTemplate", map[string]any{"runtimeConfig": map[string]any{"egressVpcConfig": nil}}},
+		{"UpdateTemplate", map[string]any{"runtimeConfig": nil, "buildConfig": map[string]any{"image": "image"}}},
 	} {
 		t.Run(ex.action, func(t *testing.T) {
 			send := func(context.Context, string, string, string, string, url.Values, map[string]any) (wireResponse, error) {
@@ -335,7 +335,7 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 		Image: "source/image", RegistryType: Ptr("acree"), ACRInstanceID: Ptr("source-acr"),
 		VPCConfig:      &CreateTemplateBuildNetworkConfig{VPCID: Ptr("source-vpc")},
 		RegistryConfig: &CreateTemplateRegistryConfig{AuthConfig: &CreateTemplateRegistryAuthConfig{Password: Ptr("source-secret")}},
-		Copy:           &TemplateImageCopyConfig{Enabled: false, Image: Ptr("target/image"), RegistryType: Ptr("acree"), ACRInstanceID: Ptr("target-acr"), RegistryConfig: dest},
+		Copy:           &TemplateImageCopyConfig{Enabled: Ptr(false), Image: Ptr("target/image"), RegistryType: Ptr("acree"), ACRInstanceID: Ptr("target-acr"), RegistryConfig: dest},
 	}
 	if _, err := c.Template.Create(ctx, CreateTemplateRequest{TeamID: Ptr("team"), Name: "demo", BuildConfig: source}); err != nil {
 		t.Fatal(err)
@@ -496,7 +496,7 @@ func TestPhysicalTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Template.Create(t.Context(), CreateTemplateRequest{Name: "plain", BuildConfig: TemplateBuildConfig{Image: "r/image", EnvdInject: &TemplateEnvdInjectCreateConfig{Enabled: false}},
+	_, err = c.Template.Create(t.Context(), CreateTemplateRequest{Name: "plain", BuildConfig: TemplateBuildConfig{Image: "r/image", EnvdInject: &TemplateEnvdInjectCreateConfig{Enabled: Ptr(false)}},
 		RuntimeConfig: Some(TemplateRuntimeConfig{SandboxConfig: &TemplateGenerationConfig{Generation: Ptr(int32(1))}})})
 	if err != nil {
 		t.Fatal(err)
@@ -560,7 +560,7 @@ func TestServiceEvaluatesQuotaAndKeyCombinations(t *testing.T) {
 	if !errors.As(err, &unsupported) || len(bodies) != 2 {
 		t.Fatal(err, bodies)
 	}
-	for mb, gb := range map[int64]float64{-1: -1, -2048: -2} {
+	for mb, gb := range map[int64]float64{-1: -1, -2048: -2, 1 << 41: 1 << 31} {
 		_, err = c.Quota.Update(t.Context(), UpdateTeamQuotaRequest{TeamID: "t", MemorySize: &mb})
 		if !errors.As(err, &api) || bodies[len(bodies)-1]["memoryGB"] != gb {
 			t.Fatal(err, bodies)
