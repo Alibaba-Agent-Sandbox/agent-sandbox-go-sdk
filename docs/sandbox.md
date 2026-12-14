@@ -755,7 +755,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Message == nil)
 | `TeamID` | `string` | 必填 | 实例所属 Team |
 | `SandboxID` | `string` | 必填 | 已配置入站 VPC 的运行中实例 ID |
 | `InternalPort` | `int32` | 必填 | 实例在 `0.0.0.0` 监听的 TCP 端口，范围 1 至 65535，49983 为保留端口 |
-| `Protocol` | `*string` | 非必填 | 省略时发送 `tcp`。显式值按原样发送，可用协议由服务决定 |
+| `Protocol` | `*string` | 非必填 | 省略时不发送该字段，由服务选择默认协议（当前为 `tcp`）。显式值按原样发送 |
 
 **出参**
 
@@ -1008,7 +1008,7 @@ fmt.Println(token != "")
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `ctx` | `context.Context` | 必填 | 取消及调用期限。 |
-| `sandboxID` | `string` | 必填 | 按 ID 调用时填写。 `client.Sandbox.GetMetrics(ctx, sandboxID, options)` 指定目标。实例方法使用当前 ID。 |
+| `sandboxID` | `string` | 必填 | 按 ID 调用时填写非空的实例 ID。 `client.Sandbox.GetMetrics(ctx, sandboxID, options)` 指定目标。实例方法使用当前 ID。 |
 | `options` | `*sandbox.GetMetricsOptions` | 非必填 | 传 nil 采用默认查询窗口。 |
 | `Start`、`End` | `*time.Time` | 非必填 | 查询起止时间，发送 Unix 整秒。 |
 | `APIKey`、`Domain`、`APIURL` | `*string` | 非必填 | 内嵌 APIParams 的 Team Key、地域域名及指标 API 地址。显式 URL 优先。 |
@@ -1036,7 +1036,7 @@ if err != nil { return err }
 fmt.Println(len(samples) > 0 && samples[0].CPUCount > 0 && samples[0].MemTotal > 0)
 ```
 
-杭州已有采样的实例实际输出为 `true`。查询终止实例可使用 `client.Sandbox.GetMetrics(ctx, sandboxID, options)`。该操作使用目标地域的 Team API Key，可通过 APIParams.APIKey 或 `E2B_API_KEY` 提供。实例入口要求已确认 envd 0.1.5 或更高版本。
+杭州已有采样的实例实际输出为 `true`。查询已终止实例可用 `client.Sandbox.GetMetrics(ctx, sandboxID, options)`。此操作使用实例所在地域的 Team API Key，可以通过 `APIParams.APIKey` 或 `E2B_API_KEY` 提供。实例句柄可用创建、连接时指定的 Team ID 或已有回执中的 Team ID，通过 RAM 只读查询唯一有效且可读取的 Key，需 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。单凭实例 ID 查询时需已有 Key。两种入口均从 Team 网关读取指标，无需连接 envd。
 
 ## Sandbox 状态
 

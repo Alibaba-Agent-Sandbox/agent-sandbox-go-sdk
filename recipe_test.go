@@ -66,7 +66,7 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 }
 
 func TestRecipeStringsReachLayerTemplateService(t *testing.T) {
-	b, err := FromImage("")
+	b, err := FromImage("", CreateTemplateRegistryAuthConfig{UserName: Ptr(""), Password: Ptr("")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +77,12 @@ func TestRecipeStringsReachLayerTemplateService(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := b.RunCmd([]string{"echo", "\x00"}, " "); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.RunCmd("explicit", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.RunCmd("omitted"); err != nil {
 		t.Fatal(err)
 	}
 	b, err = b.SetStartCmd("", "  ")
@@ -97,10 +103,16 @@ func TestRecipeStringsReachLayerTemplateService(t *testing.T) {
 			t.Error(err)
 		}
 		config := obj(obj(body["runtimeConfig"])["sandboxConfig"])
+		auth := obj(obj(config["registryConfig"])["authConfig"])
+		if auth["userName"] != "" || auth["password"] != "" {
+			t.Error("explicit empty registry fields changed")
+		}
 		want := []any{
 			map[string]any{"type": "USER", "args": []any{""}},
 			map[string]any{"type": "WORKDIR", "args": []any{" "}},
 			map[string]any{"type": "RUN", "args": []any{"echo && \x00", " "}},
+			map[string]any{"type": "RUN", "args": []any{"explicit", ""}},
+			map[string]any{"type": "RUN", "args": []any{"omitted"}},
 		}
 		if r.Header.Get("X-Acs-Action") != "CreateTemplate" || body["templateType"] != "layer" ||
 			config["image"] != "" || config["startCommand"] != "" || config["readyCommand"] != "  " ||

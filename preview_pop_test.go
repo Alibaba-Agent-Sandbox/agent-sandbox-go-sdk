@@ -308,7 +308,7 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 	if _, err := c.Team.Update(ctx, UpdateTeamRequest{TeamID: "team", QoS: Ptr("std")}); err != nil {
 		t.Fatal(err)
 	}
-	page, err := c.Team.List(ctx, ListTeamsRequest{QoS: Ptr("pro"), MaxResults: Ptr(int32(1))})
+	page, err := c.Team.List(ctx, ListTeamsRequest{QoS: Ptr("pro"), MaxResults: Ptr(int32(1)), PageNumber: Ptr(int32(1))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -903,6 +903,25 @@ func TestSparseVolumeRequestKeepsOmissionsAndExplicitEmptyValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, tc := range []struct {
+		role Optional[string]
+		want map[string]any
+	}{
+		{Optional[string]{}, map[string]any{"vpcConfig": map[string]any{}}},
+		{Some(""), map[string]any{"vpcConfig": map[string]any{}, "role": ""}},
+		{Null[string](), map[string]any{"vpcConfig": map[string]any{}, "role": nil}},
+	} {
+		_, err = c.Volume.Update(t.Context(), UpdateVolumeRequest{
+			TeamID: "team", VolumeID: "volume", Role: tc.role, VPCConfig: &UpdateVolumeVPCConfig{},
+		})
+		var api *APIError
+		if !errors.As(err, &api) || api.StatusCode != 400 || api.RequestID != "volume-receipt" {
+			t.Fatal("missing service error for volume role", err)
+		}
+		if !reflect.DeepEqual(got, map[string]any{"mountConfig": tc.want}) {
+			t.Fatalf("got %#v, expected mountConfig %#v", got, tc.want)
+		}
+	}
 	cases := []struct {
 		name   string
 		values map[string]any
@@ -942,5 +961,40 @@ func TestSparseVolumeRequestKeepsOmissionsAndExplicitEmptyValues(t *testing.T) {
 				t.Errorf("%s: got %#v, expected %#v", key, got[key], want)
 			}
 		}
+	}
+}
+
+func TestPreviewPOPRejectsOnlyTopLevelFailureSignals(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		envelope  string
+		wantError bool
+	}{
+		{"omitted", "", false},
+		{"ok", `"code":"200",`, false},
+		{"unsuccessful", `"code":"200","success":false,`, true},
+		{"client error", `"httpStatusCode":403,`, true},
+		{"server error", `"httpStatusCode":503,`, true},
+		{"business error", `"code":"AccessDenied",`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprintf(w, `{%s"requestId":"pop-id","message":"sample","templateID":"tpl","teamID":"t","name":"plain","status":{"success":false,"httpStatusCode":409}}`, tc.envelope)
+			}))
+			defer server.Close()
+			client, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := client.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "t", TemplateID: "tpl"})
+			if tc.wantError {
+				var api *APIError
+				if !errors.As(err, &api) || api.StatusCode != 200 || api.RequestID != "pop-id" || api.Message != "sample" || result != nil {
+					t.Fatalf("service refusal: result=%v err=%v", result, err)
+				}
+			} else if err != nil || result.ResponseMetadata.RequestID != "pop-id" {
+				t.Fatalf("nested data must not alter the receipt: %v", err)
+			}
+		})
 	}
 }

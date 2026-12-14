@@ -166,3 +166,28 @@ func TestAvailableTemplatePagePassesTheSuppliedLimit(t *testing.T) {
 		t.Fatalf("limits: %v", limits)
 	}
 }
+
+func TestGatewayIDsAreOneEscapedSegment(t *testing.T) {
+	paths := []string{"/sandboxes/%2E%2E", "/sandboxes/%2E/snapshots", "/templates/%2E%2E", "/templates/%2E/tags"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-Id", r.RequestURI)
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"code":"InvalidId"}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	_, read := c.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: "team", SandboxID: ".."})
+	_, create := c.Snapshot.Create(ctx, CreateSnapshotRequest{TeamID: "team", SandboxID: "."})
+	_, remove := c.Snapshot.Delete(ctx, DeleteSnapshotRequest{TeamID: "team", SnapshotID: ".."})
+	_, tags := c.Template.GetTags(ctx, GetTemplateTagsRequest{TeamID: "team", TemplateID: "."})
+	for i, err := range []error{read, create, remove, tags} {
+		var api *APIError
+		if !errors.As(err, &api) || api.RequestID != paths[i] {
+			t.Errorf("want %s, got %v", paths[i], err)
+		}
+	}
+}

@@ -120,7 +120,7 @@ fmt.Println(len(page.Items), page.ResponseMetadata.StatusCode)
 | `Volume.AgenticFSVolumeConfig.AgenticSpaceID` | `*string` | 可缺 | 关联的 Agentic Space ID |
 | `Volume.AgenticFSVolumeConfig.AccessPointID` | `*string` | 可缺 | 接入点 ID |
 | `Volume.AgenticFSVolumeConfig.FileSystemID` | `*string` | 可缺 | 文件系统 ID |
-| `Volume.Role` | `*string` | 可缺 | 用于配置出站网络的 RAM 角色 |
+| `Volume.Role` | `*string` | 可缺 | 挂载使用的 RAM 角色 ARN。 |
 | `Volume.VPCConfig` | `*VolumeInfoVPCConfig` | 可缺 | 挂载卷时连接存储服务的 VPC 配置 |
 | `Volume.VPCConfig.VPCID` | `*string` | 可缺 | VPC ID |
 | `Volume.VPCConfig.SecurityGroupID` | `*string` | 可缺 | 安全组 ID |
@@ -219,7 +219,7 @@ if v.VolumeID != nil && v.StorageClass != nil && v.Status != nil {
 | `Volumes[].AgenticFSVolumeConfig.AgenticSpaceID` | `*string` | 可缺 | 关联的 Agentic Space ID |
 | `Volumes[].AgenticFSVolumeConfig.AccessPointID` | `*string` | 可缺 | 接入点 ID |
 | `Volumes[].AgenticFSVolumeConfig.FileSystemID` | `*string` | 可缺 | 文件系统 ID |
-| `Volumes[].Role` | `*string` | 可缺 | 用于配置出站网络的 RAM 角色 |
+| `Volumes[].Role` | `*string` | 可缺 | 挂载使用的 RAM 角色 ARN。 |
 | `Volumes[].VPCConfig` | `*VolumeInfoVPCConfig` | 可缺 | 挂载卷时连接存储服务的 VPC 配置 |
 | `Volumes[].VPCConfig.VPCID` | `*string` | 可缺 | VPC ID |
 | `Volumes[].VPCConfig.SecurityGroupID` | `*string` | 可缺 | 安全组 ID |
@@ -307,7 +307,7 @@ for _, v := range page.Volumes {
 | `Volume.AgenticFSVolumeConfig.AgenticSpaceID` | `*string` | 可缺 | 关联的 Agentic Space ID |
 | `Volume.AgenticFSVolumeConfig.AccessPointID` | `*string` | 可缺 | 接入点 ID |
 | `Volume.AgenticFSVolumeConfig.FileSystemID` | `*string` | 可缺 | 文件系统 ID |
-| `Volume.Role` | `*string` | 可缺 | 用于配置出站网络的 RAM 角色 |
+| `Volume.Role` | `*string` | 可缺 | 挂载使用的 RAM 角色 ARN。 |
 | `Volume.VPCConfig` | `*VolumeInfoVPCConfig` | 可缺 | 挂载卷时连接存储服务的 VPC 配置 |
 | `Volume.VPCConfig.VPCID` | `*string` | 可缺 | VPC ID |
 | `Volume.VPCConfig.SecurityGroupID` | `*string` | 可缺 | 安全组 ID |
@@ -353,7 +353,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 
 **入参**
 
-按需提交要修改的字段。挂载配置中的 `Role` 和 `VPCConfig` 可以分别传入，云服务会校验配置组合。
+按需提交要修改的字段。挂载配置中的 `Role` 和 `VPCConfig` 可以分别传入。省略 `Role` 时请求不带该字段，传 `sandbox.Some("")` 会发送空字符串，传 `sandbox.Null[string]()` 会发送 JSON `null`。云服务决定是否接受以及如何处理这些值。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -420,7 +420,7 @@ if v.Status != nil && v.OSSVolumeConfig != nil && v.OSSVolumeConfig.ReadOnly != 
 | `Volume.AgenticFSVolumeConfig.AgenticSpaceID` | `*string` | 可缺 | 关联的 Agentic Space ID |
 | `Volume.AgenticFSVolumeConfig.AccessPointID` | `*string` | 可缺 | 接入点 ID |
 | `Volume.AgenticFSVolumeConfig.FileSystemID` | `*string` | 可缺 | 文件系统 ID |
-| `Volume.Role` | `*string` | 可缺 | 用于配置出站网络的 RAM 角色 |
+| `Volume.Role` | `*string` | 可缺 | 挂载使用的 RAM 角色 ARN。 |
 | `Volume.VPCConfig` | `*VolumeInfoVPCConfig` | 可缺 | 挂载卷时连接存储服务的 VPC 配置 |
 | `Volume.VPCConfig.VPCID` | `*string` | 可缺 | VPC ID |
 | `Volume.VPCConfig.SecurityGroupID` | `*string` | 可缺 | 安全组 ID |

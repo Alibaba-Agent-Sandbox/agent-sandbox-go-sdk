@@ -11,6 +11,64 @@ import (
 	"time"
 )
 
+func TestMetricsUseTeamGatewayWithoutEnvd(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.RequestURI != "/sandboxes/instance/metrics" ||
+			r.Header.Get("X-API-Key") != "metrics-only" || r.Header.Get("X-Access-Token") != "" {
+			t.Error("unexpected metrics request")
+		}
+		w.Header().Set("X-Request-ID", "metrics-id")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"code":404,"message":"missing"}`))
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "metrics-only", APIKeyTeamID: "team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", TeamID: Ptr("team"), AccessToken: Ptr("instance-only")}}
+	sb, err := client.Sandbox.FromConnection(receipt, DataConnection{Version: "0.1.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, runtime := range []*Runtime{sb.Runtime, nil} {
+		sb.Runtime = runtime
+		_, err = sb.GetMetrics(t.Context(), &GetMetricsOptions{APIParams: APIParams{Debug: Ptr(false)}})
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound || apiErr.RequestID != "metrics-id" {
+			t.Fatalf("want the gateway error, got %v", err)
+		}
+	}
+	if _, err := (&Sandbox{}).GetMetrics(t.Context(), nil); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+}
+
+func TestMetricsSendOnePathSegment(t *testing.T) {
+	paths := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths <- r.RequestURI
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "metrics-only", APIKeyTeamID: "team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := &GetMetricsOptions{APIParams: APIParams{Debug: Ptr(false)}}
+	for id, encoded := range map[string]string{".": "%2E", "..": "%2E%2E", "%2E": "%252E", "a/b?c#d%20": "a%2Fb%3Fc%23d%2520"} {
+		if _, err := c.Sandbox.GetMetrics(t.Context(), id, opts); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-paths; got != "/sandboxes/"+encoded+"/metrics" {
+			t.Fatal(got)
+		}
+	}
+	if _, err := c.Sandbox.GetMetrics(t.Context(), "", opts); err == nil || len(paths) != 0 {
+		t.Fatal("missing path segment")
+	}
+}
+
 func TestAPIClientMetricsRespectOriginViewsAndExplicitOverrides(t *testing.T) {
 	const sample = `[{"timestamp":"2026-12-11T10:00:00Z","timestampUnix":1796983200,"cpuCount":1.5,"cpuUsedPct":7.25,"diskTotal":16,"diskUsed":4,"memTotal":32,"memUsed":11,"memCache":3}]`
 	type capture struct {

@@ -2,6 +2,7 @@
 
 The Go SDK maintainers keep designs under `design/` and API decisions under `notes/`. Customer examples and their results belong in [the resource guides](../docs/README.md). Record executed checks in the pull request and keep detailed output outside the checkout or as CI artifacts.
 
+- [Preview gateway parameters, metrics and build results](notes/implemented/2026-12-14-preview-gateway-values.md)
 - [Template inputs, service values and instance ports](notes/implemented/2026-12-14-preview-service-values.md)
 - [Template read errors and release checks](notes/implemented/2026-12-14-preview-release-review.md)
 - [Service values, pagination and file links](notes/implemented/2026-12-14-preview-forwarding-review.md)

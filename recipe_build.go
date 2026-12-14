@@ -174,7 +174,7 @@ func (b *TemplateBuildConfig) CopyFiles(src any, dest string, options ...RecipeC
 		return *b, errors.New("sandbox: COPY source must be a string or []string")
 	}
 	mode := ""
-	if o.Mode != nil && *o.Mode != 0 {
+	if o.Mode != nil {
 		mode = fmt.Sprintf("%04o", *o.Mode)
 	}
 	for _, path := range paths {
@@ -206,31 +206,26 @@ func (b *TemplateBuildConfig) CopyItems(items []RecipeCopyItem) (TemplateBuildCo
 	return *b, nil
 }
 
-// AddMCPServer appends the gateway installation step to an mcp-gateway template recipe.
+// AddMCPServer adds a pull step for a source with mcp-gateway installed.
 func (b *TemplateBuildConfig) AddMCPServer(servers any) (TemplateBuildConfig, error) {
-	if b.recipe == nil || pointerValue(b.recipe.source) != "mcp-gateway" {
-		return *b, errors.New("sandbox: MCP servers require the mcp-gateway source template")
-	}
 	list, err := recipeStrings(servers)
 	if err != nil || servers == nil {
 		return *b, errors.New("sandbox: expected a server name or []string")
 	}
-	return b.RunCmd("mcp-gateway pull "+strings.Join(list, " "), "root")
+	words := make([]string, len(list))
+	for i, name := range list {
+		words[i] = quoteShellWord(name)
+	}
+	return b.RunCmd("mcp-gateway pull "+strings.Join(words, " "), "root")
 }
 
-// BetaDevContainerPrebuild adds a prebuild command to a devcontainer template recipe.
+// BetaDevContainerPrebuild adds a prebuild command for a source with devcontainer installed.
 func (b *TemplateBuildConfig) BetaDevContainerPrebuild(directory string) (TemplateBuildConfig, error) {
-	if b.recipe == nil || pointerValue(b.recipe.source) != "devcontainer" {
-		return *b, errors.New("sandbox: devcontainers require the devcontainer source template")
-	}
 	return b.RunCmd("devcontainer build --workspace-folder "+quoteShellWord(directory), "root")
 }
 
 // BetaSetDevContainerStart sets the devcontainer start and readiness commands.
 func (b TemplateBuildConfig) BetaSetDevContainerStart(directory string) (TemplateBuildConfig, error) {
-	if b.recipe == nil || pointerValue(b.recipe.source) != "devcontainer" {
-		return b, errors.New("sandbox: devcontainers require the devcontainer source template")
-	}
 	dir := quoteShellWord(directory)
 	return b.SetStartCmd("sudo devcontainer up --workspace-folder "+dir+" && sudo /prepare-exec.sh "+dir+" | sudo tee /devcontainer.sh > /dev/null && sudo chmod +x /devcontainer.sh && sudo touch /devcontainer.up", WaitForFile("/devcontainer.up"))
 }

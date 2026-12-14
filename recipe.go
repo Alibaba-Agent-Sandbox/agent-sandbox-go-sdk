@@ -90,16 +90,16 @@ func (s *TemplateBuildStep) UnmarshalJSON(raw []byte) error {
 }
 
 // FromImage starts a local build configuration. For a private registry, supply
-// one credentials object with nonempty UserName and Password. Both values are passed verbatim.
+// one credentials object with both UserName and Password set. Both values are passed verbatim.
 func FromImage(image string, auth ...CreateTemplateRegistryAuthConfig) (TemplateBuildConfig, error) {
 	b := TemplateBuildConfig{}.WithImage(image)
 	switch len(auth) {
 	case 0:
 	case 1:
-		user, pass := pointerValue(auth[0].UserName), pointerValue(auth[0].Password)
-		if user == "" || pass == "" {
-			return TemplateBuildConfig{}, errors.New("sandbox: registry userName and password must both be nonempty")
+		if auth[0].UserName == nil || auth[0].Password == nil {
+			return TemplateBuildConfig{}, errors.New("sandbox: supply both registry userName and password")
 		}
+		user, pass := *auth[0].UserName, *auth[0].Password
 		b.RegistryConfig = &CreateTemplateRegistryConfig{AuthConfig: &CreateTemplateRegistryAuthConfig{UserName: &user, Password: &pass}}
 	default:
 		return TemplateBuildConfig{}, errors.New("sandbox: FromImage expects at most one registry credential")
@@ -129,7 +129,7 @@ func (b *TemplateBuildConfig) RunCmd(value any, user ...string) (TemplateBuildCo
 	if len(user) > 1 {
 		return *b, errors.New("sandbox: a RUN instruction accepts one user")
 	}
-	if len(user) == 0 || user[0] == "" {
+	if len(user) == 0 {
 		return b.step("RUN", command)
 	}
 	return b.step("RUN", command, user[0])

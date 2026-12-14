@@ -68,7 +68,10 @@ func TestOwnedKeyVerifierWithLocalHTTP(t *testing.T) {
 			return liveObject{"teamID": team, "apiKeyID": id, "apiKeyName": name, "status": status}
 		}
 		page := func(field string, rows []liveObject) {
-			n, _ := strconv.Atoi(r.URL.Query().Get("pageNumber"))
+			n := 1
+			if r.URL.Query().Has("pageNumber") {
+				n, _ = strconv.Atoi(r.URL.Query().Get("pageNumber"))
+			}
 			z := 10
 			if r.URL.Query().Has("pageSize") {
 				z, _ = strconv.Atoi(r.URL.Query().Get("pageSize"))

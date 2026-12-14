@@ -290,9 +290,6 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	case "AllocateSandboxL4Endpoint":
 		path += "/fc-l4-ip"
 		body = b
-		if !keyPresent(body, "protocol") {
-			body["protocol"] = "tcp"
-		}
 	}
 	if err != nil {
 		return r, err

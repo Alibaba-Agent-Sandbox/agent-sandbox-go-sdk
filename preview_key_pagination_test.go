@@ -55,6 +55,9 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedCreate(t *testing.T) {
 	svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.Header.Get("x-acs-action") {
 		case "ListApiKeys":
+			if req.URL.Query().Get("pageNumber") != "1" {
+				t.Error("automatic key lookup must explicitly start at page 1")
+			}
 			listed.Add(1)
 			switch {
 			case created.Load() == 0 || detailStatus.Load() == missing:
@@ -195,9 +198,12 @@ func TestPreviewNumberedPagesUseServiceTotalsPastPage10000(t *testing.T) {
 			var requests atomic.Int32
 			svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				requests.Add(1)
-				number, _ := strconv.Atoi(req.URL.Query().Get("pageNumber"))
-				if number != 1 && (number < 9_999 || number > total) {
-					t.Errorf("unexpected page %d", number)
+				number := 1
+				if query := req.URL.Query(); query.Has("pageNumber") {
+					number, _ = strconv.Atoi(query.Get("pageNumber"))
+					if number < 9_999 || number > total {
+						t.Errorf("unexpected page %d, first request must omit pageNumber", number)
+					}
 				}
 				payload := map[string]any{"pageNumber": number, "pageSize": 1, "total": total}
 				switch req.Header.Get("x-acs-action") {

@@ -328,3 +328,38 @@ func TestAPIClientContentTypeOnlyAppliesToDirectCalls(t *testing.T) {
 		t.Fatalf("altered signed Content-Type: %q", got)
 	}
 }
+
+func TestExplicitDirectAPIClient(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	cfg, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &server.URL, Proxy: ProxyURL("")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := NewAPIClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer api.GetHTTPClient().CloseIdleConnections()
+	res, err := api.GetHTTPClient().Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatal(res.StatusCode)
+	}
+
+	// Go already bypasses environment proxies for loopback. Check an inherited
+	// fixed proxy too, so falling back to the original transport would fail.
+	base := &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "127.0.0.1:1"})}
+	direct, err := ProxyURL("").transport(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proxy, err := direct.(*http.Transport).Proxy(res.Request); err != nil || proxy != nil {
+		t.Fatal("inherited a proxy", err)
+	}
+}

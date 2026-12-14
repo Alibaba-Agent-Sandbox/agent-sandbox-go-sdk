@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,8 +15,6 @@ import (
 )
 
 const previewPOPVersion = "2026-08-20"
-
-var decimalPage = regexp.MustCompile(`^(0|-?[1-9][0-9]*)$`)
 
 type nativePOPCall func(context.Context, string, string, string, string, url.Values, map[string]any) (wireResponse, error)
 
@@ -124,7 +121,7 @@ func (req previewPOPRequest) send(ctx context.Context, send nativePOPCall) (wire
 	}
 	code, _ := codeVal.(string)
 	embedded, _ := native.Int(r.Body["httpStatusCode"])
-	if (req.op.ReceiptCode != "" && hasCode && code != req.op.ReceiptCode) || (req.op.Success && r.Body["success"] == false) || (req.op.HTTPStatusCode && embedded >= 400 && embedded <= 599) {
+	if (req.op.ReceiptCode != "" && hasCode && code != req.op.ReceiptCode) || r.Body["success"] == false || (embedded >= 400 && embedded <= 599) {
 		return r, newAPIError(r.Metadata, r.Body, "")
 	}
 	schemaStatus := status
@@ -237,14 +234,8 @@ func makePreviewPOPRequest(op native.Operation, action string, path map[string]s
 			if query.Has("pageNumber") {
 				return req, &UnsupportedError{Action: action, Reason: "specify either PageNumber or NextToken"}
 			}
-			token := query.Get("nextToken")
-			if !decimalPage.MatchString(token) {
-				return req, &UnsupportedError{Action: action, Reason: "NextToken must be a decimal page number"}
-			}
+			values["pageNumber"] = values["nextToken"]
 			delete(values, "nextToken")
-			values["pageNumber"] = token
-		} else if !query.Has("pageNumber") {
-			values["pageNumber"] = 1
 		}
 	}
 	switch action {

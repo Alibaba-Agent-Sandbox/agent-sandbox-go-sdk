@@ -158,8 +158,8 @@ fmt.Printf("% x\n", data)
 
 | 出参字段 | Go 类型 | 含义 |
 | --- | --- | --- |
-| `Name` | `string` | 文件名 |
-| `Path` | `string` | 实例内的完整路径 |
+| `Name` | `string` | 文件服务返回的文件名，保留空字符串 |
+| `Path` | `string` | 文件服务返回的实例内路径，保留空字符串 |
 | `Type` | `*FileType` | 上传回执中的 `"file"` 或数字 `1` 表示文件，`"dir"` 或数字 `2` 表示目录。类型缺失或无法识别时为 `nil` |
 | `Metadata` | `map[string]string` | 文件属性，服务未提供时为 `nil` |
 

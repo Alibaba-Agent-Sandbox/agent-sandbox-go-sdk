@@ -12,7 +12,7 @@ import (
 
 type recipeInstruction struct {
 	Type        string   `json:"type"`
-	Args        []string `json:"args"`
+	Args        []string `json:"args,omitzero"`
 	Force       bool     `json:"force"`
 	FilesHash   string   `json:"filesHash,omitempty"`
 	ForceUpload *bool    `json:"forceUpload,omitempty"`
@@ -70,23 +70,13 @@ func (b TemplateBuildConfig) recipeInstructions() (portableRecipe, error) {
 	recipe.Start, recipe.Ready = b.StartCommand, b.ReadyCommand
 	recipe.Steps = make([]recipeInstruction, 0, len(b.Steps))
 	for index, step := range b.Steps {
-		size := len(step.Args)
-		valid := false
-		kind := pointerValue(step.Type)
-		switch kind {
-		case "ENV":
-			valid = size > 0 && size%2 == 0
-		case "RUN":
-			valid = size == 1 || size == 2
-		case "WORKDIR", "USER":
-			valid = size == 1
-		case "COPY":
-			valid = b.recipe != nil && size == 4
+		if step.Type == nil {
+			return recipe, errors.New("sandbox: a recipe step requires a type")
 		}
-		if !valid {
-			return recipe, errors.New("sandbox: recipe steps require RUN, ENV, USER or WORKDIR with their arguments")
+		if *step.Type == "COPY" && (b.recipe == nil || len(step.Args) != 4) {
+			return recipe, errors.New("sandbox: use CopyFiles or CopyItems to include local files in a recipe")
 		}
-		inst := recipeInstruction{Type: kind, Args: step.Args}
+		inst := recipeInstruction{Type: *step.Type, Args: step.Args}
 		if state := b.recipe; state != nil {
 			inst.Force = state.forceFrom != nil && index >= *state.forceFrom
 			if copy, ok := state.copies[index]; ok {
@@ -149,10 +139,16 @@ func (b TemplateBuildConfig) ToDockerfile() (string, error) {
 		args := step.Args
 		switch step.Type {
 		case "RUN":
+			if len(args) < 1 || len(args) > 2 {
+				return "", errors.New("sandbox: Dockerfile RUN expects a command and an optional user")
+			}
 			args = args[:1]
 		case "COPY":
 			args = args[:2]
 		case "ENV":
+			if len(args)%2 != 0 {
+				return "", errors.New("sandbox: Dockerfile ENV requires key-value pairs")
+			}
 			pairs := make([]string, 0, len(args)/2)
 			for i := 0; i < len(args); i += 2 {
 				pair := args[i] + "=" + args[i+1]
