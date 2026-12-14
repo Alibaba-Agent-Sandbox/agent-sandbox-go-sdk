@@ -8,11 +8,11 @@ Status: implemented
 
 ## Decision
 
-Use one regional create for default sizes that cannot be represented by the managed names and tags, or when the caller leaves Team selection to the service. Preserve the name, CPU and memory. With a Team and a representable default, keep the multi-size workflow. A Sandbox size selects an existing physical ID from cloud results. Sending only an unmatched name or ID would discard the size request.
+Use one regional create for default sizes outside the original automatic expansion rule, or when the caller leaves Team selection to the service. Preserve the name, CPU and memory. With a Team and a representable default, keep the multi-size workflow. Forward explicit additional sizes, including fractional CPU, zero and negative values. Keep existing whole-core names and encode a decimal point as `p` in names and tags so it cannot split the list of sizes. Only fetch missing runtime details for matching names or marked members. A Sandbox size selects an existing physical ID from cloud results. Sending only an unmatched name or ID would discard the size request.
 
 ## API design
 
-Go callers use *float64 for CreateSandboxRequest.CPU and float64 for the CPUCount metric. TemplateImageCopyConfig.Enabled and TemplateEnvdInjectCreateConfig.Enabled use *bool. Pass Ptr(false) for an explicit false. These are source changes. Generated host prefixes use the supplied EnvdPort.
+Go callers use `*float64` for `CreateSandboxRequest.CPU` and `BuildTemplateRequest.CPUCount`, and `float64` for `TemplateSize.CPU` and the CPUCount metric. `TemplateImageCopyConfig.Enabled` and `TemplateEnvdInjectCreateConfig.Enabled` use `*bool`. Pass `Ptr(false)` for an explicit false. These are source changes. Generated host prefixes use the supplied EnvdPort.
 
 Preserve explicit nullable template patches, empty configurations, omitted switches, recipe text and representable numeric values. A JSON parent cannot be null and contain an additional field in the same update. Reject only those path conflicts in the patch projection. An empty instance tag array without metadata uses the regional route. Decimal page cursors have no SDK quota on the page number.
 

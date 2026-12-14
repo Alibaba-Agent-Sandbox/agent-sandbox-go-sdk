@@ -107,13 +107,12 @@ func (c *Client) checkProfileNames(ctx context.Context, team, name string, membe
 	}
 }
 
-// Only sizes that fit the existing managed names and tags use profile creation.
-// All other values go to CreateTemplate with the original CPU and memory.
+// Keep the original automatic expansion rule even when additional sizes use fractional CPUs.
 func profileDefault(conf map[string]any) (TemplateSize, bool) {
 	cpu, cok := wholeProfileCPU(conf["cpu"])
 	memory, mok := numberAsInt(conf["memorySize"])
-	size := TemplateSize{float32(cpu), int32(memory)}
-	return size, cok && mok && cpu > 0 && int64(size.CPU) == cpu && memory > 0 && int64(size.MemorySize) == memory
+	size := TemplateSize{float64(cpu), int32(memory)}
+	return size, cok && mok && cpu > 0 && int64(float32(cpu)) == cpu && memory > 0 && int64(size.MemorySize) == memory
 }
 
 func definiteProfileRejection(err error) bool {

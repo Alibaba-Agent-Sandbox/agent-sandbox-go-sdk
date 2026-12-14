@@ -13,10 +13,9 @@ import (
 	"strings"
 )
 
-// TemplateSize identifies one physical template size. CPU is a whole number
-// of vCPUs, and MemorySize is the memory size in MB.
+// TemplateSize identifies one physical template size in vCPUs and MB.
 type TemplateSize struct {
-	CPU        float32 `json:"cpu"`
+	CPU        float64 `json:"cpu"`
 	MemorySize int32   `json:"memory_size"`
 }
 
@@ -29,30 +28,40 @@ type TemplateProfile struct {
 }
 
 func (s TemplateSize) String() string {
-	return strconv.FormatInt(int64(s.CPU), 10) + "/" + strconv.FormatInt(int64(s.MemorySize), 10)
+	return s.cpuText() + "/" + strconv.FormatInt(int64(s.MemorySize), 10)
+}
+
+func (s TemplateSize) cpuText() string {
+	if s.CPU == 0 {
+		return "0"
+	}
+	if math.Trunc(s.CPU) == s.CPU {
+		return strconv.FormatFloat(s.CPU, 'f', 0, 64)
+	}
+	return strconv.FormatFloat(s.CPU, 'f', -1, 64)
+}
+
+// A dot separates sizes in the tag. Keep existing integer names and tags unchanged.
+func (s TemplateSize) encoded(separator string) string {
+	return strings.Replace(s.cpuText(), ".", "p", 1) + separator + strconv.FormatInt(int64(s.MemorySize), 10)
+}
+
+func (s TemplateSize) matchesCPU(raw string) bool {
+	actual, ok := new(big.Rat).SetString(raw)
+	expected, _ := new(big.Rat).SetString(s.cpuText())
+	return ok && actual.Cmp(expected) == 0
 }
 
 const templateProfilesEnv = "AGENT_SANDBOX_TEMPLATE_PROFILES"
 
-var physicalProfileName = regexp.MustCompile(`(?s)^abx_(.+)_([1-9][0-9]*)_([1-9][0-9]*)(_d)?$`)
+var physicalProfileName = regexp.MustCompile(`(?s)^abx_(.+)_(-?[0-9]+(?:p[0-9]+)?)_(-?[0-9]+)(_d)?$`)
 
 func profileName(name string, size TemplateSize, defaultSize bool) string {
-	physical := "abx_" + name + "_" + strings.Replace(size.String(), "/", "_", 1)
+	physical := "abx_" + name + "_" + size.encoded("_")
 	if defaultSize {
 		physical += "_d"
 	}
 	return physical
-}
-
-func validateProfileSize(size TemplateSize) error {
-	n := float64(size.CPU)
-	if !(n > 0) || math.IsInf(n, 0) || math.Trunc(n) != n {
-		return errors.New("sandbox: CPU must be a positive whole number of vCPUs")
-	}
-	if size.MemorySize < 1 {
-		return errors.New("sandbox: MemorySize must be a positive integer in MB")
-	}
-	return nil
 }
 
 func wholeProfileCPU(v any) (int64, bool) {
@@ -74,12 +83,6 @@ func creationSizes(name string, declared TemplateSize, profilesJSON string) ([]T
 	if name == "" {
 		return nil, errors.New("sandbox: multi-size templates require a nonempty name")
 	}
-	if err := validateProfileSize(declared); err != nil {
-		return nil, err
-	}
-	if float64(declared.CPU) >= math.Exp2(63) {
-		return nil, errors.New("sandbox: CPU must be less than 2^63 for a multi-size template")
-	}
 	all := []TemplateSize{declared}
 	if profilesJSON == "" {
 		all = append(all, TemplateSize{2, 4096}, TemplateSize{4, 8192}, TemplateSize{8, 16384})
@@ -99,15 +102,8 @@ func creationSizes(name string, declared TemplateSize, profilesJSON string) ([]T
 				json.Unmarshal(cpu, &size.CPU) != nil || json.Unmarshal(mem, &size.MemorySize) != nil {
 				return nil, fmt.Errorf("sandbox: %s[%d] must contain numeric cpu and integer memory_size", templateProfilesEnv, i)
 			}
-			// Decode validates that cpu was a JSON number. Check its original
-			// decimal value as well: a conversion to the managed profile field can
-			// otherwise silently turn a fractional or larger integer into another size.
-			exact, ok := new(big.Rat).SetString(string(cpu))
-			if !ok || !exact.IsInt() || !exact.Num().IsInt64() || exact.Cmp(new(big.Rat).SetFloat64(float64(size.CPU))) != 0 {
-				return nil, fmt.Errorf("sandbox: %s[%d]: cpu must be a whole number exactly representable in a managed profile", templateProfilesEnv, i)
-			}
-			if err := validateProfileSize(size); err != nil {
-				return nil, fmt.Errorf("%s[%d]: %w", templateProfilesEnv, i, err)
+			if !size.matchesCPU(string(cpu)) {
+				return nil, fmt.Errorf("sandbox: %s[%d]: cpu would be rounded to %s", templateProfilesEnv, i, size.cpuText())
 			}
 			all = append(all, size)
 		}
@@ -160,7 +156,7 @@ func profileFields(raw []byte) (map[string]json.RawMessage, error) {
 func templateProfileIndex(profiles []TemplateProfile, cpu float64, memory int32) (int, error) {
 	var available []string
 	for i, p := range profiles {
-		if float64(p.CPU) == cpu && p.MemorySize == memory {
+		if p.CPU == cpu && p.MemorySize == memory {
 			return i, nil
 		}
 		available = append(available, p.TemplateSize.String())

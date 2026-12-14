@@ -17,13 +17,13 @@ import (
 )
 
 // BuildTemplateRequest starts a build of an E2B template recipe for this Team.
-// Name takes precedence over Alias. Optional integer pointers preserve zero.
+// Name takes precedence over Alias. Optional numeric pointers preserve zero.
 type BuildTemplateRequest struct {
 	TeamID        string
 	Template      TemplateBuildConfig
 	Name, Alias   string
 	Tags          []string
-	CPUCount      *int
+	CPUCount      *float64
 	MemoryMB      *int
 	MinFreeDiskMB *int
 	SkipCache     bool
@@ -86,10 +86,14 @@ func (s TemplateService) BuildInBackground(ctx context.Context, req BuildTemplat
 	if req.Tags != nil {
 		body["tags"] = req.Tags
 	}
-	for k, n := range map[string]*int{"cpuCount": req.CPUCount, "memoryMB": req.MemoryMB, "minFreeDiskMb": req.MinFreeDiskMB} {
-		if n != nil {
-			body[k] = *n
-		}
+	if req.CPUCount != nil {
+		body["cpuCount"] = *req.CPUCount
+	}
+	if req.MemoryMB != nil {
+		body["memoryMB"] = *req.MemoryMB
+	}
+	if req.MinFreeDiskMB != nil {
+		body["minFreeDiskMb"] = *req.MinFreeDiskMB
 	}
 	msg := "Requesting build for template: " + name
 	if len(req.Tags) != 0 {

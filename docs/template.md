@@ -212,7 +212,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Template.TemplateType` | `*string` | 必返 | 普通模板为 `default`，Layer 为 `layer`。服务省略类型或返回空字符串时按 `default` 读取，其他非空字符串原样返回。 |
 | `Template.Profiles` | `[]TemplateProfile` | 多规格模板 | 第一项为默认档 |
 | `Template.Profiles[].CloudName` | `string` | 多规格模板 | 该档在控制台显示的名称 |
-| `Template.Profiles[].CPU` | `float32` | 多规格模板 | vCPU 核数 |
+| `Template.Profiles[].CPU` | `float64` | 多规格模板 | vCPU 核数 |
 | `Template.Profiles[].MemorySize` | `int32` | 多规格模板 | 内存 MB |
 | `Template.Profiles[].TemplateID` | `string` | 多规格模板 | 该档自己的真实 ID |
 | `Template.Profiles[].Status` | `*PublicTemplateStatusInfo` | 多规格模板 | 云端本次可见的构建状态，可为空 |
@@ -343,7 +343,7 @@ for _, size := range result.Template.Profiles {
 | `Template.TemplateID` | `string` | 必返 | 模板 ID |
 | `Template.Name` | `*string` | 可缺 | 名称 |
 | `Template.Profiles` | `[]TemplateProfile` | 多规格模板 | 本次成功创建的各档，默认档排第一 |
-| `Template.Profiles[].CPU` | `float32` | 多规格模板 | CPU 核数 |
+| `Template.Profiles[].CPU` | `float64` | 多规格模板 | CPU 核数 |
 | `Template.Profiles[].MemorySize` | `int32` | 多规格模板 | 内存 MB |
 | `Template.Profiles[].CloudName` | `string` | 多规格模板 | 控制台显示的云模板名 |
 | `Template.Profiles[].TemplateID` | `string` | 多规格模板 | 创建该档返回的真实 ID |
@@ -697,7 +697,7 @@ fmt.Println(v)
 | `Name` | `string` | 非必填 | 名称，可含 name:tag。与 Alias 至少填写一项 |
 | `Alias` | `string` | 非必填 | 兼容名称；与 Name 同传时按 Name 提交 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
-| `CPUCount` | `*int` | 非必填 | CPU 核数 |
+| `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，可含小数。服务决定可用规格 |
 | `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
 | `MinFreeDiskMB` | `*int` | 非必填 | 构建后请求的最小空闲空间，单位 MiB。传 sandbox.Ptr(0) 保留零值 |
 | `SkipCache` | `bool` | 非必填 | 跳过构建缓存，默认 false |
@@ -757,7 +757,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 | `Name` | `string` | 非必填 | 名称，可含 name:tag。与 Alias 至少填写一项 |
 | `Alias` | `string` | 非必填 | 兼容名称；与 Name 同传时按 Name 提交 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
-| `CPUCount` | `*int` | 非必填 | CPU 核数 |
+| `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，可含小数。服务决定可用规格 |
 | `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
 | `MinFreeDiskMB` | `*int` | 非必填 | 构建后请求的最小空闲空间，单位 MiB。传 sandbox.Ptr(0) 保留零值 |
 | `SkipCache` | `bool` | 非必填 | 跳过构建缓存，默认 false |
@@ -1125,7 +1125,9 @@ log(slog.Record{Time: time.Now(), Level: slog.LevelWarn, Message: "重试镜像�
 
 创建普通模板时，提供 `TeamID` 和非空名称，并填写完整规格，例如 1 核、2048 MB。SDK 以这组规格为默认档，按下方清单创建其他档位。每次调用 `Sandbox.Create` 只启动一台实例。
 
-多规格清单仅适用于整核。每档 CPU 核数为可用 `float32` 精确表示且小于 `2^63` 的正整数，内存为 1 至 2,147,483,647 MB 的整数。创建时指定的默认规格含小数核、超出清单范围或需要舍入时，SDK 跳过清单，按原值提交单个模板。启用多规格时，环境变量中的每个附加档都要符合清单格式，格式不符会报配置错误。
+默认档使用正整数核和正整数 MB。默认规格含小数核、零值或负值，或者无法用原有默认档格式精确表示时，SDK 以你填写的名称和规格只提交一个模板。
+
+附加档的 CPU 可以填小数，例如 `0.5`。每档的 CPU 和内存都原样提交。服务决定是否接受以及能否完成构建。拿到模板 ID 后，启动前请查询该档的构建状态。
 
 <a id="自定义规格清单"></a>
 
@@ -1137,7 +1139,7 @@ log(slog.Record{Time: time.Now(), Level: slog.LevelWarn, Message: "重试镜像�
 export AGENT_SANDBOX_TEMPLATE_PROFILES='[{"cpu":4,"memory_size":12288}]'
 ```
 
-变量值是 JSON 数组，每项填写 `cpu`（正整数，单位核）和 `memory_size`（正整数，单位 MB）。下面的示例用 1 核、2048 MB 创建模板，最终只有 1 核、2048 MB（默认）和 4 核、12288 MB 两档。设为 `[]` 只创建填写的默认档。未设置或空字符串时使用内置三档。更改变量只影响以后创建的模板。
+变量值是 JSON 数组，每项填写 `cpu`（数值，单位核）和 `memory_size`（整数，单位 MB）。下面的示例用 1 核、2048 MB 创建模板，最终只有 1 核、2048 MB（默认）和 4 核、12288 MB 两档。设为 `[]` 只创建填写的默认档。未设置或空字符串时使用内置三档。更改变量只影响以后创建的模板。
 
 ### 创建模板
 

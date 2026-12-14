@@ -22,8 +22,8 @@ func TestTemplateProfilePlan(t *testing.T) {
 	if name := profileName("x", TemplateSize{134217728, 2048}, true); name != "abx_x_134217728_2048_d" {
 		t.Fatal("rounded integer in cloud name", name)
 	}
-	if _, err := creationSizes("x", TemplateSize{CPU: float32(math.Exp2(63)), MemorySize: 2048}, ""); err == nil {
-		t.Fatal("accepted a CPU beyond the common registry type")
+	if _, managed := profileDefault(map[string]any{"cpu": math.Exp2(63), "memorySize": 2048}); managed {
+		t.Fatal("an ordinary template unexpectedly triggered multi-size creation")
 	}
 	for i, size := range sizes {
 		name := profileName("foo_bar", size, i == 0)
@@ -40,11 +40,66 @@ func TestTemplateProfilePlan(t *testing.T) {
 			t.Fatal(got, err)
 		}
 	}
-	for _, bad := range []string{" ", "profiles.json", `[{"cpu":2,"cpu":4,"memory_size":8192}]`, `null`, "{}", `[{"cpu":false,"memory_size":2048}]`, `[{"cpu":4.00000001,"memory_size":2048}]`, `[{"cpu":16777217,"memory_size":2048}]`, `[{"cpu":4,"memory_size":2048.0}]`,
-		`[{"cpu":2,"memory_size":0}]`, `[{"cpu":4,"memory_size":4096,"extra":1}]`, `[{"CPU":4,"memory_size":4096}]`} {
+	for _, bad := range []string{" ", "profiles.json", `[{"cpu":2,"cpu":4,"memory_size":8192}]`, `null`, "{}", `[{"cpu":false,"memory_size":2048}]`, `[{"cpu":9007199254740993,"memory_size":2048}]`, `[{"cpu":4,"memory_size":2048.0}]`,
+		`[{"cpu":2,"memory_size":2147483648}]`, `[{"cpu":4,"memory_size":4096,"extra":1}]`, `[{"CPU":4,"memory_size":4096}]`} {
 		if _, err := creationSizes("reports", TemplateSize{2, 4096}, bad); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
+	}
+}
+
+func TestAdditionalProfileSizesReachPOPAndSelectTheirPhysicalIDs(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	t.Setenv(templateProfilesEnv, `[
+		{"cpu":0.1,"memory_size":1024},{"cpu":0.5,"memory_size":1024},
+		{"cpu":-0.25,"memory_size":-1},{"cpu":-0.0,"memory_size":0},{"cpu":0,"memory_size":0},
+		{"cpu":4.00000001,"memory_size":4096},{"cpu":16777217,"memory_size":2048}
+	]`)
+	want := []TemplateSize{{1, 2048}, {-0.25, -1}, {0, 0}, {0.1, 1024}, {0.5, 1024}, {4.00000001, 4096}, {16777217, 2048}}
+	const plan = "1x2048.-0p25x-1.0x0.0p1x1024.0p5x1024.4p00000001x4096.16777217x2048"
+	created, err := f.client().Template.Create(t.Context(), nativeCreateRequest())
+	if err != nil || len(f.templates) != len(want) || len(created.Template.Profiles) != len(want) {
+		t.Fatal(created, err)
+	}
+	// A different client can select by the cloud records without the original environment.
+	t.Setenv(templateProfilesEnv, "[]")
+	c := f.client()
+	info, err := c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "scope", TemplateID: f.member(t, "abx_reports_0p1_1024")})
+	if err != nil || info.Template.TemplateID != created.Template.TemplateID || len(info.Template.Profiles) != len(want) {
+		t.Fatal(info, err)
+	}
+	for i, size := range want {
+		profile := info.Template.Profiles[i]
+		raw := f.templates[profile.TemplateID]
+		rt := obj(raw["runtimeConfig"])
+		if profile.TemplateSize != size || profile.TemplateID != created.Template.Profiles[i].TemplateID ||
+			rt["cpu"] != size.CPU || rt["memorySize"] != float64(size.MemorySize) {
+			t.Fatal("unexpected template size", size, profile, raw)
+		}
+		var manifest string
+		for _, tag := range raw["resourceTags"].([]map[string]any) {
+			if tag["tagKey"] == profileSizesTag {
+				manifest = stringField(tag, "tagValue")
+			}
+		}
+		if manifest != plan {
+			t.Fatal(manifest)
+		}
+		sb, err := c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "scope", TemplateID: &created.Template.TemplateID, CPU: &size.CPU, MemorySize: &size.MemorySize})
+		if err != nil || len(f.selected) != i+1 || f.selected[i] != profile.TemplateID || pointerValue(sb.Result.Sandbox.TemplateID) != created.Template.TemplateID {
+			t.Fatal("selected unexpected physical ID", size, f.selected, err)
+		}
+	}
+}
+
+func TestAdditionalProfileSizePreservesPOPRejection(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	t.Setenv(templateProfilesEnv, `[{"cpu":-1e-7,"memory_size":0}]`)
+	f.fail["create abx_reports_-0p0000001_0"] = 400
+	_, err := f.client().Template.Create(t.Context(), nativeCreateRequest())
+	var service *APIError
+	if !errors.As(err, &service) || service.Code != "InvalidSize" || service.RequestID != "rejection" || len(f.templates) != 0 {
+		t.Fatal("expected service rejection and cleanup of the default size", err, f.writes)
 	}
 }
 
@@ -127,7 +182,7 @@ func TestSelectTemplateProfile(t *testing.T) {
 		{TemplateSize{1, 2048}, "t1", ""}, {TemplateSize{4, 8192}, "t4", ""}, {TemplateSize{4, 12288}, "t4-more", ""},
 		{TemplateSize{8, 8192}, "", "CPU=8, MemorySize=8192"},
 	} {
-		index, err := templateProfileIndex(ps, float64(tc.size.CPU), tc.size.MemorySize)
+		index, err := templateProfileIndex(ps, tc.size.CPU, tc.size.MemorySize)
 		if tc.errText == "" && (err != nil || ps[index].TemplateID != tc.id) || tc.errText != "" && (err == nil || !strings.Contains(err.Error(), tc.errText)) {
 			t.Fatal(index, err)
 		}

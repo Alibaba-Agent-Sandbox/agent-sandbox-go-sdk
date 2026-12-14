@@ -57,7 +57,7 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 				}
 				actual := stringField(row, "name")
 				match := physicalProfileName.FindStringSubmatch(actual)
-				if actual != name && (len(match) == 0 || match[1] != name || match[4] != "_d") {
+				if actual != name && (len(match) == 0 || match[1] != name || match[4] != "_d" || !hasProfileMarker(row)) {
 					continue
 				}
 				if selectingSize {

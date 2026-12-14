@@ -42,6 +42,26 @@ func TestNamedSandboxListKeepsEmptyPOPPageForIncompleteSizeTags(t *testing.T) {
 	}
 }
 
+func TestNamedSelectionIgnoresUnmarkedLookalikesUnlessNamedExactly(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	const other = "abx_reports_1_2048_d"
+	f.templates["fixed"] = map[string]any{"templateID": "fixed", "teamID": "scope", "name": "reports",
+		"runtimeConfig": map[string]any{"cpu": 1, "memorySize": 2048}}
+	f.templates["other"] = map[string]any{"templateID": "other", "teamID": "scope", "name": other}
+	f.fail["read other"] = 403
+	c := f.client()
+	req := CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("reports"), CPU: Ptr(1.0), MemorySize: Ptr(int32(2048))}
+	if _, err := c.Sandbox.Create(t.Context(), req); err != nil || len(f.templateReads) != 0 {
+		t.Fatal(err, f.templateReads)
+	}
+	req.TemplateName = Ptr(other)
+	_, err := c.Sandbox.Create(t.Context(), req)
+	var refusal *APIError
+	if !errors.As(err, &refusal) || refusal.StatusCode != 403 || refusal.RequestID != "rejection" || !slices.Equal(f.selected, []string{"fixed"}) {
+		t.Fatal(err, f.selected)
+	}
+}
+
 func TestNamedSelectionReadsMissingSizeOnlyForMatchingTemplate(t *testing.T) {
 	f := newTemplateHTTPFixture(t)
 	created, err := f.client().Template.Create(t.Context(), nativeCreateRequest())

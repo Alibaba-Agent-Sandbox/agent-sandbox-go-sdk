@@ -23,6 +23,7 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 	var paths, offsets []string
 	mode := "background"
 	disk := 0
+	cpu := 0.5
 	start := strings.Repeat("测", 5462)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.Method+" "+r.URL.EscapedPath())
@@ -39,7 +40,7 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 		switch r.URL.Path {
 		case "/v3/templates":
 			w.Header().Set("x-request-id", "reserve")
-			if body["name"] != "my-name:version" || body["minFreeDiskMb"] != float64(disk) || body["cpuCount"] != float64(2) || body["memoryMB"] != float64(2048) || !reflect.DeepEqual(body["tags"], []any{}) {
+			if body["name"] != "my-name:version" || body["minFreeDiskMb"] != float64(disk) || body["cpuCount"] != cpu || body["memoryMB"] != float64(2048) || !reflect.DeepEqual(body["tags"], []any{}) {
 				t.Errorf("reserve %v", body)
 			}
 			w.WriteHeader(202)
@@ -122,7 +123,7 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var events []slog.Record
-	req := BuildTemplateRequest{TeamID: "t", Name: "my-name:version", Alias: "ignored", Tags: []string{}, Template: recipe, CPUCount: Ptr(2), MemoryMB: Ptr(2048), MinFreeDiskMB: Ptr(0), SkipCache: true, OnBuildLogs: func(r slog.Record) { events = append(events, r) }}
+	req := BuildTemplateRequest{TeamID: "t", Name: "my-name:version", Alias: "ignored", Tags: []string{}, Template: recipe, CPUCount: Ptr(0.5), MemoryMB: Ptr(2048), MinFreeDiskMB: Ptr(0), SkipCache: true, OnBuildLogs: func(r slog.Record) { events = append(events, r) }}
 	res, err := c.Template.BuildInBackground(t.Context(), req)
 	verify := func(r *TemplateBuildResult) {
 		t.Helper()
@@ -139,6 +140,8 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 	}
 	mode, events = "wait", nil
 	disk = 1536
+	cpu = 1.5
+	req.CPUCount = Ptr(1.5)
 	req.MinFreeDiskMB = Ptr(disk)
 	res, err = c.Template.Build(t.Context(), req)
 	if err != nil {
@@ -154,6 +157,8 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 		t.Fatal("unexpected log level mapping", events[6], events[7])
 	}
 	mode, events, offsets = "error", nil, nil
+	cpu = 0
+	req.CPUCount = Ptr(0.0)
 	res, err = c.Template.Build(t.Context(), req)
 	var fail *TemplateBuildError
 	if res != nil || !errors.As(err, &fail) || fail.Error() != "image denied" || fail.BuildID != "build/one" || fail.TemplateID != "tpl.dot" || fail.ResponseMetadata.RequestID != "poll-1" || !reflect.DeepEqual(offsets, []string{"0", "1", "2"}) || events[len(events)-1].Message != "Build finished" {
