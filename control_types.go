@@ -334,7 +334,8 @@ func (p controlRequest) receiptError(r wireResponse, err error) error {
 	if !errors.As(err, &invalid) {
 		return err
 	}
-	if invalid.RequestID == "" {
+	// A nested read can have an HTTP status but no request ID of its own.
+	if invalid.RequestID == "" && invalid.StatusCode == 0 {
 		invalid.RequestID = r.Metadata.RequestID
 		invalid.StatusCode = r.Metadata.StatusCode
 	}

@@ -82,10 +82,10 @@ func (c *Client) checkProfileNames(ctx context.Context, team, name string, membe
 		if err != nil {
 			return err
 		}
-		for _, item := range r.Body["templates"].([]any) {
+		for index, item := range r.Body["templates"].([]any) {
 			row := obj(item)
 			if match := physicalProfileName.FindStringSubmatch(stringField(row, "name")); len(match) > 0 && match[1] == name {
-				set, _, err := nativeMember(row)
+				set, _, err := p.listedMember(r, row, index)
 				if err != nil {
 					return err
 				}
@@ -102,7 +102,7 @@ func (c *Client) checkProfileNames(ctx context.Context, team, name string, membe
 			return nil
 		}
 		if seen[next] {
-			return &ContractError{Action: p.action, Field: "nextToken"}
+			return resourceContract(p.action, "nextToken", r)
 		}
 		seen[next] = true
 		p.query.Set("nextToken", next)

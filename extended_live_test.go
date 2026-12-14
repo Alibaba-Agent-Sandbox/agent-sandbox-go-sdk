@@ -42,7 +42,7 @@ func TestLiveExtendedSandbox(t *testing.T) {
 		defer cancel()
 		key := GetVolumeRequest{TeamID: scope.team, VolumeID: ownedVolume}
 		actual, err := scope.client.Volume.GetInfo(ctx, key)
-		if popNotFound(err) {
+		if popNotFound("Volume", err) {
 			return
 		}
 		if err != nil || val(actual.Volume.VolumeID) != ownedVolume || val(actual.Volume.TeamID) != scope.team || val(actual.Volume.Name) != scope.marker {
@@ -55,7 +55,7 @@ func TestLiveExtendedSandbox(t *testing.T) {
 		}
 		popUntil(t, 45*time.Second, func() (bool, error) {
 			_, err := scope.client.Volume.GetInfo(ctx, key)
-			if popNotFound(err) {
+			if popNotFound("Volume", err) {
 				return true, nil
 			}
 			return false, err

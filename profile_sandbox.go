@@ -26,7 +26,7 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 			if err != nil {
 				return nil, err
 			}
-			for _, v := range r.Body["templates"].([]any) {
+			for index, v := range r.Body["templates"].([]any) {
 				row := obj(v)
 				if row["templateType"] == "layer" {
 					continue
@@ -36,7 +36,7 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 				if actual != name && (len(match) == 0 || match[1] != name || match[4] != "_d") {
 					continue
 				}
-				set, i, err := nativeMember(row)
+				set, i, err := page.listedMember(r, row, index)
 				if err != nil {
 					if managedOnly {
 						continue
@@ -66,7 +66,7 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 				break
 			}
 			if seen[token] {
-				return nil, &ContractError{Action: page.action, Field: "nextToken"}
+				return nil, resourceContract(page.action, "nextToken", r)
 			}
 			seen[token] = true
 			page.query.Set("nextToken", token)
@@ -96,6 +96,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 		return p.physical(ctx, c)
 	}
 	var seed map[string]any
+	var detail wireResponse
 	var err error
 	if name != "" {
 		seed, err = c.lookupNativeName(ctx, team, name, false)
@@ -117,7 +118,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	runtimeConfig := obj(seed["runtimeConfig"])
 	if seed == nil || explicit && (runtimeConfig["cpu"] == nil || runtimeConfig["memorySize"] == nil) {
 		read := controlRequest{action: "GetTemplate", path: map[string]string{"teamId": team, "templateId": id}}
-		detail, err := read.profileRead(ctx, c)
+		detail, err = read.profileRead(ctx, c)
 		if err != nil {
 			return wireResponse{}, err
 		}
@@ -128,7 +129,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	}
 	set, seedIndex, err := nativeMember(seed)
 	if err != nil {
-		return wireResponse{}, err
+		return detail, err
 	}
 	if !explicit && set == nil {
 		return p.physical(ctx, c)
@@ -205,7 +206,7 @@ func (c *Client) sandboxListSource(ctx context.Context, team, requested string, 
 	seed := obj(detail.Body["template"])
 	set, err := c.nativeTemplateSet(ctx, team, seed)
 	if err != nil {
-		return sandboxListSource{}, err
+		return sandboxListSource{}, q.receiptError(detail, err)
 	}
 	def, name := stringField(seed, "templateId"), stringField(seed, "name")
 	ids := map[string]string{def: name}

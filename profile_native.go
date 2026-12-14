@@ -68,6 +68,11 @@ func nativeMember(row map[string]any) (*nativeTemplateSet, int, error) {
 	return nativeMemberAt(row, "GetTemplate", "$.template")
 }
 
+func (p controlRequest) listedMember(r wireResponse, row map[string]any, index int) (*nativeTemplateSet, int, error) {
+	set, i, err := nativeMemberAt(row, p.action, fmt.Sprintf("$.templates[%d]", index))
+	return set, i, p.receiptError(r, err)
+}
+
 func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet, int, error) {
 	if row["templateType"] != "default" {
 		return nil, 0, nil
@@ -190,7 +195,7 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 				if displayOnly {
 					continue
 				}
-				return err
+				return resourceContract(p.action, fmt.Sprintf("$.templates[%d].resourceTags", index), r)
 			}
 			if id != s.id {
 				if len(selectedNames) > 0 {
@@ -201,14 +206,10 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 				}
 				continue
 			}
-			other, i, err := nativeMemberAt(row, "ListTemplates", fmt.Sprintf("$.templates[%d]", index))
+			other, i, err := p.listedMember(r, row, index)
 			if err != nil {
 				if displayOnly {
 					continue
-				}
-				var contract *ContractError
-				if errors.As(err, &contract) {
-					contract.RequestID, contract.StatusCode = r.Metadata.RequestID, r.Metadata.StatusCode
 				}
 				return err
 			}
@@ -216,7 +217,7 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 				continue
 			}
 			if other == nil {
-				return &ContractError{Action: "ListTemplates", Field: fmt.Sprintf("$.templates[%d].name", index), RequestID: r.Metadata.RequestID, StatusCode: r.Metadata.StatusCode}
+				return resourceContract(p.action, fmt.Sprintf("$.templates[%d].name", index), r)
 			}
 			if s.name != other.name || s.manifest != other.manifest || (s.rows[i] != nil && s.members[i].TemplateID != other.members[i].TemplateID) {
 				return errors.New("sandbox: conflicting members for this template; check their original IDs")
@@ -238,7 +239,7 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 			return nil
 		}
 		if seen[token] {
-			return &ContractError{Action: p.action, Field: "nextToken"}
+			return resourceContract(p.action, "nextToken", r)
 		}
 		seen[token] = true
 		query.Set("nextToken", token)

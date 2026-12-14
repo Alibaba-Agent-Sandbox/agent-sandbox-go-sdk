@@ -75,7 +75,10 @@ func TestOwnedKeyVerifierWithLocalHTTP(t *testing.T) {
 			}
 			resp["pageNumber"], resp["pageSize"], resp["total"], resp[field] = n, z, len(rows), rows
 		}
-		miss := func() { w.WriteHeader(404); io.WriteString(w, `{"code":"NotFound"}`) }
+		miss := func(code string) {
+			w.WriteHeader(404)
+			fmt.Fprintf(w, `{"code":%q,"requestId":"sample"}`, code)
+		}
 		switch action {
 		case "ListTeams":
 			rows := []liveObject{}
@@ -93,7 +96,7 @@ func TestOwnedKeyVerifierWithLocalHTTP(t *testing.T) {
 			resp["team"] = teamRow()
 		case "GetTeam", "DeleteTeam":
 			if namedTeam == "" || !strings.HasSuffix(r.URL.Path, "/"+team) {
-				miss()
+				miss("TeamNotFound")
 				return
 			}
 			if action == "DeleteTeam" {
@@ -129,7 +132,7 @@ func TestOwnedKeyVerifierWithLocalHTTP(t *testing.T) {
 			resp["apiKey"] = row
 		case "DescribeApiKey", "ResetApiKey", "UpdateApiKey", "DeleteApiKey":
 			if name == "" || !(strings.HasSuffix(r.URL.Path, "/"+id) || strings.HasSuffix(r.URL.Path, "/"+id+"/reset")) {
-				miss()
+				miss("ApiKeyNotFound")
 				return
 			}
 			if action == "UpdateApiKey" {
@@ -246,5 +249,47 @@ func TestLiveVerifierOwnership(t *testing.T) {
 	}
 	if !ambiguousLiveCreate(&APIError{StatusCode: 503}) || !ambiguousLiveCreate(io.ErrUnexpectedEOF) || ambiguousLiveCreate(&APIError{StatusCode: 403}) || ambiguousLiveCreate(&UnsupportedError{Action: "local"}) {
 		t.Fatal("cannot distinguish a lost receipt from a denied or unsupported request")
+	}
+}
+
+func TestLiveVerifierRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		group, code string
+		status      int
+		absent      bool
+	}{
+		{"Volume", "VolumeNotFound", 404, true},
+		{"Volume", "InvalidAction", 404, false},
+		{"Volume", "VolumeNotFound", 403, false},
+		{"Team", "ResourceNotFound.Team", 404, true},
+		{"Team", "InvalidAction", 404, false},
+		{"Template", "TemplateNotFound", 404, true},
+		{"Template", "TeamNotFound", 404, false},
+		{"APIKey", "ApiKeyNotFound", 404, true},
+		{"APIKey", "NotFound", 404, false},
+		{"Snapshot", "SnapshotNotFound", 404, true},
+		{"Snapshot", "", 404, false},
+		{"Sandbox", "", 404, true},
+		{"Sandbox", "404", 404, true},
+		{"Sandbox", "SandboxNotFound", 404, true},
+		{"Sandbox", "ApiKeyNotFound", 404, false},
+		{"Sandbox", "InvalidAction", 404, false},
+		{"Sandbox", "404", 403, false},
+	} {
+		err := &APIError{StatusCode: tc.status, Code: tc.code}
+		if popNotFound(tc.group, err) != tc.absent {
+			t.Errorf("%s: unexpected removal verdict for HTTP %d %q", tc.group, tc.status, tc.code)
+		}
+	}
+}
+
+func TestLiveVerifierState(t *testing.T) {
+	row := &SandboxInfo{SandboxID: Ptr("owned"), State: Ptr("running")}
+	if !liveStateMatches(row, "owned", "running") || liveStateMatches(row, "other", "running") || liveStateMatches(row, "owned", "paused") {
+		t.Fatal("expected both the requested instance ID and state")
+	}
+	row.State = nil
+	if liveStateMatches(row, "owned", "running") {
+		t.Fatal("a missing state does not confirm a running instance")
 	}
 }

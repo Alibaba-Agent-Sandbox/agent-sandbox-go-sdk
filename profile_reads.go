@@ -136,10 +136,7 @@ func (p controlRequest) profileRead(ctx context.Context, c *Client) (wireRespons
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
 	}
-	if c.retriesSet {
-		return p.physical(ctx, c)
-	}
-	if c.readTimeout > 0 {
+	if !c.retriesSet && c.readTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.readTimeout)
 		defer cancel()
@@ -151,8 +148,8 @@ func (p controlRequest) profileRead(ctx context.Context, c *Client) (wireRespons
 		if errors.As(err, &api) {
 			transient = api.StatusCode == 429 || api.StatusCode == 502 || api.StatusCode == 503 || api.StatusCode == 504
 		}
-		if err == nil || attempt == 3 || ctx.Err() != nil || !transient {
-			return r, err
+		if err == nil || c.retriesSet || attempt == 3 || ctx.Err() != nil || !transient {
+			return r, p.receiptError(r, err)
 		}
 		delay := time.Duration(attempt) * time.Second
 		after := ""
