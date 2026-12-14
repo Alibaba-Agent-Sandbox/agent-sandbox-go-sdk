@@ -984,14 +984,14 @@ type ResourceGroupChangeResult struct {
 }
 
 type ResourceTag struct {
-	TagKey   string `json:"tagKey"`
-	TagValue string `json:"tagValue"`
+	TagKey   *string `json:"tagKey,omitzero"`
+	TagValue *string `json:"tagValue,omitzero"`
 }
 
 type ResourceTagInfo struct {
 	controlResultFields `json:"-"`
-	TagKey              string `json:"tagKey"`
-	TagValue            string `json:"tagValue"`
+	TagKey              *string `json:"tagKey,omitzero"`
+	TagValue            *string `json:"tagValue,omitzero"`
 }
 
 type ResourceUsageGetResult struct {

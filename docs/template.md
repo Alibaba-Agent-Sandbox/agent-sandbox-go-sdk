@@ -48,12 +48,14 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 
 `Prefix` 匹配普通模板和多规格模板的公开名称。`ResourceTags` 筛选各档共有的标签。列表读到默认档时显示一次多规格模板。`MaxResults` 限制服务本页读取的物理模板数，筛选并合并后页中可能只剩少量条目或为空。例如设置 `MaxResults=10`，连续三页可能分别显示 10、5、8 个公开模板。使用 `page.NextPage(ctx)` 沿用原来的前缀和其他筛选条件，直至返回 `io.EOF`。手动续页时检查 `page.NextToken != nil && *page.NextToken != ""`。
 
+如果某一档的规格或标签信息不足以确认它所属的多规格模板，列表会按该档在云端的原名和 ID 单独显示。
+
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 要查询普通模板和 Layer 的 Team ID。需要 `sandbox:ListTemplates` 权限 |
 | `Prefix` | `*string` | 非必填 | 按模板公开名称前缀筛选，区分大小写。省略或传入空字符串时返回符合其他条件的全部模板。手动续页时保留相同前缀 |
 | `MaxResults` | `*int32` | 非必填 | 请求的每页物理模板数，省略时采用服务默认值 |
-| `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记 |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记。按前缀查询时，可用普通模板的原生游标。`tpl:ordinary:` 和 `tpl:managed:` 开头的标记用于区分查询阶段，完整遍历时请原样沿用 SDK 返回的标记 |
 | `ResourceTags` | `[]ListTemplatesResourceTagsItem` | 非必填 | 标签筛选。每一项中的 TagKey 和 TagValue 均非必填 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
@@ -1094,6 +1096,8 @@ RUN pip install httpx
 
 
 `sandbox.DefaultBuildLogger(minLevel)` 返回本机回调，传 `nil` 时默认显示 `slog.LevelInfo` 及以上级别。级别从低到高依次为 `slog.LevelDebug`、`slog.LevelInfo`、`slog.LevelWarn`、`slog.LevelError`。每条普通日志提供时间、级别和消息，调用回调后显示在标准输出。
+
+如果服务返回新的日志级别，`OnBuildLogs` 会收到一条 `slog.LevelInfo` 记录。通过 `record.Attrs` 读取 `build_level` 属性即可取得原始级别。
 
 ```go
 log := sandbox.DefaultBuildLogger(sandbox.Ptr(slog.LevelWarn))

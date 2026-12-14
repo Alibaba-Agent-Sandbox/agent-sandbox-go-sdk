@@ -35,20 +35,13 @@ func (c *Client) popSandboxList(ctx context.Context, p controlRequest) (wireResp
 			query.Set(key, p.query.Get(key))
 		}
 	}
-	if !query.Has("maxResults") {
-		query.Set("maxResults", "20")
-	}
 	if states, ok := p.query["state"]; ok {
 		query.Set("state", strings.Join(states, ","))
 	}
 	if tags := p.query.Get("resourceTags"); tags != "" {
-		var src []ResourceTag
-		if err := json.Unmarshal([]byte(tags), &src); err != nil {
+		wireTags, err := previewTags(tags)
+		if err != nil {
 			return wireResponse{}, err
-		}
-		wireTags := make([]map[string]string, 0, len(src))
-		for _, tag := range src {
-			wireTags = append(wireTags, map[string]string{"key": tag.TagKey, "value": tag.TagValue})
 		}
 		encoded, err := json.Marshal(wireTags)
 		if err != nil {
@@ -152,7 +145,7 @@ func (p *pager[T]) executeListPage(ctx context.Context, client *Client) (wireRes
 	if req.action != "ListSandboxes" {
 		return req.execute(ctx, client)
 	}
-	if req.query.Get("resourceTags") == "[]" {
+	if req.query.Get("resourceTags") == "[]" && !req.query.Has("templateId") && !req.query.Has("templateName") {
 		req.query.Del("resourceTags")
 	}
 	team, name := req.path["teamId"], req.query.Get("templateName")

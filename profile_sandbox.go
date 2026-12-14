@@ -38,6 +38,9 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 				}
 				set, i, err := nativeMember(row)
 				if err != nil {
+					if managedOnly {
+						continue
+					}
 					return nil, err
 				}
 				if managedOnly && set == nil {
@@ -141,7 +144,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 			}
 		}
 		if seedIndex != 0 || index != 0 {
-			if err := set.discover(ctx, c, team, false, set.members[seedIndex].CloudName,
+			if err := set.discover(ctx, c, team, false, false, set.members[seedIndex].CloudName,
 				set.members[0].CloudName, set.members[index].CloudName); err != nil {
 				return wireResponse{}, err
 			}
@@ -268,10 +271,6 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 				return r, &ContractError{Action: p.action, Field: fmt.Sprintf("$.sandboxes[%d].templateID", index)}
 			}
 			continue
-		}
-		row["templateId"] = source.id
-		if source.name != "" {
-			row["templateName"] = source.name
 		}
 		matched = append(matched, row)
 	}

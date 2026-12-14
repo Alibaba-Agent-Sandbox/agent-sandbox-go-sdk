@@ -47,8 +47,8 @@ SCHEMAS["CreateDefaultTemplateInput"]["properties"]["templateType"] = {"type": "
 del SCHEMAS["PublicUpdateTemplateInput"]["anyOf"]
 # The instance gateway receives explicit pause memory and auto-resume options.
 del SCHEMAS["CreateSandboxRequest"]["not"]
-# The preview instance gateway accepts a list of rules for each host.
-# Its response identifies rejected rule combinations.
+# Regional sandbox tags can omit fields in both filters and results.
+SCHEMAS["Tag"].pop("required")
 # August publishes the instruction names and an array of strings. The
 # per-instruction December argument constraints do not apply to this endpoint.
 SCHEMAS["TemplateBuildStep"].pop("oneOf")
@@ -407,7 +407,8 @@ def normalized(s, mode, parent=None):
         return {"$ref": "#/$defs/" + mode + "_" + ref(s)}
     x = copy.deepcopy(s)
     # Preserve wire types and dispatch choices. Business values are evaluated by the API.
-    for key in ("pattern", "minimum", "maximum", "maxLength", "maxItems", "minItems", "uniqueItems", "minProperties"):
+    for key in ("pattern", "minimum", "maximum", "maxLength", "maxItems", "minItems",
+                "uniqueItems", "minProperties", "maxProperties"):
         x.pop(key, None)
     if parent != "path":
         x.pop("minLength", None)
@@ -448,6 +449,8 @@ def normalized(s, mode, parent=None):
         if k in x:
             x[k] = [normalized(v, mode) for v in x[k]]
     if mode != "in":
+        if x.get("additionalProperties") is False:
+            del x["additionalProperties"]
         forbidden = [k for k, v in props.items() if v.get("writeOnly")]
         if forbidden:
             x["required"] = [k for k in x.get("required", []) if k not in forbidden]

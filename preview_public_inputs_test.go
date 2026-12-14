@@ -74,13 +74,13 @@ func TestSignedListsForwardPaginationLimitsToService(t *testing.T) {
 		check(err, "maxResults", false)
 		_, err = client.Quota.List(ctx, ListQuotaRequest{MaxResults: &size})
 		check(err, "maxResults", false)
-		_, err = client.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "t", ResourceTags: []ResourceTag{{TagKey: "a", TagValue: "b"}}, MaxResults: Ptr(int(size))})
+		_, err = client.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "t", ResourceTags: []ResourceTag{{TagKey: Ptr("a"), TagValue: Ptr("b")}}, MaxResults: Ptr(int(size))})
 		check(err, "maxResults", false)
 		_, err = client.CustomDomain.List(ctx, ListCustomDomainsRequest{MaxResults: &size, PageNumber: Ptr(int(number))})
 		check(err, "maxResults", true)
 	}
 	for key, req := range map[string]ListSandboxesRequest{
-		"templateID":   {TeamID: "t", TemplateID: Ptr(""), ResourceTags: []ResourceTag{{TagKey: "a", TagValue: "b"}}},
+		"templateID":   {TeamID: "t", TemplateID: Ptr(""), ResourceTags: []ResourceTag{{TagKey: Ptr("a"), TagValue: Ptr("b")}}},
 		"templateName": {TeamID: "t", TemplateName: Ptr("")},
 	} {
 		req.State = []string{}

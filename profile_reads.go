@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -23,32 +22,15 @@ const (
 	managedTemplateCursor  = "tpl:managed:"
 )
 
-func setTemplatePrefixQuery(q url.Values, prefix string) (string, error) {
-	if prefix == "" {
-		return "", nil
+func templatePrefixParts(token string) (string, string) {
+	// A native cursor resumes the ordinary range. Only managed has a phase-start marker.
+	if cursor, ok := strings.CutPrefix(token, managedTemplateCursor); ok {
+		return managedTemplateCursor, cursor
 	}
-	phase := ordinaryTemplateCursor
-	token := q.Get("nextToken")
-	q.Del("nextToken")
-	if token != "" {
-		var cursor string
-		switch {
-		case strings.HasPrefix(token, managedTemplateCursor):
-			phase = managedTemplateCursor
-			cursor = strings.TrimPrefix(token, phase)
-		case strings.HasPrefix(token, ordinaryTemplateCursor) && token != ordinaryTemplateCursor:
-			cursor = strings.TrimPrefix(token, phase)
-		default:
-			return "", &ControlValidationError{"ListTemplates", "request", "$.query.nextToken"}
-		}
-		if cursor != "" {
-			q.Set("nextToken", cursor)
-		}
+	if cursor, ok := strings.CutPrefix(token, ordinaryTemplateCursor); ok && cursor != "" {
+		return ordinaryTemplateCursor, cursor
 	}
-	if phase == managedTemplateCursor {
-		q.Set("prefix", "abx_"+prefix)
-	}
-	return phase, nil
+	return ordinaryTemplateCursor, token
 }
 
 func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wireResponse, error) {
@@ -64,9 +46,19 @@ func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wir
 	}
 	p.query = q
 	prefix := q.Get("prefix")
-	phase, err := setTemplatePrefixQuery(q, prefix)
-	if err != nil {
-		return wireResponse{}, err
+	phase := ""
+	if prefix != "" {
+		var cursor string
+		phase, cursor = templatePrefixParts(q.Get("nextToken"))
+		if cursor != "" {
+			q.Set("nextToken", cursor)
+		}
+		if phase == managedTemplateCursor {
+			q.Set("prefix", "abx_"+prefix)
+			if cursor == "" {
+				q.Del("nextToken")
+			}
+		}
 	}
 	r, err := p.profileRead(ctx, c)
 	if err != nil {
@@ -92,19 +84,16 @@ func (c *Client) templateProfilePage(ctx context.Context, p controlRequest) (wir
 
 func (c *Client) visibleTemplates(ctx context.Context, team string, rows []any, filters []map[string]string, phase, prefix string) ([]any, error) {
 	out := make([]any, 0, len(rows))
-	for index, raw := range rows {
+	for _, raw := range rows {
 		row := obj(raw)
-		set, i, err := nativeMemberAt(row, "ListTemplates", fmt.Sprintf("$.templates[%d]", index))
-		if err != nil {
-			return nil, err
-		}
+		// POP already validated the row. Display it as-is if it cannot be grouped.
+		set, i, _ := nativeMember(row)
 		if set != nil {
 			if i != 0 || phase == ordinaryTemplateCursor || !strings.HasPrefix(set.name, prefix) {
 				continue
 			}
 			if len(filters) > 0 {
-				set, err = c.nativeTemplateSet(ctx, team, row)
-				if err != nil {
+				if err := set.discover(ctx, c, team, false, true); err != nil {
 					return nil, err
 				}
 				if !set.allTags(filters) {

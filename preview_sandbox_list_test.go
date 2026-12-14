@@ -12,6 +12,50 @@ import (
 	"testing"
 )
 
+func TestSandboxTagFilterPreservesOmissions(t *testing.T) {
+	for _, tc := range []struct {
+		tag    ResourceTag
+		query  string
+		status int
+	}{
+		{ResourceTag{TagKey: Ptr("owner")}, `[{"key":"owner"}]`, 200},
+		{ResourceTag{TagKey: Ptr("owner"), TagValue: Ptr("")}, `[{"key":"owner","value":""}]`, 200},
+		{ResourceTag{TagValue: Ptr("team")}, `[{"value":"team"}]`, 400},
+		{ResourceTag{}, `[{}]`, 400},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("x-acs-action") != "ListSandboxes" || r.URL.Query().Get("resourceTags") != tc.query {
+					t.Error("unexpected tag filter", r.URL)
+				}
+				w.Header().Set("x-acs-request-id", "tag-filter")
+				w.WriteHeader(tc.status)
+				if tc.status == 200 {
+					fmt.Fprint(w, `{"sandboxes":[]}`)
+				} else {
+					fmt.Fprint(w, `{"code":"InvalidParameter","message":"missing key"}`)
+				}
+			}))
+			defer svc.Close()
+			client, err := NewClient(Config{Endpoint: svc.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := client.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "scope", ResourceTags: []ResourceTag{tc.tag}})
+			if tc.status == 200 {
+				if err != nil || p.ResponseMetadata.RequestID != "tag-filter" || !reflect.DeepEqual(p.Query.ResourceTags, []ResourceTag{tc.tag}) {
+					t.Fatal("missing tag query or receipt", err)
+				}
+			} else {
+				var api *APIError
+				if !errors.As(err, &api) || api.StatusCode != 400 || api.Code != "InvalidParameter" || api.RequestID != "tag-filter" {
+					t.Fatal("expected service error", err)
+				}
+			}
+		})
+	}
+}
+
 func TestNamedSandboxUsesRegionalFiltersAndReceipts(t *testing.T) {
 	var names []string
 	reads := 0
@@ -56,7 +100,7 @@ func TestNamedSandboxUsesRegionalFiltersAndReceipts(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := "exact"
-	req := ListSandboxesRequest{TeamID: "scope", TemplateName: &name, MaxResults: Ptr(7), State: []string{"paused", "terminated"}, ResourceTags: []ResourceTag{{TagKey: "mode", TagValue: "yes"}}}
+	req := ListSandboxesRequest{TeamID: "scope", TemplateName: &name, MaxResults: Ptr(7), State: []string{"paused", "terminated"}, ResourceTags: []ResourceTag{{TagKey: Ptr("mode"), TagValue: Ptr("yes")}}}
 	page, err := client.Sandbox.List(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -76,19 +120,19 @@ func TestNamedSandboxUsesRegionalFiltersAndReceipts(t *testing.T) {
 	name = "changed"
 	req.State[0] = "stopped"
 	page.Query.State[1] = "stopped"
-	page.Query.ResourceTags[0].TagValue = "changed"
+	*page.Query.ResourceTags[0].TagValue = "changed"
 	next, err := page.NextPage(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.NextToken == nil || *next.NextToken != "" || next.ResponseMetadata.RequestID != "two" || pointerValue(next.Query.TemplateName) != "exact" || next.Query.State[0] != "paused" || next.Query.ResourceTags[0].TagValue != "yes" || reads != 0 {
+	if next.NextToken == nil || *next.NextToken != "" || next.ResponseMetadata.RequestID != "two" || pointerValue(next.Query.TemplateName) != "exact" || next.Query.State[0] != "paused" || pointerValue(next.Query.ResourceTags[0].TagValue) != "yes" || reads != 0 {
 		t.Fatal("changed subsequent request or receipt")
 	}
 	miss, err := client.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "scope", TemplateName: Ptr("missing")})
 	if err != nil || len(miss.Sandboxes) != 0 || miss.ResponseMetadata.RequestID != "empty" || miss.Query.MaxResults != nil || miss.NextToken != nil || reads != 1 {
 		t.Fatal("missing ordinary name", err)
 	}
-	_, err = client.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "scope", MaxResults: Ptr(7), State: []string{"paused", "terminated"}, ResourceTags: []ResourceTag{{TagKey: "mode", TagValue: "yes"}}})
+	_, err = client.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "scope", MaxResults: Ptr(7), State: []string{"paused", "terminated"}, ResourceTags: []ResourceTag{{TagKey: Ptr("mode"), TagValue: Ptr("yes")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +190,9 @@ func TestMetadataCannotBeCombinedWithRegionalSandboxFilters(t *testing.T) {
 	calls := 0
 	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if r.URL.Path != "/v2/sandboxes" || r.URL.Query().Get("metadata") != "slug=app" || r.Header.Get("X-API-Key") != "fixture" {
+		q := r.URL.Query()
+		if r.URL.Path != "/v2/sandboxes" || q.Has("limit") || q.Has("resourceTags") ||
+			(calls == 1 && q.Get("metadata") != "slug=app") || (calls == 2 && q.Has("metadata")) || r.Header.Get("X-API-Key") != "fixture" {
 			t.Errorf("unexpected request: %s", r.URL)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -161,7 +207,7 @@ func TestMetadataCannotBeCombinedWithRegionalSandboxFilters(t *testing.T) {
 	for _, req := range []ListSandboxesRequest{
 		{TeamID: "scope", TemplateID: Ptr("old-id"), Metadata: metadata},
 		{TeamID: "scope", TemplateName: Ptr("app"), Metadata: metadata},
-		{TeamID: "scope", ResourceTags: []ResourceTag{{TagKey: "mode", TagValue: "yes"}}, Metadata: metadata},
+		{TeamID: "scope", ResourceTags: []ResourceTag{{TagKey: Ptr("mode"), TagValue: Ptr("yes")}}, Metadata: metadata},
 	} {
 		_, err = c.Sandbox.List(t.Context(), req)
 		var unsupported *UnsupportedError
@@ -173,6 +219,10 @@ func TestMetadataCannotBeCombinedWithRegionalSandboxFilters(t *testing.T) {
 	if err != nil || calls != 1 {
 		t.Fatal("metadata alone should only query the gateway", err, calls)
 	}
+	_, err = c.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "scope", ResourceTags: []ResourceTag{}})
+	if err != nil || calls != 2 {
+		t.Fatal("empty tags alone should only query the gateway", err, calls)
+	}
 }
 
 func TestNativeSandboxPageCodesAndOpaqueIDs(t *testing.T) {
@@ -180,8 +230,8 @@ func TestNativeSandboxPageCodesAndOpaqueIDs(t *testing.T) {
 	upper := false
 	row := map[string]any{"teamID": "t", "templateName": "n", "sandboxID": "opaque:id/with space"}
 	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("x-acs-action") != "ListSandboxes" || r.URL.Query().Has("resourceTags") {
-			t.Error("expected only a regional instance name lookup")
+		if r.Header.Get("x-acs-action") != "ListSandboxes" || r.URL.Query().Get("resourceTags") != "[]" || r.URL.Query().Has("maxResults") {
+			t.Error("changed regional instance filters", r.URL)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		key := "code"
@@ -283,7 +333,7 @@ func TestManagedNameUsesOnePOPStreamAndResumesByPhysicalID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tags := range [][]ResourceTag{nil, {{TagKey: "env", TagValue: "test"}}} {
+	for _, tags := range [][]ResourceTag{nil, {{TagKey: Ptr("env"), TagValue: Ptr("test")}}} {
 		req := ListSandboxesRequest{TeamID: "scope", TemplateName: Ptr("reports"), MaxResults: Ptr(1), ResourceTags: tags}
 		page, err := c.Sandbox.List(t.Context(), req)
 		if err != nil {
@@ -321,4 +371,57 @@ func TestManagedNameUsesOnePOPStreamAndResumesByPhysicalID(t *testing.T) {
 	if namedReads != 2 {
 		t.Fatal("resumed by name rather than physical ID")
 	}
+}
+
+func TestRegionalResponsesAcceptNewNestedFieldsAndSparseTags(t *testing.T) {
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := r.Header.Get("x-acs-action")
+		w.Header().Set("x-acs-request-id", action)
+		switch action {
+		case "ListSandboxes":
+			fmt.Fprint(w, `{"sandboxes":[{"teamID":"t","sandboxID":"one","futureItem":"item",
+				"network":{"allowPublicTraffic":false,"futureNetwork":"network","egressProxy":{"address":"proxy","password":"private"}},
+				"resourceTags":[{"tagKey":"owner","futureTag":"tag"},{"tagValue":""}]}]}`)
+		case "GetTemplate":
+			fmt.Fprint(w, `{"teamID":"t","templateID":"tpl","name":"demo","buildConfig":{"envdInject":{"enabled":true,"futureMode":"auto"}}}`)
+		default:
+			t.Error("unexpected operation", action)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer svc.Close()
+	client, err := NewClient(Config{Endpoint: svc.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("sandbox", func(t *testing.T) {
+		page, err := client.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "t", TemplateName: Ptr("demo")})
+		if err != nil || page.ResponseMetadata.RequestID != "ListSandboxes" || len(page.Sandboxes) != 1 {
+			t.Fatal(page, err)
+		}
+		item := page.Sandboxes[0]
+		if item.ExtraFields["futureItem"] != "item" || item.Network == nil || item.Network.AllowPublicTraffic == nil || *item.Network.AllowPublicTraffic || item.Network.ExtraFields["futureNetwork"] != "network" {
+			t.Fatal(item)
+		}
+		proxy, ok := item.Network.EgressProxy.Get()
+		address, present := proxy.Address.Get()
+		if !ok || !present || address != "proxy" || proxy.ExtraFields["password"] != nil {
+			t.Fatal("unexpected proxy response")
+		}
+		tags := item.ResourceTags
+		if len(tags) != 2 || pointerValue(tags[0].TagKey) != "owner" || tags[0].TagValue != nil || tags[0].ExtraFields["futureTag"] != "tag" ||
+			tags[1].TagKey != nil || tags[1].TagValue == nil || *tags[1].TagValue != "" {
+			t.Fatal(tags)
+		}
+	})
+	t.Run("template", func(t *testing.T) {
+		result, err := client.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "t", TemplateID: "tpl"})
+		if err != nil || result.ResponseMetadata.RequestID != "GetTemplate" || result.Template.BuildConfig == nil {
+			t.Fatal(result, err)
+		}
+		inject := result.Template.BuildConfig.EnvdInject
+		if inject == nil || inject.Enabled == nil || !*inject.Enabled || inject.ExtraFields["futureMode"] != "auto" {
+			t.Fatal(inject)
+		}
+	})
 }

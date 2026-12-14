@@ -147,6 +147,48 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedCreate(t *testing.T) {
 	}
 }
 
+func TestNumberedPagesPreserveRowsAndUseReturnedPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("x-acs-action") {
+		case "ListTeams":
+			io.WriteString(w, `{"teams":[{"teamID":"a"},{"teamID":"b"}],"pageNumber":1,"pageSize":1,"total":2}`)
+		case "ListApiKeys":
+			io.WriteString(w, `{"apiKeys":[{"teamID":"t","apiKeyID":"k","status":"active"}],"pageNumber":2,"pageSize":20,"total":0}`)
+		default:
+			t.Error("unexpected request after incomplete key listing")
+			w.WriteHeader(400)
+		}
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	teams, err := c.Team.List(ctx, ListTeamsRequest{PageNumber: Ptr(int32(8))})
+	if err != nil || len(teams.Teams) != 2 || val(teams.NextToken) != "2" || teams.ResponseMetadata.EnvelopeFields["pageNumber"] != int64(1) {
+		t.Fatal(teams, err)
+	}
+	var repeated *PaginationError
+	if _, err = teams.NextPage(ctx); !errors.As(err, &repeated) || repeated.Reason != "repeated cursor" {
+		t.Fatal(err)
+	}
+	for _, start := range []ListTeamsRequest{{PageNumber: Ptr(int32(2))}, {NextToken: Some("2")}} {
+		page, err := c.Team.List(ctx, start)
+		if !errors.As(err, &repeated) || repeated.LastResult != page || len(page.Teams) != 2 {
+			t.Fatal("expected repeated starting page with both rows preserved", err)
+		}
+	}
+	keys, err := c.APIKey.List(ctx, ListAPIKeysRequest{TeamID: Ptr("t")})
+	if err != nil || len(keys.APIKeys) != 1 || keys.NextToken != nil || keys.ResponseMetadata.EnvelopeFields["total"] != int64(0) {
+		t.Fatal(keys, err)
+	}
+	var incomplete *TeamKeyError
+	if _, err = c.teamKey(ctx, "t"); !errors.As(err, &incomplete) {
+		t.Fatal("automatic lookup must reject a skipped key page", err)
+	}
+}
+
 func TestPreviewNumberedPagesUseServiceTotalsPastPage10000(t *testing.T) {
 	for _, total := range []int{10_000, 10_001} {
 		t.Run(strconv.Itoa(total), func(t *testing.T) {

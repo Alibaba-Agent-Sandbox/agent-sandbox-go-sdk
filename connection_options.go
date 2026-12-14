@@ -66,6 +66,7 @@ func (c *Client) connectionView(options *DataConnection, retries *int) (*Client,
 				return nil, err
 			}
 			d.DirectURL = options.DirectURL
+			view.inheritedDirect = false
 		}
 		if options.Version != "" {
 			if _, _, ok := envdVersionParts(options.Version); !ok {

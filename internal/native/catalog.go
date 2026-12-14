@@ -113,7 +113,7 @@ func MemoryMB(value any) (int64, error) {
 		return -1, nil
 	}
 	mb := ratio.Mul(ratio, big.NewRat(1024, 1))
-	if !mb.IsInt() || mb.Sign() < 0 || !mb.Num().IsInt64() {
+	if !mb.IsInt() || !mb.Num().IsInt64() {
 		return 0, fmt.Errorf("memoryGB cannot be represented as whole MB")
 	}
 	return mb.Num().Int64(), nil
@@ -166,7 +166,7 @@ func (s shape) project(v any, path string) (any, error) {
 			if k == "memorySize" && entity == "QuotaUsage" {
 				value, ok := numeric(raw)
 				gb, err := strconv.ParseFloat(value, 64)
-				if !ok || err != nil || (gb < 0 && gb != -1) || math.IsInf(gb*1024, 0) {
+				if !ok || err != nil || math.IsInf(gb*1024, 0) {
 					return nil, FieldError(path + ".memoryGB")
 				}
 				if gb == -1 {
