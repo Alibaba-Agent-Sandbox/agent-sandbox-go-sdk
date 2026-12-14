@@ -112,7 +112,7 @@ config, err := sandbox.NewConnectionConfig(sandbox.ConnectionConfigOptions{
 | `cfg.GetRequestTimeout(override)` | 返回 `*time.Duration`。传 `nil` 沿用配置，初始默认 60 秒，显式传零返回 `nil`。 |
 | `cfg.GetHost(sandboxID, sandboxDomain, port)` | 返回实例端口主机名。调试模式返回 `localhost:port`。 |
 | `cfg.GetSandboxURL(sandboxID, sandboxDomain)` | 返回 envd 请求地址。自定义域名使用生成的直连地址。显式 `SandboxURL` 优先。 |
-| `cfg.GetSandboxDirectURL(sandboxID, sandboxDomain)` | 返回直连 envd 地址。构造时设 `ConnectionConfigOptions.EnvdPort` 可指定生成地址的端口，默认 49983。显式 `SandboxURL` 优先。 |
+| `cfg.GetSandboxDirectURL(sandboxID, sandboxDomain)` | 返回直连 envd 地址。`ConnectionConfigOptions.EnvdPort` 指定生成地址的端口，默认 49983。普通模式生成 `https://<端口>-<实例ID>.<域名>`，调试模式生成 `http://localhost:<端口>`。显式 `SandboxURL` 优先。 |
 | `sandbox.SetIntegration(integration)` | 接受 `*string`，设置自动生成的 `User-Agent` 的集成名，传 `nil` 清除。 |
 | `volume.GetAPIParams(opts)` | 用 `NewVolumeConnectionConfig(VolumeAPIParams{...})` 构造。返回 `ResolvedVolumeAPIParams`，含 `Domain`、`Debug`、`Token`、`APIURL`、`RequestTimeout`、`Headers`、`Proxy`、`Logger`，八项均可单次覆盖。 |
 | `volume.GetRequestTimeout(override)` | 返回卷连接的 `*time.Duration`，传零返回 `nil`。 |

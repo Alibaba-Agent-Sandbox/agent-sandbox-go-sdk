@@ -166,13 +166,7 @@ def references(value, is_input=False):
             source = input_overrides[original] if override else native_defs[original]
             defs[name] = references(source, override)
         return {'$ref': '#/$defs/' + name}
-    result = {k: references(v, is_input) for k, v in value.items()}
-    # JSON Schema treats OpenAPI integer formats as annotations. Constrain
-    # the native integer after SDK conversions such as quota CPU -> cpuCores.
-    bits = {"int32": 32, "int64": 64}.get(value.get("format"))
-    if is_input and bits:
-        result["minimum"], result["maximum"] = -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
-    return result
+    return {k: references(v, is_input) for k, v in value.items()}
 
 
 for op in ops.values():

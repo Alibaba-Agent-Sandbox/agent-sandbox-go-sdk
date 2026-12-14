@@ -16,7 +16,7 @@ func TestConnectionConfigGeneratedEnvdPort(t *testing.T) {
 		port    int
 		wantURL string
 	}{{false, 0, "https://49983-box.example.test"}, {false, 43123, "https://43123-box.example.test"},
-		{true, 43123, "http://localhost:43123"}} {
+		{false, 65536, "https://65536-box.example.test"}, {true, 43123, "http://localhost:43123"}} {
 		cfg, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{Debug: &tc.debug}, EnvdPort: tc.port})
 		if err != nil {
 			t.Fatal(err)

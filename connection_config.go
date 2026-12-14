@@ -130,9 +130,6 @@ func configDebug(v *bool) bool {
 
 func NewConnectionConfig(options ConnectionConfigOptions) (*ConnectionConfig, error) {
 	o := options.APIParams
-	if options.EnvdPort < 0 || options.EnvdPort > 65535 {
-		return nil, errors.New("sandbox: envd port must be between 1 and 65535")
-	}
 	retries := overrideValue(o.Retries, 3)
 	if retries < 0 {
 		return nil, errors.New("sandbox: retries cannot be negative")

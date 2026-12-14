@@ -33,7 +33,8 @@ func TestTemplateCreateBuildPresence(t *testing.T) {
 		{"empty", EmptyTemplateBuildConfig(), map[string]any{}, nil},
 		{"source", TemplateBuildConfig{Image: "src"}, nil, "src"},
 		{"empty-image", TemplateBuildConfig{}.WithImage(""), nil, ""},
-		{"disabled-copy", TemplateBuildConfig{Copy: &TemplateImageCopyConfig{Enabled: false}}, map[string]any{"copy": map[string]any{"enabled": false}}, nil},
+		{"omitted-flags", TemplateBuildConfig{Copy: &TemplateImageCopyConfig{}, EnvdInject: &TemplateEnvdInjectCreateConfig{}}, map[string]any{"copy": map[string]any{}, "envdInject": map[string]any{}}, nil},
+		{"disabled-copy", TemplateBuildConfig{Copy: &TemplateImageCopyConfig{Enabled: Ptr(false)}}, map[string]any{"copy": map[string]any{"enabled": false}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wire = nil
@@ -61,7 +62,7 @@ func TestTemplateCreateBuildPresence(t *testing.T) {
 			}
 		})
 	}
-	for _, raw := range []string{`{"copy":{}}`, `{"envdInject":{}}`, `{"image":null}`, `null`} {
+	for _, raw := range []string{`{"image":null}`, `null`} {
 		var build TemplateBuildConfig
 		if json.Unmarshal([]byte(raw), &build) == nil {
 			t.Error("invalid create config accepted", raw)
@@ -123,7 +124,7 @@ func TestTemplateBuildCombinationsReachService(t *testing.T) {
 		{Type: Ptr("")},
 	}
 	longCommand := strings.Repeat("x", 17*1024)
-	create := TemplateBuildConfig{OSType: Ptr("android-36-osworld"), Steps: steps, StartCommand: &longCommand, InstallStorageClients: Ptr(true), EnvdInject: &TemplateEnvdInjectCreateConfig{Enabled: false}, Copy: &TemplateImageCopyConfig{Enabled: true, Image: Ptr("dest")}}
+	create := TemplateBuildConfig{OSType: Ptr("android-36-osworld"), Steps: steps, StartCommand: &longCommand, InstallStorageClients: Ptr(true), EnvdInject: &TemplateEnvdInjectCreateConfig{Enabled: Ptr(false)}, Copy: &TemplateImageCopyConfig{Enabled: Ptr(true), Image: Ptr("dest")}}
 	for _, kind := range []string{"default", "layer"} {
 		_, err := c.Template.Create(t.Context(), CreateTemplateRequest{TeamID: Ptr("team"), Name: "demo", TemplateType: &kind, BuildConfig: create})
 		check(err)

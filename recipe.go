@@ -3,7 +3,6 @@ package sandbox
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -38,22 +37,11 @@ func (b TemplateBuildConfig) MarshalJSON() ([]byte, error) {
 	return json.Marshal(templateBuildJSON(b))
 }
 
-// UnmarshalJSON retains the presence of an empty build object and verifies
-// that supplied create actions include their required boolean switch.
+// UnmarshalJSON retains the presence of an empty build object and source image.
 func (b *TemplateBuildConfig) UnmarshalJSON(raw []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		return errors.New("sandbox: template build configuration must be an object")
-	}
-	for _, key := range []string{"copy", "envdInject"} {
-		if action, ok := fields[key]; ok {
-			var flag struct {
-				Enabled *bool `json:"enabled"`
-			}
-			if err := json.Unmarshal(action, &flag); err != nil || flag.Enabled == nil {
-				return fmt.Errorf("sandbox: %s.enabled is required when creating a template", key)
-			}
-		}
 	}
 	var value templateBuildJSON
 	if err := json.Unmarshal(raw, &value); err != nil {
@@ -104,10 +92,7 @@ func (s *TemplateBuildStep) UnmarshalJSON(raw []byte) error {
 // FromImage starts a local build configuration. For a private registry, supply
 // one credentials object with nonempty UserName and Password. Both values are passed verbatim.
 func FromImage(image string, auth ...CreateTemplateRegistryAuthConfig) (TemplateBuildConfig, error) {
-	if err := recipeText("image", image); err != nil {
-		return TemplateBuildConfig{}, err
-	}
-	b := TemplateBuildConfig{Image: image}
+	b := TemplateBuildConfig{}.WithImage(image)
 	switch len(auth) {
 	case 0:
 	case 1:
@@ -122,12 +107,6 @@ func FromImage(image string, auth ...CreateTemplateRegistryAuthConfig) (Template
 	return b, nil
 }
 
-func recipeText(name, value string) error {
-	if strings.TrimSpace(value) == "" || strings.ContainsRune(value, 0) {
-		return fmt.Errorf("sandbox: %s requires a nonempty string without NUL", name)
-	}
-	return nil
-}
 func (b *TemplateBuildConfig) step(kind string, args ...string) (TemplateBuildConfig, error) {
 	if b.recipeFinal {
 		return *b, errors.New("sandbox: append build steps before setting a start or readiness command")
@@ -143,17 +122,9 @@ func (b *TemplateBuildConfig) RunCmd(value any, user ...string) (TemplateBuildCo
 	case string:
 		command = v
 	case []string:
-		for _, part := range v {
-			if err := recipeText("command", part); err != nil {
-				return *b, err
-			}
-		}
 		command = strings.Join(v, " && ")
 	default:
 		return *b, errors.New("sandbox: command must be a string or []string")
-	}
-	if err := recipeText("command", command); err != nil {
-		return *b, err
 	}
 	if len(user) > 1 {
 		return *b, errors.New("sandbox: a RUN instruction accepts one user")
@@ -161,25 +132,16 @@ func (b *TemplateBuildConfig) RunCmd(value any, user ...string) (TemplateBuildCo
 	if len(user) == 0 || user[0] == "" {
 		return b.step("RUN", command)
 	}
-	if err := recipeText("user", user[0]); err != nil {
-		return *b, err
-	}
 	return b.step("RUN", command, user[0])
 }
 
 // SetWorkdir appends a WORKDIR step to the recipe.
 func (b *TemplateBuildConfig) SetWorkdir(path string) (TemplateBuildConfig, error) {
-	if err := recipeText("workdir", path); err != nil {
-		return *b, err
-	}
 	return b.step("WORKDIR", path)
 }
 
 // SetUser adds a USER step for subsequent commands.
 func (b *TemplateBuildConfig) SetUser(user string) (TemplateBuildConfig, error) {
-	if err := recipeText("user", user); err != nil {
-		return *b, err
-	}
 	return b.step("USER", user)
 }
 
@@ -205,9 +167,6 @@ func (b *TemplateBuildConfig) SetEnvs(values map[string]string) (TemplateBuildCo
 
 // SetStartCmd sets the startup command and a readiness string or ReadyCmd.
 func (b TemplateBuildConfig) SetStartCmd(start string, ready any) (TemplateBuildConfig, error) {
-	if err := recipeText("start command", start); err != nil {
-		return b, err
-	}
 	b, err := b.SetReadyCmd(ready)
 	if err != nil {
 		return b, err
@@ -229,9 +188,6 @@ func (b TemplateBuildConfig) SetReadyCmd(ready any) (TemplateBuildConfig, error)
 		command = value.GetCmd()
 	default:
 		return b, errors.New("sandbox: ready command must be a string or ReadyCmd")
-	}
-	if err := recipeText("ready command", command); err != nil {
-		return b, err
 	}
 	b.ReadyCommand = &command
 	b.recipeFinal = true

@@ -127,7 +127,7 @@ func TestSelectTemplateProfile(t *testing.T) {
 		{TemplateSize{1, 2048}, "t1", ""}, {TemplateSize{4, 8192}, "t4", ""}, {TemplateSize{4, 12288}, "t4-more", ""},
 		{TemplateSize{8, 8192}, "", "CPU=8, MemorySize=8192"},
 	} {
-		index, err := templateProfileIndex(ps, tc.size)
+		index, err := templateProfileIndex(ps, float64(tc.size.CPU), tc.size.MemorySize)
 		if tc.errText == "" && (err != nil || ps[index].TemplateID != tc.id) || tc.errText != "" && (err == nil || !strings.Contains(err.Error(), tc.errText)) {
 			t.Fatal(index, err)
 		}
@@ -136,7 +136,7 @@ func TestSelectTemplateProfile(t *testing.T) {
 
 func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 	var calls []string
-	customerCPU := 4
+	customerCPU := 4.0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.Path)
 		switch r.Header.Get("x-acs-action") {
@@ -144,7 +144,7 @@ func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 			if r.URL.Query().Get("teamID") != "scope" || !strings.HasSuffix(r.URL.Path, "/single") {
 				t.Errorf("incorrect template scope or ID: %s", r.URL)
 			}
-			fmt.Fprintf(w, `{"templateID":"single","teamID":"scope","name":"one","runtimeConfig":{"cpu":%d,"memorySize":8192,"sandboxConfig":{"generation":2}}}`, customerCPU)
+			fmt.Fprintf(w, `{"templateID":"single","teamID":"scope","name":"one","runtimeConfig":{"cpu":%g,"memorySize":8192,"sandboxConfig":{"generation":2}}}`, customerCPU)
 		default:
 			if r.Method != "POST" || r.URL.Path != "/sandboxes" {
 				t.Fatalf("unexpected call %s %s", r.Method, r.URL.Path)
@@ -166,7 +166,7 @@ func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	req := CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(4)), MemorySize: Ptr(int32(8192))}
+	req := CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float64(4)), MemorySize: Ptr(int32(8192))}
 	sb, err := c.Sandbox.Create(ctx, req)
 	if err != nil || sb == nil || sb.SandboxID != "instance" || len(calls) != 2 {
 		t.Fatalf("matched size: %v; calls %v", err, calls)
@@ -180,9 +180,24 @@ func TestSingleTemplateSizeSelectionUsesReadBeforeOneLaunch(t *testing.T) {
 	if _, err := c.Sandbox.Create(ctx, req); err == nil || !strings.Contains(err.Error(), "snapshot") || len(calls) != 3 {
 		t.Fatalf("snapshot selection: %v; calls %v", err, calls)
 	}
+	req = CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), MemorySize: Ptr(int32(8192))}
+	for _, cpu := range []float64{0.5, 0.1, 0.50000001, 16777217, -1, 0} {
+		customerCPU = cpu
+		req.CPU = Ptr(cpu)
+		before := len(calls)
+		if sb, err := c.Sandbox.Create(ctx, req); err != nil || sb.SandboxID != "instance" || len(calls) != before+2 {
+			t.Fatalf("matched %v: %v, calls %v", cpu, err, calls)
+		}
+	}
+	customerCPU = 0.50000001
+	req.CPU = Ptr(float64(0.5))
+	before := len(calls)
+	if _, err := c.Sandbox.Create(ctx, req); err == nil || len(calls) != before+1 {
+		t.Fatalf("nearby CPU must not match: %v, calls %v", err, calls)
+	}
 	customerCPU = 16777217
-	req = CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(16777216)), MemorySize: Ptr(int32(8192))}
-	if _, err := c.Sandbox.Create(ctx, req); err == nil || len(calls) != 4 {
+	req = CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float64(16777216)), MemorySize: Ptr(int32(8192))}
+	if _, err := c.Sandbox.Create(ctx, req); err == nil || len(calls) != before+2 {
 		t.Fatalf("a different returned CPU must never select the template: %v, calls %v", err, calls)
 	}
 }
@@ -202,13 +217,10 @@ func TestSandboxCreateRejectsInvalidSizeBeforeAnyRequest(t *testing.T) {
 		req     CreateSandboxRequest
 		message string
 	}{
-		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(4))}, "together"},
+		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float64(4))}, "together"},
 		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), MemorySize: Ptr(int32(8192))}, "together"},
-		{CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("reports"), CPU: Ptr(float32(4))}, "together"},
+		{CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("reports"), CPU: Ptr(float64(4))}, "together"},
 		{CreateSandboxRequest{TeamID: "scope", SnapshotName: Ptr("Team/saved"), MemorySize: Ptr(int32(8192))}, "together"},
-		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(math.Inf(1))), MemorySize: Ptr(int32(8192))}, "whole number"},
-		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(2.5)), MemorySize: Ptr(int32(8192))}, "whole number"},
-		{CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("single"), CPU: Ptr(float32(4)), MemorySize: Ptr(int32(-1))}, "positive integer"},
 	} {
 		if _, err := c.Sandbox.Create(t.Context(), tc.req); err == nil || !strings.Contains(err.Error(), tc.message) || calls != 0 {
 			t.Fatalf("expected %q; got %v; calls %d", tc.message, err, calls)

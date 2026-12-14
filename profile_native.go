@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -205,6 +206,12 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 					conflicts[stringField(row, "name")] = true
 				}
 				continue
+			}
+			if len(selectedNames) > 0 && slices.Contains(selectedNames, name) {
+				row, err = c.selectionCandidate(ctx, team, row, s.rows)
+				if err != nil {
+					return err
+				}
 			}
 			other, i, err := p.listedMember(r, row, index)
 			if err != nil {
@@ -492,18 +499,21 @@ func (c *Client) nativeProfileControl(ctx context.Context, p controlRequest) (wi
 	team := p.path["teamId"]
 	switch p.action {
 	case "CreateTemplate":
-		tags, _ := p.body["resourceTags"].([]any)
-		conf := obj(p.body["runtimeConfig"])
-		if kind := p.body["templateType"]; (kind != nil && kind != "default") || conf["cpu"] == nil || conf["memorySize"] == nil {
+		size, managed := profileDefault(obj(p.body["runtimeConfig"]))
+		name := stringField(p.body, "name")
+		if kind := p.body["templateType"]; (kind != nil && kind != "default") || team == "" || name == "" || !managed {
 			return r, false, nil
 		}
-		if team == "" {
-			return r, true, errors.New("sandbox: multi-size templates require TeamID")
-		}
+		tags, _ := p.body["resourceTags"].([]any)
 		if err := checkUserProfileTags(tags); err != nil {
 			return r, true, err
 		}
-		r, err = c.createTemplateProfiles(ctx, p)
+		sizes, err := creationSizes(name, size, os.Getenv(templateProfilesEnv))
+		if err != nil {
+			return r, true, err
+		}
+		r, err = c.createNativeProfiles(ctx, p, sizes)
+		return r, true, err
 	case "ListTemplates":
 		r, err = c.templateProfilePage(ctx, p)
 	case "GetTemplate", "UpdateTemplate", "DeleteTemplate":

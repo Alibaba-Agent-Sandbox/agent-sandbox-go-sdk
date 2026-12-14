@@ -57,7 +57,9 @@ fmt.Print(result.Stdout)
 
 **入参**
 
-用 TemplateID、TemplateName、SnapshotID、SnapshotName 中的一项选择启动来源。CPU 和 MemorySize 须同时指定或同时省略。指定规格时，SDK 按模板 ID 或名称查询云上可用规格，启动匹配的一档。省略规格时，直接传物理 ID 会启动对应档位，传受管模板的公开名称会启动已核实的默认档。快照恢复时省略这两项。
+用 `TemplateID`、`TemplateName`、`SnapshotID`、`SnapshotName` 中的一项选择启动来源。省略规格时，直接传物理 ID 会启动对应档位，传受管模板的公开名称会启动已核实的默认档。
+
+`CPU` 和 `MemorySize` 用来选择已有的云模板。例如，指定 `CPU: sandbox.Ptr(0.5), MemorySize: sandbox.Ptr(int32(2048))` 时，SDK 会查找两项都匹配的模板，用该模板的真实 ID 启动实例。找不到匹配规格时不会创建实例。要设置新规格，请先[创建模板](template.md#templatecreate)。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -115,8 +117,8 @@ fmt.Print(result.Stdout)
 | `VolumeMounts[].Name` | `string` | 必填 | 名称 |
 | `VolumeMounts[].Path` | `string` | 必填 | 实例内的绝对路径。SDK 原样提交路径，由服务判断能否挂载到该位置 |
 | `SandboxID` | `*string` | 非必填 | 使用获准的自定义实例 ID |
-| `CPU` | `*float32` | 非必填 | 正整核，与 MemorySize 同时指定或同时省略，只填一项返回错误 |
-| `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB，1 至 2147483647，与 CPU 同时指定 |
+| `CPU` | `*float64` | 非必填 | 要匹配的 vCPU 核数，可含小数。与 `MemorySize` 同时指定或同时省略，只填一项返回错误 |
+| `MemorySize` | `*int32` | 非必填 | 要匹配的内存容量（MB）。按快照创建时与 `CPU` 一起省略 |
 
 应用 OAuth 配置可在 M2m 中按提供商填写 Scopes 和 CustomParameters。用户委托的提供商通过访问目标的 `Network.Rules` 请求头或 `HeaderValueReplacements` 的 `Value` 引用，例如 `${fc.sandbox.identity.oauth.userFederation:提供商名}`。UserID 与 Jwt 中选一项。授权回调同时填写 AuthorizationState、CallbackURL。
 
@@ -220,7 +222,7 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 | `TemplateID` | `*string` | 非必填 | 固定规格模板 ID 或多规格模板任一档 ID。汇总多规格模板时，缺少成员 ID 会返回 `*sandbox.TemplateOperationError` |
 | `TemplateName` | `*string` | 非必填 | 云模板名称，保留大小写。单独按名称查询时也可用多规格模板的公开名。 |
 | `MaxResults` | `*int` | 非必填 | 请求的每页条数。省略时使用服务默认值 |
-| `ResourceTags` | `[]ResourceTag` | 非必填 | 全部标签应匹配。传空切片表示不按标签筛选。与模板条件同传时，区域 POP 会收到空列表。 |
+| `ResourceTags` | `[]ResourceTag` | 非必填 | 全部标签应匹配。省略 `Metadata` 时，空切片 `[]sandbox.ResourceTag{}` 也会发送到区域 POP。 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键。在杭州查询时，省略键会收到服务端的 `InvalidParameter` |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值。省略时匹配该键下的所有值，`sandbox.Ptr("")` 只匹配空值 |
 | `Metadata` | `map[string]string` | 非必填 | 按实例元数据键值筛选。非空时不能与模板条件或非空资源标签同传。翻页时沿用相同条件 |
@@ -250,7 +252,7 @@ if !errors.Is(err, io.EOF) {
 }
 ```
 
-按模板或非空资源标签查询时，SDK 用 RAM 签名访问区域 POP。列表可能不含实例元数据。[按筛选条件选择凭据](configuration.md#配置-team-api-key)
+按模板或资源标签查询时，SDK 用 RAM 签名访问区域 POP。省略 `Metadata` 且显式传入 `ResourceTags: []sandbox.ResourceTag{}` 也会向区域 POP 发送 `[]`。若只有 Team Key，且无需按模板或标签筛选，请将 `ResourceTags` 保留为 `nil`。区域 POP 列表可能不含实例元数据。[按筛选条件选择凭据](configuration.md#配置-team-api-key)
 
 - 同时传 `TemplateID` 和 `TemplateName` 时，请使用云端的物理模板 ID 和名称。SDK 将两项原样提交给区域 POP，由服务决定筛选结果，无需读取模板或汇总其他规格。
 - 只按非空 `TemplateID` 查询时，SDK 用 `GetTemplate` 识别多规格模板。普通模板以及详情返回 `404 TemplateNotFound` 的历史模板按原 ID 查询，保留服务返回的快照恢复记录。读取权限不足时返回服务错误。
@@ -1021,7 +1023,7 @@ fmt.Println(token != "")
 | 出参字段 | Go 类型 | 含义 |
 | --- | --- | --- |
 | `Timestamp` | `time.Time` | 采样时间 |
-| `CPUCount` | `int64` | CPU 核数 |
+| `CPUCount` | `float64` | vCPU 核数，保留服务返回的小数 |
 | `CPUUsedPct` | `float64` | CPU 使用率，单位为百分比 |
 | `MemUsed`、`MemTotal`、`MemCache` | `int64` | 已用内存、内存总量和页缓存，单位为字节 |
 | `DiskUsed`、`DiskTotal` | `int64` | 已用磁盘空间和磁盘总量，单位为字节 |

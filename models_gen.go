@@ -168,7 +168,7 @@ type CreateSandboxRequest struct {
 	Secure              *bool                 `json:"secure,omitzero"`
 	MCP                 map[string]any        `json:"mcp,omitzero"`
 	AutoPauseMemory     *bool                 `json:"autoPauseMemory,omitzero"`
-	CPU                 *float32              `json:"-"`
+	CPU                 *float64              `json:"-"`
 	MemorySize          *int32                `json:"-"`
 	Connection          *DataConnection       `json:"-"`
 }
@@ -1324,7 +1324,7 @@ type TemplateEnvdInjectConfigInfo struct {
 }
 
 type TemplateEnvdInjectCreateConfig struct {
-	Enabled bool `json:"enabled"`
+	Enabled *bool `json:"enabled,omitzero"`
 }
 
 type TemplateGenerationConfig struct {
@@ -1346,7 +1346,7 @@ type TemplateGetResult struct {
 
 type TemplateImageCopyConfig struct {
 	ACRInstanceID  *string                     `json:"acrInstanceId,omitzero"`
-	Enabled        bool                        `json:"enabled"`
+	Enabled        *bool                       `json:"enabled,omitzero"`
 	Image          *string                     `json:"image,omitzero"`
 	RegistryConfig *TemplateCopyRegistryConfig `json:"registryConfig,omitzero"`
 	RegistryType   *string                     `json:"registryType,omitzero"`

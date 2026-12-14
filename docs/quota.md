@@ -131,8 +131,8 @@ if result.Quota.InstanceCount != nil && result.Usage.InstanceCount != nil {
 | `TeamID` | `string` | 必填 | Team ID |
 | `CPU` | `*int32` | 非必填 | vCPU 核数，整数。取消限额时与 `MemorySize` 一起传 `-1` |
 | `MemorySize` | `*int64` | 非必填 | MB，按 1024 MB 换算为整数 GB。不能传 `-1024`，换算后会误取消限额。取消限额时与 `CPU` 一起传 `-1` |
-| `InstanceCount` | `*int32` | 非必填 | 实例数量配额，取值须在 32 位整数范围内 |
-| `ScalingCPUPerMinute` | `Optional[int64]` | 非必填 | 每分钟允许扩充的 vCPU 核数，最小值为 `-1` |
+| `InstanceCount` | `*int32` | 非必填 | 实例数量配额，可用范围由服务决定 |
+| `ScalingCPUPerMinute` | `Optional[int64]` | 非必填 | 每分钟允许扩充的 vCPU 核数，可用范围由服务决定 |
 | `CreateSnapshotConcurrency` | `Optional[int32]` | 非必填 | 创建快照并发数 |
 | `PauseConcurrency` | `Optional[int32]` | 非必填 | 暂停并发数 |
 | `ResumeConcurrency` | `Optional[int32]` | 非必填 | 恢复并发数 |

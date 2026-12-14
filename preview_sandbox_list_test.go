@@ -191,8 +191,19 @@ func TestMetadataCannotBeCombinedWithRegionalSandboxFilters(t *testing.T) {
 	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		q := r.URL.Query()
+		if r.URL.Path == "/pop/2026-08-20/sandboxes" {
+			if q.Get("teamID") != "scope" || q.Get("resourceTags") != "[]" || q.Has("metadata") ||
+				r.Header.Get("x-acs-action") != "ListSandboxes" || r.Header.Get("X-API-Key") != "" {
+				t.Error("unexpected regional tag filter", r.URL)
+			}
+			w.Header().Set("x-acs-request-id", "empty-tags")
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"code":"InvalidParameter"}`)
+			return
+		}
 		if r.URL.Path != "/v2/sandboxes" || q.Has("limit") || q.Has("resourceTags") ||
-			(calls == 1 && q.Get("metadata") != "slug=app") || (calls == 2 && q.Has("metadata")) || r.Header.Get("X-API-Key") != "fixture" {
+			(calls == 1 && q.Get("metadata") != "slug=app") || (calls == 2 && q.Has("metadata")) ||
+			(calls > 2 && (!q.Has("metadata") || q.Get("metadata") != "")) || r.Header.Get("X-API-Key") != "fixture" {
 			t.Errorf("unexpected request: %s", r.URL)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -219,9 +230,19 @@ func TestMetadataCannotBeCombinedWithRegionalSandboxFilters(t *testing.T) {
 	if err != nil || calls != 1 {
 		t.Fatal("metadata alone should only query the gateway", err, calls)
 	}
+	for _, req := range []ListSandboxesRequest{
+		{TeamID: "scope"},
+		{TeamID: "scope", Metadata: map[string]string{}},
+		{TeamID: "scope", Metadata: map[string]string{}, ResourceTags: []ResourceTag{}},
+	} {
+		if _, err = c.Sandbox.List(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
 	_, err = c.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "scope", ResourceTags: []ResourceTag{}})
-	if err != nil || calls != 2 {
-		t.Fatal("empty tags alone should only query the gateway", err, calls)
+	var api *APIError
+	if !errors.As(err, &api) || api.Code != "InvalidParameter" || api.RequestID != "empty-tags" || calls != 5 {
+		t.Fatal("expected service error for the empty regional tag filter", err, calls)
 	}
 }
 

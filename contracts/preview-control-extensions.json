@@ -80,10 +80,7 @@
           "type": "string"
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "enabled"
-      ]
+      "additionalProperties": false
     },
     "PublicUpdateTemplateBuildConfig": {
       "properties": {
@@ -326,10 +323,7 @@
           "type": "boolean"
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "enabled"
-      ]
+      "additionalProperties": false
     },
     "TemplateImageCopyStatus": {
       "type": "object",

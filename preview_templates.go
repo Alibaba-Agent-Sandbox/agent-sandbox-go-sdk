@@ -87,22 +87,6 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	kind := public["templateType"]
 	ordinary := kind == nil || kind == "default"
 	values := obj(public["runtimeConfig"])
-	for key, value := range public {
-		if create {
-			break
-		}
-		if key == "runtimeConfig" && values != nil {
-			for field, v := range values {
-				if field != "allowedVpcs" && hasPreviewNull(v) {
-					return nil, &UnsupportedError{Action: action, Reason: "the current template service cannot clear overrides with null"}
-				}
-			}
-			continue
-		}
-		if hasPreviewNull(value) {
-			return nil, &UnsupportedError{Action: action, Reason: "the current template service cannot clear overrides with null"}
-		}
-	}
 	req := map[string]any{}
 	if qos, ok := public["qos"]; !create && ok {
 		req["plan"] = qos
@@ -141,51 +125,39 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	} else if create && ordinary {
 		sandbox["generation"] = 2
 	}
-	registry, _ := build["registryConfig"].(map[string]any)
-	registry = maps.Clone(registry)
+	registry, hasRegistry := build["registryConfig"]
 	netKey := "networkConfig"
 	if create {
 		netKey = "vpcConfig"
 	}
 	if config, ok := build[netKey]; ok {
-		if registry == nil {
-			registry = map[string]any{}
+		if hasRegistry && registry == nil {
+			return nil, &UnsupportedError{Action: action, Reason: "NetworkConfig cannot be combined with a null RegistryConfig"}
 		}
-		registry["networkConfig"] = config
-	}
-	if registry != nil {
+		merged := map[string]any{}
+		maps.Copy(merged, obj(registry))
+		merged["networkConfig"] = config
+		sandbox["registryConfig"] = merged
+	} else if hasRegistry {
 		sandbox["registryConfig"] = registry
 	}
-	if len(sandbox) > 0 {
+	if len(sandbox) > 0 || keyPresent(values, "sandboxConfig") {
 		runtime["sandboxConfig"] = sandbox
 	}
-	if values != nil || len(runtime) > 0 {
+	if raw, ok := public["runtimeConfig"]; !create && ok && raw == nil {
+		if len(runtime) > 0 {
+			return nil, &UnsupportedError{Action: action, Reason: "source image fields cannot be combined with a null RuntimeConfig"}
+		}
+		req["runtimeConfig"] = nil
+	} else if values != nil || len(runtime) > 0 {
 		req["runtimeConfig"] = runtime
 	}
-	if actions := previewSubset(build, "copy", "envdInject", "installStorageClients"); len(actions) > 0 || build != nil && len(build) == 0 {
+	if actions := previewSubset(build, "copy", "envdInject", "installStorageClients"); len(actions) > 0 {
 		req["buildConfig"] = actions
+	} else if raw, ok := public["buildConfig"]; ok && len(build) == 0 {
+		req["buildConfig"] = raw
 	}
 	return req, nil
-}
-
-func hasPreviewNull(v any) bool {
-	switch val := v.(type) {
-	case nil:
-		return true
-	case map[string]any:
-		for _, child := range val {
-			if hasPreviewNull(child) {
-				return true
-			}
-		}
-	case []any:
-		for _, child := range val {
-			if hasPreviewNull(child) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func previewSubset(src map[string]any, keys ...string) map[string]any {

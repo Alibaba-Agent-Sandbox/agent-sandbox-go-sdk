@@ -104,33 +104,78 @@ func TestTemplateAndSnapshotReadsPreserveRegionalCPU(t *testing.T) {
 	}
 }
 
-func TestRegionalRuntimeCPUHonorsFloatRangeAndMultiSizeIdentity(t *testing.T) {
+func TestTemplateSizeWithDefaultTeam(t *testing.T) {
+	t.Setenv(templateProfilesEnv, `[{"cpu":4,"memory_size":8192}]`)
+	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("unexpected request %s", r.URL)
-		w.WriteHeader(http.StatusBadRequest)
+		calls++
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.Header.Get("X-Acs-Action") != "CreateTemplate" || body["name"] != "ordinary" || keyPresent(body, "teamID") || keyPresent(body, "resourceTags") || obj(body["runtimeConfig"])["cpu"] != 2.0 || obj(body["runtimeConfig"])["memorySize"] != 4096.0 {
+			t.Error("unexpected default team request", body, err)
+		}
+		fmt.Fprint(w, `{"templateID":"fixed"}`)
 	}))
 	defer server.Close()
 	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, cpu := range []float64{math.Nextafter(math.MaxFloat32, math.Inf(1)), -2.0 * math.MaxFloat32} {
-		var invalid *ControlValidationError
-		_, err = c.Template.Create(t.Context(), CreateTemplateRequest{Name: "fixture", RuntimeConfig: Some(TemplateRuntimeConfig{CPU: &cpu})})
-		if !errors.As(err, &invalid) {
-			t.Fatalf("out-of-range create value %v: %v", cpu, err)
-		}
-		_, err = c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "t", TemplateID: "tpl", PhysicalOnly: true, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{CPU: Some(cpu)})})
-		if !errors.As(err, &invalid) {
-			t.Fatalf("out-of-range update value %v: %v", cpu, err)
-		}
+	result, err := c.Template.Create(t.Context(), CreateTemplateRequest{Name: "ordinary", RuntimeConfig: Some(TemplateRuntimeConfig{CPU: Ptr(2.0), MemorySize: Ptr(int32(4096))})})
+	if err != nil || result.Template.TemplateID != "fixed" || calls != 1 {
+		t.Fatal(err, calls)
 	}
-	for _, cpu := range []float64{0.1, 2.5, 16777217} {
-		_, err = c.Template.Create(t.Context(), CreateTemplateRequest{
-			TeamID: Ptr("t"), Name: "fixture", RuntimeConfig: Some(TemplateRuntimeConfig{CPU: &cpu, MemorySize: Ptr(int32(2048))}),
+}
+
+func TestTemplateSizesReachTheServiceUnchanged(t *testing.T) {
+	t.Setenv(templateProfilesEnv, "[]")
+	for _, size := range []struct {
+		cpu    float64
+		memory int32
+	}{
+		{0.5, 2048}, {0.1, 2048}, {0, 2048}, {-2, 1024}, {1, 0}, {1, -1}, {16777217, 2048},
+		{math.Nextafter(math.MaxFloat32, math.Inf(1)), 2048}, {-2 * math.MaxFloat32, 2048},
+	} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			var actions []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				action := r.Header.Get("X-Acs-Action")
+				actions = append(actions, action)
+				var body struct {
+					Name          string
+					ResourceTags  []any
+					RuntimeConfig struct {
+						CPU        *float64
+						MemorySize *int32
+					}
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+					body.RuntimeConfig.CPU == nil || *body.RuntimeConfig.CPU != size.cpu ||
+					body.RuntimeConfig.MemorySize == nil || *body.RuntimeConfig.MemorySize != size.memory ||
+					(action == "CreateTemplate" && (body.Name != "fixture" || body.ResourceTags != nil)) {
+					t.Errorf("unexpected %s payload: %+v (%v)", action, body, err)
+				}
+				w.Header().Set("X-Acs-Request-Id", "size-error")
+				w.WriteHeader(400)
+				fmt.Fprint(w, `{"Code":"InvalidParameter"}`)
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, createErr := c.Template.Create(t.Context(), CreateTemplateRequest{TeamID: Ptr("t"), Name: "fixture",
+				RuntimeConfig: Some(TemplateRuntimeConfig{CPU: &size.cpu, MemorySize: &size.memory})})
+			_, updateErr := c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "t", TemplateID: "tpl", PhysicalOnly: true,
+				RuntimeConfig: Some(TemplateRuntimeUpdateConfig{CPU: Some(size.cpu), MemorySize: Some(size.memory)})})
+			for _, err := range []error{createErr, updateErr} {
+				var api *APIError
+				if !errors.As(err, &api) || api.StatusCode != 400 || api.RequestID != "size-error" || api.Code != "InvalidParameter" {
+					t.Fatalf("service error lost: %v", err)
+				}
+			}
+			if fmt.Sprint(actions) != "[CreateTemplate UpdateTemplate]" {
+				t.Fatal(actions)
+			}
 		})
-		if err == nil {
-			t.Fatalf("accepted multi-size CPU %v", cpu)
-		}
 	}
 }

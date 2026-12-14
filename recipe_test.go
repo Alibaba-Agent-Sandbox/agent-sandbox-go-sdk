@@ -2,6 +2,10 @@ package sandbox
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -61,19 +65,73 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 	}
 }
 
-func TestLocalRecipeInvalidInputsReturnErrors(t *testing.T) {
-	if _, e := FromImage(" "); e == nil {
-		t.Fatal("accepted blank image")
+func TestRecipeStringsReachLayerTemplateService(t *testing.T) {
+	b, err := FromImage("")
+	if err != nil {
+		t.Fatal(err)
 	}
+	if _, err := b.SetUser(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetWorkdir(" "); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.RunCmd([]string{"echo", "\x00"}, " "); err != nil {
+		t.Fatal(err)
+	}
+	b, err = b.SetStartCmd("", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := b.ToJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exported map[string]any
+	if err := json.Unmarshal([]byte(text), &exported); err != nil || exported["fromImage"] != "" || exported["startCmd"] != "" || exported["readyCmd"] != "  " {
+		t.Fatalf("lost recipe values: %s, %v", text, err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		config := obj(obj(body["runtimeConfig"])["sandboxConfig"])
+		want := []any{
+			map[string]any{"type": "USER", "args": []any{""}},
+			map[string]any{"type": "WORKDIR", "args": []any{" "}},
+			map[string]any{"type": "RUN", "args": []any{"echo && \x00", " "}},
+		}
+		if r.Header.Get("X-Acs-Action") != "CreateTemplate" || body["templateType"] != "layer" ||
+			config["image"] != "" || config["startCommand"] != "" || config["readyCommand"] != "  " ||
+			!reflect.DeepEqual(config["steps"], want) {
+			t.Errorf("unexpected template request: %#v", body)
+		}
+		w.Header().Set("x-acs-request-id", "recipe-request")
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"code":"InvalidParameter"}`)
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.Template.Create(t.Context(), CreateTemplateRequest{Name: "demo", TemplateType: Ptr("layer"), BuildConfig: b})
+	var api *APIError
+	if !errors.As(err, &api) || api.Code != "InvalidParameter" || api.RequestID != "recipe-request" {
+		t.Fatal(err)
+	}
+}
+
+func TestLocalRecipeInvalidInputsReturnErrors(t *testing.T) {
 	if _, e := FromImage("image", CreateTemplateRegistryAuthConfig{UserName: Ptr("reader")}); e == nil {
 		t.Fatal("accepted unpaired registry credential")
 	}
 	b, _ := FromImage("image")
 	for _, attempt := range []func() (TemplateBuildConfig, error){
-		func() (TemplateBuildConfig, error) { return b.RunCmd([]string{"id", "\x00"}) },
 		func() (TemplateBuildConfig, error) { return b.RunCmd(nil) },
-		func() (TemplateBuildConfig, error) { return b.SetWorkdir(" ") },
-		func() (TemplateBuildConfig, error) { return b.SetReadyCmd("  ") },
+		func() (TemplateBuildConfig, error) { return b.RunCmd("id", "user", "other") },
+		func() (TemplateBuildConfig, error) { return b.SetReadyCmd(nil) },
 	} {
 		c, e := attempt()
 		if e == nil || !reflect.DeepEqual(b, c) {

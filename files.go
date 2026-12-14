@@ -536,9 +536,6 @@ func (f *Files) List(ctx context.Context, path string, options *ListOptions) ([]
 		depth = 0
 	} else if stated, ok := options.Depth.Get(); ok {
 		depth = stated
-		if depth == 0 {
-			return nil, errors.New("depth must be at least one")
-		}
 	}
 	resp, err := f.rpc.ListDir(ctx, dataRequest(f.r, &fs.ListDirRequest{Path: path, Depth: depth}, options.User, true, false))
 	if err != nil {

@@ -90,7 +90,7 @@ if err != nil {
 | `sb.Files.Read(ctx, path, opts)` | 由 `ReadOptions.Format` 选择返回对象的 `Text`、`Bytes`、`Stream` 字段。流读取完成后调用 `Close()` 释放。 |
 | `sb.Files.Write(ctx, path, data, opts)` | 向实例内的 `path` 写入文本、字节或已打开的 `io.Reader`，返回 `WriteInfo`。普通字符串会原样写入文件。 |
 | `sb.Files.WriteFiles(ctx, files, opts)` | 接受每项有 `Path`、`Data` 的 `[]WriteEntry`，返回 `[]WriteInfo`。multipart 通常整批提交。路径含回车或换行时，整批逐文件上传。逐文件上传时，SDK 依次发送，遇错返回此前成功的回执和这次错误。[分批和错误处理](files.md#fileswritefiles) |
-| `sb.Files.List(ctx, path, opts)`、`sb.Files.GetInfo(ctx, path, opts)` | 返回目录条目的 `[]EntryInfo`，或指定路径的单个 `EntryInfo`。 |
+| `sb.Files.List(ctx, path, opts)`、`sb.Files.GetInfo(ctx, path, opts)` | 返回目录条目的 `[]EntryInfo`，或指定路径的单个 `EntryInfo`。深度默认为 1。`Depth: sandbox.Some(uint32(0))` 和 `Depth: sandbox.Null[uint32]()` 均使用协议默认值 0，目录遍历行为由 envd 决定。 |
 | `sb.Files.Exists(ctx, path, opts)`、`sb.Files.MakeDir(ctx, path, opts)` | `Exists` 查询路径是否存在。`MakeDir` 递归创建目录。在杭州的 envd 0.6.1 实例上，首次创建返回 `true`、重复创建同一目录返回 `false`。 |
 | `sb.Files.Rename(ctx, old, new, opts)`、`sb.Files.Remove(ctx, path, opts)` | 重命名或移动路径，删除文件或目录。 |
 | `sb.Files.WatchDir(ctx, path, opts)` | 返回 `*sandbox.WatchHandle`，用 `GetNewEvents(ctx)` 读取事件、`Stop(ctx)` 停止监听。提供 `OnEvent` 时，SDK 按顺序推送事件，`OnExit` 可接收回调错误或正常结束。 |
@@ -205,7 +205,7 @@ if err != nil { return err }
 fmt.Print(result.Stdout)
 ```
 
-手动构造句柄时，`GetHost(port)` 需要已确认的实例域名。例如回执的 `Domain` 为 `customer.test:8443`，实例地址为 `https://49983-<实例ID>.customer.test:8443`，则 `GetHost(8080)` 返回 `8080-<实例ID>.customer.test:8443`。
+手动构造句柄时，`GetHost(port)` 需要已确认的实例域名。用 HTTPS 实例地址核对回执时，省略端口和显式写 `:443` 等价。其他端口须两边一致。例如回执的 `Domain` 为 `customer.test:8443`，实例地址为 `https://49983-<实例ID>.customer.test:8443`，则 `GetHost(8080)` 返回 `8080-<实例ID>.customer.test:8443`。若只有一边写了 `:8443`，仍可使用指定地址发送 envd 请求或生成文件链接，但无法据此推导业务端口和 MCP 地址。
 
 `Version` 必填。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。手动连接只使用已有的实例，需释放自己创建的实例时，调用 `sb.Kill(ctx)`。
 

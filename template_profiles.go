@@ -44,18 +44,12 @@ func profileName(name string, size TemplateSize, defaultSize bool) string {
 	return physical
 }
 
-func validateSelector(cpu *float32, memory *int32) error {
-	if (cpu == nil) != (memory == nil) {
-		return errors.New("sandbox: CPU and MemorySize must be supplied together")
-	}
-	if cpu == nil {
-		return nil
-	}
-	n := float64(*cpu)
+func validateProfileSize(size TemplateSize) error {
+	n := float64(size.CPU)
 	if !(n > 0) || math.IsInf(n, 0) || math.Trunc(n) != n {
 		return errors.New("sandbox: CPU must be a positive whole number of vCPUs")
 	}
-	if *memory < 1 {
+	if size.MemorySize < 1 {
 		return errors.New("sandbox: MemorySize must be a positive integer in MB")
 	}
 	return nil
@@ -80,7 +74,7 @@ func creationSizes(name string, declared TemplateSize, profilesJSON string) ([]T
 	if name == "" {
 		return nil, errors.New("sandbox: multi-size templates require a nonempty name")
 	}
-	if err := validateSelector(&declared.CPU, &declared.MemorySize); err != nil {
+	if err := validateProfileSize(declared); err != nil {
 		return nil, err
 	}
 	if float64(declared.CPU) >= math.Exp2(63) {
@@ -106,13 +100,13 @@ func creationSizes(name string, declared TemplateSize, profilesJSON string) ([]T
 				return nil, fmt.Errorf("sandbox: %s[%d] must contain numeric cpu and integer memory_size", templateProfilesEnv, i)
 			}
 			// Decode validates that cpu was a JSON number. Check its original
-			// decimal value as well: a conversion to the POP float32 field can
+			// decimal value as well: a conversion to the managed profile field can
 			// otherwise silently turn a fractional or larger integer into another size.
 			exact, ok := new(big.Rat).SetString(string(cpu))
 			if !ok || !exact.IsInt() || !exact.Num().IsInt64() || exact.Cmp(new(big.Rat).SetFloat64(float64(size.CPU))) != 0 {
-				return nil, fmt.Errorf("sandbox: %s[%d]: cpu must be a whole number exactly representable by the template API", templateProfilesEnv, i)
+				return nil, fmt.Errorf("sandbox: %s[%d]: cpu must be a whole number exactly representable in a managed profile", templateProfilesEnv, i)
 			}
-			if err := validateSelector(&size.CPU, &size.MemorySize); err != nil {
+			if err := validateProfileSize(size); err != nil {
 				return nil, fmt.Errorf("%s[%d]: %w", templateProfilesEnv, i, err)
 			}
 			all = append(all, size)
@@ -163,13 +157,13 @@ func profileFields(raw []byte) (map[string]json.RawMessage, error) {
 	return fields, nil
 }
 
-func templateProfileIndex(profiles []TemplateProfile, size TemplateSize) (int, error) {
+func templateProfileIndex(profiles []TemplateProfile, cpu float64, memory int32) (int, error) {
 	var available []string
 	for i, p := range profiles {
-		if p.TemplateSize == size {
+		if float64(p.CPU) == cpu && p.MemorySize == memory {
 			return i, nil
 		}
 		available = append(available, p.TemplateSize.String())
 	}
-	return -1, fmt.Errorf("sandbox: no matching template size for CPU=%g, MemorySize=%d; available (vCPU/MB): %s", size.CPU, size.MemorySize, strings.Join(available, ", "))
+	return -1, fmt.Errorf("sandbox: no matching template size for CPU=%g, MemorySize=%d; available (vCPU/MB): %s", cpu, memory, strings.Join(available, ", "))
 }

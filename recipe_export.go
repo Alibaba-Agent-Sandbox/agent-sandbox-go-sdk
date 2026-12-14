@@ -29,7 +29,7 @@ type recipeRegistry struct {
 type portableRecipe struct {
 	Steps    []recipeInstruction `json:"steps"`
 	Force    bool                `json:"force"`
-	Image    string              `json:"fromImage,omitempty"`
+	Image    *string             `json:"fromImage,omitempty"`
 	Template *string             `json:"fromTemplate,omitempty"`
 	Registry *recipeRegistry     `json:"fromImageRegistry,omitempty"`
 	Start    *string             `json:"startCmd,omitempty"`
@@ -38,7 +38,9 @@ type portableRecipe struct {
 
 func (b TemplateBuildConfig) recipeInstructions() (portableRecipe, error) {
 	var recipe portableRecipe
-	if b.Image == "" && (b.recipe == nil || b.recipe.source == nil) {
+	if b.Image != "" || b.imagePresent || (b.recipe != nil && b.recipe.registry != nil) {
+		recipe.Image = &b.Image
+	} else if b.recipe == nil || b.recipe.source == nil {
 		return recipe, errors.New("sandbox: a recipe export requires a source image")
 	}
 	// A native build option has no portable recipe representation.
@@ -65,7 +67,7 @@ func (b TemplateBuildConfig) recipeInstructions() (portableRecipe, error) {
 			recipe.Registry = state.registry
 		}
 	}
-	recipe.Image, recipe.Start, recipe.Ready = b.Image, b.StartCommand, b.ReadyCommand
+	recipe.Start, recipe.Ready = b.StartCommand, b.ReadyCommand
 	recipe.Steps = make([]recipeInstruction, 0, len(b.Steps))
 	for index, step := range b.Steps {
 		size := len(step.Args)
@@ -142,7 +144,7 @@ func (b TemplateBuildConfig) ToDockerfile() (string, error) {
 		return "", errors.New("sandbox: cannot convert a recipe based on another template to a Dockerfile")
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "FROM %s\n", recipe.Image)
+	fmt.Fprintf(&out, "FROM %s\n", *recipe.Image)
 	for _, step := range recipe.Steps {
 		args := step.Args
 		switch step.Type {

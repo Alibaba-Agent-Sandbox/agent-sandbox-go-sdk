@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
@@ -112,7 +113,7 @@ func (s *Sandbox) bindData(connection DataConnection, bound bool) (*Sandbox, err
 		return nil, errors.New("sandbox: version differs from the instance receipt")
 	}
 	domain := strings.TrimSuffix(strings.ToLower(val(info.Domain)), ".")
-	hostDomain, _, _ := strings.Cut(domain, ":")
+	hostDomain, receiptPort, _ := strings.Cut(domain, ":")
 	hostDomain = strings.TrimSuffix(hostDomain, ".")
 	region := ""
 	if issued := instanceDomain.FindStringSubmatch(hostDomain); issued != nil {
@@ -141,7 +142,8 @@ func (s *Sandbox) bindData(connection DataConnection, bound bool) (*Sandbox, err
 		if hasSuffix && (suffix == hostDomain || regional != nil) {
 			switch {
 			case label == "49983-"+strings.ToLower(s.SandboxID):
-				matched = matched || suffix == domain || strings.EqualFold(u.Host, label+"."+domain)
+				matched = matched || (u.Scheme == "https" && suffix == hostDomain &&
+					cmp.Or(u.Port(), "443") == cmp.Or(receiptPort, "443"))
 			case routedPort.MatchString(label):
 				return "", errors.New("sandbox: data origin identifies a different instance or port")
 			case direct && label == "sandbox":

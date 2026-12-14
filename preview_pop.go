@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,8 @@ import (
 )
 
 const previewPOPVersion = "2026-08-20"
+
+var decimalPage = regexp.MustCompile(`^(0|-?[1-9][0-9]*)$`)
 
 type nativePOPCall func(context.Context, string, string, string, string, url.Values, map[string]any) (wireResponse, error)
 
@@ -94,7 +97,8 @@ func invokePreviewPOP(ctx context.Context, send nativePOPCall, action string, pa
 }
 
 func (req previewPOPRequest) send(ctx context.Context, send nativePOPCall) (wireResponse, error) {
-	if req.body != nil {
+	// The public UpdateTemplate schema validates nullable patch fields before mapping.
+	if req.body != nil && req.op.Action != "UpdateTemplate" {
 		if field, err := native.Validate("body_"+req.op.Action, req.body); err != nil {
 			return wireResponse{}, &ControlValidationError{Operation: req.op.Action, Direction: "request", Field: "$.body" + field}
 		}
@@ -184,13 +188,6 @@ func makePreviewPOPRequest(op native.Operation, action string, path map[string]s
 			delete(values, "memorySize")
 			values["memoryGB"] = n
 		}
-		if v, ok := values["cpu"]; ok {
-			n, valid := native.Int(v)
-			if !valid {
-				return req, &UnsupportedError{Action: action, Reason: "CPU quota must be a whole number"}
-			}
-			values["cpu"] = n
-		}
 	}
 	if action == "CreateVolume" || action == "UpdateVolume" {
 		mount := map[string]any{}
@@ -241,12 +238,11 @@ func makePreviewPOPRequest(op native.Operation, action string, path map[string]s
 				return req, &UnsupportedError{Action: action, Reason: "specify either PageNumber or NextToken"}
 			}
 			token := query.Get("nextToken")
-			number, err := strconv.ParseInt(token, 10, 32)
-			if err != nil || strconv.FormatInt(number, 10) != token {
-				return req, &UnsupportedError{Action: action, Reason: "NextToken must be a decimal int32 page number"}
+			if !decimalPage.MatchString(token) {
+				return req, &UnsupportedError{Action: action, Reason: "NextToken must be a decimal page number"}
 			}
 			delete(values, "nextToken")
-			values["pageNumber"] = number
+			values["pageNumber"] = token
 		} else if !query.Has("pageNumber") {
 			values["pageNumber"] = 1
 		}

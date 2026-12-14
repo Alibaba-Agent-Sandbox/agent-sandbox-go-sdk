@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"net/url"
-	"os"
 	"slices"
 )
 
@@ -109,24 +107,15 @@ func (c *Client) checkProfileNames(ctx context.Context, team, name string, membe
 	}
 }
 
-func (c *Client) createTemplateProfiles(ctx context.Context, p controlRequest) (wireResponse, error) {
-	name := stringField(p.body, "name")
-	conf := obj(p.body["runtimeConfig"])
-	cpu, ok := wholeProfileCPU(conf["cpu"])
+// Only sizes that fit the existing managed names and tags use profile creation.
+// All other values go to CreateTemplate with the original CPU and memory.
+func profileDefault(conf map[string]any) (TemplateSize, bool) {
+	cpu, cok := wholeProfileCPU(conf["cpu"])
 	memory, mok := numberAsInt(conf["memorySize"])
-	if !ok || cpu <= 0 || !mok || memory <= 0 || memory > math.MaxInt32 {
-		return wireResponse{}, errors.New("sandbox: invalid default CPU or MemorySize")
-	}
 	size := TemplateSize{float32(cpu), int32(memory)}
-	if int64(size.CPU) != cpu {
-		return wireResponse{}, errors.New("sandbox: multi-size template CPU must be exactly representable without rounding")
-	}
-	sizes, err := creationSizes(name, size, os.Getenv(templateProfilesEnv))
-	if err != nil {
-		return wireResponse{}, err
-	}
-	return c.createNativeProfiles(ctx, p, sizes)
+	return size, cok && mok && cpu > 0 && int64(size.CPU) == cpu && memory > 0 && int64(size.MemorySize) == memory
 }
+
 func definiteProfileRejection(err error) bool {
 	switch cause := err.(type) {
 	case *APIError:
