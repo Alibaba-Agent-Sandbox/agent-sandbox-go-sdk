@@ -697,7 +697,7 @@ fmt.Println(v)
 | `Name` | `string` | 非必填 | 名称，可含 name:tag。与 Alias 至少填写一项 |
 | `Alias` | `string` | 非必填 | 兼容名称；与 Name 同传时按 Name 提交 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
-| `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，可含小数。服务决定可用规格 |
+| `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，使用 `sandbox.Ptr(2.0)` 或 `sandbox.Ptr(0.5)`。服务决定可用规格 |
 | `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
 | `MinFreeDiskMB` | `*int` | 非必填 | 构建后请求的最小空闲空间，单位 MiB。传 sandbox.Ptr(0) 保留零值 |
 | `SkipCache` | `bool` | 非必填 | 跳过构建缓存，默认 false |
@@ -757,7 +757,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 | `Name` | `string` | 非必填 | 名称，可含 name:tag。与 Alias 至少填写一项 |
 | `Alias` | `string` | 非必填 | 兼容名称；与 Name 同传时按 Name 提交 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
-| `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，可含小数。服务决定可用规格 |
+| `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，使用 `sandbox.Ptr(2.0)` 或 `sandbox.Ptr(0.5)`。服务决定可用规格 |
 | `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
 | `MinFreeDiskMB` | `*int` | 非必填 | 构建后请求的最小空闲空间，单位 MiB。传 sandbox.Ptr(0) 保留零值 |
 | `SkipCache` | `bool` | 非必填 | 跳过构建缓存，默认 false |
@@ -1139,7 +1139,7 @@ log(slog.Record{Time: time.Now(), Level: slog.LevelWarn, Message: "重试镜像�
 export AGENT_SANDBOX_TEMPLATE_PROFILES='[{"cpu":4,"memory_size":12288}]'
 ```
 
-变量值是 JSON 数组，每项填写 `cpu`（数值，单位核）和 `memory_size`（整数，单位 MB）。下面的示例用 1 核、2048 MB 创建模板，最终只有 1 核、2048 MB（默认）和 4 核、12288 MB 两档。设为 `[]` 只创建填写的默认档。未设置或空字符串时使用内置三档。更改变量只影响以后创建的模板。
+变量值是 JSON 数组，每项填写 `cpu`（数值，单位核）和 `memory_size`（有符号 32 位整数，单位 MB）。下面的示例用 1 核、2048 MB 创建模板，最终只有 1 核、2048 MB（默认）和 4 核、12288 MB 两档。设为 `[]` 只创建填写的默认档。未设置或空字符串时使用内置三档。更改变量只影响以后创建的模板。
 
 ### 创建模板
 
