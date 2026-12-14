@@ -8,7 +8,6 @@
 | `APIClient` | `*APIClient` | 可选。仅用于与其同源的 POP 或 Team 网关请求。未指定 `SandboxURL` 时会继承该客户端显式配置的实例地址。[自定义 HTTP 客户端](client-options.md#自定义-http-客户端) |
 | `Credential` | `CredentialProvider` | RAM 凭据提供者。省略时使用阿里云 Go SDK 的默认凭据链，包括环境中的访问密钥、STS 或实例角色。 |
 | `APIKey`、`APIKeyTeamID` | `string` | 成对填写已有 Team API Key 的明文和它所属的 Team ID。 |
-| `CreateAPIKeyIfMissing` | `bool` | 默认 `false`。显式启用后，若目标 Team 缺少有效 Key，客户端可创建一把长期 Key。需要该 Team 的建 Key 权限。 |
 | `SandboxURL` | `string` | 多个实例共用的可信 envd 地址。可用 HTTPS 或本机回环 HTTP。默认也用于文件链接。使用依赖实例请求头的共享网关时，请[单独指定文件直连地址](data.md#手动指定实例地址)。 |
 | `SandboxEndpoint`、`Domain` | `string` | Team Key 的实例网关。标准公网地域 POP 地址会自动选用对应地域网关。自定义网关可指定完整地址，或填写基础域名 `Domain` 来使用 `https://api.<domain>`。自定义基础域名可以包含端口，例如 `example.com:8443`。 |
 | `RequestTimeout` | `*time.Duration` | 控制和实例请求的默认期限。指向 0 关闭设置的期限。可用 `sandbox.WithRequestTimeout(ctx, d)` 逐次覆盖。 |
@@ -111,11 +110,11 @@ func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
 | `Team.GetInfo` | `sandbox:GetTeam` | `*` |
 | `Team.List` | `sandbox:ListTeams` | `acs:sandbox:{#regionId}:{#accountId}:teams/*` |
 | `Team.Update` | `sandbox:UpdateTeam` | `*` |
-| `Template.Create` | `sandbox:CreateTemplate` | `*` |
-| `Template.Delete` | 默认模式需要 `sandbox:GetTemplate` 和 `sandbox:DeleteTemplate`。指定 `PhysicalOnly: true` 只需 `sandbox:DeleteTemplate` | `*` |
-| `Template.GetInfo` | `sandbox:GetTemplate` | `*` |
+| `Template.Create` | `sandbox:CreateTemplate`。创建多规格模板还需 `sandbox:ListTemplates`，创建部分失败后清理已创建的档需 `sandbox:DeleteTemplate` | `*` |
+| `Template.Delete` | `sandbox:GetTemplate`、`sandbox:DeleteTemplate`。两档及以上还需 `sandbox:ListTemplates` | `*` |
+| `Template.GetInfo` | `sandbox:GetTemplate`。两档及以上还需 `sandbox:ListTemplates` | `*` |
 | `Template.List` | `sandbox:ListTemplates` | `*` |
-| `Template.Update` | 默认模式需要 `sandbox:GetTemplate` 和 `sandbox:UpdateTemplate`。指定 `PhysicalOnly: true` 只需 `sandbox:UpdateTemplate` | `*` |
+| `Template.Update` | `sandbox:GetTemplate`、`sandbox:UpdateTemplate`。两档及以上还需 `sandbox:ListTemplates` | `*` |
 | `Volume.Create` | `sandbox:CreateVolume` | `*` |
 | `Volume.Delete` | `sandbox:DeleteVolume` | `*` |
 | `Volume.GetInfo` | `sandbox:GetVolume` | `*` |
@@ -147,6 +146,7 @@ func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
 | --- | --- |
 | 省略模板条件和 `ResourceTags`，如只指定实例状态 | Team Key |
 | 省略 `Metadata`，显式传入空的 `ResourceTags` | RAM 签名查询实例，向区域 POP 提交 `[]` |
+| 未指定模板，传入 `Metadata`（含空映射）和空的 `ResourceTags` | Team Key 查询实例，空标签列表不随请求发送 |
 | 普通模板 ID、模板名称或非空资源标签，且没有非空的 `Metadata` | RAM 签名查询实例。只指定非空模板 ID 时还需读取模板详情 |
 | 同时指定模板 ID 和云模板名 | RAM 签名查询实例，直接按两个条件查询，无需读取模板 |
 | 多规格模板的任一成员 ID 或公开名 | RAM 核对模板成员并读取区域实例列表 |
@@ -161,11 +161,9 @@ client, err := sandbox.NewClient(sandbox.Config{
 })
 ```
 
-只配置 RAM 凭据时，SDK 按需使用 `sandbox:ListApiKeys` 权限查找目标 Team 已启用且未过期的 Key。若只有一把，SDK 再使用 `sandbox:DescribeApiKey` 权限获取当前明文。没有有效 Key 时默认报错。若有多把有效 Key，或详情只返回掩码，请显式配置要使用的 Key 明文和 Team ID。
+只配置 RAM 凭据时，SDK 按需使用 `sandbox:ListApiKeys` 权限查找目标 Team 已启用且未过期的 Key。若只有一把，SDK 再使用 `sandbox:DescribeApiKey` 权限获取当前明文。没有有效 Key 时返回 `*TeamKeyError`。若有多把有效 Key，或详情只返回掩码，请显式配置要使用的 Key 明文和 Team ID。
 
-若希望在没有有效 Key 时自动创建长期 Key，请设置 `CreateAPIKeyIfMissing: true` 并授予 `sandbox:CreateApiKey` 权限。此选项与显式 Key 互斥。创建回执中的明文只用于本次调用。SDK 不缓存自动获取的 Key ID 或明文，之后仍需上述两项查询权限。
-
-同一客户端对同一 Team 最多发送一次自动创建请求。若创建结果不明，请先在控制台核对。多个进程共用一个 Team 时，可以预先配置同一把 Key，避免重复创建。
+自动查找只读，不创建或重置 Key，也不缓存 Key ID 和明文。需要新 Key 时，请使用拥有 `sandbox:CreateApiKey` 权限的 RAM 身份显式调用 [`client.APIKey.Create`](api-key.md#apikeycreate)。
 
 更新、重置或删除 Key 时，只提供 `APIKeyID` 即可直接调用相应写操作。另传 `TeamID` 时，SDK 先调用 `DescribeApiKey` 核对归属，核对成功后再提交写请求。删除前先用 `client.APIKey.Update` 将状态改为 `inactive`，再调用 `client.APIKey.Delete`。直接删除活动 Key 会收到 `InvalidApiKeyStatus`。[Key 的调用与返回](api-key.md#apikey)
 

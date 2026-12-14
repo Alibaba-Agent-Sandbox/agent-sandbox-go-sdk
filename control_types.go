@@ -88,7 +88,6 @@ type controlRequest struct {
 	listQueryJSON  []byte
 	templateAnchor string // Physical ID used only to resolve multi-size membership.
 	templateSource *sandboxListSource
-	physicalOnly   bool
 	action         string
 	path           map[string]string
 	query          url.Values
@@ -170,7 +169,7 @@ func validateControl(action, direction string, value any) error {
 	return &ControlValidationError{action, direction, location}
 }
 
-func prepareControl(action string, request any, explicitEmpty bool) (controlRequest, error) {
+func prepareControl(action string, request any) (controlRequest, error) {
 	op := controlRoutes[action]
 	p := controlRequest{action: action, path: make(map[string]string), query: make(url.Values)}
 	wire, err := json.Marshal(request)
@@ -196,13 +195,6 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	decoder.UseNumber()
 	if err := decoder.Decode(&fields); err != nil {
 		return p, err
-	}
-	if (action == "GetMetricData" || action == "GetResourceUsage") && keyPresent(fields, "qos") {
-		if plan, ok := fields["sandboxPlan"]; ok && plan != fields["qos"] {
-			return p, &ControlValidationError{action, "request", "$.qos"}
-		}
-		fields["sandboxPlan"] = fields["qos"]
-		delete(fields, "qos")
 	}
 	pathValues, queryValues := map[string]any{}, map[string]any{}
 	if op.teamContext {
@@ -272,10 +264,7 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 		}
 	}
 	value := map[string]any{"path": pathValues, "query": queryValues}
-	if explicitEmpty && len(fields) > 0 {
-		return p, fmt.Errorf("%s: EmptyBody cannot be combined with body fields", action)
-	}
-	if len(fields) > 0 || explicitEmpty || op.bodyRequired {
+	if len(fields) > 0 || op.bodyRequired {
 		p.body = fields
 		value["body"] = fields
 	}

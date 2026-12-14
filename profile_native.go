@@ -522,10 +522,6 @@ func (c *Client) nativeProfileControl(ctx context.Context, p controlRequest) (wi
 				return r, true, err
 			}
 		}
-		if p.physicalOnly {
-			r, err = writePhysicalTemplate(ctx, c, p)
-			return r, true, err
-		}
 		read := controlRequest{action: "GetTemplate", path: p.path}
 		r, err = read.profileRead(ctx, c)
 		if err != nil {

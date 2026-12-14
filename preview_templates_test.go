@@ -187,8 +187,8 @@ func TestTemplateDeletionEnvelope(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := client.Template.Delete(t.Context(), DeleteTemplateRequest{TeamID: "t", TemplateID: "owned", PhysicalOnly: true})
-			if calls != 1 {
+			result, err := client.Template.Delete(t.Context(), DeleteTemplateRequest{TeamID: "t", TemplateID: "owned"})
+			if calls != 2 {
 				t.Fatalf("sent %d requests", calls)
 			}
 			direct, directErr := (controlRequest{action: "DeleteTemplate", path: map[string]string{"teamId": "t", "templateId": "owned"}}).physical(t.Context(), client)

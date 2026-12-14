@@ -45,7 +45,7 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 	if !reflect.DeepEqual(b.Steps, []TemplateBuildStep{{Type: Ptr("RUN"), Args: []string{"id && pwd", "1000"}}, {Type: Ptr("USER"), Args: []string{"1000:2000"}}, {Type: Ptr("WORKDIR"), Args: []string{"/work"}}, {Type: Ptr("ENV"), Args: []string{"A", "", "B", "two"}}}) {
 		t.Fatalf("unexpected recipe: %+v", b.Steps)
 	}
-	req, err := prepareControl("CreateTemplate", CreateTemplateRequest{TeamID: Ptr("team"), Name: "sample", BuildConfig: b}, false)
+	req, err := prepareControl("CreateTemplate", CreateTemplateRequest{TeamID: Ptr("team"), Name: "sample", BuildConfig: b})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestRegistryCredentialsPreserveWhitespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := prepareControl("CreateTemplate", CreateTemplateRequest{TeamID: Ptr("team"), Name: "sample", BuildConfig: b}, false)
+	req, err := prepareControl("CreateTemplate", CreateTemplateRequest{TeamID: Ptr("team"), Name: "sample", BuildConfig: b})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,15 +19,14 @@ type Config struct {
 	Retries  *int
 	Endpoint string
 	// APIURL is an alternative spelling of the regional POP endpoint.
-	APIURL, Domain        string
-	Debug                 bool
-	Credential            CredentialProvider
-	HTTPClient            *http.Client
-	RequestTimeout        *time.Duration
-	APIKey                string
-	APIKeyTeamID          string
-	CreateAPIKeyIfMissing bool
-	SandboxEndpoint       string
+	APIURL, Domain  string
+	Debug           bool
+	Credential      CredentialProvider
+	HTTPClient      *http.Client
+	RequestTimeout  *time.Duration
+	APIKey          string
+	APIKeyTeamID    string
+	SandboxEndpoint string
 	// SandboxURL is an explicit default envd origin for instances created or connected by this client.
 	SandboxURL string
 }

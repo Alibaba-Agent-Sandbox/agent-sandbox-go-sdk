@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,24 +19,18 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-type unavailableReviewRAM struct{}
-
-func (unavailableReviewRAM) GetCredential() (*credentials.CredentialModel, error) {
-	return nil, nil
-}
-
 type temporarilyUnavailableRAM struct {
 	calls atomic.Int32
 }
 
 func (r *temporarilyUnavailableRAM) GetCredential() (*credentials.CredentialModel, error) {
-	if r.calls.Add(1) == 2 { // The list was signed, the first CreateApiKey was not.
+	if r.calls.Add(1) == 2 { // The list was signed, the first DescribeApiKey was not.
 		return nil, errors.New("fixture credentials unavailable")
 	}
 	return exampleRAM{}.GetCredential()
 }
 
-func TestPreviewKeyReselectionAndRecoveryFromUnsignedCreate(t *testing.T) {
+func TestPreviewKeyReselectionAndRecoveryFromUnsignedLookup(t *testing.T) {
 	var listed, created, described, instances atomic.Int32
 	const (
 		inactive int32 = iota + 1
@@ -55,12 +48,15 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedCreate(t *testing.T) {
 	svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.Header.Get("x-acs-action") {
 		case "ListApiKeys":
+			if req.Method != http.MethodGet {
+				t.Errorf("unexpected lookup method %q", req.Method)
+			}
 			if req.URL.Query().Get("pageNumber") != "1" {
 				t.Error("automatic key lookup must explicitly start at page 1")
 			}
 			listed.Add(1)
 			switch {
-			case created.Load() == 0 || detailStatus.Load() == missing:
+			case detailStatus.Load() == missing:
 				io.WriteString(w, `{"apiKeys":[],"pageNumber":1,"pageSize":100,"total":0}`)
 			case detailStatus.Load() == multipleKeys:
 				io.WriteString(w, `{"apiKeys":[{"teamID":"team","apiKeyID":"issued","status":"active"},{"teamID":"team","apiKeyID":"second","status":"active"}],"pageNumber":1,"pageSize":100,"total":2}`)
@@ -69,7 +65,8 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedCreate(t *testing.T) {
 			}
 		case "CreateApiKey":
 			created.Add(1)
-			io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":"e2b_local_fixture"}}`)
+			t.Error("RAM lookup attempted to create a Team API key")
+			w.WriteHeader(http.StatusForbidden)
 		case "DescribeApiKey":
 			described.Add(1)
 			if !strings.HasSuffix(req.URL.Path, "/issued") {
@@ -96,7 +93,11 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedCreate(t *testing.T) {
 			case maskedOnly:
 				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyMask":"e2b_loca****ture"}}`)
 			default:
-				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":"rotated-fixture"}}`)
+				value := "e2b_local_fixture"
+				if described.Load() > 1 {
+					value = "rotated-fixture"
+				}
+				fmt.Fprintf(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":%q}}`, value)
 			}
 		case "":
 			expected := "e2b_local_fixture"
@@ -112,20 +113,20 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedCreate(t *testing.T) {
 		}
 	}))
 	defer svr.Close()
-	c, err := NewClient(Config{Endpoint: svr.URL, SandboxEndpoint: svr.URL, Credential: &temporarilyUnavailableRAM{}, CreateAPIKeyIfMissing: true})
+	c, err := NewClient(Config{Endpoint: svr.URL, SandboxEndpoint: svr.URL, Credential: &temporarilyUnavailableRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := GetSandboxRequest{TeamID: "team", SandboxID: "instance"}
 	if _, err := c.Sandbox.GetInfo(t.Context(), request); !errors.Is(err, errRAMCredential) || listed.Load() != 1 || created.Load() != 0 {
-		t.Fatalf("unsigned create: error %v, lists %d, creates %d", err, listed.Load(), created.Load())
+		t.Fatalf("unsigned lookup: error %v, lists %d, creates %d", err, listed.Load(), created.Load())
 	}
 	for range 2 {
 		if _, err := c.Sandbox.GetInfo(t.Context(), request); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if listed.Load() != 3 || created.Load() != 1 || described.Load() != 1 || instances.Load() != 2 {
+	if listed.Load() != 3 || created.Load() != 0 || described.Load() != 2 || instances.Load() != 2 {
 		t.Fatal("expected a new lookup and the current plaintext on the next call")
 	}
 	for _, status := range []int32{inactive, expired, masked, wrongTeam, wrongID, multipleKeys, displayOnly, invalidHeader, missing, maskedOnly, 403, 404} {
@@ -134,7 +135,15 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedCreate(t *testing.T) {
 			details++
 		}
 		detailStatus.Store(status)
-		_, err := c.Sandbox.GetInfo(t.Context(), request)
+		if status == missing {
+			_, err = c.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "team", MaxResults: Ptr(1)})
+			var keyErr *TeamKeyError
+			if !errors.As(err, &keyErr) || !strings.Contains(keyErr.Reason, "no active key") {
+				t.Fatalf("expected a missing-key error for the empty Team, got %v", err)
+			}
+		} else {
+			_, err = c.Sandbox.GetInfo(t.Context(), request)
+		}
 		if err == nil || listed.Load() != lists+1 || described.Load() != details {
 			t.Fatalf("unexpected lookup for case %d: %v", status, err)
 		}
@@ -145,7 +154,7 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedCreate(t *testing.T) {
 			}
 		}
 	}
-	if created.Load() != 1 || instances.Load() != 2 {
+	if created.Load() != 0 || instances.Load() != 2 {
 		t.Fatalf("lists %d, creates %d, describes %d, instance requests %d", listed.Load(), created.Load(), described.Load(), instances.Load())
 	}
 }
@@ -266,111 +275,6 @@ func TestPreviewNumberedPagesUseServiceTotalsPastPage10000(t *testing.T) {
 	}
 }
 
-func TestPreviewUnknownKeyCreateIsNotReplayed(t *testing.T) {
-	for _, afterSend := range []bool{false, true} {
-		t.Run(fmt.Sprintf("second_client_credential_error_%t", afterSend), func(t *testing.T) {
-			testUnknownKeyCreate(t, afterSend)
-		})
-	}
-}
-
-func testUnknownKeyCreate(t *testing.T, nestedCredentialFailure bool) {
-	var lists, creates atomic.Int32
-	svr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Header.Get("x-acs-action") {
-		case "ListApiKeys":
-			lists.Add(1)
-			fmt.Fprint(w, `{"apiKeys":[],"pageNumber":1,"pageSize":100,"total":0}`)
-		case "CreateApiKey":
-			creates.Add(1)
-			w.WriteHeader(http.StatusBadGateway)
-			fmt.Fprint(w, `{"code":"Unknown"}`)
-		default:
-			t.Error("unexpected request")
-		}
-	}))
-	defer svr.Close()
-	config := Config{Endpoint: svr.URL, SandboxEndpoint: svr.URL, Credential: exampleRAM{}, CreateAPIKeyIfMissing: true}
-	if nestedCredentialFailure {
-		other, err := NewClient(Config{Endpoint: svr.URL, Credential: unavailableReviewRAM{}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		config.HTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			reply, err := http.DefaultTransport.RoundTrip(req)
-			if err == nil && req.Header.Get("x-acs-action") == "CreateApiKey" {
-				reply.Body.Close()
-				_, err = other.Team.List(req.Context(), ListTeamsRequest{})
-				return nil, err
-			}
-			return reply, err
-		})}
-	}
-	c, err := NewClient(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := GetSandboxRequest{TeamID: "team", SandboxID: "instance"}
-	_, first := c.Sandbox.GetInfo(t.Context(), request)
-	_, second := c.Sandbox.GetInfo(t.Context(), request)
-	var remote *APIError
-	var claim *TeamKeyError
-	if nestedCredentialFailure && !errors.Is(first, errRAMCredential) || !nestedCredentialFailure && (!errors.As(first, &remote) || remote.StatusCode != 502) {
-		t.Fatalf("did not observe expected control error: %v", first)
-	}
-	if definiteProfileRejection(first) || !errors.As(second, &claim) || lists.Load() != 2 || creates.Load() != 1 {
-		t.Fatalf("responses %v / %v, list %d, create %d", first, second, lists.Load(), creates.Load())
-	}
-}
-
 type credentialFunc func() (*credentials.CredentialModel, error)
 
 func (f credentialFunc) GetCredential() (*credentials.CredentialModel, error) { return f() }
-
-func TestCancelAutomaticKeyCreationBeforeAndAfterSubmission(t *testing.T) {
-	for _, afterSend := range []bool{false, true} {
-		t.Run(fmt.Sprint(afterSend), func(t *testing.T) {
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			var lists, creates, signed int
-			client, err := NewClient(Config{
-				Endpoint: "https://pop.example", SandboxEndpoint: "https://sandbox.example", CreateAPIKeyIfMissing: true,
-				Credential: credentialFunc(func() (*credentials.CredentialModel, error) {
-					signed++
-					if signed == 2 && !afterSend {
-						cancel()
-					}
-					return exampleRAM{}.GetCredential()
-				}),
-				HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					body := `{"sandboxID":"one","state":"running"}`
-					switch r.Header.Get("x-acs-action") {
-					case "ListApiKeys":
-						lists++
-						body = `{"apiKeys":[],"pageNumber":1,"pageSize":100,"total":0}`
-					case "CreateApiKey":
-						creates++
-						if afterSend {
-							cancel()
-							return nil, ctx.Err()
-						}
-						body = `{"apiKey":{"teamID":"team","apiKeyID":"test","status":"active","apiKeyValue":"e2b_local_fixture"}}`
-					}
-					return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
-				})},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			req := GetSandboxRequest{TeamID: "team", SandboxID: "one"}
-			if _, err := client.Sandbox.GetInfo(ctx, req); !errors.Is(err, context.Canceled) {
-				t.Fatalf("missing cancellation: %v", err)
-			}
-			_, err = client.Sandbox.GetInfo(t.Context(), req)
-			var claimed *TeamKeyError
-			if afterSend && !errors.As(err, &claimed) || !afterSend && err != nil || lists != 2 || creates != 1 {
-				t.Fatalf("second call err %v, lists %d, creates %d", err, lists, creates)
-			}
-		})
-	}
-}

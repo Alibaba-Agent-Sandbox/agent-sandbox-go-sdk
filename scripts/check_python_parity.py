@@ -37,12 +37,12 @@ def check(checkout):
         for c in ast.parse((src / "_resources.py").read_text()).body
         if isinstance(c, ast.ClassDef)
     }
-    modelSrc = (ROOT / "models_gen.go").read_text()
-    models = {
-        n: {k: t for t, k in GO_FIELD.findall(body) if k != "-"}
-        for n, body in re.findall(
-            r"^type (\w+) struct \{(.*?)^\}", modelSrc, re.M | re.S
-        )
+    structs = re.findall(r"^type (\w+) struct \{(.*?)^\}", (ROOT / "models_gen.go").read_text(), re.M | re.S)
+    models = {name: {key: typ for typ, key in GO_FIELD.findall(body) if key != "-"} for name, body in structs}
+    # Exported options omitted from JSON still belong to the public request signature.
+    local_fields = {
+        name: dict(re.findall(r'^\s*([A-Z]\w*)\s+(\S+)\s+`json:"-"`', body, re.M))
+        for name, body in structs
     }
     generated = (ROOT / "control_gen.go").read_text()
     go = GO_METHOD.findall(generated)
@@ -156,6 +156,8 @@ def check(checkout):
             check_type(shape["items"], base[2:], direction, path + "[]")
         elif t == "object" and "properties" in shape:
             fields = models[base]
+            if direction == "request" and local_fields[base]:
+                raise ValueError(f"{path}: unmatched nested options {sorted(local_fields[base])}")
             expected = {
                 k
                 for k, v in shape["properties"].items()
@@ -198,26 +200,14 @@ def check(checkout):
     for resource, method, request, returned, action in go:
         record = operations[action]
         signature = {snake(k) for k in models[request]}
-        if action == "UpdateApiKey":
-            signature.add("empty_body")
-        if action == "CreateSandbox" and (checkout / "VERSION").read_text().strip().endswith("-preview"):
-            block = re.search(r"^type CreateSandboxRequest struct \{(.*?)^\}", modelSrc, re.M | re.S).group(1)
-            sdk_inputs = dict(re.findall(r'^\s*(CPU|MemorySize)\s+(\S+)\s+`json:"-"`', block, re.M))
-            if sdk_inputs != {"CPU": "*float64", "MemorySize": "*int32"}:
-                raise ValueError(f"{action}: expected the two typed, SDK-only size selectors")
-            signature.update(snake(name) for name in sdk_inputs)
-        block = re.search(r"^type " + request + r" struct \{(.*?)^\}", modelSrc, re.M | re.S).group(1)
-        local = dict(re.findall(r'^\s*(\w+)\s+(\S+)\s+`json:"-"`', block, re.M))
-        if action == "ListSandboxes":
-            if local.get("TemplateName") != "*string":
-                raise ValueError("ListSandboxes: expected the optional SDK template name filter")
-            signature.add("template_name")
-        if "PhysicalOnly" in local:
-            assert local["PhysicalOnly"] == "bool"
-            signature.add("physical_only")
+        local = local_fields[request]
+        signature.update(snake(name) for name in local if name != "Connection")
+        if action == "CreateSandbox" and (local.get("CPU"), local.get("MemorySize")) != ("*float64", "*int32"):
+            raise ValueError(f"{action}: expected the two typed, SDK-only size selectors")
+        if action == "ListSandboxes" and local.get("TemplateName") != "*string":
+            raise ValueError("ListSandboxes: expected the optional regional template name filter")
         if "Prefix" in local:
             assert local["Prefix"] == "*string"
-            signature.add("prefix")
         if "Connection" in local:
             if local["Connection"] != "*DataConnection":
                 raise ValueError(f"{action}: untyped connection options")
@@ -229,7 +219,6 @@ def check(checkout):
                 signature.add(option)
         if "Retries" in local:
             assert local["Retries"] == "*int"
-            signature.add("retries")
         for prefix in ("", "Async"):
             c = pyclasses[prefix + ("ApiKey" if resource == "APIKey" else resource)]
             f = next(
@@ -254,12 +243,7 @@ def check(checkout):
         locations = {(key, "path") for key in path_names} | {(key, "query") for key in query_names}
         context_names = {"teamId"} if re.search(r"teamContext:\s*true", route) else set()
         locations.update((key, "context") for key in context_names)
-        regional_aliases = set()
-        if action in {"GetMetricData", "GetResourceUsage"} and "qos" in models[request]:
-            if models[request]["qos"] != models[request].get("sandboxPlan") or business.get("qos", ())[:2] != ("query", "sandboxPlan"):
-                raise ValueError(f"{action}: both QoS inputs must map to the sandboxPlan query")
-            regional_aliases.add("qos")
-        locations.update((key, "body") for key in models[request].keys() - path_names - query_names - context_names - regional_aliases)
+        locations.update((key, "body") for key in models[request].keys() - path_names - query_names - context_names)
         expected = {(key, loc) for loc, key, _, _ in business.values()}
         if locations != expected:
             raise ValueError(f"{action}: field names or positions differ: {sorted(locations ^ expected)}")

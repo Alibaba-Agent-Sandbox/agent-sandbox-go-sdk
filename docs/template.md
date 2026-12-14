@@ -46,7 +46,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 
 **入参**
 
-`Prefix` 匹配普通模板和多规格模板的公开名称。`ResourceTags` 筛选各档共有的标签。列表读到默认档时显示一次多规格模板。`MaxResults` 限制服务本页读取的物理模板数，筛选并合并后页中可能只剩少量条目或为空。例如设置 `MaxResults=10`，连续三页可能分别显示 10、5、8 个公开模板。使用 `page.NextPage(ctx)` 沿用原来的前缀和其他筛选条件，直至返回 `io.EOF`。手动续页时检查 `page.NextToken != nil && *page.NextToken != ""`。
+`Prefix` 匹配普通模板和多规格模板的公开名称。按 `ResourceTags` 筛选多规格模板时，SDK 会额外查询其他规格，确认每一档都匹配。列表读到默认档时显示一次多规格模板。`MaxResults` 限制服务本页读取的物理模板数，筛选并合并后页中可能只剩少量条目或为空。例如设置 `MaxResults=10`，连续三页可能分别显示 10、5、8 个公开模板。使用 `page.NextPage(ctx)` 沿用原来的前缀和其他筛选条件，直至返回 `io.EOF`。手动续页时检查 `page.NextToken != nil && *page.NextToken != ""`。
 
 如果某一档的规格或标签信息不足以确认它所属的多规格模板，列表会按该档在云端的原名和 ID 单独显示。
 
@@ -271,6 +271,7 @@ for _, size := range result.Template.Profiles {
 | `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存与网络。创建 Layer 时传 null 与省略运行配置等价，仍会提交指定的源镜像等设置 |
 | `RuntimeConfig.CPU` | `*float64` | 非必填 | vCPU 核数，可含小数。服务决定可用规格 |
 | `RuntimeConfig.MemorySize` | `*int32` | 非必填 | 内存容量（MB），例如 `8192` |
+| `RuntimeConfig.SandboxConfig` | `*TemplateGenerationConfig` | 非必填 | 模板的实例代际配置 |
 | `RuntimeConfig.SandboxConfig.Generation` | `*int32` | 非必填 | 普通模板的实例代际，1 表示一代，2 表示二代。创建省略时 SDK 使用第二代。 |
 | `RuntimeConfig.DiskSize` | `*int32` | 非必填 | 磁盘容量，单位 MB |
 | `RuntimeConfig.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
@@ -289,6 +290,7 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填，字符串原值交由服务校验。 |
 | `BuildConfig.Copy` | `*TemplateImageCopyConfig` | 非必填 | 目标镜像仓库的复制配置，凭据、TLS 和网络可与源镜像仓库分别设置。 |
 | `BuildConfig.Copy.Enabled` | `*bool` | 非必填 | 是否启用镜像复制。用 `sandbox.Ptr(false)` 明确关闭，`nil` 省略该字段，由服务判断 |
+| `BuildConfig.EnvdInject` | `*TemplateEnvdInjectCreateConfig` | 非必填 | 镜像构建时的 envd 注入设置 |
 | `BuildConfig.EnvdInject.Enabled` | `*bool` | 非必填 | 是否请求注入 envd。用 `sandbox.Ptr(false)` 明确关闭，`nil` 省略该字段，由服务判断 |
 | `BuildConfig.Copy.Image` | `*string` | 非必填 | 目标镜像地址。启用复制且省略地址时由服务派生目标标签。 |
 | `BuildConfig.Copy.RegistryType` | `*string` | 非必填 | 目标仓库类型，可取 `oci`、`acr`、`acree`。 |
@@ -400,16 +402,16 @@ for _, size := range result.Template.Profiles {
 
 下表中的 `Optional[T]` 字段留零值表示省略，用 `sandbox.Some(value)` 提交具体值，用 `sandbox.Null[T]()` 显式提交 JSON `null`。例如，在 `TemplateBuildUpdateConfig` 中填写 `RegistryConfig: sandbox.Null[sandbox.PublicUpdateTemplateRegistryConfig]()`，会向服务提交 `"registryConfig": null`。服务决定是否接受该值以及是否清除已有设置。
 
-多规格模板会更新各档的共同配置。请省略各档的 CPU 和内存，也不要将整个 `RuntimeConfig` 设为 `null`，使用 `[]` 只创建默认档时同样适用。任一档更新失败，整次更新返回 `*sandbox.TemplateOperationError`，SDK 停止提交后续档。对 Layer 调用更新时，服务返回本次写入结果或错误。
+传入多规格模板中任一档的 ID 会更新所有档的共同配置。请省略各档的 CPU 和内存，也不要将整个 `RuntimeConfig` 设为 `null`，使用 `[]` 只创建默认档时同样适用。任一档更新失败，整次更新返回 `*sandbox.TemplateOperationError`，SDK 停止提交后续档。对 Layer 调用更新时，服务返回本次写入结果或错误。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 普通模板的真实 ID，需 sandbox:GetTemplate 和 sandbox:UpdateTemplate。两档及以上可传其中任一档的 ID，还需 sandbox:ListTemplates |
-| `PhysicalOnly` | `bool` | 非必填 | 默认 false，按多规格模板处理。传 true 直接对指定云模板 ID 执行一次 sandbox:UpdateTemplate，只需该写权限 |
+| `TemplateID` | `string` | 必填 | 要更新的模板 ID。需要 `sandbox:GetTemplate`、`sandbox:UpdateTemplate`，两档及以上还需 `sandbox:ListTemplates` |
 | `RuntimeConfig` | `Optional[TemplateRuntimeUpdateConfig]` | 非必填 | 只设置本次修改的字段。用 `sandbox.Null[sandbox.TemplateRuntimeUpdateConfig]()` 提交 `null` |
 | `RuntimeConfig.CPU` | `Optional[float64]` | 非必填 | 普通模板可提交含小数的 vCPU 数值，服务决定可用规格。受管多规格模板的 CPU 不能改 |
 | `RuntimeConfig.MemorySize` | `Optional[int32]` | 非必填 | 内存容量，单位 MB，服务决定可用规格。受管多规格模板的内存不能改 |
+| `RuntimeConfig.SandboxConfig` | `*TemplateGenerationConfig` | 非必填 | 模板的实例代际配置 |
 | `RuntimeConfig.SandboxConfig.Generation` | `*int32` | 非必填 | 普通模板的实例代际，1 表示一代，2 表示二代。省略时保持原有代际。 |
 | `RuntimeConfig.DiskSize` | `Optional[int32]` | 非必填 | 磁盘容量，单位 MB |
 | `RuntimeConfig.AllowInternetAccess` | `Optional[bool]` | 非必填 | 默认是否允许实例访问互联网 |
@@ -429,6 +431,7 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.OSType` | `*string` | 非必填 | 更新模板的操作系统类型，例如 `linux-amd64`。 |
 | `BuildConfig.Copy` | `*TemplateImageCopyUpdateConfig` | 非必填 | 按需填写复制字段。省略时不提交此动作，传入 `&sandbox.TemplateImageCopyUpdateConfig{}` 会提交空对象。 |
 | `BuildConfig.Copy.Enabled` | `*bool` | 非必填 | 是否启用镜像复制。传 `false` 明确关闭。 |
+| `BuildConfig.EnvdInject` | `*TemplateEnvdInjectConfig` | 非必填 | 镜像构建时的 envd 注入设置 |
 | `BuildConfig.EnvdInject.Enabled` | `*bool` | 非必填 | 是否请求向镜像注入 envd，可显式指定 false |
 | `BuildConfig.Copy.Image` | `*string` | 非必填 | 要更新的目标镜像地址。 |
 | `BuildConfig.Copy.RegistryType` | `*string` | 非必填 | 目标仓库类型，可取 `oci`、`acr`、`acree`。 |
@@ -540,23 +543,20 @@ if errors.As(updateErr, &apiErr) { fmt.Println(apiErr.StatusCode, apiErr.Code) }
 400 InvalidParameter
 ```
 
-只操作已知的单个云模板 ID 时可调用 `client.Template.Update(ctx, sandbox.UpdateTemplateRequest{TeamID: teamID, TemplateID: templateID, QoS: sandbox.Ptr("std"), PhysicalOnly: true})`。
-
 ### Template.Delete
 
 **入参**
 
-单规格只删除传入的 ID。多规格删除同一次创建的各档，默认档最后删。默认模式在读取 ID 失败时返回查询错误。只要有一档缺少删除确认，整次删除返回 `*sandbox.TemplateOperationError`。
+传入多规格模板中任一档的 ID 会删除同一次创建的所有档，最后删除默认档。普通模板只删除传入 ID 对应的模板。读取模板详情失败时，SDK 返回查询错误，不发送删除请求。只要有一档缺少删除确认，整次删除返回 `*sandbox.TemplateOperationError`。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `TemplateID` | `string` | 必填 | 要删除的模板 ID。多规格可传其中任一档的 ID。需要 sandbox:GetTemplate 和 sandbox:DeleteTemplate，两档及以上还需 sandbox:ListTemplates |
-| `PhysicalOnly` | `bool` | 非必填 | 默认 false，按多规格模板处理。传 true 直接对指定云模板 ID 执行一次 sandbox:DeleteTemplate，只需该写权限 |
+| `TemplateID` | `string` | 必填 | 要删除的模板 ID。需要 `sandbox:GetTemplate`、`sandbox:DeleteTemplate`，两档及以上还需 `sandbox:ListTemplates`。仍被引用的 Layer 可能无法删除 |
 
 **出参**
 
-返回 `*sandbox.OperationSuccessResult`。
+返回 `*sandbox.OperationSuccessResult`。多规格模板删除成功时，顶层结果来自默认档。各档的回执见 `result.ResponseMetadata.TemplateWrites`。缺少任一档的删除确认时，调用返回 `*sandbox.TemplateOperationError`。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -589,8 +589,6 @@ if result.Message != nil {
 ```text
 200 success
 ```
-
-只操作已知的单个云模板 ID 时可调用 `client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: templateID, PhysicalOnly: true})`。
 
 ### Template.ListAvailable
 
@@ -1185,6 +1183,8 @@ for _, p := range created.Template.Profiles {
 
 使用上面的自定义清单时，控制台显示 `abx_reports_1_2048_d`（默认档）和 `abx_reports_4_12288`。SDK 为每档添加两个资源标签。`abx-profile-set` 标识同一次创建的模板，`abx-profile-sizes` 记录规格，例如 `1x2048.4x12288`。服务按各档的完整云模板名和全部标签校验名称、标签数量及长度。
 
+请保留这两个标签。删除或改写 `abx-profile-set` 后，SDK 可能将该档识别为普通模板，更新和删除也只会影响该档。若保留了组标记但规格标签缺失或与实际规格不符，详情和写入可能报错。此时请用创建回执中的各档 ID 在控制台核对模板和标签。
+
 <a id="查询和启动"></a>
 
 ### 选择规格
@@ -1287,7 +1287,7 @@ for _, p := range info.Template.Profiles {
 | `failure.CreationMarker` | 创建结果不明且没拿到 ID 时的本次创建标记 |
 | `failure.RequestIDs`、`failure.Cause` | 服务实际给出的相关请求 ID 和底层错误，包含清理错误。用 `errors.As` 可继续读取具体服务错误 |
 
-按创建回执或错误中的原 ID，在同一地域和 Team 的控制台或原生 POP `GetTemplate` 查询每个云模板。缺档时，SDK 的 `Template.GetInfo` 会返回整体失败。若未取得创建 ID 但有 `CreationMarker`，用原生 `ListTemplates` 按标签 `abx-profile-set` 查找候选云模板，再核对云名和规格。列表暂未查到时稍后再查。只有能确认归属的资源才可单独清理。[控制台管理云模板](https://help.aliyun.com/zh/agent-sandbox/console-management-custom-templates)
+按创建回执或错误中的原 ID，在同一地域和 Team 的控制台或原生 POP `GetTemplate` 查询每个云模板。缺档时，SDK 的 `Template.GetInfo` 会返回整体失败。若未取得创建 ID 但有 `CreationMarker`，用原生 `ListTemplates` 按标签 `abx-profile-set` 查找候选云模板，再核对云名和规格。列表暂未查到时稍后再查。如需单独清理已核实归属的残留档，请使用控制台或原生 POP。[控制台管理云模板](https://help.aliyun.com/zh/agent-sandbox/console-management-custom-templates)
 
 模板写入请求只发送一次。未指定 `Retries` 时，模板详情和模板列表，遇到 HTTP 429、502、503、504 或临时网络错误后最多尝试三次。第二、三次尝试前分别至少等待 1 秒和 2 秒，并遵守服务的 `Retry-After` 和调用期限。区域 POP 的实例列表查询或显式指定 `Retries` 时，使用[客户端的限流重试设置](client-options.md#设置客户端默认值和单次覆盖)。
 
@@ -1307,7 +1307,6 @@ for _, p := range info.Template.Profiles {
 | 用默认档 ID 并指定默认规格启动 | `sandbox:GetTemplate` |
 | 传真实模板 ID 或带构建标签的名称，省略规格直接启动 | 使用所属 Team 的 API Key，无须模板读取权限 |
 | 两档及以上，按 ID 查询所有档、从非默认档 ID 选档或从默认档 ID 启动另一档 | `sandbox:GetTemplate`、`sandbox:ListTemplates` |
-| 指定 `PhysicalOnly: true` 更新或删除单个云模板 ID | `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate` |
 | 按 ID 更新或删除整个模板 | `sandbox:GetTemplate`，以及 `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate`。两档及以上还需 `sandbox:ListTemplates` |
 | 按实例 ID 查询、重连、更新、暂停或终止 | 使用所属 Team 的 API Key，无须模板权限 |
 | 通过 RAM 查找既有 Team API Key | `sandbox:ListApiKeys`、`sandbox:DescribeApiKey` |

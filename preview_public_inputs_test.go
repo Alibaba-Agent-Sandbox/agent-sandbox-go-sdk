@@ -257,6 +257,10 @@ func TestRegionalNumberedListTokens(t *testing.T) {
 
 func TestServiceEvaluatesNewPlanValues(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("x-acs-action") == "GetTemplate" {
+			fmt.Fprint(w, `{"teamID":"team","templateID":"template"}`)
+			return
+		}
 		if r.Header.Get("x-acs-action") == "ListTeams" {
 			if r.URL.Query().Get("plan") != "future" {
 				t.Error("missing plan query")
@@ -276,7 +280,7 @@ func TestServiceEvaluatesNewPlanValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, listErr := client.Team.List(t.Context(), ListTeamsRequest{QoS: Ptr("future")})
-	_, updateErr := client.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "team", TemplateID: "template", QoS: Ptr("future"), PhysicalOnly: true})
+	_, updateErr := client.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "team", TemplateID: "template", QoS: Ptr("future")})
 	for _, e := range []error{listErr, updateErr} {
 		var api *APIError
 		if !errors.As(e, &api) || api.RequestID != "plan-request" {

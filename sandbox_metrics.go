@@ -110,9 +110,6 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 		}
 	}
 	if key == "" && same && team != "" && boundKey == "" && c.credential != nil {
-		lookup := *c
-		lookup.createKey = false
-		lookup.Resources = newResources(&lookup)
 		lookupCtx := ctx
 		if opts.RequestTimeout != nil {
 			lookupCtx, err = WithRequestTimeout(ctx, *opts.RequestTimeout)
@@ -120,7 +117,7 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 				return nil, err
 			}
 		}
-		key, err = lookup.teamKey(lookupCtx, team)
+		key, err = c.teamKey(lookupCtx, team)
 		if err != nil {
 			return nil, err
 		}

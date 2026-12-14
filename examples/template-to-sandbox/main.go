@@ -41,7 +41,7 @@ func run(ctx context.Context) (err error) {
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_, e := client.Template.Delete(cleanup, sandbox.DeleteTemplateRequest{
-			TeamID: team, TemplateID: id, PhysicalOnly: true,
+			TeamID: team, TemplateID: id,
 		})
 		err = errors.Join(err, e)
 	}()

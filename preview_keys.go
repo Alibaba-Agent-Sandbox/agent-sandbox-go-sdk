@@ -90,44 +90,19 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 	if int64(len(seen)) != total {
 		return "", &TeamKeyError{"incomplete Team key listing"}
 	}
-	if selected != "" {
-		r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr(team), APIKeyID: selected})
-		if err != nil {
-			return "", err
-		}
-		return resolvedKey(r.APIKey, team, selected)
+	if selected == "" {
+		return "", &TeamKeyError{"no active key; configure a Team key or call APIKey.Create explicitly"}
 	}
-	if !c.createKey {
-		return "", &TeamKeyError{"no active key; configure a Team key or explicitly enable creation"}
-	}
-	c.keyState.Lock()
-	if c.keyState.attempted[team] {
-		c.keyState.Unlock()
-		return "", &TeamKeyError{"key creation already requested; check the Team before retrying"}
-	}
-	c.keyState.attempted[team] = true
-	c.keyState.Unlock()
-	r, err := c.APIKey.Create(ctx, CreateAPIKeyRequest{TeamID: Ptr(team), Name: Ptr("agent-sandbox-sdk-preview")})
+	r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr(team), APIKeyID: selected})
 	if err != nil {
-		if _, notSent := err.(*unsentControlError); notSent {
-			// Only the caller that claimed this creation may release it. A
-			// confirmed pre-send cancellation or signing failure is safe to retry.
-			c.keyState.Lock()
-			delete(c.keyState.attempted, team)
-			c.keyState.Unlock()
-		}
 		return "", err
 	}
-	return resolvedKey(r.APIKey, team, "")
-}
-
-func resolvedKey(k APIKeyInfo, team, expected string) (string, error) {
+	k := r.APIKey
 	ok, err := validTeamKey(k, team)
 	if err != nil {
 		return "", err
 	}
-	id := val(k.APIKeyID)
-	if !ok || expected != "" && id != expected {
+	if !ok || val(k.APIKeyID) != selected {
 		return "", &TeamKeyError{"Team key does not match selected identity and status"}
 	}
 	value, mask := val(k.APIKeyValue), val(k.APIKeyMask)

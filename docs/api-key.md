@@ -171,7 +171,7 @@ active 0 0
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `*string` | 非必填 | 提供时核对 Team 归属。省略时直接使用 Key ID。 |
+| `TeamID` | `*string` | 非必填 | 按 Key ID 查询。指定 Team 时，若回包带 Team ID 则核对归属，不一致时报错。回包缺少 Team ID 时仍返回详情。 |
 | `APIKeyID` | `string` | 必填 | API Key ID |
 
 **出参**
@@ -249,7 +249,8 @@ active true
 | `IPBlacklist[].IPAddress` | `*string` | 非必填 | IPv4 地址或 IPv4 CIDR 网段 |
 | `IPBlacklist[].Description` | `*string` | 非必填 | 说明 |
 | `AllowedVPCs` | `Optional[[]string]` | 非必填 | 来源 VPC ID 列表。省略或 `null` 保留原设置，`[]` 移除 VPC 限制 |
-| `EmptyBody` | `bool` | 非必填 | 设为 true 并省略更新字段，显式提交空对象。此操作会同时移除 IP 和 VPC 限制 |
+
+省略所有更新字段时不发请求体。要清空全部来源限制，将 `IPWhitelist` 和 `IPBlacklist` 都设为 `sandbox.Some([]sandbox.IPConfig{})`，将 `AllowedVPCs` 设为 `sandbox.Some([]string{})`。
 
 **出参**
 
