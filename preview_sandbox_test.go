@@ -262,9 +262,9 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 			} else if q.Get("nextToken") != "next+" {
 				t.Error(q)
 			}
-			fmt.Fprint(w, `[{"sandboxID":"created","state":"running","sandboxIdleTimeoutInSeconds":0,"accountID":"tenant","userID":"user","metadata":{"abx:profile-physical":"actual"}}]`)
+			fmt.Fprint(w, `[{"sandboxID":"created","state":"running","sandboxIdleTimeoutInSeconds":0,"memoryMB":2048,"diskSizeMB":15360,"accountID":"tenant","userID":"user","metadata":{"abx:profile-physical":"actual"}}]`)
 		case "GET /sandboxes/created":
-			fmt.Fprint(w, `{"sandboxID":"created","state":"running","envdAccessToken":"instance-only","network":{"rules":{"example.test":[{"transform":{"headers":{"X":"a"}}}]}}}`)
+			fmt.Fprint(w, `{"sandboxID":"created","state":"running","envdAccessToken":"instance-only","memoryMB":2048,"diskSizeMB":15625,"network":{"rules":{"example.test":[{"transform":{"headers":{"X":"a"}}}]}}}`)
 		case "POST /sandboxes/created/pause":
 			w.WriteHeader(403)
 			fmt.Fprint(w, `{"code":"Denied","details":{"authorizations":[{"providerName":"delegate","authorizationUrl":"https://example.test/consent"}]}}`)
@@ -362,6 +362,9 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 			t.Fatal(err)
 		}
 		row := page.Sandboxes[0]
+		if pointerValue(row.MemorySize) != 2048 || pointerValue(row.DiskSize) != 15360 {
+			t.Fatal("expected the reported list capacities")
+		}
 		if row.ExtraFields["userID"] != "user" || fmt.Sprint(row.ExtraFields["sandboxIdleTimeoutInSeconds"]) != "0" || row.Metadata["abx:profile-physical"] != "actual" {
 			t.Fatal(row)
 		}
@@ -369,6 +372,9 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 	info, err := sb.GetInfo(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if pointerValue(info.MemorySize) != 2048 || pointerValue(info.DiskSize) != 15625 || fmt.Sprint(info.ExtraFields["memoryMB"]) != "2048" {
+		t.Fatal("expected the reported detail capacities")
 	}
 	if rules, ok := info.Network.Rules.Get(); !ok || info.ExtraFields["envdAccessToken"] != "instance-only" || len(rules["example.test"]) != 1 {
 		t.Fatal(info)

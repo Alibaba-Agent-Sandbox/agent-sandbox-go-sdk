@@ -18,11 +18,15 @@ Use Go 1.25 or later. In the directory containing your project's `go.mod`, insta
 go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
 ```
 
+Go also resolves the Alibaba Cloud `credentials-go` dependency. No separate install is needed.
+
 ## Create a sandbox from a template and run Python
 
 Set `SANDBOX_TEAM_ID` to your Hangzhou team ID. Set `SANDBOX_TEMPLATE_ID` to the ID of a ready Linux template in that team that includes Python 3, or leave it unset to use `base`. You can also create your own template. [Create a template in Go (Chinese)](docs/template.md#templatecreate) · [Console instructions](https://help.aliyun.com/en/agent-sandbox/console-management-custom-templates)
 
-If you have a Team API key, set `SANDBOX_API_KEY` to its value. You can also use a RAM identity with permission to find and retrieve the team's single active, unexpired key. The example uses Hangzhou by default. Set `SANDBOX_ENDPOINT` to use another region. [Credential setup (Chinese)](docs/configuration.md#配置-team-api-key)
+If you have a Team API key, set `SANDBOX_API_KEY` to its value. You can also use a RAM identity with permission to find and read the team's only active, unexpired key. If your app already has an AccessKey pair, [create a credential and pass `Credential: cred` (Chinese)](docs/configuration.md#配置-ram-凭据) without setting credential environment variables.
+
+The example uses Hangzhou by default. Set `SANDBOX_ENDPOINT` to the regional POP endpoint to change regions.
 
 Run the example from your Go module.
 

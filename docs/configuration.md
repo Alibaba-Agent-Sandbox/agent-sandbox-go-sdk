@@ -4,12 +4,12 @@
 
 | 配置 | 类型 | 用途 |
 | --- | --- | --- |
-| `Endpoint`、`APIURL` | `string` | 阿里云 Agent Sandbox 地域 POP 端点，两者任选其一。 |
+| `Endpoint`、`APIURL` | `string` | POP 管理地址。任选一个，同时提供时须指向同一协议、主机和端口。 |
 | `Credential` | `CredentialProvider` | RAM 凭据提供者。省略时使用阿里云 Go SDK 的默认凭据链，包括环境中的访问密钥、STS 或实例角色。 |
 | `APIKey`、`APIKeyTeamID` | `string` | 成对填写已有 Team API Key 的明文和它所属的 Team ID。 |
 | `CreateAPIKeyIfMissing` | `bool` | 默认 `false`。显式启用后，若目标 Team 缺少有效 Key，客户端可创建一把长期 Key。需要该 Team 的建 Key 权限。 |
 | `SandboxURL` | `string` | 多个实例共用的 envd 请求和文件直连地址，使用显式 HTTPS 或本机回环 HTTP 源地址。省略时按实例路由。 |
-| `SandboxEndpoint`、`Domain` | `string` | Team Key 的实例网关。标准地域 POP 地址会自动选用对应地域网关。自定义网关可指定完整地址，或填写基础域名 `Domain` 来使用 `https://api.<domain>`。 |
+| `SandboxEndpoint`、`Domain` | `string` | Team Key 的实例网关。标准公网地域 POP 地址会自动选用对应地域网关。自定义网关可指定完整地址，或填写基础域名 `Domain` 来使用 `https://api.<domain>`。 |
 | `RequestTimeout` | `*time.Duration` | 控制和实例请求的默认期限。指向 0 关闭设置的期限。可用 `sandbox.WithRequestTimeout(ctx, d)` 逐次覆盖。 |
 | `APIHeaders` | `http.Header` | 附加控制请求头，实例 HTTP 使用其中的 User-Agent。 |
 | `Proxy` | `string` | 控制和实例请求的 HTTP 或 SOCKS5 代理 URL。 |
@@ -27,9 +27,41 @@
 
 ## 配置 RAM 凭据
 
-为实际运行 Go 程序的 RAM 用户或角色授予所需的操作。使用临时 STS 时，配置 `ALIBABA_CLOUD_ACCESS_KEY_ID`、`ALIBABA_CLOUD_ACCESS_KEY_SECRET`、`ALIBABA_CLOUD_SECURITY_TOKEN`；使用支持的角色凭据链时可省略这些环境变量。[官方 Go 凭据配置](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-go-access-credentials) · [RAM 授权](https://help.aliyun.com/zh/ram/user-guide/grant-permissions-to-a-ram-role)
+SDK 已依赖阿里云的 `credentials-go` 模块。使用默认凭据链时，应用只需导入 Sandbox SDK。自行构造 `cred` 时按下例导入 `credentials`，无需单独执行 `go get`。在项目中运行 `go mod tidy` 可同步直接依赖。
 
-仅为目标 Team 查找已有 Key 时，向该身份授予下列操作。现行服务的这两个 RAM Action 声明的资源范围均为 `*`。
+应用已从密钥管理服务取得 RAM 用户的 AccessKey ID（`ak`）和 AccessKey Secret（`sk`）时，可直接构造 `cred` 传给 `Credential`，无需设置凭据环境变量。请勿把密钥写入源码或日志。
+
+```go
+package app
+
+import (
+    "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
+    "github.com/aliyun/credentials-go/credentials"
+)
+
+func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
+    cred, err := credentials.NewCredential(&credentials.Config{
+        Type:            sandbox.Ptr("access_key"),
+        AccessKeyId:     &ak,
+        AccessKeySecret: &sk,
+    })
+    if err != nil {
+        return nil, err
+    }
+    return sandbox.NewClient(sandbox.Config{
+        Endpoint:   "sandbox.cn-hangzhou.aliyuncs.com",
+        Credential: cred,
+    })
+}
+```
+
+使用 STS 临时凭据时，将函数参数改为 `ak, sk, token string`，传入同一次签发的三个值。将 `credentials.Config` 中的类型改为 `Type: sandbox.Ptr("sts")` 并加上 `SecurityToken: &token`。直接传入的临时凭据到期前需更新。
+
+省略 `Credential` 时，SDK 使用阿里云默认凭据链。已绑定 RAM 角色的 ECS 实例可使用实例角色。若通过环境变量提供凭据，设置 `ALIBABA_CLOUD_ACCESS_KEY_ID` 和 `ALIBABA_CLOUD_ACCESS_KEY_SECRET`，使用 STS 时还要设置 `ALIBABA_CLOUD_SECURITY_TOKEN`。[阿里云 Go 凭据配置](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-go-access-credentials)
+
+## 按方法授予权限
+
+下面的最小策略仅允许查找和读取已有的 Team API Key。SDK 按调用中指定的 Team ID 查找。两个 Action 的授权资源均为 `*`，该策略的授权范围不限于单个 Team。
 
 ```json
 {
@@ -42,9 +74,9 @@
 }
 ```
 
-在 RAM 控制台打开“权限策略”，新建自定义策略并填入 JSON，再将策略授予程序使用的角色或用户。若配置的实际身份不同，应给该身份授权。只有需要自动签发时才额外授予 `sandbox:CreateApiKey`。配置私网入口或分配 L4 地址还取决于服务开通和 Team Key 的权限。
+请管理员在 RAM 控制台的“权限管理 → 权限策略”中[创建自定义策略](https://help.aliyun.com/zh/ram/create-a-custom-policy)，用脚本编辑模式填入 JSON。再到“权限管理 → 授权”，选择应用实际使用的 RAM 用户或角色，[授予该策略](https://help.aliyun.com/zh/ram/user-guide/grant-permissions-to-a-ram-role)。
 
-云资源操作的权限如下。多规格模板还可能用到查找其他规格或清理已创建模板的权限。[多规格模板的 RAM 权限](template.md#ram-权限)
+下表列出云资源操作的权限。多规格模板还可能用到查找其他规格或清理已创建模板的权限。[多规格模板的 RAM 权限](template.md#ram-权限)
 
 | 用户操作 | RAM Action | 服务声明的资源范围 |
 | --- | --- | --- |
@@ -126,7 +158,7 @@ client, err := sandbox.NewClient(sandbox.Config{
 })
 ```
 
-只配置 RAM 凭据时，每次需要 Team Key，SDK 都会调用 `sandbox:ListApiKeys` 查找目标 Team 已启用且未过期的 Key。若只有一把，SDK 再调用 `sandbox:DescribeApiKey` 获取当前明文。若有多把有效 Key，或详情只返回掩码，请显式配置要使用的 Key 明文和 Team ID。
+只配置 RAM 凭据时，SDK 按需使用 `sandbox:ListApiKeys` 权限查找目标 Team 已启用且未过期的 Key。若只有一把，SDK 再使用 `sandbox:DescribeApiKey` 权限获取当前明文。没有有效 Key 时默认报错。若有多把有效 Key，或详情只返回掩码，请显式配置要使用的 Key 明文和 Team ID。
 
 若希望在没有有效 Key 时自动创建长期 Key，请设置 `CreateAPIKeyIfMissing: true` 并授予 `sandbox:CreateApiKey` 权限。此选项与显式 Key 互斥。创建回执中的明文只用于本次调用。SDK 不缓存自动获取的 Key ID 或明文，之后仍需上述两项查询权限。
 
@@ -136,6 +168,8 @@ client, err := sandbox.NewClient(sandbox.Config{
 
 传真实模板 ID 并省略 `CPU`、`MemorySize` 时，直接使用所属 Team 的 API Key 启动该档，无须读取模板。按 ID 选规格需要 `sandbox:GetTemplate`。如果要从其他档找到默认档，或从默认档找到另一档，还需 `sandbox:ListTemplates`。只按名称启动时，若没有模板读取权限，SDK 将该名称交给实例服务解析。按受管名称选择 CPU 和内存时需要 `sandbox:ListTemplates`，列表缺少目标规格时还需 `sandbox:GetTemplate`。[多规格模板与权限](template.md#用同一个模板启动不同规格的实例)
 
+配置私网 TCP 访问时，需要先开通相应服务，Team Key 还需要 `sandbox.runtime.vpc.configure` 权限。给端口分配地址还需要 `sandbox-endpoint:allocate` 权限。[四层端点](sandbox.md#sandboxallocatel4endpoint)
+
 实例内的命令、文件和 PTY 使用创建或重连回执中的实例令牌。通过受保护的业务端口发送 HTTP 请求时使用 `sb.TrafficAccessToken()`，请求头为 `e2b-traffic-access-token`。请将返回的令牌保存在需要访问实例的一方。
 
 ## 配置多规格模板
@@ -144,9 +178,11 @@ client, err := sandbox.NewClient(sandbox.Config{
 
 ## 连接实例
 
-使用标准地域地址时，只需设置 `Endpoint`。使用自定义地址时，另用 `SandboxEndpoint` 指定该地域的 Sandbox 服务地址。杭州的 Sandbox 服务地址是 `https://api.cn-hangzhou.e2b.fc.aliyuncs.com`。
+使用 [VPC 接入点](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-endpoint) 时，POP 地址只配置管理请求。需要 Team Key 的操作请另设 `SandboxEndpoint`。指定官方私网网关时，请选择同地域的 POP 地址。若回执仅提供公网域名，SDK 保留实例回执，不自动连接该公网地址。如需私网访问实例，请单独核对[私网连接和实例地址](https://help.aliyun.com/zh/agent-sandbox/access-the-sandbox-instance-through-the-private-network)。
 
-通过标准地域地址创建或连接实例后，可直接使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。访问实例内受保护的 Web 服务时，把 `sb.TrafficAccessToken()` 放到请求头 `e2b-traffic-access-token` 中。
+将标准公网地域 POP 地址填入 `Endpoint` 或 `APIURL`，SDK 会自动选用同地域的 Team Key 网关。自定义网关地址单独填入 `SandboxEndpoint`，不要将网关地址填入 POP 地址字段。杭州的标准网关地址为 `https://api.cn-hangzhou.e2b.fc.aliyuncs.com`。
+
+通过标准公网地域地址创建或连接实例后，可直接使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。访问实例内受保护的 Web 服务时，把 `sb.TrafficAccessToken()` 放到请求头 `e2b-traffic-access-token` 中。
 
 对已有实例调用 `client.Sandbox.Connect` 后，从返回的实例重新获取 `Commands`、`Files` 或 `PTY`。之前保存的子对象仍使用旧连接。若使用自定义入口，并已从服务提供方取得实例的确切地址和版本，可用已有的回执构造句柄。[手动指定实例地址](data.md#手动指定实例地址)
 

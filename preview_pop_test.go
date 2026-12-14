@@ -349,6 +349,9 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 	if err != nil || stored.Template.BuildConfig == nil || stored.Template.BuildConfig.ACRInstanceID == nil || *stored.Template.BuildConfig.ACRInstanceID != "source-acr" {
 		t.Fatal("source registry missing from receipt", err)
 	}
+	if pointerValue(stored.Template.TemplateType) != "default" {
+		t.Fatal(stored.Template.TemplateType)
+	}
 	encoded, err := json.Marshal(stored)
 	if err != nil || strings.Contains(string(encoded), "secret") || !strings.Contains(string(encoded), `"copy"`) {
 		t.Fatal("unexpected write configuration in receipt", err)
@@ -515,7 +518,7 @@ func TestPhysicalTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
 		t.Fatal(list)
 	}
 	item := list.Templates[0]
-	if item.TemplateType != nil || item.Status.State != nil || item.ResourceTags[0].TagValue != nil ||
+	if pointerValue(item.TemplateType) != "default" || item.Status.State != nil || item.ResourceTags[0].TagValue != nil ||
 		pointerValue(item.RuntimeConfig.SandboxConfig.Generation) != 1 || item.BuildConfig.EnvdInject.Enabled == nil ||
 		*item.BuildConfig.EnvdInject.Enabled || pointerValue(item.BuildConfig.Copy.Image) != "r/destination" {
 		t.Fatal(item)
@@ -665,7 +668,7 @@ func TestLayerCreateUsesAccountDefaultTeam(t *testing.T) {
 				t.Fatalf("sent %d requests, expected one Layer creation", calls)
 			}
 			if status == http.StatusCreated {
-				if err != nil || result.Template.TemplateID != "service-id" || result.Template.TeamID != nil || result.ResponseMetadata.RequestID != "create-layer" {
+				if err != nil || result.Template.TemplateID != "service-id" || result.Template.TeamID != nil || result.Template.TemplateType != nil || result.ResponseMetadata.RequestID != "create-layer" {
 					t.Fatal(result, err)
 				}
 			} else {
@@ -713,7 +716,7 @@ func TestLayerUpdateReturnsNativeWriteReceipt(t *testing.T) {
 				}
 				result, err := c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "team", TemplateID: "tpl", PhysicalOnly: physical, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{MemorySize: Some(int32(3072))})})
 				if accepted {
-					if err != nil || result.Template.TemplateID != "tpl" || result.ResponseMetadata.RequestID != "layer-write" {
+					if err != nil || result.Template.TemplateID != "tpl" || result.Template.TemplateType != nil || result.ResponseMetadata.RequestID != "layer-write" {
 						t.Fatal(result, err)
 					}
 				} else {
@@ -731,6 +734,32 @@ func TestLayerUpdateReturnsNativeWriteReceipt(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestPreviewExplicitTemplateTypeIsNotDefaulted(t *testing.T) {
+	for name, value := range map[string]any{"layer": "layer", "unknown": "future", "empty": "", "null": nil} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				json.NewEncoder(w).Encode(map[string]any{"templateID": "tpl", "teamID": "team", "name": "app", "templateType": value})
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "team", TemplateID: "tpl"})
+			if value == "layer" {
+				if err != nil || pointerValue(result.Template.TemplateType) != "layer" {
+					t.Fatal(result, err)
+				}
+				return
+			}
+			var invalid *ContractError
+			if !errors.As(err, &invalid) {
+				t.Fatalf("invalid template type accepted: %v", err)
+			}
+		})
 	}
 }
 

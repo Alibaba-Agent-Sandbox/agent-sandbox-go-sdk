@@ -18,11 +18,15 @@
 go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
 ```
 
+Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
+
 ## 从模板创建沙箱并运行 Python
 
 将杭州 Team 的 ID 设为 `SANDBOX_TEAM_ID`。将该 Team 已就绪且带有 Python 3 的 Linux 模板 ID 设为 `SANDBOX_TEMPLATE_ID`，省略时示例使用 `base`。也可以先创建自己的模板。[用 Go 创建模板](docs/template.md#templatecreate) · [控制台创建模板](https://help.aliyun.com/zh/agent-sandbox/console-management-custom-templates)
 
-已有 Team API Key 时，将其设为 `SANDBOX_API_KEY`。也可以配置有权查询并读取该 Team 唯一有效 Key 的 RAM 身份。示例默认访问杭州，其他地域用 `SANDBOX_ENDPOINT` 指定端点。[凭据配置](docs/configuration.md#配置-team-api-key)
+已有 Team API Key 时，将其设为 `SANDBOX_API_KEY`。也可以配置有权查询并读取该 Team 唯一有效 Key 的 RAM 身份。如已在应用中取得 AK/SK，可[构造凭据并传入 `Credential: cred`](docs/configuration.md#配置-ram-凭据)，无需设置凭据环境变量。
+
+示例默认访问杭州，其他地域用 `SANDBOX_ENDPOINT` 指定地域 POP 地址。
 
 安装后可直接运行完整示例。
 
