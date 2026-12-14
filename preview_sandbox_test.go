@@ -18,7 +18,10 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	const id = "test-instance"
 	const key = "test-fixture"
 	base := map[string]any{"sandboxID": id, "teamID": team, "domain": "cn-test.e2b.fc.aliyuncs.com", "envdVersion": "0.6.1", "envdAccessToken": "fixture-envd", "state": "running", "templateID": "tmpl", "metadata": map[string]string{"userKey": "ok", "fc.sandbox.private": "hidden"}}
-	base["volumeMounts"] = []any{map[string]any{"name": "reports", "path": "/mnt/reports", "unusedToken": "hidden"}}
+	base["volumeMounts"] = []any{
+		map[string]any{"name": "reports", "path": "/mnt/reports", "unusedToken": "hidden"},
+		map[string]any{"name": "", "path": "relative/path"},
+	}
 	var calls atomic.Int32
 	serve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -42,6 +45,9 @@ func TestPreviewSandboxMethods(t *testing.T) {
 			w.WriteHeader(201)
 			_ = json.NewEncoder(w).Encode(base)
 		case "GET /v2/sandboxes":
+			if q := r.URL.Query(); !q.Has("nextToken") || q.Get("nextToken") != "" {
+				t.Error("explicitly empty nextToken lost", q)
+			}
 			w.Header().Set("X-Next-Token", "next")
 			_ = json.NewEncoder(w).Encode([]any{base})
 		case "GET /sandboxes/" + id, "POST /sandboxes/" + id + "/connect":
@@ -73,7 +79,7 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	if sb.SandboxID != id || sb.Result.ResponseMetadata.StatusCode != 201 || sb.Result.ResponseMetadata.Headers.Get("Should-Retry") != "false" || sb.Result.ResponseMetadata.Headers.Get("Set-Cookie") != "" {
 		t.Fatal("create receipt or public headers differ")
 	}
-	page, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: team, State: []string{"running"}})
+	page, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: team, State: []string{"running"}, NextToken: Some("")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +91,11 @@ func TestPreviewSandboxMethods(t *testing.T) {
 		t.Fatal(info, err)
 	}
 	for _, mounts := range [][]SandboxVolumeMountInfo{info.VolumeMounts, page.Sandboxes[0].VolumeMounts} {
-		if len(mounts) != 1 || mounts[0].Name != "reports" || mounts[0].Path != "/mnt/reports" || len(mounts[0].ExtraFields) != 0 {
+		if len(mounts) != 2 || mounts[0].Name != "reports" || mounts[0].Path != "/mnt/reports" || len(mounts[0].ExtraFields) != 0 {
 			t.Fatal("missing or unfiltered named volume mount")
+		}
+		if mounts[1].Name != "" || mounts[1].Path != "relative/path" {
+			t.Fatal("service mount values changed", mounts[1])
 		}
 	}
 	if _, err = sb.Update(ctx, UpdateSandboxRequest{Timeout: Ptr(25)}); err != nil {

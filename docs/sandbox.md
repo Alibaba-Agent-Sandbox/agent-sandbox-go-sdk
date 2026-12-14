@@ -32,7 +32,13 @@ sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
     Timeout: sandbox.Ptr(int32(120)),
 })
 if err != nil { return err }
-defer sb.Kill(context.Background())
+defer func() {
+    cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+    defer cancel()
+    if _, err := sb.Kill(cleanup); err != nil {
+        fmt.Fprintln(os.Stderr, "请核对实例是否已释放", sb.SandboxID, err)
+    }
+}()
 result, err := sb.Commands.Run(ctx, "printf ready", nil)
 if err != nil { return err }
 fmt.Println(sb.SandboxID)
@@ -147,7 +153,7 @@ fmt.Print(result.Stdout)
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
 | `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
-| `Sandbox.TemplateID` | `*string` | 可缺 | 已核实多规格模板时返回默认档的真实 ID。其他情况取服务回执，可能为云模板名或缺省 |
+| `Sandbox.TemplateID` | `*string` | 可缺 | 已核实多规格模板时返回默认档的真实 ID。其他情况取服务回执，可能为云模板名、空字符串或缺省 |
 | `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
 | `Sandbox.SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
 | `Sandbox.EndAt` | `*string` | 可缺 | 预计到期时间 |
@@ -168,7 +174,7 @@ fmt.Print(result.Stdout)
 
 本次 HTTP 状态码和请求 ID 分别读取 `sb.Result.ResponseMetadata.StatusCode`、`sb.Result.ResponseMetadata.RequestID`。
 
-如果创建已返回 HTTP 201，但回包格式错误或数据连接绑定失败，可用 `errors.As` 取得 `*sandbox.ContractError`，读取已核实的 `SandboxID`、`TemplateID`、`RequestID` 和 `StatusCode`。先用 `client.Sandbox.GetInfo` 核对实例，再决定重连或调用 `client.Sandbox.Kill` 释放。没有 ID 时，先在对应 Team 列表中按创建时间和自定义元数据查找，避免重复创建。
+如果创建已返回 HTTP 201，但回包格式错误或数据连接绑定失败，可用 `errors.As` 取得 `*sandbox.ContractError`，读取 `RequestID`、`StatusCode` 和已确认的 `SandboxID`。服务提供的 `TemplateID` 可能是模板别名，也可能为空。先用 `client.Sandbox.GetInfo` 核对实例，再决定重连或调用 `client.Sandbox.Kill` 释放。没有 ID 时，先在对应 Team 列表中按创建时间和自定义元数据查找，避免重复创建。
 
 **调用**
 
@@ -205,12 +211,12 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 
 **入参**
 
-TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例。每次筛选一页实例，空页也可有 NextToken。疑似匹配的实例来源无法核实时返回错误。
+TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例。每次筛选一页实例，空页也可能有非空的 `NextToken`。用 `page.NextPage(ctx)` 继续读取，直至返回 `io.EOF`。疑似匹配的实例来源无法核实时返回错误。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
-| `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记，查第一页时省略 |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记。查第一页时省略，显式空字符串按原值发送 |
 | `TemplateID` | `*string` | 非必填 | 固定模板的 ID，或多规格模板其中任一档的 ID |
 | `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |
 | `MaxResults` | `*int` | 非必填 | 请求的每页条数，省略时 SDK 使用 `20`。可用范围由服务决定 |
@@ -224,11 +230,11 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 
 `Order` 和 `StartedAfter` 随每页交给网关。杭州实测传入未来时间仍可返回较早实例，更换排序方向也可得到相同顺序。
 
-按普通模板名或资源标签查询时，SDK 使用 RAM 签名调用生产 POP 的 `ListSandboxes`。名称匹配实例记录的完整云模板名，历史模板也可以命中。普通物理名与多规格模板公开名相同时，优先返回原生名称匹配。首页为空且没有后续游标时，具备模板读取权限的调用者还可查询受管多规格模板的成员。普通名称没有匹配项时返回空页。省略状态时查询 running、paused。按已知物理 ID 查询保留已有的成员校验。
+未指定非空实例元数据时，按普通模板名或非空资源标签查询使用 RAM 签名的区域 POP。名称匹配实例记录的完整云模板名，历史模板也可以命中。普通物理名与多规格模板公开名相同时，优先返回原生名称匹配。首页为空且没有后续游标时，具备模板读取权限的调用者还可查询受管多规格模板的成员。普通名称没有匹配项时返回空页。
 
-按 `TemplateID` 筛选时，SDK 先通过 `sandbox:GetTemplate` 识别多规格模板。对普通模板或返回 `TemplateNotFound` 的历史模板，未指定非空 `Metadata` 时，用 RAM 签名直接按原物理 ID 查询实例，无需读取 Team Key。查询历史实例请显式选择 `terminated`。服务可能省略实例元数据。模板读取被拒时返回对应错误。多规格模板按已核实的成员筛选。
+按 `TemplateID` 筛选时，SDK 先通过 `sandbox:GetTemplate` 识别多规格模板。对普通模板或返回 `TemplateNotFound` 的历史模板，未指定非空 `Metadata` 时，用 RAM 签名直接按原物理 ID 查询实例，无需读取 Team Key。查询历史实例请显式选择 `terminated`。服务可能省略实例元数据。模板读取被拒时返回对应错误。按多规格模板成员 ID 查询时，不带资源标签用 Team Key 读取实例列表，带非空资源标签用 RAM 查询。[按筛选条件选择凭据](configuration.md#配置-team-api-key)
 
-`TemplateName` 与非空 `Metadata` 同传时，SDK 需要模板读取权限，在当前 Team 解析唯一模板 ID 后按实例元数据查询。`Metadata` 和资源标签各自支持筛选，同时提供非空元数据和非空标签会返回错误。空映射和空标签数组保留在 `page.Query` 中。
+`TemplateName` 与非空 `Metadata` 同传时，SDK 需要模板读取权限，在当前 Team 解析唯一模板 ID 后用 Team Key 按实例元数据查询。`Metadata` 和资源标签各自支持筛选，同时提供非空元数据和非空标签会返回错误。空映射和空标签数组保留在 `page.Query` 中。
 
 **出参**
 
@@ -279,7 +285,7 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes[].IdleTimeout` | `*int64` | 可缺 | 原生 POP 返回时可读，表示空闲超时，单位为秒 |
 | `Sandboxes[].PausedRetention` | `*int64` | 可缺 | 原生 POP 返回时可读，表示暂停后的保留时长，单位为秒 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
-| `NextToken` | `*string` | 可缺 | 下一页游标 |
+| `NextToken` | `*string` | 可缺 | 下一页游标。`nil` 或指向空字符串表示已到末页 |
 | `Sandboxes[].ExtraFields` | `map[string]any` | 可缺 | 生产 POP 实例项可含 teamName、resourceGroupID、autoPause，内存和磁盘以 MB 读取。实例网关可含 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion 和以 MiB 计的原始 memoryMB、diskSizeMB |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
@@ -419,7 +425,20 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 
 返回 `*sandbox.SandboxInfo`。
 
-按实例 ID 修改超时时间时，服务可返回 HTTP 204。实例字段可能为 `nil`。所有可读业务字段与 [Sandbox.GetInfo](#sandboxgetinfo) 相同，公共响应信息在 `result.ResponseMetadata`。
+HTTP 204 表示更新成功，响应没有实例详情。请求 ID 和状态码在 `result.ResponseMetadata` 中。`result.Network` 为 `nil`，不能直接访问其子字段。读取当前网络设置时，另调 [Sandbox.GetInfo](#sandboxgetinfo)。
+
+```go
+detail, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
+if err != nil { return err }
+if net := detail.Network; net != nil {
+    if ports, ok := net.HTTPSPorts.Get(); ok { fmt.Println(ports) }
+    if proxy, ok := net.EgressProxy.Get(); ok {
+        if address, ok := proxy.Address.Get(); ok { fmt.Println(address) }
+    }
+}
+```
+
+以下字段描述更新回执。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -640,6 +659,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `ExtraFields` | `map[string]any` | 可为空 | 响应正文中附加的服务字段，按原键读取 |
 
 本次 HTTP 状态码和请求 ID 分别读取 `sb.Result.ResponseMetadata.StatusCode`、`sb.Result.ResponseMetadata.RequestID`。
+
+重连已知实例时，如果服务返回 HTTP 200 但 SDK 无法建立数据连接，可用 `errors.As` 取得 `*sandbox.ContractError`，从 `RequestID` 和 `Field` 读取请求 ID 和出错字段。用传给 `Connect` 的原实例 ID 调用 [Sandbox.GetInfo](#sandboxgetinfo) 查询状态。
 
 **调用**
 
@@ -908,13 +929,15 @@ fmt.Println(host)
 
 | 调用（先检查返回的 `err`） | 结果 |
 | --- | --- |
-| `handle, err := client.Sandbox.FromConnection(receipt, conn)` | 返回 `*sandbox.Sandbox`。`handle.SandboxID == receipt.Sandbox.SandboxID` 为 `true` |
+| `bound, err := client.Sandbox.FromConnection(receipt, conn)` | 返回 `*sandbox.Sandbox`。`bound.SandboxID == receipt.Sandbox.SandboxID` 为 `true` |
 | `domain := bound.SandboxDomain()` | 读取控制回执中的域名，本例为 `cn-hangzhou.e2b.fc.aliyuncs.com` |
 | `addr, err := bound.EnvdAPIURL()` | 返回用于文件和进程服务的地址。本例 `addr == conn.URL` 为 `true` |
 | `direct, err := bound.EnvdDirectURL()` | 返回生成文件链接使用的地址。本例 `direct == conn.DirectURL` 为 `true` |
 | `token := bound.TrafficAccessToken()` | 本例 `token != ""` 为 `true`。请求受保护的业务端口时，将其作为 `e2b-traffic-access-token` 请求头的值 |
 
-`URL` 与 `Version` 必填。`DirectURL` 可选。手动绑定使用可信的实例地址。回执给出 envd 版本时需与其一致。回执缺少版本时，可以更正显式版本并取得新的句柄。缺少有效实例令牌时仍能读取已确认的地址，发送数据请求需要有效令牌。[手动指定实例地址](data.md#手动指定实例地址)
+创建或重连时，SDK 取得 envd 地址后会尝试绑定数据连接。若服务返回的版本无法解析，绑定会返回 `*sandbox.ContractError`。没有可用的 envd 地址时，仍可拿到实例句柄用于查询或释放。此时调用 `EnvdAPIURL()` 会返回 `sandbox.ErrDataUnavailable`。
+
+`FromConnection` 的 `URL` 与 `Version` 必填。`DirectURL` 可选。手动绑定使用可信的实例地址。回执给出 envd 版本时需与其一致。回执缺少版本时，可以更正显式版本并取得新的句柄。缺少有效实例令牌时仍能读取已确认的地址，发送数据请求需要有效令牌。[手动指定实例地址](data.md#手动指定实例地址)
 
 ## 实例指标与 MCP 网关
 
@@ -1020,7 +1043,7 @@ func shouldStopPolling(ctx context.Context, client *sandbox.Client, teamID, sand
 
 ### 列出终止记录
 
-省略 `State` 时按服务默认的范围查询。只查看已终止的实例时，传 `State: []string{"terminated"}` 并逐页读取。新删除的实例可能过一段时间才出现在列表里。实例到期时，服务会按照创建时的配置暂停或终止它。
+未指定状态时，Team Key 网关使用服务默认范围，区域 POP 查询 `running` 和 `paused`。只查看已终止的实例时，传 `State: []string{"terminated"}` 并逐页读取。新删除的实例可能过一段时间才出现在列表里。实例到期时，服务会按照创建时的配置暂停或终止它。
 
 ```go
 page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, State: []string{"terminated"}})

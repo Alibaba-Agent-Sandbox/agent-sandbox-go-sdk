@@ -4,6 +4,7 @@
 
 | 任务 | 命令 | 结果 |
 | --- | --- | --- |
+| [从镜像创建模板并运行沙箱](../docs/template-to-sandbox.md) | `go run ./examples/template-to-sandbox` | 设置 `SANDBOX_TEAM_ID`、`SANDBOX_TEMPLATE_IMAGE` 并配置 RAM 凭据。等待模板就绪，运行 Python 打印 `42`，释放实例并删除新模板。 |
 | 在沙箱中运行 Python | `go run ./examples/quickstart` | 创建实例，写入并运行 Python 文件，打印 `Hello from the sandbox!`，最后释放本次创建的实例。 |
 | 查看已有模板的规格 | `go run ./examples/template-profiles` | 打印默认档的模板 ID 和各档的 CPU、内存、模板 ID 与构建状态。这是只读查询。 |
 

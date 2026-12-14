@@ -136,10 +136,10 @@ func TestRecipeHelpersAgainstFixedUpstreamAndRegionalRequest(t *testing.T) {
 
 func TestRecipeExportNativeOptionsAndMalformedSteps(t *testing.T) {
 	for _, config := range []TemplateBuildConfig{
-		{}, {Image: "image", Steps: []TemplateBuildStep{{Type: "ENV", Args: []string{"key"}}}},
+		{}, {Image: "image", Steps: []TemplateBuildStep{{Type: Ptr("ENV"), Args: []string{"key"}}}},
 		{Image: "image", InstallStorageClients: Ptr(false)},
 		{Image: "image", RegistryConfig: &CreateTemplateRegistryConfig{CertConfig: &CreateTemplateRegistryCertConfig{Insecure: Ptr(false)}}},
-		{Image: "image", Steps: []TemplateBuildStep{{Type: "COPY", Args: []string{"a", "b"}}}},
+		{Image: "image", Steps: []TemplateBuildStep{{Type: Ptr("COPY"), Args: []string{"a", "b"}}}},
 	} {
 		if _, err := config.ToJSON(); err == nil {
 			t.Error("unsupported recipe field silently lost in JSON export")

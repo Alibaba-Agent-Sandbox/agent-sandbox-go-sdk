@@ -85,6 +85,47 @@ func TestSignedListsForwardPaginationLimitsToService(t *testing.T) {
 	}
 }
 
+func TestEmptyServiceCursorEndsOriginalPage(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if q := r.URL.Query(); !q.Has("nextToken") || q.Get("nextToken") != "" {
+			t.Error("lost explicitly empty nextToken", q)
+		}
+		switch r.URL.Path {
+		case "/pop/2026-08-20/templates":
+			io.WriteString(w, `{"templates":[],"nextToken":""}`)
+		case "/v2/sandboxes":
+			w.Header().Set("X-Next-Token", "")
+			io.WriteString(w, "[]")
+		default:
+			t.Error(r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, Credential: exampleRAM{}, APIKey: "fixture", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	templates, err := client.Template.List(ctx, ListTemplatesRequest{TeamID: "t", NextToken: Some("")})
+	if err != nil || templates.NextToken == nil || *templates.NextToken != "" {
+		t.Error("lost template cursor", templates, err)
+	} else if _, err = templates.NextPage(ctx); err != io.EOF {
+		t.Error(err)
+	}
+	sandboxes, err := client.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "t", NextToken: Some("")})
+	if err != nil || sandboxes.NextToken == nil || *sandboxes.NextToken != "" {
+		t.Error("lost sandbox cursor", sandboxes, err)
+	} else if _, err = sandboxes.NextPage(ctx); err != io.EOF {
+		t.Error(err)
+	}
+	if requests != 2 {
+		t.Fatal("unexpected request after final page", requests)
+	}
+}
+
 func TestNumberedPagesUseServicePageSize(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

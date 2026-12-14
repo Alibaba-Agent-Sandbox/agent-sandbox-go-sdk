@@ -1281,7 +1281,7 @@ type TemplateBuildConfig struct {
 }
 
 type TemplateBuildStep struct {
-	Type string   `json:"type,omitzero"`
+	Type *string  `json:"type,omitzero"`
 	Args []string `json:"args,omitzero"`
 }
 

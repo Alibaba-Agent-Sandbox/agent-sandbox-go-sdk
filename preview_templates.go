@@ -288,9 +288,7 @@ func previewTemplatePage(ctx context.Context, send nativePOPCall, req previewPOP
 		if !ok {
 			return r, &ContractError{Action: req.op.Action, Field: "$.nextToken"}
 		}
-		if next != "" {
-			out["nextToken"] = next
-		}
+		out["nextToken"] = next
 	}
 	r.Body = out
 	return r, nil

@@ -254,13 +254,10 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			limit = "20"
 		}
 		query.Set("limit", limit)
-		for _, field := range []string{"metadata", "order", "startedAfter"} {
+		for _, field := range []string{"metadata", "order", "startedAfter", "nextToken"} {
 			if q.Has(field) {
 				query.Set(field, q.Get(field))
 			}
-		}
-		if t := q.Get("nextToken"); t != "" {
-			query.Set("nextToken", t)
 		}
 		method, path = "GET", "/v2/sandboxes"
 	case "CreateSandbox":
@@ -403,8 +400,8 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			items = append(items, item)
 		}
 		r.Body = map[string]any{"sandboxes": items}
-		if t := r.nextToken; t != "" {
-			r.Body["nextToken"] = t
+		if r.nextTokenPresent {
+			r.Body["nextToken"] = r.nextToken
 		}
 	case "AllocateSandboxL4Endpoint":
 		want, wok := numberAsInt(b["internalPort"])
@@ -511,7 +508,7 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 			mount := obj(item)
 			name, named := mount["name"].(string)
 			path, located := mount["path"].(string)
-			if !named || !located || name == "" || !strings.HasPrefix(path, "/") {
+			if !named || !located {
 				return nil, bad("volumeMounts")
 			}
 			public = append(public, map[string]any{"name": name, "path": path})

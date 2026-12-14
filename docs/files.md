@@ -160,7 +160,7 @@ fmt.Printf("% x\n", data)
 | --- | --- | --- |
 | `Name` | `string` | 文件名 |
 | `Path` | `string` | 实例内的完整路径 |
-| `Type` | `*FileType` | 条目类型，可为 `nil` |
+| `Type` | `*FileType` | 上传回执中的 `"file"` 或数字 `1` 表示文件，`"dir"` 或数字 `2` 表示目录。类型缺失或无法识别时为 `nil` |
 | `Metadata` | `map[string]string` | 文件属性，服务未提供时为 `nil` |
 
 **调用**
@@ -191,7 +191,7 @@ payload /tmp/<目录名>/payload file
 
 **出参**
 
-`([]WriteInfo, error)`。默认 multipart 可在一次请求中上传整批。使用 octet-stream 或一批 multipart 的路径含回车、换行时，按输入顺序逐文件请求，通过路径参数传递真实文件名。逐文件上传遇到错误时，同时返回此前已成功项的 `WriteInfo`。含 `io.Reader` 的请求由 `ctx` 或 `HTTPClient.Timeout` 控制。[上传选项和返回字段](#fileswrite)
+`([]WriteInfo, error)`。默认 multipart 可在一次请求中上传整批。使用 octet-stream 或一批 multipart 的路径含回车、换行时，按输入顺序逐文件请求，通过路径参数传递真实文件名。路径能否写入由实例文件服务决定。逐文件上传遇到错误时停止，返回此前已成功项的 `WriteInfo` 和本次错误。批量写入没有整批回滚，重传前请逐项读回核对。含 `io.Reader` 的请求由 `ctx` 或 `HTTPClient.Timeout` 控制。[上传选项和返回字段](#fileswrite)
 
 **调用**
 

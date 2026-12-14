@@ -80,8 +80,8 @@ func (s *TemplateBuildStep) UnmarshalJSON(raw []byte) error {
 	}
 	var step TemplateBuildStep
 	if value, ok := fields["type"]; ok {
-		if err := json.Unmarshal(value, &step.Type); err != nil || step.Type == "" {
-			return errors.New("sandbox: a supplied build step type must be a nonempty string")
+		if err := json.Unmarshal(value, &step.Type); err != nil || step.Type == nil {
+			return errors.New("sandbox: a supplied build step type must be a string")
 		}
 	}
 	if value, ok := fields["args"]; ok {
@@ -132,7 +132,7 @@ func (b *TemplateBuildConfig) step(kind string, args ...string) (TemplateBuildCo
 	if b.recipeFinal {
 		return *b, errors.New("sandbox: append build steps before setting a start or readiness command")
 	}
-	b.Steps = append(slices.Clip(b.Steps), TemplateBuildStep{Type: kind, Args: args})
+	b.Steps = append(slices.Clip(b.Steps), TemplateBuildStep{Type: &kind, Args: args})
 	return *b, nil
 }
 

@@ -46,7 +46,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 
 **入参**
 
-`Prefix` 匹配普通模板和多规格模板的公开名称。`ResourceTags` 筛选各档共有的标签。列表读到默认档时显示一次多规格模板。`MaxResults` 限制服务本页读取的物理模板数，筛选并合并后页中可能只剩少量条目或为空。例如设置 `MaxResults=10`，连续三页可能分别显示 10、5、8 个公开模板。有 `NextToken` 时请继续翻页，沿用原来的前缀和其他筛选条件。
+`Prefix` 匹配普通模板和多规格模板的公开名称。`ResourceTags` 筛选各档共有的标签。列表读到默认档时显示一次多规格模板。`MaxResults` 限制服务本页读取的物理模板数，筛选并合并后页中可能只剩少量条目或为空。例如设置 `MaxResults=10`，连续三页可能分别显示 10、5、8 个公开模板。使用 `page.NextPage(ctx)` 沿用原来的前缀和其他筛选条件，直至返回 `io.EOF`。手动续页时检查 `page.NextToken != nil && *page.NextToken != ""`。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -120,7 +120,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Templates[].ResourceTags[].TagKey` | `*string` | 可缺 | 标签键 |
 | `Templates[].ResourceTags[].TagValue` | `*string` | 可缺 | 标签值 |
 | `Templates[].TemplateType` | `*string` | 可缺 | 模板类型 |
-| `NextToken` | `*string` | 可缺 | 下一页游标 |
+| `NextToken` | `*string` | 可缺 | 下一页游标。`nil` 或指向空字符串表示已到末页 |
 | `MaxResults` | `*int32` | 可缺 | 服务返回的物理模板页上限，服务省略时为 `nil`。合并后的实际条数用 `len(page.Templates)` 读取。 |
 | `Templates[].Profiles` | `[]TemplateProfile` | 此接口省略，为 nil | 各档 ID 与状态用 Template.GetInfo 读取 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
@@ -137,7 +137,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 
 **入参**
 
-单规格模板返回自己的详情。多规格模板可用任一档的真实 ID 查询。创建时声明的某一档暂时查不到时，整次查询返回 `*sandbox.TemplateOperationError`。各档均可查、其中一档构建失败时，该档的 `Status.State` 为 `error`。
+单规格模板返回自己的详情。多规格模板可用任一档的真实 ID 查询。创建时声明的某一档暂时查不到时，整次查询返回 `*sandbox.TemplateOperationError`。各档均可查时，构建失败的档位会返回指向 `"error"` 的 `Status.State`。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -309,7 +309,7 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.StartCommand` | `*string` | 非必填 | 启动命令 |
 | `BuildConfig.ReadyCommand` | `*string` | 非必填 | 就绪检查命令 |
 | `BuildConfig.Steps` | `[]TemplateBuildStep` | 非必填 | 按执行顺序排列的构建步骤 |
-| `BuildConfig.Steps[].Type` | `string` | 非必填 | 常见指令有 `USER`、`WORKDIR`、`ENV` 和 `RUN`，由服务判断是否支持。 |
+| `BuildConfig.Steps[].Type` | `*string` | 非必填 | 常见指令有 `USER`、`WORKDIR`、`ENV` 和 `RUN`。例如 `sandbox.Ptr("RUN")`。`nil` 省略字段，`sandbox.Ptr("")` 传空字符串。指令是否支持由服务判断。 |
 | `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配方示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `*bool` | 非必填 | 是否安装存储客户端 |
 | `ResourceTags` | `[]CreateTemplateResourceTagsItem` | 非必填 | 资源标签 |
@@ -446,7 +446,7 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.StartCommand` | `Optional[string]` | 非必填 | 启动命令 |
 | `BuildConfig.ReadyCommand` | `Optional[string]` | 非必填 | 就绪检查命令 |
 | `BuildConfig.Steps` | `Optional[[]TemplateBuildStep]` | 非必填 | 按执行顺序排列的构建步骤 |
-| `BuildConfig.Steps[].Type` | `string` | 非必填 | 常见指令有 `USER`、`WORKDIR`、`ENV` 和 `RUN`，由服务判断是否支持。 |
+| `BuildConfig.Steps[].Type` | `*string` | 非必填 | 常见指令有 `USER`、`WORKDIR`、`ENV` 和 `RUN`。例如 `sandbox.Ptr("RUN")`。`nil` 省略字段，`sandbox.Ptr("")` 传空字符串。指令是否支持由服务判断。 |
 | `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配方示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `Optional[bool]` | 非必填 | 是否安装存储客户端 |
 | `QoS` | `*string` | 非必填 | 模板订阅计划，如 `eco`、`std`、`pro`。可用值由服务决定。 |
@@ -607,7 +607,7 @@ if result.Message != nil {
 ```go
 page, err := client.Template.ListAvailable(ctx, sandbox.ListAvailableTemplatesRequest{TeamID: teamID, Limit: sandbox.Ptr(1)})
 if err != nil { return err }
-fmt.Println(len(page.Items), page.NextToken != nil, page.ResponseMetadata.StatusCode)
+fmt.Println(len(page.Items), page.NextToken != nil && *page.NextToken != "", page.ResponseMetadata.StatusCode)
 ```
 
 在杭州运行该示例得到以下输出。
@@ -830,7 +830,9 @@ fmt.Println(v.Status, len(v.LogEntries), v.ResponseMetadata.StatusCode, v.Respon
 
 ### Template.GetTags
 
-按模板 ID 或名称查询已赋予各构建的标签。
+查询 `default` 对应的源构建时，把模板的物理 ID 传给 `TemplateID`。查询新分配的标签时，改传同一模板的名称，省略 `:标签` 后缀。杭州同一个模板按 ID 只查到 `default`，按名称能查到新增标签。两次查询中 `default` 的 `buildID` 可能不同。
+
+核对新增标签时，将它的 `buildID` 与源构建 ID 及分配回执中的构建 ID 比较。杭州服务曾接受带有未分配或已移除标签的实例创建请求，仅凭创建成功无法确定实例使用了哪个构建。
 
 **入参**
 
@@ -838,7 +840,7 @@ fmt.Println(v.Status, len(v.LogEntries), v.ResponseMetadata.StatusCode, v.Respon
 | --- | --- | --- | --- |
 | `ctx` | `context.Context` | 必填 | 控制取消与调用期限 |
 | `TeamID` | `string` | 必填 | 此地域的 Team Key 所属 Team |
-| `TemplateID` | `string` | 必填 | 模板 ID 或带命名空间的名称 |
+| `TemplateID` | `string` | 必填 | 物理 ID 用于查源构建，模板名称用于查新增或已移除的标签 |
 
 **出参**
 
@@ -856,12 +858,28 @@ fmt.Println(v.Status, len(v.LogEntries), v.ResponseMetadata.StatusCode, v.Respon
 **调用**
 
 ```go
-v, err := client.Template.GetTags(ctx, sandbox.GetTemplateTagsRequest{TeamID: teamID, TemplateID: templateID})
+source, err := client.Template.GetTags(ctx, sandbox.GetTemplateTagsRequest{TeamID: teamID, TemplateID: templateID})
 if err != nil { return err }
-fmt.Println(v.ResponseMetadata.StatusCode, len(v.Items), v.ResponseMetadata.RequestID != "")
+var sourceID string
+for _, tag := range source.Items {
+    if tag["tag"] == "default" {
+        sourceID, _ = tag["buildID"].(string)
+        break
+    }
+}
+v, err := client.Template.GetTags(ctx, sandbox.GetTemplateTagsRequest{TeamID: teamID, TemplateID: templateName})
+if err != nil { return err }
+matches := false
+for _, tag := range v.Items {
+    if sourceID != "" && tag["tag"] == "review" && tag["buildID"] == sourceID {
+        matches = true
+        break
+    }
+}
+fmt.Println(v.ResponseMetadata.StatusCode, len(v.Items), v.ResponseMetadata.RequestID != "", matches)
 ```
 
-杭州一次实际输出为 `200 1 true`。
+杭州一次查询的输出为 `200 5 true true`。模板有默认标签和四个新增标签。最后一项表示 `review` 指向按物理 ID 查到的源构建。
 
 ### Template.AssignTags
 
@@ -891,12 +909,12 @@ fmt.Println(v.ResponseMetadata.StatusCode, len(v.Items), v.ResponseMetadata.Requ
 **调用**
 
 ```go
-v, err := client.Template.AssignTags(ctx, sandbox.AssignTemplateTagsRequest{TeamID: teamID, TargetName: source, Tags: []string{"release"}})
+v, err := client.Template.AssignTags(ctx, sandbox.AssignTemplateTagsRequest{TeamID: teamID, TargetName: templateName + ":default", Tags: []string{"review"}})
 if err != nil { return err }
 fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 ```
 
-杭州一次调用输出 `201 true`，回执含提交的标签，构建 ID 与来源相同。随后三次查询标签列表均未看见本次新增标签。
+杭州一次调用输出 `201 true`，回执含提交的标签，构建 ID 与来源相同。核对时，按[模板名称查询标签](#templategettags)，将对应条目的 `buildID` 与 `v.BuildID` 比较。
 
 ### Template.RemoveTags
 
@@ -927,12 +945,12 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 **调用**
 
 ```go
-v, err := client.Template.RemoveTags(ctx, sandbox.RemoveTemplateTagsRequest{TeamID: teamID, Name: templateName, Tags: []string{"release"}})
+v, err := client.Template.RemoveTags(ctx, sandbox.RemoveTemplateTagsRequest{TeamID: teamID, Name: templateName, Tags: []string{"review"}})
 if err != nil { return err }
 fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 ```
 
-杭州一次调用输出 `204 true`，之后查询标签列表未见本次移除的标签。
+杭州一次调用输出 `204 true`，再次按模板名称查询标签，清单中已没有本次移除的标签。
 
 <a id="编写构建配方"></a>
 
@@ -961,7 +979,7 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 | 地域构建配方方法 | 输入与作用 |
 | --- | --- |
 | `builder.FromTemplate(template)` | 从已有模板 ID 或别名开始。生成的 JSON 保留 `fromTemplate`，该来源无法导出为 Dockerfile。 |
-| `builder.FromDockerfile(contentOrPath)` | 读取本机 Dockerfile 路径或解析直接传入的文本，支持单一构建阶段，含 `FROM image AS name`。 |
+| `builder.FromDockerfile(contentOrPath)` | 读取本机 Dockerfile 路径或解析直接传入的文本，支持单一构建阶段，含 `FROM image AS name`。`ENV REPORT="a b=c"` 保留完整的值 `a b=c`。也可用 `SetEnvs` 直接指定键值。 |
 | `builder.FromAWSRegistry(image, accessKeyID, secretAccessKey, region)` | 使用指定镜像与 AWS ECR 的区域和身份。 |
 | `builder.FromGCPRegistry(image, serviceAccountJSON)` | 接受服务账号对象或本机 JSON 文件路径。镜像仓库凭据会出现在导出 JSON 中。 |
 | `builder.SkipCache()`、`cfg.SkipCache()` | 在选择来源前调用会同时跳过基础层缓存。在步骤之间调用只影响其后的步骤。 |
@@ -1034,7 +1052,7 @@ RUN pip install httpx
 
 **调用**　`cfg, err = cfg.RunCmd("pip install pandas")`
 
-**出参**　新步骤的 `Type` 为 `"RUN"`，`Args` 为 `[]string{"pip install pandas"}`
+**出参**　新步骤为 `sandbox.TemplateBuildStep{Type: sandbox.Ptr("RUN"), Args: []string{"pip install pandas"}}`
 
 **调用**　`cfg, err = cfg.RunCmd([]string{"mkdir -p /work", "chmod 755 /work"})`
 
@@ -1175,10 +1193,10 @@ SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档
 
 | 操作 | 用法 |
 | --- | --- |
-| 查询各档 | 用任一档的 ID 调用 `client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: id})`。`result.Template.TemplateID` 是默认档的 ID。`result.Template.Profiles` 含各档自己的 ID、规格和构建状态。某档构建失败时返回该档的 `Status.State == "error"`。若某档暂时查不到，调用返回 `*sandbox.TemplateOperationError` |
-| 列出模板 | `client.Template.List(ctx, sandbox.ListTemplatesRequest{TeamID: teamID})` 读取一页。多规格模板按默认档显示一行。`Prefix` 按公开名称的前缀匹配，区分大小写。省略或传空字符串时保留符合其他筛选条件的所有模板。带用户标签筛选时，各档都须可见并匹配。`MaxResults` 限制服务每页读取的模板数。合并后，三页可能分别有 10、5、8 个模板，也可能出现空页。有 `NextToken` 时继续读取 |
+| 查询各档 | 用任一档的 ID 调用 `client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: id})`。`result.Template.TemplateID` 是默认档的 ID。`result.Template.Profiles` 含各档自己的 ID、规格和构建状态。构建失败的档位会返回指向 `"error"` 的 `Status.State`。若某档暂时查不到，调用返回 `*sandbox.TemplateOperationError` |
+| 列出模板 | `client.Template.List(ctx, sandbox.ListTemplatesRequest{TeamID: teamID})` 读取一页。多规格模板按默认档显示一行。`Prefix` 按公开名称的前缀匹配，区分大小写。省略或传空字符串时保留符合其他筛选条件的所有模板。带用户标签筛选时，各档都须可见并匹配。`MaxResults` 限制服务每页读取的模板数。合并后，三页可能分别有 10、5、8 个模板，也可能出现空页。有非空续页游标时继续读取 |
 | 更新配置 | `client.Template.Update(ctx, req)` 更新各档的共同配置。按规格清单创建的模板保留各档原有的 CPU 和内存，包括用 `[]` 创建的默认档。普通单规格模板可以修改 CPU 和内存 |
-| 筛选实例 | `client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, TemplateID: &id})` 返回从该模板直接启动的实例。可传固定模板 ID 或多规格模板任一档的 ID。空页仍可有 `NextToken`。缺少某档的 ID 时返回 `*sandbox.TemplateOperationError`。服务返回的信息不足以判断某台实例是否匹配时返回 `*sandbox.UnsupportedError` |
+| 筛选实例 | `client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, TemplateID: &id})` 返回从该模板直接启动的实例。可传固定模板 ID 或多规格模板任一档的 ID。空页仍可能有非空的 `NextToken`。缺少某档的 ID 时返回 `*sandbox.TemplateOperationError`。服务返回的信息不足以判断某台实例是否匹配时返回 `*sandbox.UnsupportedError` |
 | 删除模板 | `client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: id})`。单规格只删传入的 ID，多规格可传其中任一档的 ID，默认档最后删除。ID 不存在或无权读取时，返回查询错误 |
 
 例如，`Prefix="rep"` 可以匹配公开名称 `reports`，`"Rep"` 不匹配。SDK 先按 `rep` 查询普通云模板，再按 `abx_rep` 查询受管云模板并还原公开名称。阶段切换时也可能返回空页。手动翻页须沿用同一个前缀和其他筛选条件。
@@ -1191,8 +1209,8 @@ info, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{
 })
 if err != nil { return err }
 for _, p := range info.Template.Profiles {
-    if p.Status != nil {
-        fmt.Println(p.TemplateID, p.CPU, p.MemorySize, p.Status.State)
+    if p.Status != nil && p.Status.State != nil {
+        fmt.Println(p.TemplateID, p.CPU, p.MemorySize, *p.Status.State)
     }
 }
 ```
@@ -1238,13 +1256,13 @@ for _, p := range info.Template.Profiles {
 
 按创建回执或错误中的原 ID，在同一地域和 Team 的控制台或原生 POP `GetTemplate` 查询每个云模板。缺档时，SDK 的 `Template.GetInfo` 会返回整体失败。若未取得创建 ID 但有 `CreationMarker`，用原生 `ListTemplates` 按标签 `abx-profile-set` 查找候选云模板，再核对云名和规格。列表暂未查到时稍后再查。只有能确认归属的资源才可单独清理。[控制台管理云模板](https://help.aliyun.com/zh/agent-sandbox/console-management-custom-templates)
 
-每个写请求只发一次。保留默认设置时，模板详情、模板列表和按模板筛选的实例列表遇到 HTTP 429、502、503、504 或临时网络故障，每个读请求最多发送三次。第二、三次分别至少等待 1 秒和 2 秒，遵守有效的 `Retry-After` 和调用期限。 显式设置 `Retries` 后，模板读使用[客户端的限流重试设置](client-options.md#设置客户端默认值和单次覆盖)。
+模板写入请求只发送一次。未指定 `Retries` 时，模板详情、模板列表和按模板筛选时通过 Team Key 读取的实例列表，遇到 HTTP 429、502、503、504 或临时网络错误后最多尝试三次。第二、三次尝试前分别至少等待 1 秒和 2 秒，并遵守服务的 `Retry-After` 和调用期限。区域 POP 的实例列表查询或显式指定 `Retries` 时，使用[客户端的限流重试设置](client-options.md#设置客户端默认值和单次覆盖)。
 
 <a id="权限"></a>
 
 ### RAM 权限
 
-下表各项的 RAM 资源范围均为 `"*"`，请求中填写目标 `TeamID`。Sandbox 实例操作还需要所属 Team 的 API Key，可显式传入，也可用 RAM 凭据查询唯一有效且可读取完整值的既有 Key。[Sandbox API 授权元数据](https://api.aliyun.com/meta/v1/products/Sandbox/versions/2026-08-20/api-docs.json)
+下表中的模板和 Key 管理操作的 RAM 资源范围均为 `"*"`，请求中填写目标 `TeamID`。启动实例还需要所属 Team 的 API Key，可显式传入，也可用 RAM 凭据查询唯一有效且可读取完整值的既有 Key。[Sandbox API 授权元数据](https://api.aliyun.com/meta/v1/products/Sandbox/versions/2026-08-20/api-docs.json)
 
 | 功能 | RAM Action |
 | --- | --- |
@@ -1252,14 +1270,16 @@ for _, p := range info.Template.Profiles {
 | 创建部分失败后清理已确认创建的档 | `sandbox:DeleteTemplate` |
 | 列出模板、按共同标签筛选 | `sandbox:ListTemplates` |
 | 按受管公开名称查默认档或指定规格 | `sandbox:ListTemplates`。指定规格且列表缺少 CPU 或内存时，还需 `sandbox:GetTemplate` |
-| 按 ID 查询、选规格或筛选实例，模板只有一档（含用 `[]` 创建的默认档） | `sandbox:GetTemplate` |
+| 按 ID 查询或选规格，模板只有一档（含用 `[]` 创建的默认档） | `sandbox:GetTemplate` |
 | 用默认档 ID 并指定默认规格启动 | `sandbox:GetTemplate` |
 | 传真实模板 ID 或带构建标签的名称，省略规格直接启动 | 使用所属 Team 的 API Key，无须模板读取权限 |
-| 两档及以上，按 ID 查询所有档、从非默认档 ID 选档、从默认档 ID 启动另一档或筛选实例 | `sandbox:GetTemplate`、`sandbox:ListTemplates` |
+| 两档及以上，按 ID 查询所有档、从非默认档 ID 选档或从默认档 ID 启动另一档 | `sandbox:GetTemplate`、`sandbox:ListTemplates` |
 | 指定 `PhysicalOnly: true` 更新或删除单个云模板 ID | `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate` |
 | 按 ID 更新或删除整个模板 | `sandbox:GetTemplate`，以及 `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate`。两档及以上还需 `sandbox:ListTemplates` |
 | 按实例 ID 查询、重连、更新、暂停或终止 | 使用所属 Team 的 API Key，无须模板权限 |
 | 通过 RAM 查找既有 Team API Key | `sandbox:ListApiKeys`、`sandbox:DescribeApiKey` |
+
+按多规格模板筛选实例时，确认成员需要 `sandbox:GetTemplate`，按公开名查找或有多个档位时还需 `sandbox:ListTemplates`。按成员 ID 且不带资源标签时，用 Team Key 读取实例列表。按公开名或非空资源标签时，通过 RAM 查询区域 POP。若同时指定非空 `Metadata`，只能配合模板筛选，并用 Team Key 读取实例列表。具体要求见[查询实例所需的凭据](configuration.md#配置-team-api-key)和[实例列表权限](configuration.md#配置-ram-凭据)。
 
 已配置 Team Key、仅需选档启动时，RAM 管理员可在「权限管理 → 权限策略」创建下列自定义策略，再授予实际运行应用的 RAM 用户或角色。
 

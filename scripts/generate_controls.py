@@ -332,7 +332,7 @@ class Writer:
             t = "float64"
         if nullable(shape):
             t = f"Optional[{t}]"
-        elif not required and (name, wire) in (("CreateTemplate", "buildConfig"), ("TemplateBuildConfig", "image"), ("TemplateBuildStep", "type")):
+        elif not required and (name, wire) in (("CreateTemplate", "buildConfig"), ("TemplateBuildConfig", "image")):
             # Keep nonempty struct/string literals source compatible. The Go
             # value also records whether an empty value was explicitly set.
             pass

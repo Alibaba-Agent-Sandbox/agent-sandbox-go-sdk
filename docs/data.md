@@ -89,7 +89,7 @@ if err != nil {
 | --- | --- |
 | `sb.Files.Read(ctx, path, opts)` | 由 `ReadOptions.Format` 选择返回对象的 `Text`、`Bytes`、`Stream` 字段。流读取完成后调用 `Close()` 释放。 |
 | `sb.Files.Write(ctx, path, data, opts)` | 向实例内的 `path` 写入文本、字节或已打开的 `io.Reader`，返回 `WriteInfo`。普通字符串会原样写入文件。 |
-| `sb.Files.WriteFiles(ctx, files, opts)` | 接受每项有 `Path`、`Data` 的 `[]WriteEntry`，返回 `[]WriteInfo`。一次 multipart 请求返回服务实际给出的回执列表。逐文件上传时，SDK 依次发送，遇到错误返回之前成功的回执和这次错误。回执不足时可按目标路径读回核对。 |
+| `sb.Files.WriteFiles(ctx, files, opts)` | 接受每项有 `Path`、`Data` 的 `[]WriteEntry`，返回 `[]WriteInfo`。multipart 通常整批提交。路径含回车或换行时，整批逐文件上传。逐文件上传时，SDK 依次发送，遇错返回此前成功的回执和这次错误。[分批和错误处理](files.md#fileswritefiles) |
 | `sb.Files.List(ctx, path, opts)`、`sb.Files.GetInfo(ctx, path, opts)` | 返回目录条目的 `[]EntryInfo`，或指定路径的单个 `EntryInfo`。 |
 | `sb.Files.Exists(ctx, path, opts)`、`sb.Files.MakeDir(ctx, path, opts)` | `Exists` 查询路径是否存在。`MakeDir` 递归创建目录。在杭州的 envd 0.6.1 实例上，首次创建返回 `true`、重复创建同一目录返回 `false`。 |
 | `sb.Files.Rename(ctx, old, new, opts)`、`sb.Files.Remove(ctx, path, opts)` | 重命名或移动路径，删除文件或目录。 |
@@ -100,7 +100,7 @@ if err != nil {
 
 对 `Format: sandbox.ReadStreaming` 的下载，`ctx` 的期限限制整次传输，`ReadOptions.StreamIdleTimeout` 限制等待响应头或下一块数据的时间，每收到一块重新计时，指向 0 时关闭此空闲超时。
 
-上传普通文本、字节或本地文件时，可直接调用 `Files.Write`。envd 0.5.7 起支持 `octet-stream` 和 gzip 上传。打开的 `io.Reader` 默认优先使用 `octet-stream`，较早版本会使用未压缩的 `multipart`。下载时 `Gzip=true` 表示接受压缩，服务仍可能返回未压缩的内容。
+上传普通文本、字节或本地文件时，可直接调用 `Files.Write`。envd 0.5.7 起支持 `octet-stream` 和 gzip 上传。打开的 `io.Reader` 默认优先使用 `octet-stream`，较早版本会使用未压缩的 `multipart`。下载时 `Gzip=true` 表示接受 gzip 响应，服务仍可能返回未压缩内容。`Gzip=false` 请求未压缩的内容（`identity`）。
 
 上传总时长可通过 `context.WithTimeout` 设置。已配置的 `HTTPClient.Timeout` 也对每个 HTTP 请求生效。`sandbox.WithRequestTimeout` 作用于缓冲文本和字节上传。流式上传遵循调用方 context 的截止时间和 HTTP 客户端时限。
 
@@ -108,7 +108,7 @@ if err != nil {
 | --- | --- |
 | 只传 `string` 或 `[]byte` | 使用 `ctx` 的截止时间。未设置时，每个请求默认 60 秒。 |
 | 以 `octet-stream` 批量上传 | 每个文件单独请求。对 `io.Reader` 使用调用方的时限，其他条目按上一行计时。 |
-| 以 `multipart` 批量上传 | 整批共用一个请求。只要有一个 `io.Reader`，整批使用调用方的时限。 |
+| 以 `multipart` 批量上传 | 同一请求中有一个 `io.Reader` 时，整个请求使用调用方的时限。分笔上传时逐项计算。 |
 
 目录监听支持的选项取决于实例中的 envd 版本。
 
@@ -146,7 +146,7 @@ if exists, err := sb.Files.Exists(ctx, remote, nil); err == nil && exists {
 
 ### 为文件操作生成签名
 
-`sandbox.GetSignature(path, operation, user, envdAccessToken, expirationInSeconds)` 在本地生成指定路径的读写签名。`operation` 可填 `"read"` 或 `"write"`，`user=nil` 使用空用户名。指定有效秒数时，`*result.Expiration` 是到期的 Unix 时间戳。下例使用演示令牌，可以直接运行。
+`sandbox.GetSignature(path, operation, user, envdAccessToken, expirationInSeconds)` 在本地生成指定路径的读写签名。`operation` 可填 `"read"` 或 `"write"`，`user=nil` 使用空用户名。指定有效秒数时，`*result.Expiration` 是到期的 Unix 时间戳。下例用演示令牌生成 60 秒有效的签名，只打印是否取得签名和过期时间。请勿将真实令牌或签名写入日志。
 
 ```go
 package main
@@ -159,20 +159,18 @@ import (
 )
 
 func main() {
-	result, err := sandbox.GetSignature("/tmp/report.txt", "read", nil, "example-token", nil)
+	result, err := sandbox.GetSignature("/tmp/report.txt", "read", nil, "example-token", sandbox.Ptr(int64(60)))
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(result.Signature)
-	fmt.Println(result.Expiration)
+	fmt.Println(result.Signature != "", result.Expiration != nil)
 }
 ```
 
 本地运行输出如下。
 
 ```text
-v1_PsUEQnDSiCXHAJ+791AYo3hej5/0eDDdD8XL35zgrsI
-<nil>
+true true
 ```
 
 访问真实实例时，使用该实例的非空 envd 令牌。若只需生成可供外部请求的文件 URL，可直接调用实例的下载或上传 URL 方法。访问受保护实例的文件时，请求还需携带该实例的 `X-Access-Token`。[sb.DownloadURL](sandbox.md#downloadurl) · [sb.UploadURL](sandbox.md#uploadurl)

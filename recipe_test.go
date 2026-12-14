@@ -38,7 +38,7 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 	if len(source.Steps) != 0 || source.ReadyCommand != nil || source.StartCommand != nil {
 		t.Fatal("builder changed its source")
 	}
-	if !reflect.DeepEqual(b.Steps, []TemplateBuildStep{{Type: "RUN", Args: []string{"id && pwd", "1000"}}, {Type: "USER", Args: []string{"1000:2000"}}, {Type: "WORKDIR", Args: []string{"/work"}}, {Type: "ENV", Args: []string{"A", "", "B", "two"}}}) {
+	if !reflect.DeepEqual(b.Steps, []TemplateBuildStep{{Type: Ptr("RUN"), Args: []string{"id && pwd", "1000"}}, {Type: Ptr("USER"), Args: []string{"1000:2000"}}, {Type: Ptr("WORKDIR"), Args: []string{"/work"}}, {Type: Ptr("ENV"), Args: []string{"A", "", "B", "two"}}}) {
 		t.Fatalf("unexpected recipe: %+v", b.Steps)
 	}
 	req, err := prepareControl("CreateTemplate", CreateTemplateRequest{TeamID: Ptr("team"), Name: "sample", BuildConfig: b}, false)

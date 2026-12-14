@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Alibaba-Agent-Sandbox/agent-sandbox-python-sdk
-          ref: 3817fff0abe077c7b5086e98dc7559152de81190
+          ref: 38462fdd242c1ef59752efce3ad3208e5bbfd621
           path: .ci-python-contract
           persist-credentials: false
       - uses: actions/setup-python@v5

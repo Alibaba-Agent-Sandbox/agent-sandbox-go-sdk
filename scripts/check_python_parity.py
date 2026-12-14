@@ -117,9 +117,7 @@ def check(checkout):
             # empty value. Their method-level wire regressions cover both cases.
             build_value = (path, typ) in (("CreateTemplate.buildConfig", "TemplateBuildConfig"),
                                            ("CreateTemplate.buildConfig.image", "string"))
-            step_type = typ == "string" and path in ("CreateTemplate.buildConfig.steps[].type",
-                                                    "UpdateTemplate.buildConfig.steps[].type")
-            if not (build_value or step_type):
+            if not build_value:
                 raise ValueError(f"{path}: {typ} cannot represent an omitted field")
         check_type(shape, typ, "request", path)
 

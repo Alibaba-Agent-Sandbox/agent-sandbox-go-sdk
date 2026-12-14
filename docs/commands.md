@@ -43,6 +43,7 @@
 | `Stderr` | `string` | 标准错误输出 |
 | `ExitCode` | `int` | 进程退出码 |
 | `Error` | `*string` | 服务提供的错误说明，可为 `nil` |
+| `Handle` | `*CommandHandle` | 后台启动成功后返回命令句柄。前台执行时为 `nil` |
 
 **调用**
 
@@ -73,14 +74,16 @@ exit status 7
 
 **出参**
 
-`(RunResult, error)`。取得 PID 后立即返回。`h.PID` 是进程 ID，`h.Wait(ctx)` 等待进程结束并读取结果。[命令句柄](#commandhandle)
+`(RunResult, error)`。收到含 PID 的启动确认后返回。`RequestTimeout` 限制等待启动确认的时间。命令可以稍后才有输出，客户端超时后进程可能仍在运行。
+
+从 `run.Handle` 取得句柄。`h.PID` 是进程 ID，`h.Wait(ctx)` 等待进程结束并读取结果。设置 `Stdout` 或 `Stderr` 的 `io.Writer` 后，可在调用 `Wait` 前收到输出。[命令句柄](#commandhandle)
 
 **调用**
 
 ```go
 run, err := sb.Commands.Run(ctx, "cat", &sandbox.CommandOptions{Background: true, Stdin: sandbox.Ptr(true)})
-h := run.Handle
 if err != nil { return err }
+h := run.Handle
 fmt.Println(h.PID)
 ```
 
