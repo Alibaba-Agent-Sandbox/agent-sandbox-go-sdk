@@ -52,9 +52,6 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 }
 
 func TestLocalRecipeShapesAndForwardedValues(t *testing.T) {
-	if _, e := FromImage("image", CreateTemplateRegistryAuthConfig{UserName: Ptr("reader")}); e == nil {
-		t.Fatal("accepted unpaired registry credential")
-	}
 	b, _ := FromImage("image")
 	if c, e := b.RunCmd(nil); e == nil || !reflect.DeepEqual(b, c) {
 		t.Fatal("bad shape accepted")

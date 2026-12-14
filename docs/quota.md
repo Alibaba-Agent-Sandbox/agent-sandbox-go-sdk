@@ -10,8 +10,8 @@
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，格式 `int32` |
-| `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
+| `MaxResults` | `*int32` | 非必填 | 每页最多返回的条数。服务默认 `20`，格式 `int32` |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页游标，首次查询时省略。服务默认 `null` |
 
 **出参**
 
@@ -57,7 +57,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 
 **出参**
 
@@ -110,15 +110,15 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `CPU` | `*float64` | 非必填 | 单位 vCPU。与 memory_size 同时传 -1 可清除两项配额。≥ `-1`，格式 `float`，须为 `1` 的整数倍 |
 | `MemorySize` | `*int32` | 非必填 | 单位 MB。≥ `-1`，格式 `int32` |
-| `InstanceCount` | `*int32` | 非必填 | 格式 `int32` |
+| `InstanceCount` | `*int32` | 非必填 | 团队的实例数配额。格式 `int32` |
 | `ScalingCPUPerMinute` | `Optional[int64]` | 非必填 | 每分钟可新增的 vCPU 核数。0 禁止增加，-1 使用账号共享额度，省略或传 null 保留。格式 `int64` |
-| `CreateSnapshotConcurrency` | `*int32` | 非必填 | 格式 `int32` |
-| `PauseConcurrency` | `*int32` | 非必填 | 格式 `int32` |
-| `ResumeConcurrency` | `*int32` | 非必填 | 格式 `int32` |
-| `CreateSandboxConcurrency` | `*int32` | 非必填 | 格式 `int32` |
+| `CreateSnapshotConcurrency` | `*int32` | 非必填 | 并发创建快照的配额。格式 `int32` |
+| `PauseConcurrency` | `*int32` | 非必填 | 并发暂停实例的配额。格式 `int32` |
+| `ResumeConcurrency` | `*int32` | 非必填 | 并发恢复实例的配额。格式 `int32` |
+| `CreateSandboxConcurrency` | `*int32` | 非必填 | 并发创建实例的配额。格式 `int32` |
 
 **出参**
 
@@ -174,7 +174,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 
 **出参**
 

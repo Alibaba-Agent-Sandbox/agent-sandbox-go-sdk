@@ -343,18 +343,18 @@ def normalized(s, mode, parent=None):
     x = copy.deepcopy(s)
     # Keep the JSON types and source structure. The service evaluates business values.
     for key in ("pattern", "minimum", "maximum", "minLength", "maxLength", "maxItems", "multipleOf",
-                "minItems", "uniqueItems", "minProperties", "format"):
+                "minItems", "uniqueItems", "minProperties", "maxProperties", "format"):
         x.pop(key, None)
-    # The Layer registry credentials use an empty-object alternative in oneOf.
-    if x.get("maxProperties") != 0:
-        x.pop("maxProperties", None)
+    if parent == "CreateLayerTemplateBuildConfig":
+        registry = x["properties"]["registryConfig"]
+        registry["properties"]["authConfig"].pop("oneOf")
     if x.get("enum") != [None]:
         x.pop("enum", None)
     if parent == "CreateSandboxRequest":
         x.pop("not", None)
-    if parent in ("TemplateBuildStep", "PublicTemplate"):
+    if parent in ("TemplateBuildStep", "PublicTemplate", "CreateVolumeInput", "UpdateVolumeInput"):
         x.pop("oneOf", None)
-    if parent == "PublicUpdateTemplateInput":
+    if parent in ("PublicUpdateTemplateInput", "UpdateSandboxRequest"):
         x.pop("anyOf", None)
     if parent == "CreateTemplateInput":
         # Both request shapes can match once their templateType enums are open.

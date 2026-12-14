@@ -546,7 +546,7 @@ def render(root, models, ops, mode, schemas, go_name):
             lines += [
                 "| `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |",
                 "",
-                "SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板，再向实例列表提交真实模板 ID。需要读取模板和实例列表的权限。没有匹配模板或匹配到多个不同 ID 时返回查找错误。分页期间沿用首次确定的 ID。",
+                "仅在指定 `TemplateName` 时，SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板，再向实例列表提交真实模板 ID。需要读取模板和实例列表的权限。没有匹配模板或匹配到多个不同 ID 时返回查找错误。分页期间沿用首次确定的 ID。",
             ]
         if bound:
             lines.append("| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |")

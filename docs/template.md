@@ -14,8 +14,8 @@
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `ClientToken` | `*string` | 非必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
+| `ClientToken` | `*string` | 非必填 | 标识同一请求的幂等令牌。最少字符 `1` |
 | `Name` | `string` | 必填 | 团队内唯一的模板名称。普通模板 最少字符 `1`，Layer 模板 正则 `\S` |
 | `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存和网络。Layer 模板可省略或传 null |
 | `RuntimeConfig.CPU` | `*float64` | 非必填 | vCPU 核数 |
@@ -147,8 +147,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 仅列出该 Team 中可见的二代普通模板和 Layer。最少字符 `1` |
-| `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，≥ `1`，≤ `100`，格式 `int32` |
-| `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
+| `MaxResults` | `*int32` | 非必填 | 每页最多返回的条数。服务默认 `20`，≥ `1`，≤ `100`，格式 `int32` |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页游标，首次查询时省略。服务默认 `null` |
 | `ResourceTags` | `[]ListTemplatesResourceTagsItem` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
@@ -244,7 +244,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `TemplateID` | `string` | 必填 | 二代普通模板或 Layer 的 ID。一代或代际不明的普通模板返回 404 |
 
 **出参**
@@ -337,7 +337,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `TemplateID` | `string` | 必填 | 支持更新的二代普通模板 ID。一代、代际不明的普通模板和 Layer 返回 400，仅修改套餐也受此限制 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeUpdateConfig]` | 非必填 | 省略的字段保留原值。允许为空的字段传 null 恢复默认值，列表须完整填写 |
 | `RuntimeConfig.CPU` | `Optional[float64]` | 非必填 | vCPU 核数 |
@@ -462,7 +462,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `TemplateID` | `string` | 必填 | 二代普通模板或 Layer 的 ID。一代或代际不明的普通模板返回 404 |
 
 **出参**

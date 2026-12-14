@@ -64,8 +64,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | --- | --- | --- | --- |
 | `Name` | `*string` | 非必填 | 名称 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
-| `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，≥ `1`，≤ `100`，格式 `int32` |
-| `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null`，最少字符 `1` |
+| `MaxResults` | `*int32` | 非必填 | 每页最多返回的条数。服务默认 `20`，≥ `1`，≤ `100`，格式 `int32` |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页游标，首次查询时省略。服务默认 `null`，最少字符 `1` |
 | `QoS` | `*string` | 非必填 | 服务套餐。可选 `economy`、`default`、`performance` |
 
 **出参**

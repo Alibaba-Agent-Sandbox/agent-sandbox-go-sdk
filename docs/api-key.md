@@ -10,7 +10,7 @@
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `Name` | `*string` | 非必填 | 名称 |
 | `ExpireTime` | `*string` | 非必填 | 到期时间 |
 | `IPWhitelist` | `[]IPConfig` | 非必填 | 允许访问的来源 IP 规则 |
@@ -80,11 +80,11 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `Name` | `*string` | 非必填 | 名称 |
 | `Status` | `*string` | 非必填 | 状态 |
-| `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，格式 `int32` |
-| `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
+| `MaxResults` | `*int32` | 非必填 | 每页最多返回的条数。服务默认 `20`，格式 `int32` |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页游标，首次查询时省略。服务默认 `null` |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `UserID` | `*string` | 非必填 | 团队所属用户 ID |
 
@@ -148,7 +148,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `APIKeyID` | `string` | 必填 | API Key ID |
 
 **出参**
@@ -209,7 +209,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `APIKeyID` | `string` | 必填 | API Key ID |
 | `Name` | `*string` | 非必填 | 名称 |
 | `Status` | `*string` | 非必填 | 状态 |
@@ -282,7 +282,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `APIKeyID` | `string` | 必填 | API Key ID |
 
 **出参**
@@ -343,7 +343,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `APIKeyID` | `string` | 必填 | API Key ID |
 
 **出参**

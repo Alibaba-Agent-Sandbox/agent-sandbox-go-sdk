@@ -60,6 +60,30 @@ func TestPOPServiceDecidesBusinessValues(t *testing.T) {
 	check(err, `{"runtimeConfig":{"cpu":0.1}}`)
 	_, err = c.Template.Create(ctx, CreateTemplateRequest{TeamID: "team", Name: "layer", TemplateType: Ptr("layer"), RuntimeConfig: Null[TemplateRuntimeConfig](), BuildConfig: TemplateBuildConfig{Image: "image", RegistryConfig: &CreateTemplateRegistryConfig{AuthConfig: &CreateTemplateRegistryAuthConfig{UserName: Ptr("builder"), Password: Ptr("fixture")}}}})
 	check(err, `{"name":"layer","templateType":"layer","runtimeConfig":null,"buildConfig":{"image":"image","registryConfig":{"authConfig":{"userName":"builder","password":"fixture"}}}}`)
+	for _, tc := range []struct {
+		auth CreateTemplateRegistryAuthConfig
+		want string
+	}{
+		{CreateTemplateRegistryAuthConfig{UserName: Ptr("reader")}, `{"userName":"reader"}`},
+		{CreateTemplateRegistryAuthConfig{Password: Ptr("fixture")}, `{"password":"fixture"}`},
+		{CreateTemplateRegistryAuthConfig{UserName: Ptr(""), Password: Ptr("")}, `{"userName":"","password":""}`},
+	} {
+		cfg, err := FromImage("im", tc.auth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.Template.Create(ctx, CreateTemplateRequest{TeamID: "team", Name: "layer", TemplateType: Ptr("layer"), RuntimeConfig: Null[TemplateRuntimeConfig](), BuildConfig: cfg})
+		check(err, `{"name":"layer","templateType":"layer","runtimeConfig":null,"buildConfig":{"image":"im","registryConfig":{"authConfig":`+tc.want+`}}}`)
+	}
+	oss := &OSSVolumeConfig{BucketName: "b", Endpoint: "ep"}
+	_, err = c.Volume.Create(ctx, CreateVolumeRequest{TeamID: "team", Name: "v"})
+	check(err, `{"name":"v"}`)
+	_, err = c.Volume.Create(ctx, CreateVolumeRequest{TeamID: "team", Name: "v", OSSVolumeConfig: oss, AgenticFSVolumeConfig: &CreateVolumeAgenticFSVolumeConfig{ServerAddr: "s"}})
+	check(err, `{"name":"v","ossVolumeConfig":{"bucketName":"b","endpoint":"ep"},"agenticFsVolumeConfig":{"serverAddr":"s"}}`)
+	_, err = c.Volume.Update(ctx, UpdateVolumeRequest{TeamID: "team", VolumeID: "v", OSSVolumeConfig: oss, AgenticFSVolumeConfig: &UpdateVolumeAgenticFSVolumeConfig{ServerAddr: "s"}})
+	check(err, `{"ossVolumeConfig":{"bucketName":"b","endpoint":"ep"},"agenticFsVolumeConfig":{"serverAddr":"s"}}`)
+	_, err = c.Sandbox.Update(ctx, UpdateSandboxRequest{TeamID: "team", SandboxID: "s"})
+	check(err, `{}`)
 	_, err = c.Quota.Update(ctx, UpdateTeamQuotaRequest{TeamID: "team", CPU: Ptr(16777217.0), MemorySize: Ptr(int32(-1)), ScalingCPUPerMinute: Some(int64(-2))})
 	check(err, `{"cpu":16777217,"memorySize":-1,"scalingCpuPerMinute":-2}`)
 	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "team", SnapshotID: Ptr("not-a-uuid"), OnTimeout: Ptr("pause_filesystem"), AutoResume: Ptr(true), Timeout: Ptr(int32(30)), IdleTimeout: Ptr(int64(60)), Metadata: map[string]string{"fc.sandbox.id": "opaque"}, VolumeMounts: []SandboxVolumeMount{{Name: "vol", Path: "/opt"}}})

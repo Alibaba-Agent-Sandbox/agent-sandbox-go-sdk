@@ -14,8 +14,8 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `ClientToken` | `*string` | 非必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
+| `ClientToken` | `*string` | 非必填 | 标识同一请求的幂等令牌。最少字符 `1` |
 | `TemplateID` | `*string` | 非必填 | 按模板 ID 创建 |
 | `TemplateName` | `*string` | 非必填 | 按 Team 内的模板名创建 |
 | `SnapshotID` | `*string` | 非必填 | 按快照 ID 创建，格式为 UUID |
@@ -72,7 +72,7 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `EgressVPCConfig.VPCID` | `*string` | 非必填 | VPC ID |
 | `EgressVPCConfig.SecurityGroupID` | `*string` | 非必填 | 安全组 ID |
 | `EgressVPCConfig.VSwitchIDs` | `[]string` | 非必填 | 交换机 ID 列表 |
-| `VolumeMounts` | `[]SandboxVolumeMount` | 非必填 | 服务返回的卷挂载列表 |
+| `VolumeMounts` | `[]SandboxVolumeMount` | 非必填 | 按顺序指定的全部卷挂载项。最多 50 项，不能重复 |
 | `VolumeMounts[].Name` | `string` | 必填 | 名称 |
 | `VolumeMounts[].Path` | `string` | 必填 | 挂载位置的绝对路径 |
 | `SandboxID` | `*string` | 非必填 | 自定义实例 ID。最少字符 `1` |
@@ -162,17 +162,17 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null`，最少字符 `1` |
-| `TemplateID` | `*string` | 非必填 | 最少字符 `1` |
-| `MaxResults` | `*int` | 非必填 | 服务默认 `20`，≥ `1`，≤ `100` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页游标，首次查询时省略。服务默认 `null`，最少字符 `1` |
+| `TemplateID` | `*string` | 非必填 | 模板 ID。最少字符 `1` |
+| `MaxResults` | `*int` | 非必填 | 每页最多返回的条数。服务默认 `20`，≥ `1`，≤ `100` |
 | `State` | `[]string` | 非必填 | 按状态筛选。省略时包括仍可见的 `terminated` 记录 |
 | `ResourceTags` | `[]ResourceTag` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
 | `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
 | `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |
 
-SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板，再向实例列表提交真实模板 ID。需要读取模板和实例列表的权限。没有匹配模板或匹配到多个不同 ID 时返回查找错误。分页期间沿用首次确定的 ID。
+仅在指定 `TemplateName` 时，SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板，再向实例列表提交真实模板 ID。需要读取模板和实例列表的权限。没有匹配模板或匹配到多个不同 ID 时返回查找错误。分页期间沿用首次确定的 ID。
 
 **出参**
 
@@ -253,8 +253,8 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `SandboxID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
+| `SandboxID` | `string` | 必填 | 实例 ID。最少字符 `1` |
 
 **出参**
 
@@ -329,7 +329,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `SandboxID` | `string` | 必填 | 该团队中正在运行、创建来源明确为 `pop` 的实例 ID。可见且非终态的实例若来源为 `e2b`、缺失或未知，服务返回 403。实例代际和 SDK 版本都不能确定创建来源。最少字符 `1` |
 | `Timeout` | `*int` | 非必填 | 总时长（秒）。1 至 59 按 60 秒计算。≥ `1`，≤ `604740` |
 | `IdleTimeout` | `Optional[int64]` | 非必填 | 空闲时长（秒），须小于实际总时长。null 取消空闲超时。≥ `1`，格式 `int64` |
@@ -423,8 +423,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `SandboxID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
+| `SandboxID` | `string` | 必填 | 实例 ID。最少字符 `1` |
 | `Memory` | `*bool` | 非必填 | 支持的模板可传 false，仅保存文件系统。服务默认 `true` |
 
 **出参**
@@ -461,8 +461,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `SandboxID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
+| `SandboxID` | `string` | 必填 | 实例 ID。最少字符 `1` |
 | `Timeout` | `*int` | 非必填 | 运行秒数，仅延长剩余运行时间。服务默认 `300`，≥ `1`，≤ `604740` |
 | `Memory` | `*bool` | 非必填 | 从仅保留文件系统的暂停状态恢复时传 false。服务默认 `true` |
 | `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
@@ -549,8 +549,8 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `SandboxID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
+| `SandboxID` | `string` | 必填 | 实例 ID。最少字符 `1` |
 
 **出参**
 
@@ -585,7 +585,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `SandboxID` | `string` | 必填 | 创建时已设置 ingress_vpc_config 的运行中实例 ID。最少字符 `1` |
 | `InternalPort` | `int32` | 必填 | 不能映射管理端口 49983。≥ `1`，≤ `65535`，格式 `int32` |
 | `Protocol` | `*string` | 非必填 | 仅支持 TCP，大小写均可。服务默认 `tcp` |

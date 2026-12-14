@@ -7,16 +7,12 @@ import (
 	"strings"
 )
 
-// FromImage starts a local build configuration. For a private registry, supply
-// one credentials object with UserName and Password set.
+// FromImage starts a local build configuration with optional registry credentials.
 func FromImage(image string, auth ...CreateTemplateRegistryAuthConfig) (TemplateBuildConfig, error) {
 	b := TemplateBuildConfig{Image: image}
 	switch len(auth) {
 	case 0:
 	case 1:
-		if auth[0].UserName == nil || auth[0].Password == nil {
-			return TemplateBuildConfig{}, errors.New("sandbox: supply both registry userName and password")
-		}
 		b.RegistryConfig = &CreateTemplateRegistryConfig{AuthConfig: &CreateTemplateRegistryAuthConfig{UserName: cloneValue(auth[0].UserName), Password: cloneValue(auth[0].Password)}}
 	default:
 		return TemplateBuildConfig{}, errors.New("sandbox: FromImage expects at most one registry credential")

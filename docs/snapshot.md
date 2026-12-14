@@ -10,8 +10,8 @@
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `ClientToken` | `*string` | 非必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
+| `ClientToken` | `*string` | 非必填 | 标识同一请求的幂等令牌。最少字符 `1` |
 | `SandboxID` | `string` | 必填 | 该团队中创建来源明确为 `pop` 的实例 ID。可见实例若来源为 `e2b`、缺失或未知，服务返回 403 |
 | `SnapshotRetention` | `*int64` | 非必填 | 快照保留秒数，省略时使用地域默认值。格式 `int64` |
 | `Name` | `*string` | 非必填 | 名称 |
@@ -72,12 +72,12 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `SandboxID` | `*string` | 非必填 | 实例 ID |
 | `Name` | `*string` | 非必填 | 名称 |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
-| `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，格式 `int32` |
-| `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
+| `MaxResults` | `*int32` | 非必填 | 每页最多返回的条数。服务默认 `20`，格式 `int32` |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页游标，首次查询时省略。服务默认 `null` |
 | `ResourceTags` | `[]ListSnapshotsResourceTagsItem` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
@@ -135,7 +135,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `SnapshotID` | `string` | 必填 | 快照 ID |
 
 **出参**
@@ -188,7 +188,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `SnapshotID` | `string` | 必填 | 快照 ID |
 
 **出参**

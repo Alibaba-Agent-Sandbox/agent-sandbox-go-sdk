@@ -71,7 +71,7 @@ if err != nil { return err }
 
 | 方法 | 镜像和入参 |
 | --- | --- |
-| `sandbox.FromImage(image string, auth ...sandbox.CreateTemplateRegistryAuthConfig)` | 必填完整镜像名。私有仓库可传入一份身份配置，同时设置 `UserName` 和 `Password`，均为 `*string`。请从密钥管理服务读取 |
+| `sandbox.FromImage(image string, auth ...sandbox.CreateTemplateRegistryAuthConfig)` | 必填完整镜像名。私有仓库可传入一份身份配置，`UserName` 和 `Password`（均为 `*string`）按填写情况提交。Layer 使用仓库认证时应提供两项。请从密钥管理服务读取 |
 | `sandbox.FromDebianImage(variant ...string)` | 默认 `debian:stable` |
 | `sandbox.FromUbuntuImage(variant ...string)` | 默认 `ubuntu:latest` |
 | `sandbox.FromFedoraImage(variant ...string)` | 默认 `fedora:44` |

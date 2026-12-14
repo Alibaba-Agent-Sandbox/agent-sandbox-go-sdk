@@ -10,8 +10,8 @@
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `Name` | `string` | 必填 | 最多字符 `128`，正则 `^[a-zA-Z0-9_-]+$` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
+| `Name` | `string` | 必填 | 卷名称。最多字符 `128`，正则 `^[a-zA-Z0-9_-]+$` |
 | `OSSVolumeConfig` | `*OSSVolumeConfig` | 非必填 | OSS 存储配置 |
 | `OSSVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
 | `OSSVolumeConfig.BucketPath` | `*string` | 非必填 | 卷对应的 Bucket 内路径 |
@@ -113,13 +113,13 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `Name` | `*string` | 非必填 | 名称 |
 | `Status` | `*string` | 非必填 | 状态。可选 `CREATING`、`AVAILABLE`、`ERROR`、`DELETING` |
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `UserID` | `*string` | 非必填 | 团队所属用户 ID |
-| `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，≥ `1`，≤ `100`，格式 `int32` |
-| `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
+| `MaxResults` | `*int32` | 非必填 | 每页最多返回的条数。服务默认 `20`，≥ `1`，≤ `100`，格式 `int32` |
+| `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页游标，首次查询时省略。服务默认 `null` |
 | `StorageClass` | `*string` | 非必填 | 存储类型。可选 `OSS`、`AGENTIC_BUCKET`、`AGENTIC_FS`、`JUICE_FS` |
 
 **出参**
@@ -196,7 +196,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `VolumeID` | `string` | 必填 | 存储卷 ID |
 
 **出参**
@@ -271,7 +271,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `VolumeID` | `string` | 必填 | 状态为 AVAILABLE 或 ERROR 的卷 ID |
 | `OSSVolumeConfig` | `*OSSVolumeConfig` | 非必填 | OSS 存储配置 |
 | `OSSVolumeConfig.BucketName` | `string` | 必填 | 存放数据的 OSS Bucket 名称 |
@@ -374,7 +374,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
 | `VolumeID` | `string` | 必填 | 存储卷 ID |
 
 **出参**
