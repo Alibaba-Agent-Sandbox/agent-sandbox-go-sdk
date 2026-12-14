@@ -536,6 +536,11 @@ func annotateControl(v reflect.Value, raw any, meta ResponseMetadata) {
 		if !ok || !isObject {
 			return
 		}
+		if template, ok := model.(*TemplateInfo); ok {
+			if _, present := row["templateType"]; !present {
+				template.TemplateType = Ptr("default")
+			}
+		}
 		info := model.controlFields()
 		info.ResponseMetadata = meta
 		// Collect additional keys only where they exist. Most service responses match the model.

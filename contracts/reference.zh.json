@@ -10,7 +10,7 @@
     "AccountID": "云账号 ID",
     "Alias": "模板别名",
     "ClientID": "客户端 ID",
-    "DiskSizeMB": "实例网关返回的磁盘容量（MiB）",
+    "DiskSizeMB": "实例网关的原始 `diskSizeMB` 值。分配的规格请读 `DiskSize`",
     "EnvdAccessToken": "访问实例 envd 的令牌",
     "EnvdVersion": "实例服务的 envd 版本",
     "LastModifiedTime": "最后修改时间",
@@ -164,7 +164,7 @@
     "Snapshot": "快照信息",
     "Tag": "快照的版本标签",
     "CPUCount": "创建快照时的 vCPU 核数",
-    "MemoryMB": "实例网关返回的内存容量（MiB）",
+    "MemoryMB": "实例网关的原始 `memoryMB` 值。分配的规格请读 `MemorySize`",
     "SourceSandboxID": "源实例 ID",
     "ExpiredTime": "快照到期时间",
     "Snapshots": "本页条目列表，可以为空",
@@ -593,7 +593,7 @@
         "nextToken": "服务默认 `null`，最少字符 `1`",
         "templateId": "最少字符 `1`",
         "maxResults": "服务默认 `20`，≥ `1`，≤ `100`",
-        "state": "按状态筛选，例如 `[\"terminated\"]`",
+        "state": "按状态筛选。省略时包括仍可见的 `terminated` 记录",
         "resourceTags": ""
       },
       "GetSandbox": {
@@ -602,7 +602,7 @@
       },
       "UpdateSandbox": {
         "teamId": "最少字符 `1`",
-        "sandboxId": "该团队使用本版接口创建且正在运行的实例 ID。最少字符 `1`",
+        "sandboxId": "该团队中正在运行、创建来源明确为 `pop` 的实例 ID。可见且非终态的实例若来源为 `e2b`、缺失或未知，服务返回 403。实例代际和 SDK 版本都不能确定创建来源。最少字符 `1`",
         "timeout": "总时长（秒）。1 至 59 按 60 秒计算。≥ `1`，≤ `604740`",
         "idleTimeout": "空闲时长（秒），须小于实际总时长。null 取消空闲超时。≥ `1`，格式 `int64`",
         "network": "完整的新网络规则",
@@ -640,30 +640,30 @@
         "qos": ""
       },
       "ListTemplates": {
-        "teamId": "最少字符 `1`",
+        "teamId": "仅列出该 Team 中可见的二代普通模板和 Layer。最少字符 `1`",
         "maxResults": "服务默认 `20`，≥ `1`，≤ `100`，格式 `int32`",
         "nextToken": "服务默认 `null`",
         "resourceTags": ""
       },
       "GetTemplate": {
         "teamId": "最少字符 `1`",
-        "templateId": ""
+        "templateId": "二代普通模板或 Layer 的 ID。一代或代际不明的普通模板返回 404"
       },
       "UpdateTemplate": {
         "teamId": "最少字符 `1`",
-        "templateId": "二代普通模板 ID",
+        "templateId": "支持更新的二代普通模板 ID。一代、代际不明的普通模板和 Layer 返回 400，仅修改套餐也受此限制",
         "runtimeConfig": "省略的字段保留原值。允许为空的字段传 null 恢复默认值，列表须完整填写",
         "buildConfig": "省略的字段保留原值。允许为空的字段传 null 恢复默认值，列表须完整填写",
         "qos": "普通模板套餐。单独传入，null 恢复默认值"
       },
       "DeleteTemplate": {
         "teamId": "最少字符 `1`",
-        "templateId": ""
+        "templateId": "二代普通模板或 Layer 的 ID。一代或代际不明的普通模板返回 404"
       },
       "CreateSnapshot": {
         "teamId": "最少字符 `1`",
         "clientToken": "最少字符 `1`",
-        "sandboxId": "该团队使用本版接口创建的实例 ID",
+        "sandboxId": "该团队中创建来源明确为 `pop` 的实例 ID。可见实例若来源为 `e2b`、缺失或未知，服务返回 403",
         "snapshotRetention": "快照保留秒数，省略时使用地域默认值。格式 `int64`",
         "name": "",
         "resourceTags": ""

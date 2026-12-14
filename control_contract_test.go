@@ -143,6 +143,18 @@ func TestTargetControlMethods(t *testing.T) {
 				result = sb.Result
 			}
 			switch ex.Action {
+			case "CreateTemplate", "GetTemplate", "UpdateTemplate":
+				projected := maps.Clone(ex.Payload)
+				row := maps.Clone(projected["template"].(map[string]any))
+				row["templateType"] = "default"
+				projected["template"] = row
+				expected = projected
+			case "ListTemplates":
+				projected := maps.Clone(ex.Payload)
+				row := maps.Clone(projected["templates"].([]any)[0].(map[string]any))
+				row["templateType"] = "default"
+				projected["templates"] = []any{row}
+				expected = projected
 			case "ListSnapshots":
 				projected := maps.Clone(ex.Payload)
 				projected["requestId"] = "header-request"
@@ -565,6 +577,37 @@ func TestControlExplicitGzip(t *testing.T) {
 	page, err := c.Team.List(context.Background(), ListTeamsRequest{})
 	if err != nil || page.ResponseMetadata.RequestID != "compressed-page" || len(page.Teams) != 0 {
 		t.Fatalf("explicit gzip page: %v", err)
+	}
+}
+
+func TestTargetExplicitTemplateTypeIsNotDefaulted(t *testing.T) {
+	for name, value := range map[string]any{"layer": "layer", "unknown": "future", "empty": "", "null": nil} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				row := map[string]any{"templateId": "tpl", "name": "app", "teamId": "t", "templateType": value,
+					"status": map[string]any{"state": "ready"}, "resourceTags": []any{}}
+				if value != "layer" {
+					row["qos"] = "economy"
+				}
+				json.NewEncoder(w).Encode(map[string]any{"template": row, "code": "200", "message": "ok", "requestId": "request"})
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "t", TemplateID: "tpl"})
+			if value == "layer" {
+				if err != nil || pointerValue(result.Template.TemplateType) != "layer" {
+					t.Fatal(result, err)
+				}
+				return
+			}
+			var invalid *ContractError
+			if !errors.As(err, &invalid) {
+				t.Fatalf("invalid template type accepted: %v", err)
+			}
+		})
 	}
 }
 

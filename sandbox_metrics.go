@@ -55,7 +55,7 @@ func sameMetricOrigin(a, b string) bool {
 		return false
 	}
 	right, err := origin(b)
-	return err == nil && left.String() == right.String()
+	return err == nil && sameAPIOrigin(left, right)
 }
 
 // GetMetrics reads samples for the given ID, including a terminated instance's retained history.

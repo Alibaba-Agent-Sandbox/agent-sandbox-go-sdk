@@ -14,16 +14,23 @@
 入参
 
 - 删除
-  - **移除 `APIKey`、`APIKeyTeamID`、`SandboxEndpoint`（均为 `string`）和 `CreateAPIKeyIfMissing`（`bool`）。**
+  - **`APIKey`（原选填，`string`）0.0.1 的 Sandbox 管控调用改用 RAM 签名。** 实例指标 `GetMetrics` 仍使用 Team API Key，可在调用时传 `GetMetricsOptions.APIParams.APIKey` 或为对应的指标地址配置 `E2B_API_KEY`。
+  - **`APIKeyTeamID`（原选填，`string`）原用于绑定 Team API Key 所属的 Team。** 各方法要求的 `TeamID` 仍需填写。
+  - **`CreateAPIKeyIfMissing`（原选填，`bool`）preview 仅在明确开启且没有有效 Key 时尝试创建。0.0.1 管控调用无需查找或创建 Team Key。**
+  - **`SandboxEndpoint`（原选填，`string`）preview 的 Team Key 网关地址。**
+  - **`Domain`（原选填，`string`）preview 的 Team Key 网关基础域名。**
+  - **`SandboxURL`（原选填，`string`）preview 的默认 envd 地址。** 0.0.1 可按实例设置 `DataConnection.URL` 和 `DataConnection.DirectURL`。
+  - **`Debug`（原选填，`bool`）preview 用于开启 HTTP 诊断。**
 - 调整
-  - 地域使用 `Endpoint`（必填，`string`）。
-  - `Credential`（选填，`CredentialProvider`）或默认 RAM 凭据链可沿用。
-  - **所有 Sandbox 控制操作均须给 RAM 身份授予对应权限。**
-  - **只有查找 Key 权限的身份需要补充授权。**
+  - `Endpoint` 或 `APIURL`（`string`，至少填一项）两版均可使用同一个标准公网地域 POP 地址，如 `sandbox.cn-hangzhou.aliyuncs.com`。preview 据此选择同地域的 Team Key 网关，0.0.1 直接向 POP 发送管控请求。
+  - `Credential`（选填，`CredentialProvider`）两版均可传入同一个 RAM 凭据提供者，省略时使用阿里云默认凭据链。
+  - **`Retries`（选填）从 `*int` 改为 `int`，默认 `0`。0.0.1 的限流重试适用于重连和实例指标查询，不再覆盖普通 GET 请求。**
+  - preview 仅配置 RAM 凭据时，SDK 按需通过 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey` 查找指定 Team 中的 Key。有效 Key 须恰好有一把，且能读取明文。**0.0.1 要求调用者的 RAM 身份具备对应的 Sandbox 操作权限。仅有查找 Key 的权限不足以管理实例。**
 
 出参
 
 - 删除
+  - **0.0.1 不再提供 `client.WithOptions(...)` 和 `sb.WithOptions(...)`。** 如需切换 RAM 身份或地域地址，使用对应的 `Credential` 和 `Endpoint` 或 `APIURL` 创建客户端。
   - **移除自动查找 Team Key 时返回的 `TeamKeyError`。**
 
 </td>
@@ -43,12 +50,12 @@
   - **preview 专用的存储和角色 metadata** 使用对应的卷、网络或身份结构迁移。创建时两版均可用 `LayerTemplateMounts` 挂载 Layer。
 - 新增
   - `IAM.ManagedIdentity.OAuth.UserAssertionRef`（选填，`*string`）及提供商的 `CredentialRef`（选填，`*string`）可传凭据引用。用户委托提供商还可填 `Scopes` 和 `CustomParameters`。
-  - `TemplateID`、`TemplateName`、`SnapshotID`、`SnapshotName` 必选且仅选一项。
   - `ClientToken`（选填，非空 `*string`）是创建请求的去重标识。服务支持时，同一账号和 Team 内有效期为首次受理后 24 小时。
   - `IdleTimeout`、`PausedRetention`（选填，`*int64`，秒）分别为空闲时限和暂停保留时间。空闲时限至少为 1 且小于总时长，1–59 秒的总时长按 60 秒计算。
   - `ResourceTags`（选填，`[]ResourceTag`），每项必填非空 `TagKey` 和可为空字符串的 `TagValue`。
 - 调整
-  - `TemplateID`、`TemplateName`、`SnapshotID`、`SnapshotName` 均为独立的非空 `*string`。0.0.1 将选用的参数直接传给 POP；preview 省略规格时按原 ID 启动，亦可使用普通模板名或带标签的名称。按受管模板公开名称选档需要模板读取权限。
+  - 两版均须从 `TemplateID`、`TemplateName`、`SnapshotID`、`SnapshotName` 中选择一项（非空 `*string`）。**preview 省略规格时可将模板别名传给 `TemplateID`。0.0.1 按模板 ID 定位，按名称创建请传 `TemplateName`。**
+  - `TemplateName`（非空 `*string`）preview 可传普通名称或带构建标签的名称，按受管模板公开名选档需要模板读取权限。0.0.1 按指定 Team 中的模板名称创建。
   - `OnTimeout`（选填，`*string`）两版均接受 `kill`、`pause`、`pause_filesystem`。preview 对 `pause_filesystem` 发送 `autoPause=true` 和 `autoPauseMemory=false`，与显式要求保存内存冲突。
   - **`AutoResume`（选填，`*bool`）设置为 true 时，preview 要求显式选用暂停类到期动作。0.0.1 允许 `kill` 或 `pause`，对 `pause_filesystem` 要求省略或传 false。**
 
@@ -61,7 +68,8 @@
     - `ResourceTags`（`[]ResourceTagInfo`，每项必含字符串 `TagKey`、`TagValue`）
     - `Timeout`、`IdleTimeout`、`PausedRetention`（`*int64`，秒）。
 - 调整
-  - **实际回包的扩展字段改用类型化属性读取。** 在 `sb.Result.Sandbox` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`、`DiskSizeMB`、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null，原始容量单位为 MiB。
+  - **实际回包的扩展字段从 `ExtraFields` 改为类型化字段。** 在 `sb.Result.Sandbox` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`（原 `memoryMB`）、`DiskSizeMB`（原 `diskSizeMB`）、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null。
+  - **`sb.Result.Sandbox.TemplateID`（可缺，`*string`）preview 从已核实的多规格模板创建时返回默认档真实 ID，其他创建回执可能返回模板名。0.0.1 返回服务提供的模板 ID。**
   - `sb.Result.Sandbox.TemplateName`（可缺，`*string`）在 preview 从已核实的多规格模板创建时返回公开名称。0.0.1 使用服务回执提供的名称。
   - 返回 `*Sandbox`。
   - 目标回执携带有效 EnvdVersion 时直接使用。缺少版本时，标准地域端点使用实例域名和令牌读取版本，最长 5 秒，同时受更短的请求超时与 context 期限约束。
@@ -71,7 +79,8 @@
   - `TeamID`、`State`、`OnTimeout`（`*string`）与 `AutoResume`（`*bool`）均必返。
   - **`CPU`（可缺，`*float64`）可返回小数。**
   - **`OnTimeout` 可返回 `pause_filesystem`。**
-  - `MemorySize`、`DiskSize`（可缺，`*int32`）单位为 MB，preview 仅在原始值能精确换算成整数 MB 时返回。
+  - `MemorySize`（可缺，`*int32`）两版均以 MB 表示内存规格。preview 直接读取实例网关的 `memoryMB` 数值。
+  - `DiskSize`（可缺，`*int32`）两版均以 MB 表示磁盘规格。preview 直接读取实例网关的 `diskSizeMB` 数值。
   - `sb.Result` 的 `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
 
 </td>
@@ -95,7 +104,7 @@
     - `ResourceTags`（`[]ResourceTagInfo`，每项必含字符串 `TagKey`、`TagValue`）
     - `Timeout`、`IdleTimeout`、`PausedRetention`（`*int64`，秒）。
 - 调整
-  - **实际回包的扩展字段改用类型化属性读取。** 在 `sb.Result.Sandbox` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`、`DiskSizeMB`、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null，原始容量单位为 MiB。
+  - **实际回包的扩展字段从 `ExtraFields` 改为类型化字段。** 在 `sb.Result.Sandbox` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`（原 `memoryMB`）、`DiskSizeMB`（原 `diskSizeMB`）、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null。
   - 返回 `*Sandbox`。
   - 目标回执携带有效 EnvdVersion 时直接使用。缺少版本时，标准地域端点使用实例域名和令牌读取版本，最长 5 秒，同时受更短的请求超时与 context 期限约束。
   - **无法取得版本时 Create、Connect 仍能返回实例，调用 Commands、Files、PTY、IsRunning、DownloadURL、UploadURL 时才返回 `ErrDataUnavailable`。**
@@ -105,7 +114,8 @@
   - **`TemplateID`（可缺，`*string`）返回模板 ID，preview 有时返回名称。**
   - **`CPU`（可缺，`*float64`）可返回小数。**
   - **`OnTimeout` 可返回 `pause_filesystem`。**
-  - `MemorySize`、`DiskSize`（可缺，`*int32`）单位为 MB，preview 仅在原始值能精确换算成整数 MB 时返回。
+  - `MemorySize`（可缺，`*int32`）两版均以 MB 表示内存规格。preview 直接读取实例网关的 `memoryMB` 数值。
+  - `DiskSize`（可缺，`*int32`）两版均以 MB 表示磁盘规格。preview 直接读取实例网关的 `diskSizeMB` 数值。
   - `sb.Result` 的 `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
 
 </td>
@@ -145,15 +155,15 @@
 - 调整
   - `result.EnvdAccessToken`（可缺，`Optional[string]`）读取该实例的 envd 令牌。可从 `result.Network.Rules` 读取实际规则。
   - `result.VolumeMounts`（可缺，`[]SandboxVolumeMountInfo`）读取本次返回的挂载，每项提供 `Name` 和 `Path`。
-  - **实际回包的扩展字段改用类型化属性读取。** 在 `result` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`、`DiskSizeMB`、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null，原始容量单位为 MiB。
-  - **原先显示为 `running` 或 `paused` 的状态可分别返回 `resuming` 或 `pausing`、`pause_fail`、`resume_fail`。**
-  - **仍可见的终止记录可成功返回 `State == "terminated"`。**
-  - **不可见或已清除的记录仍可返回 `*APIError`（404）。**
-  - `TeamID`、`State`、`OnTimeout`（`*string`）与 `AutoResume`（`*bool`）均必返。
+  - **实际回包的扩展字段从 `ExtraFields` 改为类型化字段。** 在 `result` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`（原 `memoryMB`）、`DiskSizeMB`（原 `diskSizeMB`）、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null。
+  - `State`（必返，`*string`）**与 preview 的实例网关相比，0.0.1 将恢复中从 `running` 细分为 `resuming`，将暂停中、暂停失败、恢复失败从 `paused` 细分为 `pausing`、`pause_fail`、`resume_fail`。** SDK 也可返回后续新增的状态字符串。
+  - **preview 查询已终止实例时返回 `*APIError`（404）。0.0.1 对仍可见的终止记录返回 `*result.State == "terminated"`。** 已清除或不可见的实例仍返回 404。
+  - `TeamID`、`OnTimeout`（`*string`）与 `AutoResume`（`*bool`）均必返。
   - **`TemplateID`（可缺，`*string`）返回模板 ID，preview 有时返回名称。**
   - **`CPU`（可缺，`*float64`）可返回小数。**
   - **`OnTimeout` 可返回 `pause_filesystem`。**
-  - `MemorySize`、`DiskSize`（可缺，`*int32`）单位为 MB，preview 仅在原始值能精确换算成整数 MB 时返回。
+  - `MemorySize`（可缺，`*int32`）两版均以 MB 表示内存规格。preview 直接读取实例网关的 `memoryMB` 数值。
+  - `DiskSize`（可缺，`*int32`）两版均以 MB 表示磁盘规格。preview 直接读取实例网关的 `diskSizeMB` 数值。
 
 </td>
 </tr>
@@ -167,11 +177,11 @@
   - **`Order`（原选填，`*string`，取 `asc` 或 `desc`）与 `StartedAfter`（原选填，`*string`，ISO 8601）在 preview 随每页提交。杭州网关接受两项，实测未改变排序或排除早于给定时间的实例。0.0.1 列表未定义这两项。**
   - **`Metadata`（原选填，`map[string]string`）**。0.0.1 的列表合同按模板、状态和资源标签筛选。
 - 调整
-  - **`TemplateName`（选填，非空 `*string`）在 preview 按云模板名精确查询，可查历史实例。原生首个空页可在有模板读取权限时按受管模板公开名解析成员。0.0.1 按当前 Team 的唯一普通模板名称解析真实 ID，无匹配或重名会报错。两版都与 `TemplateID` 互斥。**
+  - **`TemplateName`（选填，非空 `*string`）在 preview 中，未按 `Metadata` 筛选时，可按云模板名精确查询历史实例。若首页为空且没有后续页，可凭模板读取权限按受管模板公开名查找各档。按非空 `Metadata` 筛选时，模板须在当前 Team 可见。0.0.1 需要 `sandbox:ListTemplates` 权限，先在当前 Team 中查找同名普通模板，再按返回的模板标识查询实例。无匹配或匹配到多个不同的标识时会报错。另起分页器按名称续查时还需 `sandbox:GetTemplate` 权限。两版都与 `TemplateID` 互斥。**
   - `ResourceTags`（选填，`[]ResourceTag`）两版都可按标签键值筛选，也可与模板名称同传。preview 的非空标签使用 RAM 签名的区域 POP，不能与非空的实例元数据筛选同时使用。0.0.1 将标签直接传给目标 POP。
-  - `TemplateID`（选填，非空 `*string`）preview 核实物理模板的来源，其中多规格模板按成员 ID 匹配。仅按 ID 查询时从实例网关取页，需要 Team 权限与 RAM 模板读取权限，加上资源标签后使用 RAM 签名的区域 POP。0.0.1 直接通过 RAM 按传入的模板 ID 查询。
+  - `TemplateID`（选填，非空 `*string`）preview 首次查询需要 `sandbox:GetTemplate` 权限。省略 `Metadata` 或传空映射时，普通模板和返回 `TemplateNotFound` 的历史模板都用 RAM 直接按原 ID 查询。多规格模板按成员 ID 匹配，带资源标签时使用 RAM，否则使用 Team Key。**0.0.1 按传入的模板 ID 查询，不再合并其他规格。**
   - **翻页时使用 0.0.1 为同一查询返回的 `NextToken`（可选，`Optional[string]`）。**
-  - `State`（选填，`[]string`）preview 原生名称或标签查询默认取 running、paused，实例网关路径沿用服务默认范围。查历史终态可显式传 `terminated`。0.0.1 合同涵盖可见的终态。
+  - `State`（选填，`[]string`）省略时，preview 的 POP 查询默认取 `running` 和 `paused`，实例网关使用服务默认范围。**0.0.1 默认包括仍可见的 `terminated` 记录。** 只查运行中和已暂停的实例时，两版均可传 `State: []string{"running", "paused"}`。
 
 出参
 
@@ -185,16 +195,17 @@
 - 调整
   - `item.ResourceTags`（可缺，`[]ResourceTagInfo`）以及 `item.CreatedAt`、`item.UpdatedAt`（可缺，`*string`）在 preview 的区域 POP 返回这些字段时可读，0.0.1 直接读取目标 POP 的响应。
   - `item.VolumeMounts`（可缺，`[]SandboxVolumeMountInfo`）读取本次返回的挂载，每项提供 `Name` 和 `Path`。
-  - **实际回包的扩展字段改用类型化属性读取。** 在 `item` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`、`DiskSizeMB`、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null，原始容量单位为 MiB。
+  - **实际回包的扩展字段从 `ExtraFields` 改为类型化字段。** 在 `item` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`（原 `memoryMB`）、`DiskSizeMB`（原 `diskSizeMB`）、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null。
   - 页的 `MaxResults`（`*int32`）在 preview 的原生名或标签查询中可读到服务返回的页大小。0.0.1 每页返回，范围 1–100，默认 20。
   - 列表项的 `TemplateName`（可缺，`*string`）在 preview 原生名称查询中可读到真实云模板名，多规格按成员核实后可返回公开名称。0.0.1 未指定模板 ID 时也可返回服务提供的名称。
   - 页的 `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
-  - **原先显示为 `running` 或 `paused` 的状态可分别返回 `resuming` 或 `pausing`、`pause_fail`、`resume_fail`。**
-  - `TeamID`、`State`、`OnTimeout`（`*string`）与 `AutoResume`（`*bool`）均必返。
+  - `State`（必返，`*string`）**与 preview 的实例网关相比，0.0.1 将恢复中从 `running` 细分为 `resuming`，将暂停中、暂停失败、恢复失败从 `paused` 细分为 `pausing`、`pause_fail`、`resume_fail`。** SDK 也可返回后续新增的状态字符串。
+  - `TeamID`、`OnTimeout`（`*string`）与 `AutoResume`（`*bool`）均必返。
   - **`TemplateID`（可缺，`*string`）在 preview 按多规格模板 ID 筛选并核实来源后返回默认档真实 ID，其余查询可能返回模板名。0.0.1 返回服务提供的模板 ID。**
   - **`CPU`（可缺，`*float64`）可返回小数。**
   - **`OnTimeout` 可返回 `pause_filesystem`。**
-  - `MemorySize`、`DiskSize`（可缺，`*int32`）单位为 MB，preview 仅在原始值能精确换算成整数 MB 时返回。
+  - `MemorySize`（可缺，`*int32`）两版均以 MB 表示内存规格。preview 直接读取实例网关或 POP 返回的数值。
+  - `DiskSize`（可缺，`*int32`）两版均以 MB 表示磁盘规格。preview 直接读取实例网关或 POP 返回的数值。
 
 </td>
 </tr>
@@ -213,9 +224,7 @@
   - 每项必填当前 Team 的非空 `Name` 和唯一的绝对 `Path`。新项追加到末尾，路径不得是根目录、系统保留或隐藏目录。
 - 调整
   - 0.0.1 以完整有序的挂载列表更新。preview 的独立追加方法只提交本次新增的命名卷或内联挂载。
-  - **`SandboxID`（必填，`string`）须为当前 Team 通过新版控制接口创建的运行中实例。**
-  - **旧接口创建的实例按服务约定可返回 403。**
-  - **暂停实例修改时长可返回 409。**
+  - `SandboxID`（必填，`string`）**0.0.1 仅允许更新当前 Team 中由 POP 创建的运行中实例。可见且未终止的实例若由 E2B 接口创建，或创建来源缺失、未知，更新时返回 403。二代实例也受此限制。** 符合来源要求的暂停实例更新 `Timeout` 时，**preview 可返回 404，0.0.1 返回 409。** 已终止或不可见的实例返回 404。
   - `Timeout`（选填，`*int`）两版均提交原秒数。目标与空闲时限同传时，按 POP 合同计算的有效总时长须更大。
   - `Network`（选填，`*SandboxNetworkUpdate`）可与其他字段同传，整体替换出站配置。
 
@@ -297,7 +306,7 @@
 - 新增
   - `ClientToken`（选填，非空 `*string`）是创建请求的去重标识。服务支持时，同一账号和 Team 内有效期为首次受理后 24 小时。
 - 删除
-  - **`RuntimeConfig.SandboxConfig.Generation`（原选填，`*int32`）是 preview 的运行代际写入参数。0.0.1 的创建和更新合同均省略此输入。**
+  - **`RuntimeConfig.SandboxConfig.Generation`（原选填，`*int32`）是 preview 的运行代际写入参数。按 0.0.1 接口约定，创建普通模板时固定使用二代，Layer 使用独立的创建规则。**
   - **`BuildConfig.EnvdInject.Enabled`（传入注入配置时必填，`bool`）是 preview 的 envd 注入开关。0.0.1 的创建和更新合同均省略此输入。**
   - **`BuildConfig.RegistryType`（原选填，`*string`）0.0.1 的源镜像配置移除此字段。**
   - **`BuildConfig.ACRInstanceID`（原选填，`*string`）0.0.1 移除指定源 ACR 企业版实例 ID 的参数。**
@@ -316,8 +325,8 @@
 
 - 新增
   - `result.Template` 新增必返 `TeamID`、`ResourceTags`（每项含 `TagKey`、`TagValue`）、`Status`（`State` 必返，可含 `FinishedAt`、`Reason.Message`、`Reason.Step`）。
-  - 普通模板必返 `QoS`，可省略 `TemplateType`。
-  - Layer 模板必返 `TemplateType="layer"` 并省略 `QoS`。
+  - `result.Template.QoS`（`*string`）普通模板必返，Layer 模板省略。
+  - `result.Template.TemplateType`（`*string`）preview 的写入回执可能只有模板 ID，类型为 `nil`。0.0.1 返回完整模板，普通模板为 `"default"`，Layer 模板为 `"layer"`。
   - 还可返回 `TeamName`、`ResourceGroupID`、`CreatedTime`、`RuntimeConfig`、`BuildConfig`。
   - `RuntimeConfig` 可含 `CPU`、`MemorySize`、`DiskSize`、`AllowInternetAccess`、`AllowedVPCs`、`EgressVPCConfig`（`VPCID`、`VSwitchIDs`、`SecurityGroupID`、`Role`）和 `LogConfig`（`Project`、`Logstore`）。
   - `BuildConfig` 可含 `Image`、`OSType`、`StartCommand`、`ReadyCommand`、`Steps`（`Type`、`Args`）、`InstallStorageClients`、`NetworkConfig`（`VPCID`、`VSwitchID`、`SecurityGroupID`）。
@@ -337,7 +346,7 @@
 入参
 
 - 调整
-  - `TemplateID`（必填，`string`）在 preview 查询普通模板需 `sandbox:GetTemplate`，查询多规格模板还需 `sandbox:ListTemplates`。0.0.1 用 `sandbox:GetTemplate` 查询指定 ID。
+  - `TemplateID`（必填，`string`）在 preview 查询普通模板需 `sandbox:GetTemplate`，查询多规格模板还需 `sandbox:ListTemplates`。0.0.1 用 `sandbox:GetTemplate` 查询指定 ID。按接口约定，可查询二代普通模板及 Layer。**查询一代或代际无法确认的普通模板时返回 404。**
 
 出参
 
@@ -347,7 +356,7 @@
   - `Name`、`ResourceTags`、`Status` 改为必返。
   - `RuntimeConfig`、`BuildConfig` 可包含最近一次已受理的更新。
   - preview 的普通模板回执返回传入的 ID。用任一成员 ID 查询多规格模板时，回执返回默认档真实 ID。**0.0.1 的历史模板缺少 ID 时，`TemplateID` 可返回模板名称。**
-  - **普通模板的 `TemplateType` 可为空。**
+  - `TemplateType`（`*string`）两版都保留服务返回的类型。旧模板记录省略类型时，SDK 返回 `"default"`。
   - **`Status.State="error"` 也可能表示删除失败。**
   - `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
   - **成功的业务 `Code` 可以是其他字符串。**
@@ -367,14 +376,14 @@
 出参
 
 - 调整
+  - `page.Templates`（必返，`[]TemplateInfo`）**按 0.0.1 接口约定，列表只包含有权查看的二代普通模板和 Layer。一代及代际无法确认的普通模板不在列表中。**
   - 服务在模板回包附加这些字段时，可从 `item` 读取 `RuntimeConfig.SandboxConfig.Generation`、`BuildConfig.EnvdInject.Enabled`、`BuildConfig.ACRInstanceID`、`BuildConfig.Copy`。复制配置含 `Enabled`、`Image`、`RegistryType`、`ACRInstanceID`。
   - 从 `page.ResponseMetadata.RequestID` 读取本页请求 ID。当本页没有前缀匹配项且服务返回游标时，可以继续读取下一页。
-  - 列表项目。
   - 普通模板新增必返 `QoS`（`*string`，`economy`、`default`、`performance`）。
   - `Name`、`ResourceTags`、`Status` 改为必返。
   - `RuntimeConfig`、`BuildConfig` 可包含最近一次已受理的更新。
   - **历史模板缺少 ID 时 `TemplateID` 可返回模板名称。**
-  - **普通模板的 `TemplateType` 可为空。**
+  - `TemplateType`（`*string`）两版都保留服务返回的类型。旧模板记录省略类型时，SDK 返回 `"default"`。
   - **`Status.State="error"` 也可能表示删除失败。**
   - **`MaxResults`（`*int32`）由必返改为可能缺失。**
   - **成功的业务 `Code` 可以是其他字符串。**
@@ -403,7 +412,7 @@
 - 调整
   - **普通模板 `BuildConfig.Steps` 的步骤在 preview 可独立省略 `Type`、`Args`，也可传空步骤。0.0.1 每个步骤须提供类型和字符串参数数组，并按 USER、WORKDIR、ENV、RUN 的各自格式填写。非空步骤适用于 linux-amd64，归一化步骤总长度最多 16 KiB。**
   - **`QoS`（选填，`*string` → `Optional[string]`）preview 可传 `eco`、`std`、`pro`，可与运行或构建配置同时更新。0.0.1 普通模板单独更新该字段，取 `economy`、`default` 或 `performance`，传 `Null[string]()` 恢复继承 Team 套餐。**
-  - `TemplateID`（必填，`string`）在 preview 默认需要 `sandbox:GetTemplate` 和 `sandbox:UpdateTemplate`，操作多规格模板还需 `sandbox:ListTemplates`。指定 `PhysicalOnly: true` 对单个云模板 ID 写入时只需 `sandbox:UpdateTemplate`。0.0.1 只需 `sandbox:UpdateTemplate`，按传入的 ID 更新单个模板。两版均提交 Layer 更新，并从服务回执读取结果。
+  - `TemplateID`（必填，`string`）在 preview 默认需要 `sandbox:GetTemplate` 和 `sandbox:UpdateTemplate`，操作多规格模板还需 `sandbox:ListTemplates`。指定 `PhysicalOnly: true` 对单个云模板 ID 写入时只需 `sandbox:UpdateTemplate`。0.0.1 只需 `sandbox:UpdateTemplate`，按传入的 ID 更新单个模板。**按 0.0.1 接口约定，仅可更新符合条件的二代普通模板。对一代、代际无法确认的普通模板或 Layer，即使只改 `QoS` 也会返回 400。**
   - `RuntimeConfig`（`Optional[TemplateRuntimeUpdateConfig]`）可传 null 恢复默认，也可单独清除其 `CPU`（有值时为正整数）、`MemorySize`、`DiskSize`（至少 1 MB）、`AllowInternetAccess`、`AllowedVPCs`、`EgressVPCConfig` 及其 `VPCID`、`VSwitchIDs`、`SecurityGroupID`、`Role`，或 `LogConfig` 及其 `Project`、`Logstore`。
   - `BuildConfig`（`Optional[TemplateBuildUpdateConfig]`）可传 null 清除整组覆盖，保留操作系统类型。也可单独清除 `Image`、`StartCommand`、`ReadyCommand`、`Steps`、`InstallStorageClients`、`NetworkConfig` 及其 `VPCID`、`VSwitchID`、`SecurityGroupID`，或 `RegistryConfig` 及其 `AuthConfig.UserName`、`AuthConfig.Password`、`CertConfig.Insecure`。
 
@@ -411,8 +420,8 @@
 
 - 新增
   - `result.Template` 新增必返 `TeamID`、`ResourceTags`（每项含 `TagKey`、`TagValue`）、`Status`（`State` 必返，可含 `FinishedAt`、`Reason.Message`、`Reason.Step`）。
-  - 普通模板必返 `QoS`，可省略 `TemplateType`。
-  - Layer 模板必返 `TemplateType="layer"` 并省略 `QoS`。
+  - `result.Template.QoS`（必返，`*string`）模板套餐，取 `economy`、`default` 或 `performance`。
+  - `result.Template.TemplateType`（`*string`）preview 的写入回执可能只有模板 ID，类型为 `nil`。按 0.0.1 接口约定，更新成功时返回 `"default"`。
   - 还可返回 `TeamName`、`ResourceGroupID`、`CreatedTime`、`RuntimeConfig`、`BuildConfig`。
   - `RuntimeConfig` 可含 `CPU`、`MemorySize`、`DiskSize`、`AllowInternetAccess`、`AllowedVPCs`、`EgressVPCConfig`（`VPCID`、`VSwitchIDs`、`SecurityGroupID`、`Role`）和 `LogConfig`（`Project`、`Logstore`）。
   - `BuildConfig` 可含 `Image`、`OSType`、`StartCommand`、`ReadyCommand`、`Steps`（`Type`、`Args`）、`InstallStorageClients`、`NetworkConfig`（`VPCID`、`VSwitchID`、`SecurityGroupID`）。
@@ -422,7 +431,7 @@
   - preview 的普通模板回执返回传入的 ID。用任一成员 ID 更新多规格模板时，回执返回默认档真实 ID。**0.0.1 的历史模板缺少 ID 时，返回的 `TemplateID` 可以是名称。**
   - `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
   - **成功的业务 `Code` 可以是其他字符串。**
-  - `result.Template.Name`（必返，`*string`）在 preview 的多规格模板回执中返回公开名称。0.0.1 的普通模板和 Layer 模板回执均返回名称。
+  - `result.Template.Name`（必返，`*string`）在 preview 的多规格模板回执中返回公开名称。0.0.1 更新成功时返回普通模板名称。
 
 </td>
 </tr>
@@ -435,7 +444,7 @@
 - 删除
   - **`PhysicalOnly`（preview 选填，`bool`）在 0.0.1 移除。0.0.1 直接向传入的物理模板 ID 发出写请求。**
 - 调整
-  - `TemplateID`（必填，`string`）在 preview 默认需要 `sandbox:GetTemplate` 和 `sandbox:DeleteTemplate`，操作多规格模板还需 `sandbox:ListTemplates`。指定 `PhysicalOnly: true` 对单个云模板 ID 写入时只需 `sandbox:DeleteTemplate`。0.0.1 只需 `sandbox:DeleteTemplate`，按传入的 ID 删除单个模板。
+  - `TemplateID`（必填，`string`）在 preview 默认需要 `sandbox:GetTemplate` 和 `sandbox:DeleteTemplate`，操作多规格模板还需 `sandbox:ListTemplates`。指定 `PhysicalOnly: true` 对单个云模板 ID 写入时只需 `sandbox:DeleteTemplate`。0.0.1 只需 `sandbox:DeleteTemplate`，按传入的 ID 删除单个模板。按接口约定，删除 Layer 须通过权限和引用检查。**删除一代或代际无法确认的普通模板时返回 404。**
 
 出参
 
@@ -491,7 +500,7 @@
   - **`PageNumber`（原选填，`*int32`）是 preview 的独立页码参数，与 `NextToken` 互斥。**
 
 - 调整
-  - **`NextToken`（选填，`Optional[string]`）在 preview 可省略，也可直接传页号字符串 `"1"` 至 `"10000"`。0.0.1 续页时使用该版上一页返回的服务游标。**
+  - `NextToken`（选填，`Optional[string]`）两版查询首页时均可省略，用 `page.NextPage(ctx)` 续页，直至返回 `io.EOF`。**preview 接受十进制页号字符串，如 `"2"`。0.0.1 手动续页时须原样传回本版同一查询返回的游标。**
   - **`QoS`（选填，`*string`）preview 接受 `eco`、`std`、`pro`、`ent`。0.0.1 使用 `economy`、`default`、`performance`，升级时按目标套餐选值。**
 
 出参
@@ -499,7 +508,7 @@
 - 删除
   - **`page.ResponseMetadata.EnvelopeFields` 不再含 `pageNumber`、`pageSize`、`total`。**
 - 调整
-  - `page.NextToken`（可缺，字符串）preview 有下一页时返回下一页号，如 `"2"`。0.0.1 返回服务游标。终页没有续页标记。
+  - `page.NextToken`（可缺，`*string`）preview 返回下一页的页号字符串，如 `"2"`。0.0.1 返回服务游标。指针为 `nil` 或指向空字符串表示没有下一页。
   - **`page.Total`、`page.MaxResults` 可缺。**
   - **缺少 `Teams` 的页返回带本页的 `*PaginationError`。**
   - 项目的 `QoS` 套餐字段（`*string`）有值时为 `economy`、`default`、`performance`。preview 原样返回服务给出的 `eco`、`std`、`pro` 或 `ent`。
@@ -552,7 +561,6 @@
 
 - 调整
   - `APIKey.TeamQoS` 套餐字段（`*string`）有值时为 `economy`、`default`、`performance`。preview 原样返回服务给出的 `eco`、`std`、`pro` 或 `ent`。
-  - **`APIKey.TeamID`（`*string`）可以省略。**
   - `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
   - **成功的业务 `Code` 可以是其他字符串。**
 
@@ -571,7 +579,6 @@
 
 - 调整
   - `APIKey.TeamQoS` 套餐字段（`*string`）有值时为 `economy`、`default`、`performance`。preview 原样返回服务给出的 `eco`、`std`、`pro` 或 `ent`。
-  - **`APIKey.TeamID`（`*string`）可以省略。**
   - `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
   - **成功的业务 `Code` 可以是其他字符串。**
 
@@ -587,17 +594,16 @@
   - **`PageNumber`（原选填，`*int32`）是 preview 的独立页码参数，与 `NextToken` 互斥。**
 
 - 调整
-  - **`NextToken`（选填，`Optional[string]`）在 preview 可省略，也可直接传页号字符串 `"1"` 至 `"10000"`。0.0.1 续页时使用该版上一页返回的服务游标。**
+  - `NextToken`（选填，`Optional[string]`）两版查询首页时均可省略，用 `page.NextPage(ctx)` 续页，直至返回 `io.EOF`。**preview 接受十进制页号字符串，如 `"2"`。0.0.1 手动续页时须原样传回本版同一查询返回的游标。**
   - **`TeamID`（*string → string）从可省略改为必填，用于目标 POP 路径。**
-  - `MaxResults`（选填，`*int32`）原限制 1–100，新版接受 int32，实际页大小由服务决定。
 
 出参
 
 - 删除
   - **`page.ResponseMetadata.EnvelopeFields` 不再含 `pageNumber`、`pageSize`、`total`。**
 - 调整
-  - `page.NextToken`（可缺，字符串）preview 有下一页时返回下一页号，如 `"2"`。0.0.1 返回服务游标。终页没有续页标记。
-  - **`page.MaxResults` 和项目的 `TeamID` 可缺。**
+  - `page.NextToken`（可缺，`*string`）preview 返回下一页的页号字符串，如 `"2"`。0.0.1 返回服务游标。指针为 `nil` 或指向空字符串表示没有下一页。
+  - **`page.MaxResults`（`*int32`）由必返改为可缺。**
   - **缺少 `APIKeys` 的页返回带本页的 `*PaginationError`。**
   - 项目的 `TeamQoS` 套餐字段（`*string`）有值时为 `economy`、`default`、`performance`。preview 原样返回服务给出的 `eco`、`std`、`pro` 或 `ent`。
   - **成功的业务 `Code` 可以是其他字符串。**
@@ -618,7 +624,6 @@
 
 - 调整
   - `APIKey.TeamQoS` 套餐字段（`*string`）有值时为 `economy`、`default`、`performance`。preview 原样返回服务给出的 `eco`、`std`、`pro` 或 `ent`。
-  - **`APIKey.TeamID`（`*string`）可以省略。**
   - `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
   - **成功的业务 `Code` 可以是其他字符串。**
 
@@ -638,7 +643,6 @@
 
 - 调整
   - `APIKey.TeamQoS` 套餐字段（`*string`）有值时为 `economy`、`default`、`performance`。preview 原样返回服务给出的 `eco`、`std`、`pro` 或 `ent`。
-  - **`APIKey.TeamID`（`*string`）可以省略。**
   - `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
   - **成功的业务 `Code` 可以是其他字符串。**
 
@@ -729,7 +733,8 @@
 
 - 调整
   - **`JuiceFSVolumeConfig`（选填）在 preview 可传空对象，或只传五个字段中的任意几项。0.0.1 选用 JuiceFS 后，`Name`、`BaseURL`、`Token`（`string`）均为必填。`RemoteDir`（`string`）和 `Args`（`[]string`）仍为选填。**
-  - **`OSSVolumeConfig.Endpoint` 与 `AgenticBucketVolumeConfig.Endpoint`（*string → string） 在对应存储配置中从可省略改为必填。**
+  - `OSSVolumeConfig.Endpoint`（`*string` → `string`）**选用 OSS 时由可省略改为必填。** 填写 OSS 服务地址。
+  - `AgenticBucketVolumeConfig.Endpoint`（`*string` → `string`）**选用 Agentic Bucket 时由可省略改为必填。** 填写该存储服务的地址。
 
 出参
 
@@ -796,7 +801,8 @@
 
 - 调整
   - **`JuiceFSVolumeConfig`（选填）在 preview 可传空对象，或只传五个字段中的任意几项。0.0.1 选用 JuiceFS 后，`Name`、`BaseURL`、`Token`（`string`）均为必填。`RemoteDir`（`string`）和 `Args`（`[]string`）仍为选填。**
-  - **`OSSVolumeConfig.Endpoint` 与 `AgenticBucketVolumeConfig.Endpoint`（*string → string） 在对应存储配置中从可省略改为必填。**
+  - `OSSVolumeConfig.Endpoint`（`*string` → `string`）**选用 OSS 时由可省略改为必填。** 填写 OSS 服务地址。
+  - `AgenticBucketVolumeConfig.Endpoint`（`*string` → `string`）**选用 Agentic Bucket 时由可省略改为必填。** 填写该存储服务的地址。
   - 提供 VPC 配置时整体替换，必填 `VPCID`、`SecurityGroupID`（`string`）与至少一个交换机的 `VSwitchIDs`（`[]string`）。
 
 出参
@@ -837,7 +843,7 @@
   - `SnapshotRetention`（选填，`*int64`，秒）为保留时长，省略用服务默认值。
   - `ClientToken`（选填，非空 `*string`）是创建请求的去重标识。服务支持时，同一账号和 Team 内有效期为首次受理后 24 小时。
 - 调整
-  - **`SandboxID`（必填，`string`）须为当前 Team 中由新版控制接口创建、且当前 RAM 身份可访问的实例。**
+  - `SandboxID`（必填，`string`）preview 接受由 `client.Sandbox.Create` 创建的二代实例 ID。**0.0.1 要求源实例属于当前 Team、由 POP 创建且当前身份有权访问。按接口约定，创建来源为 E2B、缺失或未知的可见实例返回 403。**
 
 出参
 
