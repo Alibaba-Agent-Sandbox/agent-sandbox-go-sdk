@@ -119,7 +119,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Templates[].ResourceTags` | `[]TemplateInfoResourceTagsItem` | 可缺 | 资源标签 |
 | `Templates[].ResourceTags[].TagKey` | `*string` | 可缺 | 标签键 |
 | `Templates[].ResourceTags[].TagValue` | `*string` | 可缺 | 标签值 |
-| `Templates[].TemplateType` | `*string` | 必返 | 普通模板为 `default`，Layer 为 `layer`。服务省略类型时按 `default` 读取。 |
+| `Templates[].TemplateType` | `*string` | 必返 | 普通模板为 `default`，Layer 为 `layer`。服务省略类型或返回空字符串时按 `default` 读取，其他非空字符串原样返回。 |
 | `NextToken` | `*string` | 可缺 | 下一页游标。`nil` 或指向空字符串表示已到末页 |
 | `MaxResults` | `*int32` | 可缺 | 服务返回的物理模板页上限，服务省略时为 `nil`。合并后的实际条数用 `len(page.Templates)` 读取。 |
 | `Templates[].Profiles` | `[]TemplateProfile` | 此接口省略，为 nil | 各档 ID 与状态用 Template.GetInfo 读取 |
@@ -205,7 +205,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 可缺 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `*string` | 可缺 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `*string` | 可缺 | 标签值 |
-| `Template.TemplateType` | `*string` | 必返 | 普通模板为 `default`，Layer 为 `layer`。服务省略类型时按 `default` 读取。 |
+| `Template.TemplateType` | `*string` | 必返 | 普通模板为 `default`，Layer 为 `layer`。服务省略类型或返回空字符串时按 `default` 读取，其他非空字符串原样返回。 |
 | `Template.Profiles` | `[]TemplateProfile` | 多规格模板 | 第一项为默认档 |
 | `Template.Profiles[].CloudName` | `string` | 多规格模板 | 该档在控制台显示的名称 |
 | `Template.Profiles[].CPU` | `float32` | 多规格模板 | vCPU 核数 |
@@ -1196,7 +1196,7 @@ SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档
 | 查询各档 | 用任一档的 ID 调用 `client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: id})`。`result.Template.TemplateID` 是默认档的 ID。`result.Template.Profiles` 含各档自己的 ID、规格和构建状态。构建失败的档位会返回指向 `"error"` 的 `Status.State`。若某档暂时查不到，调用返回 `*sandbox.TemplateOperationError` |
 | 列出模板 | `client.Template.List(ctx, sandbox.ListTemplatesRequest{TeamID: teamID})` 读取一页。多规格模板按默认档显示一行。`Prefix` 按公开名称的前缀匹配，区分大小写。省略或传空字符串时保留符合其他筛选条件的所有模板。带用户标签筛选时，各档都须可见并匹配。`MaxResults` 限制服务每页读取的模板数。合并后，三页可能分别有 10、5、8 个模板，也可能出现空页。有非空续页游标时继续读取 |
 | 更新配置 | `client.Template.Update(ctx, req)` 更新各档的共同配置。按规格清单创建的模板保留各档原有的 CPU 和内存，包括用 `[]` 创建的默认档。普通单规格模板可以修改 CPU 和内存 |
-| 筛选实例 | `client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, TemplateID: &id})` 返回从该模板直接启动的实例。可传固定模板 ID 或多规格模板任一档的 ID。空页仍可能有非空的 `NextToken`。缺少某档的 ID 时返回 `*sandbox.TemplateOperationError`。服务返回的信息不足以判断某台实例是否匹配时返回 `*sandbox.UnsupportedError` |
+| 筛选实例 | `client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, TemplateID: &id})` 返回从该模板直接启动的实例。可传固定模板 ID 或多规格模板任一档的 ID。空页仍可能有非空的 `NextToken`。缺少某档的 ID 时返回 `*sandbox.TemplateOperationError`。列表按各档真实 ID 匹配，省略规格直接启动的实例也能命中 |
 | 删除模板 | `client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: id})`。单规格只删传入的 ID，多规格可传其中任一档的 ID，默认档最后删除。ID 不存在或无权读取时，返回查询错误 |
 
 例如，`Prefix="rep"` 可以匹配公开名称 `reports`，`"Rep"` 不匹配。SDK 先按 `rep` 查询普通云模板，再按 `abx_rep` 查询受管云模板并还原公开名称。阶段切换时也可能返回空页。手动翻页须沿用同一个前缀和其他筛选条件。
@@ -1256,7 +1256,7 @@ for _, p := range info.Template.Profiles {
 
 按创建回执或错误中的原 ID，在同一地域和 Team 的控制台或原生 POP `GetTemplate` 查询每个云模板。缺档时，SDK 的 `Template.GetInfo` 会返回整体失败。若未取得创建 ID 但有 `CreationMarker`，用原生 `ListTemplates` 按标签 `abx-profile-set` 查找候选云模板，再核对云名和规格。列表暂未查到时稍后再查。只有能确认归属的资源才可单独清理。[控制台管理云模板](https://help.aliyun.com/zh/agent-sandbox/console-management-custom-templates)
 
-模板写入请求只发送一次。未指定 `Retries` 时，模板详情、模板列表和按模板筛选时通过 Team Key 读取的实例列表，遇到 HTTP 429、502、503、504 或临时网络错误后最多尝试三次。第二、三次尝试前分别至少等待 1 秒和 2 秒，并遵守服务的 `Retry-After` 和调用期限。区域 POP 的实例列表查询或显式指定 `Retries` 时，使用[客户端的限流重试设置](client-options.md#设置客户端默认值和单次覆盖)。
+模板写入请求只发送一次。未指定 `Retries` 时，模板详情和模板列表，遇到 HTTP 429、502、503、504 或临时网络错误后最多尝试三次。第二、三次尝试前分别至少等待 1 秒和 2 秒，并遵守服务的 `Retry-After` 和调用期限。区域 POP 的实例列表查询或显式指定 `Retries` 时，使用[客户端的限流重试设置](client-options.md#设置客户端默认值和单次覆盖)。
 
 <a id="权限"></a>
 
@@ -1279,7 +1279,7 @@ for _, p := range info.Template.Profiles {
 | 按实例 ID 查询、重连、更新、暂停或终止 | 使用所属 Team 的 API Key，无须模板权限 |
 | 通过 RAM 查找既有 Team API Key | `sandbox:ListApiKeys`、`sandbox:DescribeApiKey` |
 
-按多规格模板筛选实例时，确认成员需要 `sandbox:GetTemplate`，按公开名查找或有多个档位时还需 `sandbox:ListTemplates`。按成员 ID 且不带资源标签时，用 Team Key 读取实例列表。按公开名或非空资源标签时，通过 RAM 查询区域 POP。若同时指定非空 `Metadata`，只能配合模板筛选，并用 Team Key 读取实例列表。具体要求见[查询实例所需的凭据](configuration.md#配置-team-api-key)和[实例列表权限](configuration.md#配置-ram-凭据)。
+按多规格模板筛选实例时，确认成员需要 `sandbox:GetTemplate`，按公开名查找或有多个档位时还需 `sandbox:ListTemplates`。读取实例列表使用 RAM 签名的区域 POP，不能与非空 `Metadata` 同时筛选。具体要求见[查询实例所需的凭据](configuration.md#配置-team-api-key)和[实例列表权限](configuration.md#配置-ram-凭据)。
 
 已配置 Team Key、仅需选档启动时，RAM 管理员可在「权限管理 → 权限策略」创建下列自定义策略，再授予实际运行应用的 RAM 用户或角色。
 

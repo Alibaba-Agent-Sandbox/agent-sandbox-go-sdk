@@ -118,7 +118,7 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 	}
 	if req := p.request; next != "" && req.templateName != "" && req.query.Has("templateId") {
 		// Keep the resolved physical ID when another program resumes by token.
-		fields := []string{req.path["teamId"], req.templateName, req.query.Get("templateId"), req.nameCursorRoute(), next}
+		fields := []string{req.path["teamId"], req.templateName, req.query.Get("templateId"), "pop", next}
 		raw, err := json.Marshal(fields)
 		if err != nil {
 			return fail("invalid template continuation")
@@ -173,13 +173,6 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 
 const templateNameCursor = "asbx-name-v1."
 
-func (p controlRequest) nameCursorRoute() string {
-	if p.query.Get("metadata") != "" {
-		return "gateway"
-	}
-	return "pop"
-}
-
 func (p *controlRequest) restoreTemplateCursor() error {
 	token, ok := strings.CutPrefix(p.query.Get("nextToken"), templateNameCursor)
 	if !ok {
@@ -188,7 +181,7 @@ func (p *controlRequest) restoreTemplateCursor() error {
 	encoded, err := base64.RawURLEncoding.DecodeString(token)
 	var parts []string
 	if err != nil || json.Unmarshal(encoded, &parts) != nil || len(parts) != 5 || p.templateName == "" ||
-		parts[0] != p.path["teamId"] || parts[1] != p.templateName || parts[2] == "" || parts[3] != p.nameCursorRoute() || parts[4] == "" {
+		parts[0] != p.path["teamId"] || parts[1] != p.templateName || parts[2] == "" || parts[3] != "pop" || parts[4] == "" {
 		return &ControlValidationError{p.action, "request", "$.query.nextToken"}
 	}
 	p.query.Set("templateId", parts[2])

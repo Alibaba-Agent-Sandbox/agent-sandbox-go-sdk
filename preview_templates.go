@@ -214,7 +214,7 @@ func previewTemplateIdentity(action string, row map[string]any, team, id string)
 
 func previewTemplateRecord(row map[string]any) map[string]any {
 	record := previewSubset(row, "name", "teamName", "createdTime", "resourceTags", "templateType")
-	if _, present := record["templateType"]; !present {
+	if kind, present := record["templateType"]; !present || kind == "" {
 		record["templateType"] = "default"
 	}
 	record["templateId"] = row["templateID"]

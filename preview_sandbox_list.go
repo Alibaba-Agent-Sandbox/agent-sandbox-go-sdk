@@ -170,25 +170,8 @@ func (p *pager[T]) executeListPage(ctx context.Context, client *Client) (wireRes
 		req.query.Del("resourceTags")
 	}
 	team, name := req.path["teamId"], req.templateName
-	tags, metadata := req.query.Has("resourceTags"), req.query.Get("metadata") != ""
-	if tags && metadata {
-		return wireResponse{}, &UnsupportedError{req.action, "metadata and resource tags cannot be used in the same list"}
-	}
-	if metadata && client.keyTeam != "" && client.keyTeam != team {
-		return wireResponse{}, errors.New("sandbox: Team must match the configured credential")
-	}
 	if req.templateSource == nil && (name != "" || req.query.Has("templateId")) {
 		req.templateSource = &sandboxListSource{}
-	}
-	if name != "" && metadata && !req.query.Has("templateId") {
-		row, err := client.lookupNativeName(ctx, team, name, false)
-		if err != nil {
-			return wireResponse{}, err
-		}
-		if row == nil {
-			return wireResponse{}, errors.New("sandbox: no ordinary template in this Team matches the template name")
-		}
-		req.query.Set("templateId", stringField(row, "templateId"))
 	}
 	result, err := req.execute(ctx, client)
 	if err != nil || name == "" || req.query.Has("templateId") || req.query.Get("nextToken") != "" || stringField(result.Body, "nextToken") != "" {

@@ -18,10 +18,8 @@ import (
 )
 
 const (
-	profileSetTag       = "abx-profile-set"
-	profileSizesTag     = "abx-profile-sizes"
-	profileDefaultMeta  = "abx:profile-default"
-	profilePhysicalMeta = "abx:profile-physical"
+	profileSetTag   = "abx-profile-set"
+	profileSizesTag = "abx-profile-sizes"
 )
 
 var nativeSetID = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -71,6 +69,9 @@ func nativeMember(row map[string]any) (*nativeTemplateSet, int, error) {
 }
 
 func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet, int, error) {
+	if row["templateType"] != "default" {
+		return nil, 0, nil
+	}
 	invalid := func(field string) error { return &ContractError{Action: action, Field: path + "." + field} }
 	cloudName := stringField(row, "name")
 	match := physicalProfileName.FindStringSubmatch(cloudName)
@@ -88,9 +89,6 @@ func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet
 	id, manifest, _, err := profileTags(row)
 	if err != nil || id == "" {
 		return nil, 0, invalid("resourceTags")
-	}
-	if row["templateType"] == "layer" {
-		return nil, 0, invalid("templateType")
 	}
 	set := &nativeTemplateSet{id: id, name: match[1], manifest: manifest}
 	runtime := obj(row["runtimeConfig"])
@@ -271,10 +269,6 @@ func (s *nativeTemplateSet) project(r wireResponse) (wireResponse, error) {
 	r.Body["template"] = row
 	r.profiles = s.members
 	return r, nil
-}
-
-func isProfileMetadata(key string) bool {
-	return key == profileDefaultMeta || key == profilePhysicalMeta
 }
 
 func writePhysicalTemplate(ctx context.Context, c *Client, p controlRequest) (wireResponse, error) {

@@ -179,6 +179,9 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	}
 	switch req := request.(type) {
 	case ListSandboxesRequest:
+		if len(req.Metadata) > 0 && (req.TemplateID != nil || req.TemplateName != nil || len(req.ResourceTags) > 0) {
+			return p, &UnsupportedError{action, "Metadata cannot be combined with TemplateID, TemplateName or ResourceTags. Query separately and match by SandboxID"}
+		}
 		p.listQueryJSON = wire
 		if req.TemplateName != nil {
 			if *req.TemplateName == "" || req.TemplateID != nil {

@@ -737,27 +737,83 @@ func TestLayerUpdateReturnsNativeWriteReceipt(t *testing.T) {
 	}
 }
 
-func TestPreviewExplicitTemplateTypeIsNotDefaulted(t *testing.T) {
-	for name, value := range map[string]any{"layer": "layer", "unknown": "future", "empty": "", "null": nil} {
+func TestPreviewTemplateTypeOnRead(t *testing.T) {
+	rows := []map[string]any{
+		{"templateID": "one", "teamID": "team"},
+		{"templateID": "two", "teamID": "team", "templateType": ""},
+		{"templateID": "three", "teamID": "team", "templateType": "future"},
+		{"templateID": "four", "teamID": "team", "templateType": "layer"},
+	}
+	// A matching name and tags do not make a non-runtime type a managed member.
+	for _, row := range rows[2:] {
+		row["name"] = "abx_" + row["templateID"].(string) + "_2_4096"
+		row["runtimeConfig"] = map[string]any{"cpu": 2, "memorySize": 4096}
+		row["resourceTags"] = []map[string]string{
+			{"tagKey": "abx-profile-set", "tagValue": strings.Repeat("a", 32)},
+			{"tagKey": "abx-profile-sizes", "tagValue": "1x2048.2x4096"},
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("x-acs-request-id", "request")
+		if r.Header.Get("x-acs-action") == "ListTemplates" {
+			json.NewEncoder(w).Encode(map[string]any{"templates": rows, "nextToken": "more"})
+			return
+		}
+		for _, row := range rows {
+			if strings.HasSuffix(r.URL.Path, "/"+row["templateID"].(string)) {
+				json.NewEncoder(w).Encode(row)
+				return
+			}
+		}
+		t.Errorf("unexpected request %s", r.URL.Path)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "team"})
+	if err != nil || len(page.Templates) != len(rows) || pointerValue(page.NextToken) != "more" || pointerValue(page.RequestID) != "request" {
+		t.Fatal(page, err)
+	}
+	for i, want := range []string{"default", "default", "future", "layer"} {
+		result, err := c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "team", TemplateID: rows[i]["templateID"].(string)})
+		if err != nil || pointerValue(result.Template.TemplateType) != want || pointerValue(page.Templates[i].TemplateType) != want ||
+			pointerValue(result.Template.Name) != stringField(rows[i], "name") || len(result.Template.Profiles) != 0 {
+			t.Fatal(i, result, page.Templates[i], err)
+		}
+	}
+	_, err = c.Template.Create(t.Context(), CreateTemplateRequest{TeamID: Ptr("team"), Name: "test", TemplateType: Ptr("future"), BuildConfig: TemplateBuildConfig{Image: "base"}})
+	var invalid *ControlValidationError
+	if !errors.As(err, &invalid) {
+		t.Fatal(err)
+	}
+}
+
+func TestPreviewNonStringTemplateTypeIsNotDefaulted(t *testing.T) {
+	for name, value := range map[string]any{"number": 123, "null": nil} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				json.NewEncoder(w).Encode(map[string]any{"templateID": "tpl", "teamID": "team", "name": "app", "templateType": value})
+				w.Header().Set("x-acs-request-id", "request")
+				row := map[string]any{"templateID": "tpl", "teamID": "team", "name": "app", "templateType": value}
+				if r.Header.Get("x-acs-action") == "ListTemplates" {
+					row = map[string]any{"templates": []any{map[string]any{"templateID": "ok", "teamID": "team"}, row}}
+				}
+				json.NewEncoder(w).Encode(row)
 			}))
 			defer server.Close()
 			c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "team", TemplateID: "tpl"})
-			if value == "layer" {
-				if err != nil || pointerValue(result.Template.TemplateType) != "layer" {
-					t.Fatal(result, err)
-				}
-				return
-			}
+			_, err = c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "team", TemplateID: "tpl"})
 			var invalid *ContractError
-			if !errors.As(err, &invalid) {
-				t.Fatalf("invalid template type accepted: %v", err)
+			if !errors.As(err, &invalid) || invalid.Field != "$.templateType" || invalid.RequestID != "request" {
+				t.Fatal(err, invalid)
+			}
+			_, err = c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "team"})
+			if !errors.As(err, &invalid) || invalid.Field != "$.templates[1].templateType" || invalid.RequestID != "request" {
+				t.Fatal(err, invalid)
 			}
 		})
 	}

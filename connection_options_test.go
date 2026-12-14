@@ -25,7 +25,6 @@ import (
 )
 
 func TestConnectKeepsExplicitTransportAndRefreshesCredentials(t *testing.T) {
-	const domain = "cn-test.sandbox.aliyuncs.com"
 	var connects atomic.Int32
 	var log bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -82,8 +81,9 @@ func TestConnectKeepsExplicitTransportAndRefreshesCredentials(t *testing.T) {
 	if sb.requestTimeout == nil || *sb.requestTimeout != time.Second {
 		t.Fatal("control timeout replaced handle default")
 	}
-	if host, err := sb.GetHost(8080); host != "8080-instance."+domain || err != nil {
-		t.Fatal(host, err)
+	// The loopback control gateway cannot vouch for a regional business domain.
+	if _, err := sb.GetHost(8080); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal("unconfirmed business route", err)
 	}
 	if url, err := sb.DownloadURL("/file", nil); err != nil || !strings.HasPrefix(url, data.URL+"/files?") {
 		t.Fatal("lost direct URL", err)

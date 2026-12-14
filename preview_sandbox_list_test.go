@@ -99,54 +99,36 @@ func TestNamedSandboxUsesRegionalFiltersAndReceipts(t *testing.T) {
 	}
 }
 
-func TestMetadataNameResolutionPinsTemplateAcrossPages(t *testing.T) {
-	f := newTemplateHTTPFixture(t)
-	c := f.client()
-	row := func(id, name string) map[string]any {
-		return map[string]any{"templateID": id, "teamID": "scope", "name": name}
-	}
-	f.templates["old-id"] = row("old-id", "app")
-	// A name lookup should not download thousands of unrelated templates.
-	for i := range 250 {
-		id := fmt.Sprintf("other-%d", i)
-		f.templates[id] = row(id, id)
-	}
-	f.sandboxes["instance-1"] = map[string]any{"sandboxID": "instance-1", "teamID": "scope", "templateID": "unrelated", "state": "running"}
-	f.sandboxes["instance-2"] = map[string]any{"sandboxID": "instance-2", "teamID": "scope", "templateID": "old-id", "state": "running"}
-	req := ListSandboxesRequest{TeamID: "scope", TemplateName: Ptr("app"), Metadata: map[string]string{"slug": "app"}, MaxResults: Ptr(1)}
-	first, err := c.Sandbox.List(t.Context(), req)
+func TestMetadataCannotBeCombinedWithRegionalSandboxFilters(t *testing.T) {
+	calls := 0
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/v2/sandboxes" || r.URL.Query().Get("metadata") != "slug=app" || r.Header.Get("X-API-Key") != "fixture" {
+			t.Errorf("unexpected request: %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, "[]")
+	}))
+	defer svc.Close()
+	c, err := NewClient(Config{Endpoint: svc.URL, SandboxEndpoint: svc.URL, APIKey: "fixture", APIKeyTeamID: "scope", Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.listCalls != 2 {
-		t.Fatalf("expected ordinary and managed name searches, got %d pages", f.listCalls)
+	metadata := map[string]string{"slug": "app"}
+	for _, req := range []ListSandboxesRequest{
+		{TeamID: "scope", TemplateID: Ptr("old-id"), Metadata: metadata},
+		{TeamID: "scope", TemplateName: Ptr("app"), Metadata: metadata},
+		{TeamID: "scope", ResourceTags: []ResourceTag{{TagKey: "mode", TagValue: "yes"}}, Metadata: metadata},
+	} {
+		_, err = c.Sandbox.List(t.Context(), req)
+		var unsupported *UnsupportedError
+		if !errors.As(err, &unsupported) || unsupported.Action != "ListSandboxes" || !strings.Contains(unsupported.Reason, "Metadata") || calls != 0 {
+			t.Fatalf("expected a local metadata combination error, got %v after %d calls", err, calls)
+		}
 	}
-	if len(first.Sandboxes) != 0 || first.NextToken == nil || !strings.HasPrefix(*first.NextToken, templateNameCursor) {
-		t.Fatal("missing fixed-source continuation")
-	}
-	f.templates["new-id"] = row("new-id", "app")
-	req.NextToken = Some(*first.NextToken)
-	page, err := c.Sandbox.List(t.Context(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page.Sandboxes) != 1 || pointerValue(page.Sandboxes[0].SandboxID) != "instance-2" {
-		t.Error("resumed another physical template")
-	}
-	req.TemplateName = Ptr("different")
-	if _, err = c.Sandbox.List(t.Context(), req); err == nil {
-		t.Error("accepted a different name with the old cursor")
-	}
-	req.NextToken = Optional[string]{}
-	req.TemplateName = Ptr("app")
-	if _, err = c.Sandbox.List(t.Context(), req); err == nil || !strings.Contains(err.Error(), "multiple") {
-		t.Error("ambiguous metadata filter", err)
-	}
-	f.fail["list templates"] = 403
-	_, err = c.Sandbox.List(t.Context(), req)
-	var api *APIError
-	if !errors.As(err, &api) || api.RequestID != "rejection" {
-		t.Error("template query permission loss hidden", err)
+	_, err = c.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "scope", Metadata: metadata, ResourceTags: []ResourceTag{}})
+	if err != nil || calls != 1 {
+		t.Fatal("metadata alone should only query the gateway", err, calls)
 	}
 }
 
@@ -273,13 +255,18 @@ func TestManagedNameUsesOnePOPStreamAndResumesByPhysicalID(t *testing.T) {
 		if err != nil || json.Unmarshal(decoded, &fields) != nil || !reflect.DeepEqual(fields, []string{"scope", "reports", def, "pop", "second"}) {
 			t.Fatal("unportable named POP cursor")
 		}
-		f.fail["get template"] = 403
+		f.fail["read "+def] = 403
 		same, err := page.NextPage(t.Context())
 		if err != nil || len(same.Sandboxes) != 1 || pointerValue(same.Sandboxes[0].TemplateID) != def {
 			t.Fatal("same iterator lost its verified member list", err)
 		}
-		delete(f.fail, "get template")
+		delete(f.fail, "read "+def)
 		req.NextToken = Some(public)
+		other := req
+		other.TemplateName = Ptr("different")
+		if _, err = c.Sandbox.List(t.Context(), other); err == nil {
+			t.Fatal("accepted a new name with an old cursor")
+		}
 		next, err := c.Sandbox.List(t.Context(), req)
 		if err != nil {
 			t.Fatal(err)

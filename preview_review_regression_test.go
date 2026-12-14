@@ -66,11 +66,12 @@ func TestSandboxFilterRetainsPhysicalIDAndCursor(t *testing.T) {
 	if !errors.As(err, &api) || api.StatusCode != 403 || api.RequestID != "detail" || len(actions) != 1 {
 		t.Fatal("lookup denial", err, actions)
 	}
-	status, actions = 404, nil
+	actions = nil
 	req.Metadata = map[string]string{"owner": "test"}
 	_, err = c.Sandbox.List(t.Context(), req)
-	if !errors.As(err, &api) || api.StatusCode != 404 || api.RequestID != "detail" || !reflect.DeepEqual(actions, []string{"GetTemplate"}) {
-		t.Fatal("lookup required for metadata filter", err, actions)
+	var unsupported *UnsupportedError
+	if !errors.As(err, &unsupported) || len(actions) != 0 {
+		t.Fatal("unsupported combination", err, actions)
 	}
 }
 

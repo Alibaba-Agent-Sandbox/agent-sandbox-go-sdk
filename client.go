@@ -249,8 +249,8 @@ type UnsupportedError struct{ Action, Reason string }
 
 func (e *UnsupportedError) Error() string { return "sandbox: " + e.Action + ": " + e.Reason }
 
-// ContractError reports an invalid service response. A confirmed SandboxID may
-// be used to look up a creation whose response could not be fully decoded.
+// ContractError reports an invalid service response or a receipt that cannot be
+// bound to the supplied data connection. A confirmed SandboxID allows cleanup.
 type ContractError struct {
 	Action, Field, SandboxID, TemplateID string
 	RequestID                            string
@@ -258,6 +258,9 @@ type ContractError struct {
 }
 
 func (e *ContractError) Error() string {
+	if e.Field == "data connection" {
+		return fmt.Sprintf("sandbox: cannot bind %s receipt to the configured data connection", e.Action)
+	}
 	return fmt.Sprintf("sandbox: invalid %s response at %s", e.Action, e.Field)
 }
 

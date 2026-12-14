@@ -9,12 +9,9 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 )
-
-var snapshotName = regexp.MustCompile(`^[^/:]+/[_A-Za-z][-_A-Za-z0-9]{0,63}(:[_A-Za-z][-_A-Za-z0-9]{0,63})?$`)
 
 func unsupportedFields(action string, values map[string]any, allowed ...string) error {
 	for name := range values {
@@ -289,7 +286,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			path += "/network"
 			body = legacyNetwork(obj(b["network"]))
 		default:
-			return r, &UnsupportedError{action, "provide one timeout or one network update"}
+			return r, &UnsupportedError{action, "update Timeout and Network in separate calls"}
 		}
 	case "AllocateSandboxL4Endpoint":
 		path += "/fc-l4-ip"

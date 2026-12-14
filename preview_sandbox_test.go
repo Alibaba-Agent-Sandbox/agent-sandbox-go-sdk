@@ -18,6 +18,7 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	const id = "test-instance"
 	const key = "test-fixture"
 	base := map[string]any{"sandboxID": id, "teamID": team, "domain": "cn-test.e2b.fc.aliyuncs.com", "envdVersion": "0.6.1", "envdAccessToken": "fixture-envd", "state": "running", "templateID": "tmpl", "metadata": map[string]string{"userKey": "ok", "fc.sandbox.private": "hidden"}}
+	base["lifecycle"] = map[string]any{"onTimeout": "future"}
 	base["volumeMounts"] = []any{
 		map[string]any{"name": "reports", "path": "/mnt/reports", "unusedToken": "hidden"},
 		map[string]any{"name": "", "path": "relative/path"},
@@ -104,10 +105,21 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	if _, err = sb.Pause(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
+	if pointerValue(sb.Result.Sandbox.OnTimeout) != "future" || pointerValue(info.OnTimeout) != "future" || pointerValue(page.Sandboxes[0].OnTimeout) != "future" {
+		t.Fatal("new lifecycle action lost in preview response")
+	}
 	old := sb.Commands
 	connected, err := sb.Connect(ctx, ConnectSandboxRequest{})
 	if err != nil || connected != sb || old == sb.Commands {
 		t.Fatal("did not refresh bound instance", err)
+	}
+	if pointerValue(connected.Result.Sandbox.OnTimeout) != "future" {
+		t.Fatal("new lifecycle action lost after connect")
+	}
+	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: Ptr("tmpl"), OnTimeout: Ptr("future")})
+	var invalid *ControlValidationError
+	if !errors.As(err, &invalid) {
+		t.Fatal(err)
 	}
 	if _, err = sb.AllocateL4Endpoint(ctx, 80, nil); err != nil {
 		t.Fatal(err)
