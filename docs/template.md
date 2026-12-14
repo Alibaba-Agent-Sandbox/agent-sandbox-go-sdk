@@ -553,9 +553,10 @@ if errors.As(updateErr, &apiErr) { fmt.Println(apiErr.StatusCode, apiErr.Code) }
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `TemplateID` | `string` | 必填 | 要删除的模板 ID。需要 `sandbox:GetTemplate`、`sandbox:DeleteTemplate`，两档及以上还需 `sandbox:ListTemplates`。仍被引用的 Layer 可能无法删除 |
+
 **出参**
 
-返回 `*sandbox.OperationSuccessResult`。
+返回 `*sandbox.OperationSuccessResult`。多规格模板删除成功时，顶层结果来自默认档。各档的回执见 `result.ResponseMetadata.TemplateWrites`。缺少任一档的删除确认时，调用返回 `*sandbox.TemplateOperationError`。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
