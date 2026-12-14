@@ -42,6 +42,64 @@ func TestNamedSandboxListKeepsEmptyPOPPageForIncompleteSizeTags(t *testing.T) {
 	}
 }
 
+func TestTemplateLookupErrorUsesFailingResponse(t *testing.T) {
+	const damaged = `{"templateID":"bad","teamID":"scope","name":"abx_reports_1_2048_d","resourceTags":[{"tagKey":"abx-profile-set","tagValue":"12345678901234567890123456789012"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch r.Header.Get("x-acs-action") {
+		case "GetTemplate":
+			w.Header().Set("x-acs-request-id", "detail")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/bad"):
+				io.WriteString(w, damaged)
+			case strings.HasSuffix(r.URL.Path, "/good"):
+				io.WriteString(w, `{"templateID":"good","teamID":"scope","name":"abx_good_1_2048_d","runtimeConfig":{"cpu":1,"memorySize":2048},"resourceTags":[{"tagKey":"abx-profile-set","tagValue":"12345678901234567890123456789012"},{"tagKey":"abx-profile-sizes","tagValue":"1x2048.2x4096"}]}`)
+			default:
+				io.WriteString(w, `{"templateID":"another","teamID":"scope"}`)
+			}
+		case "ListTemplates":
+			if !q.Has("nextToken") {
+				io.WriteString(w, `{"templates":[],"nextToken":"more","requestId":"first"}`)
+			} else if q.Get("prefix") == "reports" {
+				io.WriteString(w, `{"templates":[`+damaged+`],"requestId":"second"}`)
+			} else {
+				if !q.Has("resourceTags") {
+					w.Header().Set("x-acs-request-id", "repeat")
+				}
+				io.WriteString(w, `{"templates":[],"nextToken":"more"}`)
+			}
+		default:
+			t.Error("unexpected request", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, Credential: exampleRAM{}, APIKey: "fixture", APIKeyTeamID: "scope"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(err error, action, field, id string) {
+		t.Helper()
+		var ce *ContractError
+		if !errors.As(err, &ce) || ce.Action != action || ce.Field != field || ce.StatusCode != 200 || ce.RequestID != id {
+			t.Errorf("expected %s %s HTTP 200 request %q, got %#v", action, field, id, err)
+		}
+	}
+	ctx := t.Context()
+	_, err = c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: Ptr("wrong")})
+	check(err, "GetTemplate", "$.templateID", "detail")
+	_, err = c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: Ptr("bad")})
+	check(err, "GetTemplate", "$.template.resourceTags", "detail")
+	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("bad"), CPU: Ptr(float32(1)), MemorySize: Ptr(int32(2048))})
+	check(err, "GetTemplate", "$.template.resourceTags", "detail")
+	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("reports")})
+	check(err, "ListTemplates", "$.templates[0].resourceTags", "second")
+	_, err = c.Template.Create(ctx, nativeCreateRequest())
+	check(err, "ListTemplates", "nextToken", "repeat")
+	// The repeated cursor has no request ID. Neither the detail nor the preceding page owns that error.
+	_, err = c.Template.GetInfo(ctx, GetTemplateRequest{TeamID: "scope", TemplateID: "good"})
+	check(err, "ListTemplates", "nextToken", "")
+}
+
 func TestNativeTemplateReadRetries(t *testing.T) {
 	for _, tc := range []struct {
 		status []int

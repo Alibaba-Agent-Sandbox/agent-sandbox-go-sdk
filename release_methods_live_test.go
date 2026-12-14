@@ -64,7 +64,7 @@ func TestLiveReleaseMethods(t *testing.T) {
 	})
 	t.Run("usage", func(t *testing.T) {
 		end := time.Now().UTC().Truncate(time.Hour)
-		req := GetResourceUsageRequest{TeamID: &team, UsageNames: []string{"activeVCPU"}, StartTime: end.Add(-2 * time.Hour).Format(time.RFC3339), EndTime: end.Format(time.RFC3339), Granularity: "Hour"}
+		req := GetResourceUsageRequest{TeamID: &team, UsageNames: []string{"activeVCPU"}, StartTime: end.Add(-24 * time.Hour).Format(time.RFC3339), EndTime: end.Format(time.RFC3339), Granularity: "Hour"}
 		u, e := c.ResourceUsage.GetInfo(t.Context(), req)
 		releaseCheck(t, "ResourceUsage.GetInfo", e, u != nil && releaseReceipt(u.ResponseMetadata, 200) && u.ResourceUsage != nil && len(u.ResourceUsage.Groups) > 0 && u.ResourceUsage.Granularity == req.Granularity && u.ResourceUsage.StartTime == req.StartTime && u.ResourceUsage.EndTime == req.EndTime)
 		for _, group := range u.ResourceUsage.Groups {

@@ -79,8 +79,9 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Templates[].RuntimeConfig.CPU` | `*float64` | 可缺 | vCPU 核数 |
 | `Templates[].RuntimeConfig.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Templates[].RuntimeConfig.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
+| `Templates[].RuntimeConfig.SandboxConfig` | `*TemplateGenerationConfigInfo` | 可缺 | 实例代际配置。服务省略时为 `nil`。 |
 | `Templates[].RuntimeConfig.SandboxConfig.Generation` | `*int32` | 可缺 | 服务返回的实例代际 |
-| `Templates[].RuntimeConfig.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
+| `Templates[].RuntimeConfig.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网。服务省略时为 `nil`，明确关闭时指向 `false`。 |
 | `Templates[].RuntimeConfig.EgressVPCConfig` | `*PublicTemplateVPCConfigInfo` | 可缺 | 实例的出站 VPC 配置 |
 | `Templates[].RuntimeConfig.EgressVPCConfig.VPCID` | `*string` | 可缺 | VPC ID |
 | `Templates[].RuntimeConfig.EgressVPCConfig.SecurityGroupID` | `*string` | 可缺 | 安全组 ID |
@@ -165,8 +166,9 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Template.RuntimeConfig.CPU` | `*float64` | 可缺 | vCPU 核数 |
 | `Template.RuntimeConfig.MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `Template.RuntimeConfig.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
+| `Template.RuntimeConfig.SandboxConfig` | `*TemplateGenerationConfigInfo` | 可缺 | 实例代际配置。服务省略时为 `nil`。 |
 | `Template.RuntimeConfig.SandboxConfig.Generation` | `*int32` | 可缺 | 服务返回的实例代际 |
-| `Template.RuntimeConfig.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网 |
+| `Template.RuntimeConfig.AllowInternetAccess` | `*bool` | 可缺 | 默认是否允许实例访问互联网。服务省略时为 `nil`，明确关闭时指向 `false`。 |
 | `Template.RuntimeConfig.EgressVPCConfig` | `*PublicTemplateVPCConfigInfo` | 可缺 | 实例的出站 VPC 配置 |
 | `Template.RuntimeConfig.EgressVPCConfig.VPCID` | `*string` | 可缺 | VPC ID |
 | `Template.RuntimeConfig.EgressVPCConfig.SecurityGroupID` | `*string` | 可缺 | 安全组 ID |

@@ -176,7 +176,31 @@ func popFirst(o liveObject, key string) liveObject {
 	}
 	return nil
 }
-func popNotFound(err error) bool { var x *APIError; return errors.As(err, &x) && x.StatusCode == 404 }
+
+// A 404 can come from a credential lookup before the instance request.
+// The Team gateway can return a numeric code or omit it entirely.
+func popNotFound(group string, err error) bool {
+	var api *APIError
+	if !errors.As(err, &api) || api.StatusCode != 404 {
+		return false
+	}
+	switch group {
+	case "Sandbox":
+		return api.Code == "" || api.Code == "404" || api.Code == "SandboxNotFound"
+	case "Team":
+		return api.Code == "TeamNotFound" || api.Code == "ResourceNotFound.Team"
+	case "APIKey":
+		return api.Code == "ApiKeyNotFound"
+	case "Template":
+		return api.Code == "TemplateNotFound" || api.Code == "ResourceNotFound.Template"
+	case "Volume":
+		return api.Code == "VolumeNotFound"
+	case "Snapshot":
+		return api.Code == "SnapshotNotFound"
+	}
+	return false
+}
+
 func popRejected(err error) bool {
 	var x *APIError
 	return errors.As(err, &x) && x.StatusCode >= 400 && x.StatusCode < 500 && x.StatusCode != 408 && x.StatusCode != 429
@@ -207,11 +231,11 @@ func popUntil(t *testing.T, wait time.Duration, read func() (bool, error)) {
 		time.Sleep(2 * time.Second)
 	}
 }
-func (s popLive) absent(t *testing.T, get string, identity liveObject) {
+func (s popLive) absent(t *testing.T, group string, identity liveObject) {
 	t.Helper()
 	popUntil(t, 75*time.Second, func() (bool, error) {
-		_, e := s.call(t, get, identity)
-		if popNotFound(e) {
+		_, e := s.call(t, group+".GetInfo", identity)
+		if popNotFound(group, e) {
 			return true, nil
 		}
 		return false, e
@@ -391,7 +415,7 @@ func (s popLive) createOwned(t *testing.T, group, entity, idField string, body, 
 func (s popLive) erase(t *testing.T, group string, key liveObject) {
 	t.Helper()
 	s.step(t, group+".Delete", group+".Delete", key, nil)
-	t.Run(group+".verify-removal", func(t *testing.T) { s.absent(t, group+".GetInfo", key) })
+	t.Run(group+".verify-removal", func(t *testing.T) { s.absent(t, group, key) })
 }
 
 func (s popLive) volume(t *testing.T) {
@@ -522,7 +546,7 @@ func (s popLive) fromTemplate(t *testing.T, template string) {
 			if readErr == nil && info.Metadata["acceptance"] == s.marker {
 				req := liveObject{"teamId": s.team, "sandboxId": contract.SandboxID}
 				s.step(t, "source-cleanup", "Sandbox.Kill", req, nil)
-				t.Run("source.verify-removal", func(t *testing.T) { s.absent(t, "Sandbox.GetInfo", req) })
+				t.Run("source.verify-removal", func(t *testing.T) { s.absent(t, "Sandbox", req) })
 			} else {
 				t.Errorf("could not confirm ownership of the returned sandbox ID")
 			}
@@ -540,7 +564,7 @@ func (s popLive) fromTemplate(t *testing.T, template string) {
 
 	defer func() {
 		s.step(t, "source-cleanup", "Sandbox.Kill", key, nil)
-		t.Run("source.verify-removal", func(t *testing.T) { s.absent(t, "Sandbox.GetInfo", key) })
+		t.Run("source.verify-removal", func(t *testing.T) { s.absent(t, "Sandbox", key) })
 	}()
 	name := s.marker + "snapshot"
 	match := func(o liveObject) bool {

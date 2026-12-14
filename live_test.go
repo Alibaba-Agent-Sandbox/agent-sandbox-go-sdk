@@ -176,21 +176,24 @@ func releaseLiveSandbox(t *testing.T, c *Client, team, id, marker string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	var apiErr *APIError
 	info, err := c.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: team, SandboxID: id})
-	if errors.As(err, &apiErr) && apiErr.StatusCode == 404 {
+	if popNotFound("Sandbox", err) {
 		return
 	}
-	if err != nil || !matchesLiveSandbox(info, team, id, marker) {
+	if err != nil {
+		t.Errorf("check test instance before cleanup: %v", popLiveError(err))
+		return
+	}
+	if !matchesLiveSandbox(info, team, id, marker) {
 		t.Error("cannot confirm the test instance identity before cleanup")
 		return
 	}
-	if _, err := c.Sandbox.Kill(ctx, DeleteSandboxRequest{TeamID: team, SandboxID: id}); err != nil && !(errors.As(err, &apiErr) && apiErr.StatusCode == 404) {
+	if _, err := c.Sandbox.Kill(ctx, DeleteSandboxRequest{TeamID: team, SandboxID: id}); err != nil && !popNotFound("Sandbox", err) {
 		t.Errorf("release owned instance: %v", popLiveError(err))
 	}
 	for {
 		_, err := c.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: team, SandboxID: id})
-		if errors.As(err, &apiErr) && apiErr.StatusCode == 404 {
+		if popNotFound("Sandbox", err) {
 			return
 		}
 		if err != nil {
@@ -226,6 +229,10 @@ func logSandboxIO(t *testing.T, method string, input, output any, meta ResponseM
 	t.Logf("CONTROL_RESULT %s", b)
 }
 
+func liveStateMatches(info *SandboxInfo, id, state string) bool {
+	return info != nil && val(info.SandboxID) == id && val(info.State) == state
+}
+
 // TestLiveSandboxControl checks the eight resource operations with a single owned instance.
 // L4 is a distinct account entitlement; a service refusal is recorded as a failing case.
 func TestLiveSandboxControl(t *testing.T) {
@@ -239,24 +246,26 @@ func TestLiveSandboxControl(t *testing.T) {
 	})
 	t.Run("GetInfo", func(t *testing.T) {
 		i, e := sb.GetInfo(t.Context())
-		if e != nil || val(i.SandboxID) != sb.SandboxID || val(i.State) != "running" {
+		if e != nil || !liveStateMatches(i, sb.SandboxID, "running") {
 			t.Fatalf("running detail: %v", e)
 		}
 		logSandboxIO(t, "GetInfo", GetSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID}, i, i.ResponseMetadata)
 		t.Logf("Sandbox.GetInfo -> *SandboxInfo, state=%q", *i.State)
 	})
-	t.Run("List", func(t *testing.T) {
+	checkList := func(t *testing.T, state string) {
+		t.Helper()
+		req := ListSandboxesRequest{TeamID: sb.TeamID, State: []string{state}, MaxResults: Ptr(100)}
 		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 		defer cancel()
 		for {
-			page, e := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: sb.TeamID, State: []string{"running"}, MaxResults: Ptr(100)})
+			page, e := c.Sandbox.List(ctx, req)
 			for ; !errors.Is(e, io.EOF); page, e = page.NextPage(ctx) {
 				if e != nil {
 					t.Fatal(e)
 				}
 				for _, v := range page.Sandboxes {
-					if val(v.SandboxID) == sb.SandboxID {
-						logSandboxIO(t, "List", ListSandboxesRequest{TeamID: sb.TeamID, State: []string{"running"}, MaxResults: Ptr(100)}, page, page.ResponseMetadata)
+					if liveStateMatches(&v, sb.SandboxID, state) {
+						logSandboxIO(t, "List", req, page, page.ResponseMetadata)
 						t.Logf("Sandbox.List -> %T, state=%q", page, val(v.State))
 						return
 					}
@@ -264,11 +273,12 @@ func TestLiveSandboxControl(t *testing.T) {
 			}
 			select {
 			case <-ctx.Done():
-				t.Fatal("created instance did not appear in the running list")
+				t.Fatalf("instance did not appear with state %q in the filtered list", state)
 			case <-time.After(time.Second):
 			}
 		}
-	})
+	}
+	t.Run("List", func(t *testing.T) { checkList(t, "running") })
 	t.Run("Update", func(t *testing.T) {
 		expiry := func() time.Time {
 			t.Helper()
@@ -297,11 +307,8 @@ func TestLiveSandboxControl(t *testing.T) {
 		logSandboxIO(t, "Update", request, r, r.ResponseMetadata)
 		t.Logf("Sandbox.Update -> *SandboxInfo, HTTP %d; expiry change=%s", r.ResponseMetadata.StatusCode, after.Sub(before))
 	})
-	t.Run("Pause", func(t *testing.T) {
-		r, e := sb.Pause(t.Context(), nil)
-		if e != nil {
-			t.Fatal(e)
-		}
+	waitForState := func(t *testing.T, state string) {
+		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 		defer cancel()
 		for {
@@ -309,17 +316,25 @@ func TestLiveSandboxControl(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			if val(d.State) == "paused" {
-				logSandboxIO(t, "Pause", PauseSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID}, r, r.ResponseMetadata)
-				t.Logf("Sandbox.Pause -> *OperationSuccessResult, HTTP %d; state=paused", r.ResponseMetadata.StatusCode)
+			if liveStateMatches(d, sb.SandboxID, state) {
 				return
 			}
 			select {
 			case <-ctx.Done():
-				t.Fatal("pause did not reach paused")
+				t.Fatalf("instance did not reach %q", state)
 			case <-time.After(time.Second):
 			}
 		}
+	}
+	t.Run("Pause", func(t *testing.T) {
+		r, e := sb.Pause(t.Context(), nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		waitForState(t, "paused")
+		checkList(t, "paused")
+		logSandboxIO(t, "Pause", PauseSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID}, r, r.ResponseMetadata)
+		t.Logf("Sandbox.Pause -> *OperationSuccessResult, HTTP %d; state=paused", r.ResponseMetadata.StatusCode)
 	})
 	t.Run("Connect", func(t *testing.T) {
 		reconnected, e := sb.Connect(t.Context(), ConnectSandboxRequest{})
@@ -329,6 +344,7 @@ func TestLiveSandboxControl(t *testing.T) {
 		if sb != reconnected {
 			t.Fatal("wrong handle")
 		}
+		waitForState(t, "running")
 		r, e := sb.Commands.Run(t.Context(), "printf reconnected", nil)
 		if e != nil || r.Stdout != "reconnected" {
 			t.Fatalf("cannot use connected command handle: %v", e)
@@ -356,9 +372,8 @@ func TestLiveSandboxControl(t *testing.T) {
 			t.Fatal(e)
 		}
 		_, e = sb.GetInfo(t.Context())
-		var api *APIError
-		if !errors.As(e, &api) || api.StatusCode != 404 {
-			t.Fatal("deletion not yet visible")
+		if !popNotFound("Sandbox", e) {
+			t.Fatalf("deletion unconfirmed: %v", popLiveError(e))
 		}
 		logSandboxIO(t, "Kill", DeleteSandboxRequest{TeamID: sb.TeamID, SandboxID: sb.SandboxID}, result, result.ResponseMetadata)
 		t.Logf("Sandbox.Kill -> *OperationSuccessResult, HTTP %d; subsequent lookup=404", result.ResponseMetadata.StatusCode)

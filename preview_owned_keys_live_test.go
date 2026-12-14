@@ -37,7 +37,7 @@ func (s popLive) exerciseOwnedKey(t *testing.T) {
 	defer func() {
 		req := liveObject{"teamId": teamID}
 		info, e := s.call(t, "Team.GetInfo", req)
-		if popNotFound(e) {
+		if popNotFound("Team", e) {
 			return
 		}
 		if e != nil || !teamMatches(popChild(info, "team")) || popChild(info, "team")["teamId"] != teamID {
@@ -51,7 +51,7 @@ func (s popLive) exerciseOwnedKey(t *testing.T) {
 			return
 		}
 		_, e = s.call(t, "Team.Delete", req)
-		if e != nil && !popNotFound(e) {
+		if e != nil && !popNotFound("Team", e) {
 			t.Errorf("remove new Team: %v", popLiveError(e))
 		}
 		s.confirmRemoval(t, "Team", "teams", req, liveObject{"name": teamName}, func(row liveObject) bool { return row["teamId"] == teamID || row["name"] == teamName })
@@ -205,14 +205,14 @@ func (s popLive) eraseOwnedKey(t *testing.T, team, name, id string, deleteSent *
 	t.Helper()
 	req := liveObject{"teamId": team, "apiKeyId": id}
 	response, err := s.call(t, "APIKey.GetInfo", req)
-	if !popNotFound(err) && !*deleteSent {
+	if !popNotFound("APIKey", err) && !*deleteSent {
 		if err != nil || !ownedKey(popChild(response, "apiKey"), team, name, id) {
 			t.Fatal("cannot confirm the key to delete")
 		}
 		s.deactivateOwnedKey(t, team, name, id)
 		*deleteSent = true
 		_, err = s.call(t, "APIKey.Delete", req)
-		if err != nil && !popNotFound(err) {
+		if err != nil && !popNotFound("APIKey", err) {
 			t.Errorf("delete the test key: %v", popLiveError(err))
 		}
 	}
@@ -225,9 +225,9 @@ func (s popLive) confirmRemoval(t *testing.T, group, rows string, identity, filt
 	popUntil(t, 30*time.Second, func() (bool, error) {
 		_, getErr := s.call(t, group+".GetInfo", identity)
 		row, listErr := s.listMatch(t, group+".List", rows, filter, matches)
-		if getErr != nil && !popNotFound(getErr) {
+		if getErr != nil && !popNotFound(group, getErr) {
 			return false, getErr
 		}
-		return popNotFound(getErr) && row == nil, listErr
+		return popNotFound(group, getErr) && row == nil, listErr
 	})
 }
