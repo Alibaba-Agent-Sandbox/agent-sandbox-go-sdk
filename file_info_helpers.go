@@ -11,6 +11,20 @@ type ReadyCmd string
 // GetCmd returns the command to pass to SetReadyCmd or SetStartCmd.
 func (cmd ReadyCmd) GetCmd() string { return string(cmd) }
 
+func rawFileFields(payload map[string]any, extra ...string) (map[string]json.RawMessage, error) {
+	raw := make(map[string]json.RawMessage)
+	for _, name := range append([]string{"name", "path", "type", "metadata"}, extra...) {
+		if value, ok := payload[name]; ok {
+			data, err := json.Marshal(value)
+			if err != nil {
+				return nil, fmt.Errorf("decode file field %s: %w", name, err)
+			}
+			raw[name] = data
+		}
+	}
+	return raw, nil
+}
+
 // EntryInfoFromMap decodes a filesystem entry, including metadata and symbolic links.
 func EntryInfoFromMap(payload map[string]any) (EntryInfo, error) {
 	for _, field := range []string{"name", "path"} {
@@ -18,16 +32,13 @@ func EntryInfoFromMap(payload map[string]any) (EntryInfo, error) {
 			return EntryInfo{}, fmt.Errorf("%s must be a string", field)
 		}
 	}
-	basic, err := WriteInfoFromMap(payload)
+	raw, err := rawFileFields(payload, "size", "mode", "permissions", "owner", "group",
+		"modified_time", "modifiedTime", "symlink_target", "symlinkTarget")
 	if err != nil {
 		return EntryInfo{}, err
 	}
-	data, err := json.Marshal(payload)
+	basic, err := parseWriteInfo(raw, false)
 	if err != nil {
-		return EntryInfo{}, err
-	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
 		return EntryInfo{}, err
 	}
 	if metadata := raw["metadata"]; len(metadata) > 0 && string(metadata) != "null" {

@@ -214,11 +214,9 @@ func TestControlInputPresence(t *testing.T) {
 	for _, bad := range []CreateSandboxRequest{
 		{TeamID: "t"},
 		{TeamID: "t", TemplateID: Ptr("tpl"), TemplateName: Ptr("name")},
-		{TeamID: "t", SnapshotID: Ptr("invalid-uuid")},
-		{TeamID: "t", TemplateID: Ptr("tpl"), Timeout: Ptr(int32(30)), IdleTimeout: Ptr(int64(60))},
 	} {
 		if _, err := prepareControl("CreateSandbox", bad, false); err == nil {
-			t.Fatalf("accepted invalid source/timeout %#v", bad)
+			t.Fatalf("accepted invalid source %#v", bad)
 		}
 	}
 }
@@ -580,7 +578,7 @@ func TestControlExplicitGzip(t *testing.T) {
 	}
 }
 
-func TestTargetExplicitTemplateTypeIsNotDefaulted(t *testing.T) {
+func TestTargetTemplateTypeUsesOpenStringValues(t *testing.T) {
 	for name, value := range map[string]any{"layer": "layer", "unknown": "future", "empty": "", "null": nil} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -597,8 +595,12 @@ func TestTargetExplicitTemplateTypeIsNotDefaulted(t *testing.T) {
 				t.Fatal(err)
 			}
 			result, err := c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "t", TemplateID: "tpl"})
-			if value == "layer" {
-				if err != nil || pointerValue(result.Template.TemplateType) != "layer" {
+			if value != nil {
+				want := value
+				if value == "" {
+					want = "default"
+				}
+				if err != nil || pointerValue(result.Template.TemplateType) != want {
 					t.Fatal(result, err)
 				}
 				return

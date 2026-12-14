@@ -1,5 +1,7 @@
 # Contributing
 
+Edit control examples and field descriptions in `scripts/render_control_reference.py` and `contracts/reference.zh.json`. Regenerate the resource pages with `python3 scripts/generate_controls.py`. Follow the [API forwarding rules](AGENTS.md#keep-business-rules-in-the-api).
+
 Start from the public method that a Go application calls. Changes to a method should include its Go signature, the request or response field it affects, an example when usage changes, and a test for the observable behavior. Read the repository's [contributor instructions](AGENTS.md).
 
 Run these commands with Go 1.25 or newer. The generation check also uses Python 3 and gofmt during development.

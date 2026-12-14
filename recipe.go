@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -11,33 +10,20 @@ import (
 // FromImage starts a local build configuration. For a private registry, supply
 // one credentials object with UserName and Password set.
 func FromImage(image string, auth ...CreateTemplateRegistryAuthConfig) (TemplateBuildConfig, error) {
-	if err := recipeText("image", image); err != nil {
-		return TemplateBuildConfig{}, err
-	}
 	b := TemplateBuildConfig{Image: image}
 	switch len(auth) {
 	case 0:
 	case 1:
-		user, pass := pointerValue(auth[0].UserName), pointerValue(auth[0].Password)
-		if err := recipeText("registry userName", user); err != nil {
-			return TemplateBuildConfig{}, err
+		if auth[0].UserName == nil || auth[0].Password == nil {
+			return TemplateBuildConfig{}, errors.New("sandbox: supply both registry userName and password")
 		}
-		if err := recipeText("registry password", pass); err != nil {
-			return TemplateBuildConfig{}, err
-		}
-		b.RegistryConfig = &CreateTemplateRegistryConfig{AuthConfig: &CreateTemplateRegistryAuthConfig{UserName: &user, Password: &pass}}
+		b.RegistryConfig = &CreateTemplateRegistryConfig{AuthConfig: &CreateTemplateRegistryAuthConfig{UserName: cloneValue(auth[0].UserName), Password: cloneValue(auth[0].Password)}}
 	default:
 		return TemplateBuildConfig{}, errors.New("sandbox: FromImage expects at most one registry credential")
 	}
 	return b, nil
 }
 
-func recipeText(name, value string) error {
-	if strings.TrimSpace(value) == "" || strings.ContainsRune(value, 0) {
-		return fmt.Errorf("sandbox: %s requires a nonempty string without NUL", name)
-	}
-	return nil
-}
 func (b TemplateBuildConfig) step(kind string, args ...string) TemplateBuildConfig {
 	b.Steps = append(slices.Clip(b.Steps), TemplateBuildStep{Type: kind, Args: args})
 	return b
@@ -50,50 +36,26 @@ func (b TemplateBuildConfig) RunCmd(value any, user ...string) (TemplateBuildCon
 	case string:
 		command = v
 	case []string:
-		for _, part := range v {
-			if err := recipeText("command", part); err != nil {
-				return b, err
-			}
-		}
 		command = strings.Join(v, " && ")
 	default:
 		return b, errors.New("sandbox: command must be a string or []string")
 	}
-	if err := recipeText("command", command); err != nil {
-		return b, err
-	}
 	if len(user) > 1 {
 		return b, errors.New("sandbox: a RUN instruction accepts one user")
 	}
-	if len(user) == 0 || user[0] == "" {
+	if len(user) == 0 {
 		return b.step("RUN", command), nil
-	}
-	if err := recipeText("user", user[0]); err != nil {
-		return b, err
-	}
-	if strings.Contains(user[0], ":") {
-		return b, errors.New("sandbox: the RUN user must be a user name or UID")
 	}
 	return b.step("RUN", command, user[0]), nil
 }
 
 // SetWorkdir adds a WORKDIR step to a copy of the build configuration.
 func (b TemplateBuildConfig) SetWorkdir(path string) (TemplateBuildConfig, error) {
-	if err := recipeText("workdir", path); err != nil {
-		return b, err
-	}
 	return b.step("WORKDIR", path), nil
 }
 
 // SetUser adds a USER step. Use name:name or uid:gid to include a group.
 func (b TemplateBuildConfig) SetUser(user string) (TemplateBuildConfig, error) {
-	if err := recipeText("user", user); err != nil {
-		return b, err
-	}
-	parts := strings.Split(user, ":")
-	if len(parts) > 2 || parts[0] == "" || (len(parts) == 2 && (parts[1] == "" || numericID.MatchString(parts[0]) != numericID.MatchString(parts[1]))) {
-		return b, errors.New("sandbox: invalid user/group pair")
-	}
 	return b.step("USER", user), nil
 }
 
@@ -103,10 +65,7 @@ func (b TemplateBuildConfig) SetEnvs(values map[string]string) (TemplateBuildCon
 		return b, nil
 	}
 	keys := make([]string, 0, len(values))
-	for k, v := range values {
-		if !envName.MatchString(k) || strings.ContainsAny(v, "\r\n\x00") {
-			return b, errors.New("sandbox: invalid environment name or value")
-		}
+	for k := range values {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
@@ -117,21 +76,8 @@ func (b TemplateBuildConfig) SetEnvs(values map[string]string) (TemplateBuildCon
 	return b.step("ENV", args...), nil
 }
 
-func templateCommand(name, value string) error {
-	if err := recipeText(name, value); err != nil {
-		return err
-	}
-	if len(value) > 16*1024 {
-		return fmt.Errorf("sandbox: %s exceeds 16 KiB", name)
-	}
-	return nil
-}
-
-// SetStartCmd sets the start and readiness commands together.
-func (b TemplateBuildConfig) SetStartCmd(start, ready string) (TemplateBuildConfig, error) {
-	if err := templateCommand("start command", start); err != nil {
-		return b, err
-	}
+// SetStartCmd sets the startup command and a readiness string or ReadyCmd.
+func (b TemplateBuildConfig) SetStartCmd(start string, ready any) (TemplateBuildConfig, error) {
 	b, err := b.SetReadyCmd(ready)
 	if err != nil {
 		return b, err
@@ -140,11 +86,17 @@ func (b TemplateBuildConfig) SetStartCmd(start, ready string) (TemplateBuildConf
 	return b, nil
 }
 
-// SetReadyCmd sets the command used to check that the template is ready.
-func (b TemplateBuildConfig) SetReadyCmd(ready string) (TemplateBuildConfig, error) {
-	if err := templateCommand("ready command", ready); err != nil {
-		return b, err
+// SetReadyCmd accepts a shell command string or a local ReadyCmd.
+func (b TemplateBuildConfig) SetReadyCmd(ready any) (TemplateBuildConfig, error) {
+	var command string
+	switch value := ready.(type) {
+	case string:
+		command = value
+	case ReadyCmd:
+		command = value.GetCmd()
+	default:
+		return b, errors.New("sandbox: ready command must be a string or ReadyCmd")
 	}
-	b.ReadyCommand = &ready
+	b.ReadyCommand = &command
 	return b, nil
 }

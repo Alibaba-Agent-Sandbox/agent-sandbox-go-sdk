@@ -4,6 +4,8 @@
 
 `0.0.1` 候选版使用阿里云 Sandbox `2026-12-15` 控制 API。在返回 `InvalidVersion` 的地域可使用 [preview](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/tree/main)。
 
+已使用 preview 的应用，先看[迁移清单](docs/versions.md)。实例创建和重连使用 RAM 凭据。实例内的命令和文件请求使用连接回执中的实例令牌。
+
 ## 从候选源码安装
 
 在已有 Go 模块中按 `0.0.1` 分支安装，Go 会将所选提交记录在 `go.mod`。
@@ -30,13 +32,18 @@ go run github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/examples/quickstart
 sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
     TeamID:     teamID,
     TemplateID: sandbox.Ptr(templateID),
+    Timeout:    sandbox.Ptr(int32(180)),
 })
+if err != nil { return err }
 ```
 
 `client.Sandbox.Create` 和 `client.Sandbox.Connect` 均返回 `*sandbox.Sandbox`。使用 `sb.Commands`、`sb.Files` 或 `sb.PTY` 操作实例。[完整示例](examples/quickstart/main.go) · [控制方法及参数](docs/control.md) · [实例内操作](docs/data.md) · [从 preview 升级](docs/versions.md)
 
 ## 文档与贡献
 
+- [从镜像创建模板并启动实例](docs/template-to-sandbox.md) · [模板](docs/template.md) · [沙箱](docs/sandbox.md) · [快照](docs/snapshot.md) · [存储卷](docs/volume.md)
+- [团队](docs/team.md) · [API Key](docs/api-key.md) · [配额](docs/quota.md) · [自定义域名](docs/custom-domain.md) · [资源组](docs/resource-group.md)
+- [监控指标](docs/metrics.md) · [资源用量](docs/resource-usage.md) · [客户端选项](docs/client-options.md) · [分页](docs/pagination.md) · [Git](docs/git.md)
 - [SDK 使用指南](docs/README.md) · [RAM 凭据与权限](docs/configuration.md)
 - [控制方法、参数与返回值](docs/control.md) · [逐方法迁移](docs/versions.md)
 - [命令、文件和终端](docs/data.md) · [判断实例状态](docs/sandbox-states.md)

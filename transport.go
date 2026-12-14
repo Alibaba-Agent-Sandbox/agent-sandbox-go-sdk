@@ -208,6 +208,7 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		return wireResponse{}, nil, err
 	}
 	defer resp.Body.Close()
+	observeResponse(ctx, req, resp, c.connection.Logger, c.debug)
 	if apiState != nil && apiState.client.Jar != nil {
 		apiState.client.Jar.SetCookies(req.URL, resp.Cookies())
 	}

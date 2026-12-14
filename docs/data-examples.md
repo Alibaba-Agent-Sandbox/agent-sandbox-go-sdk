@@ -2,6 +2,8 @@
 
 以下实例调用使用 Go 客户端连到杭州已有的 envd 0.6.1 实例。示例中的 `ctx` 是 `context.Context`，`dir` 是可写的临时目录，`file := dir + "/payload"`。`<instance>` 和 `<test-dir>` 代表实际实例与临时目录。请用自己创建的进程或终端的 PID。[连接和准备实例](data.md)
 
+本页的实例调用展示已获得连接信息后的操作。创建和连接实例还需所选地域支持对应的控制接口。[检查地域版本](README.md#判断地域是否提供此版本)
+
 ## Sandbox 数据方法
 
 默认超时可以在客户端或单次 context 设置。读取二进制文件时选 `sandbox.ReadBinary`，流式读取选 `sandbox.ReadStreaming` 并在使用后关闭流。运行后台命令时保存 `run.Handle`，操作现有命令与终端时使用各自的 PID。
@@ -854,7 +856,7 @@ fmt.Println(row.Name, row.Path)
 
 ### 模板构建配方
 
-`sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 都须非空，原样传递。各方法在配置的副本上追加一步并返回 `(TemplateBuildConfig, error)`，不修改原配置。
+`sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 应成对提供。两项空字符串也按原值传递。各方法在配置的副本上追加一步并返回 `(TemplateBuildConfig, error)`，不修改原配置。
 
 #### sandbox.FromImage
 
@@ -902,7 +904,7 @@ fmt.Println(row.Name, row.Path)
 
 **出参**　`*cfg.ReadyCommand == "curl -fsS localhost:8080/health"`
 
-`RunCmd` 可以再传一个用户名或 UID。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetUser` 同时指定组时用 `name:name` 或 `uid:gid`。`SetEnvs` 接受环境变量名到值的映射，空映射保留已有步骤。命令和文本须非空且不含 NUL，启动和就绪命令不超过 16 KiB。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
+`RunCmd` 可以再传一个用户名或 UID。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetUser` 同时指定组时用 `name:name` 或 `uid:gid`。`SetEnvs` 接受环境变量名到值的映射，空映射保留已有步骤。命令内容、长度及执行条件由服务判断。将最终的 `cfg` 赋给 `sandbox.CreateTemplateRequest.BuildConfig`，创建模板时提交配方。
 
 ### 从本地路径或 Base64 取得内容
 
@@ -976,7 +978,7 @@ fmt.Println(u == "https://" + host + "/mcp")
 
 传入本次调用的 `context.Context`。实例持有 envd 所需连接信息。
 
-**出参**　返回 `(string, error)`。通过 envd 以 root 读取 `/etc/mcp-gateway/.token`，缓存非空值。缺少该文件时返回文件服务错误。
+**出参**　返回 `(string, error)`。通过 envd 以 root 读取 `/etc/mcp-gateway/.token`，每次调用都会重新读取文件。缺少该文件时返回文件服务错误。
 
 ```go
 token, err := sb.GetMCPToken(ctx)
@@ -1001,7 +1003,9 @@ fmt.Println(token != "")
 | `RequestTimeout`、`Retries` | `*time.Duration`、`*int` | 非必填 | 零时限保留 context 取消。限流响应有有效 Retry-After 时可重试，显式 0 禁用。 |
 | `Debug`、`ValidateAPIKey` | `*bool` | 非必填 | Debug 返回空列表。固定上游保留 ValidateAPIKey 选项并停用格式校验。 |
 | `Proxy` | `*sandbox.ProxyConfig` | 非必填 | 用 `sandbox.ProxyURL(address)` 设置代理地址。需要代理认证或自定义代理头时可填写 `URL`、`Auth` 和 `Headers`。 |
-| `SandboxURL` | `*string` | 非必填 | 实例数据路由。 |
+| `SandboxURL` | `*string` | 非必填 | 实例数据地址。单实例指标从 Team 网关读取，不使用此地址。 |
+
+使用标准公网 POP 地址时，SDK 可推导对应地域的实例指标入口。其他地址请在调用时指定指标 API 地址或设置 `E2B_API_URL`。以下调用从环境变量 `E2B_API_KEY` 读取对应地址和 Team 的有效 Key。也可在调用时传入 `APIParams: sandbox.APIParams{APIKey: &key}`。
 
 **出参**　返回 `([]sandbox.SandboxMetrics, error)`。各项含 `Timestamp`、`CPUCount`、`CPUUsedPct`、`MemUsed`、`MemTotal`、`MemCache`、`DiskUsed`、`DiskTotal`。内存和磁盘以字节计，磁盘及页缓存的实际含义取决于地域服务。查询窗口内可能没有采样。
 
@@ -1013,7 +1017,7 @@ if err != nil { return err }
 fmt.Println(len(samples) > 0 && samples[0].CPUCount > 0 && samples[0].MemTotal > 0)
 ```
 
-杭州已有采样的实例实际输出为 `true`。查询终止实例可使用 `client.Sandbox.GetMetrics(ctx, sandboxID, options)`。该操作使用目标地域的 Team API Key，可通过 APIParams.APIKey 或 `E2B_API_KEY` 提供。实例入口要求已确认 envd 0.1.5 或更高版本。
+杭州已有采样的实例实际输出为 `true`。查询终止实例可使用 `client.Sandbox.GetMetrics(ctx, sandboxID, options)`。该操作使用目标地域的 Team API Key，不会自动查找 Key。两种调用都访问 Team 网关，无需实例在线，也不要求 envd 版本。
 
 ### 文件详情与就绪命令
 
@@ -1027,3 +1031,55 @@ fmt.Println(entry.Size, sandbox.ReadyCmd("test -f /a").GetCmd())
 ```
 
 输出为 `3 test -f /a`。
+
+### 生成模板就绪检查命令
+
+这些函数在本地返回 `ReadyCmd`。创建模板时可将命令用于启动后的就绪检查。检查端口需要镜像提供 `ss`，检查进程需要 `pgrep`，检查 URL 需要 `curl` 和 `grep`。
+
+用 `GetCmd()` 读取命令文本。配方方法也可直接接收 `ReadyCmd`。
+
+```go
+cfg, err := sandbox.FromImage(image)
+if err != nil { return err }
+build, err := cfg.SetStartCmd("python3 -m http.server 8080", sandbox.WaitForPort(8080))
+if err != nil { return err }
+```
+
+| 就绪条件 | 调用 |
+| --- | --- |
+| 文件存在 | `sandbox.WaitForFile("/srv/ready")` |
+| 监听指定端口 | `sandbox.WaitForPort(8080)` |
+| 进程匹配名称 | `sandbox.WaitForProcess("worker")` |
+| 等待一段时间 | `sandbox.WaitForTimeout(2500)`，毫秒向下取整到秒，最短一秒 |
+| URL 返回指定 HTTP 状态 | `sandbox.WaitForURL("http://localhost:8080/health", sandbox.Ptr(204))`，传 `nil` 时为 200 |
+
+### 为文件操作生成签名
+
+`sandbox.GetSignature(path, operation, user, envdAccessToken, expirationInSeconds)` 在本地生成指定路径的读写签名。`operation` 可填 `"read"` 或 `"write"`，`user=nil` 使用空用户名。指定有效秒数时，`*result.Expiration` 是到期的 Unix 时间戳。下例用演示令牌生成 60 秒有效的签名，只打印是否取得签名和过期时间。请勿将真实令牌或签名写入日志。
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	sandbox "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
+)
+
+func main() {
+	result, err := sandbox.GetSignature("/tmp/report.txt", "read", nil, "example-token", sandbox.Ptr(int64(60)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(result.Signature != "", result.Expiration != nil)
+}
+```
+
+本地运行输出如下。
+
+```text
+true true
+```
+
+使用真实实例的 envd 令牌即可在本地签名。若只需文件 URL，请使用实例的[下载](#sbdownloadurl)或[上传](#sbuploadurl)方法。受保护实例可能还要求请求携带 `X-Access-Token`。

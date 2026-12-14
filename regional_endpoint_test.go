@@ -27,6 +27,8 @@ func TestRegionalEndpointAlias(t *testing.T) {
 		{"both", endpoint, alias, endpoint, "cn-hangzhou-vpc.sandbox.aliyuncs.com", true, true},
 		{"other region", "", alias, endpoint, "cn-beijing-vpc.sandbox.aliyuncs.com", false, true},
 		{"private POP", "", private, private, publicDomain, false, false},
+		{"private POP, private receipt", "", private, private, "cn-hangzhou-vpc.e2b.fc.aliyuncs.com", true, false},
+		{"private suffix", "", "sandbox.cn-hangzhou-vpc.aliyuncs.com", "sandbox.cn-hangzhou-vpc.aliyuncs.com", "cn-hangzhou-vpc.e2b.fc.aliyuncs.com", true, false},
 		{"non-default port", "", endpoint + ":8443", endpoint, publicDomain, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

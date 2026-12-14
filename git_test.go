@@ -82,6 +82,8 @@ func TestGitPublicWorkflow(t *testing.T) {
 	}
 	check(git.Init(ctx, repo, &GitInitOptions{GitOptions: base, InitialBranch: "main"}))
 	check(git.Init(ctx, bare, &GitInitOptions{GitOptions: base, InitialBranch: "main", Bare: true}))
+	check(git.Init(ctx, "-reports", &GitInitOptions{GitOptions: base, InitialBranch: "reports", Bare: true}))
+	read(filepath.Join(dir, "-reports", "HEAD"), "ref: refs/heads/reports\n")
 	conf := &GitConfigOptions{GitOptions: base, Scope: "local", Path: repo}
 	check(git.ConfigureUser(ctx, "Author", "dev@example.invalid", conf))
 	check(git.SetConfig(ctx, "demo.value", "two words", conf))
@@ -134,13 +136,31 @@ func TestGitPublicWorkflow(t *testing.T) {
 		t.Fatal(v, err)
 	}
 	check(git.Push(ctx, repo, &GitPushOptions{GitOptions: base, Remote: "origin", Branch: "main"}))
-	check(git.Clone(ctx, remote, &GitCloneOptions{GitOptions: base, Path: clone, Depth: 1, Branch: "main"}))
+	check(git.Clone(ctx, remote, &GitCloneOptions{GitOptions: base, Path: clone, Branch: "main"}))
 	write("second\n")
 	check(git.Add(ctx, repo, &GitAddOptions{GitOptions: base}))
 	check(git.Commit(ctx, repo, "second", &GitCommitOptions{GitOptions: base}))
 	check(git.Push(ctx, repo, &GitPushOptions{GitOptions: base, SetUpstream: &falseValue}))
 	check(git.Pull(ctx, clone, &GitPullOptions{GitOptions: base}))
 	read(filepath.Join(dir, clone, filename), "second\n")
+	// Use file:// for depth and a branch with different contents from remote HEAD.
+	check(git.CreateBranch(ctx, repo, "topic", &base))
+	write("topic only\n")
+	check(git.Add(ctx, repo, &GitAddOptions{GitOptions: base}))
+	check(git.Commit(ctx, repo, "topic", &GitCommitOptions{GitOptions: base}))
+	check(git.Push(ctx, repo, &GitPushOptions{GitOptions: base, Remote: "origin", Branch: "topic"}))
+	check(git.CheckoutBranch(ctx, repo, "main", &base))
+	source := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(remote), "/")}
+	check(git.Clone(ctx, source.String(), &GitCloneOptions{GitOptions: base, Path: "shallow", Depth: 1, Branch: "topic"}))
+	read(filepath.Join(dir, "shallow", filename), "topic only\n")
+	if s, err := git.Status(ctx, "shallow", &base); err != nil || pointerValue(s.CurrentBranch) != "topic" {
+		t.Fatal(s, err)
+	}
+	count, err := git.run(ctx, "shallow", base, "rev-list", "--count", "HEAD")
+	check(count, err)
+	if strings.TrimSpace(count.Stdout) != "1" {
+		t.Fatalf("depth=1 returned %s commits", strings.TrimSpace(count.Stdout))
+	}
 
 	check(git.run(ctx, bare, base, "update-server-info"))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

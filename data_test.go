@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -133,6 +134,260 @@ func TestDataRoutesAndSignatures(t *testing.T) {
 	for _, bad := range []string{"0.6.-1", "0.6.01", "0.6.1-01", "0.6.1-#", "0.6.1+", "0.6.1+a+oops"} {
 		if _, _, ok := envdVersionParts(bad); ok {
 			t.Fatal("accepted invalid version:", bad)
+		}
+	}
+	for input, prerelease := range map[string]bool{"v0.6.1": false, "0.6.1rc1": true, "v0.6.1b2": true} {
+		parts, pre, ok := envdVersionParts(input)
+		if !ok || parts != [3]int{0, 6, 1} || pre != prerelease {
+			t.Errorf("envd %q = %v, pre=%v, ok=%v", input, parts, pre, ok)
+		}
+	}
+}
+
+func TestOfflineFileSigningWithoutRPC(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "sandbox.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: Ptr("sandbox.example"), AccessToken: Ptr("instance-token")}}
+	const direct = "https://files.sandbox.example"
+	sb, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1", DirectURL: direct})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sign := range []func(string, *FileURLOptions) (string, error){sb.DownloadURL, sb.UploadURL} {
+		if link, err := sign("/demo", nil); err != nil || !strings.HasPrefix(link, direct+"/files?") || !strings.Contains(link, "signature=") {
+			t.Fatal("missing signed file address", err)
+		}
+	}
+	if _, err := sb.Commands.List(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	empty, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := empty.DownloadURL("/demo", nil); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := empty.IsRunning(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1", DirectURL: "https://sandbox.sandbox.example"}); err == nil {
+		t.Fatal("accepted shared address for file links")
+	}
+}
+
+func TestOfflineInstanceOriginMatchesReceiptPort(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "sandbox.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		receiptPort, dataPort string
+		matches               bool
+	}{
+		{":443", "", true}, {"", ":443", true}, {":8443", ":8443", true},
+		{"", ":8443", false}, {":8443", "", false}, {":8443", ":9443", false},
+	} {
+		domain := "customer.test" + tc.receiptPort
+		receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: &domain, AccessToken: Ptr("instance-token")}}
+		origin := "https://49983-instance.customer.test" + tc.dataPort
+		for _, addr := range []DataConnection{{Version: "0.6.1", URL: origin}, {Version: "0.6.1", DirectURL: origin}} {
+			sb, err := c.Sandbox.FromConnection(receipt, addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			read := sb.EnvdAPIURL
+			if addr.DirectURL != "" {
+				read = sb.EnvdDirectURL
+			}
+			if actual, err := read(); err != nil || actual != origin {
+				t.Fatalf("explicit origin %s became %s: %v", origin, actual, err)
+			}
+			host, err := sb.GetHost(8080)
+			if !tc.matches {
+				if !errors.Is(err, ErrDataUnavailable) {
+					t.Errorf("receipt %s, origin %s: unexpected business route %q, %v", domain, origin, host, err)
+				}
+				continue
+			}
+			if err != nil || host != "8080-instance."+domain {
+				t.Errorf("receipt %s, origin %s: got %q, %v", domain, origin, host, err)
+			}
+			if address, err := sb.GetMCPURL(); err != nil || address != "https://50005-instance."+domain+"/mcp" {
+				t.Error(address, err)
+			}
+		}
+	}
+}
+
+func TestOfflineLoopbackHTTPPreservesOriginWithoutConfirmingHTTPS(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "sandbox.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: Ptr("localhost:443")}}
+	conn := DataConnection{Version: "0.6.1", URL: "http://localhost", DirectURL: "http://127.0.0.1"}
+	sb, err := c.Sandbox.FromConnection(receipt, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if origin, err := sb.EnvdAPIURL(); err != nil || origin != conn.URL {
+		t.Fatal(origin, err)
+	}
+	if direct, err := sb.EnvdDirectURL(); err != nil || direct != conn.DirectURL {
+		t.Fatal(direct, err)
+	}
+	if _, err := sb.GetHost(8080); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+}
+
+func TestExplicitEnvdWithoutDomain(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("/files", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("data")) })
+	addUnary(mux, "/process.Process/List", func(*connect.Request[proc.ListRequest]) (*proc.ListResponse, error) {
+		return &proc.ListResponse{}, nil
+	})
+	addUnary(mux, "/process.Process/Update", func(*connect.Request[proc.UpdateRequest]) (*proc.UpdateResponse, error) {
+		return &proc.UpdateResponse{}, nil
+	})
+	rt := localRuntime(t, mux, "0.6.1")
+	client, err := NewClient(Config{Endpoint: rt.origin, HTTPClient: rt.http})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := SandboxConnectionInfo{SandboxID: "instance", AccessToken: Ptr("instance-token")}
+	receipt := &SandboxConnectionResult{Sandbox: info}
+	conn := DataConnection{URL: rt.origin, Version: "0.6.1"}
+	sb, err := client.Sandbox.FromConnection(receipt, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if ok, err := sb.IsRunning(ctx); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if data, err := sb.Files.Read(ctx, "/demo", &ReadOptions{Format: ReadBinary}); string(data.Bytes) != "data" || err != nil {
+		t.Fatal(string(data.Bytes), err)
+	}
+	if _, err := sb.Commands.List(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.PTY.Resize(ctx, 17, PTYSize{Rows: 24, Cols: 80}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.GetHost(8080); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := sb.DownloadURL("/demo", nil); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	if _, err := sb.UploadURL("/demo", nil); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+	conn.DirectURL = rt.origin
+	withDirect, err := client.Sandbox.FromConnection(sb.Result, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link, err := withDirect.DownloadURL("/demo", nil); err != nil || !strings.HasPrefix(link, rt.origin+"/files?") {
+		t.Fatal("direct download address", err)
+	}
+	for _, url := range []string{"https://49983-sibling.cn-test.e2b.fc.aliyuncs.com", "https://8080-instance.cn-test.sandbox.aliyuncs.com"} {
+		if _, err := client.Sandbox.FromConnection(sb.Result, DataConnection{URL: url, Version: "0.6.1"}); err == nil {
+			t.Fatal("accepted wrong instance or service port")
+		}
+	}
+	conn.DirectURL = "https://sandbox.cn-test.e2b.fc.aliyuncs.com"
+	if _, err := client.Sandbox.FromConnection(sb.Result, conn); err == nil {
+		t.Fatal("accepted shared address for file links")
+	}
+	info.AccessToken = nil
+	conn.DirectURL = ""
+	noToken, err := client.Sandbox.FromConnection(&SandboxConnectionResult{Sandbox: info}, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := noToken.IsRunning(ctx); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal(err)
+	}
+}
+
+func TestExplicitRegionalOriginsMatchReceipt(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "sandbox.cn-hangzhou.aliyuncs.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: Ptr("cn-hangzhou.e2b.fc.aliyuncs.com"), AccessToken: Ptr("instance-token")}}
+	current := "https://49983-instance.cn-hangzhou.sandbox.aliyuncs.com"
+	foreign := "https://49983-instance.cn-shanghai.e2b.fc.aliyuncs.com"
+	for _, conn := range []DataConnection{{URL: current, DirectURL: foreign, Version: "0.6.1"}, {URL: foreign, DirectURL: current, Version: "0.6.1"}} {
+		if _, err := c.Sandbox.FromConnection(receipt, conn); err == nil {
+			t.Fatal("accepted a different instance region")
+		}
+	}
+	manual, err := c.Sandbox.FromConnection(receipt, DataConnection{URL: current, Version: "0.6.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manual.DownloadURL("/file", nil); !errors.Is(err, ErrDataUnavailable) {
+		t.Fatal("manual connection supplied no direct URL", err)
+	}
+	local, err := c.Sandbox.FromConnection(receipt, DataConnection{URL: "https://custom.example.test", DirectURL: current, Version: "0.6.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if addr, err := local.DownloadURL("/file", nil); err != nil || !strings.HasPrefix(addr, current+"/files?") {
+		t.Fatal("same-region file origin", err)
+	}
+	reset, err := local.WithOptions(CallOptions{SandboxURL: Ptr("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "https://49983-instance.cn-hangzhou.e2b.fc.aliyuncs.com"
+	if api, err := reset.EnvdAPIURL(); err != nil || api != want {
+		t.Fatal(api, err)
+	}
+	if direct, err := reset.EnvdDirectURL(); err != nil || direct != want {
+		t.Fatal(direct, err)
+	}
+	receipt.Sandbox.Domain = nil
+	if _, err := c.Sandbox.FromConnection(receipt, DataConnection{URL: current, DirectURL: foreign, Version: "0.6.1"}); err == nil {
+		t.Fatal("accepted conflicting regional origins for one instance")
+	}
+}
+
+func TestWriteReceiptStringFields(t *testing.T) {
+	for _, tc := range []struct {
+		receipt, name, path string
+		kind                FileType
+	}{
+		{`{"name":"","path":"/a","type":1}`, "", "/a", FileRegular},
+		{`{"name":"a","path":"","type":2}`, "a", "", FileDirectory},
+		{receipt: `{"path":"/a"}`},
+		{receipt: `{"name":"a"}`},
+		{receipt: `{"name":null,"path":"/a"}`},
+		{receipt: `{"name":"a","path":null}`},
+		{receipt: `{"name":1,"path":"/a"}`},
+		{receipt: `{"name":"a","path":false}`},
+	} {
+		rt := localRuntime(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || r.URL.Path != "/files" {
+				t.Error("unexpected upload request")
+			}
+			_, _ = io.Copy(io.Discard, r.Body)
+			_, _ = io.WriteString(w, "["+tc.receipt+"]")
+		}), "0.6.1")
+		row, err := rt.Files.Write(t.Context(), "/a", "content", nil)
+		if tc.kind == "" {
+			if err == nil {
+				t.Errorf("accepted malformed receipt %s", tc.receipt)
+			}
+		} else if err != nil || row.Name != tc.name || row.Path != tc.path || row.Type == nil || *row.Type != tc.kind {
+			t.Errorf("%s decoded as %+v, %v", tc.receipt, row, err)
 		}
 	}
 }
@@ -278,7 +533,8 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 		return &fs.StatResponse{Entry: e}, nil
 	})
 	addUnary(mux, base+"ListDir", func(q *connect.Request[fs.ListDirRequest]) (*fs.ListDirResponse, error) {
-		if q.Msg.Depth != 2 || q.Header().Get("Authorization") != "Basic Z3Vlc3Q6" {
+		want := map[string]uint32{"/zero": 0, "/": 2, "/default": 1}
+		if q.Msg.Depth != want[q.Msg.Path] || q.Header().Get("Authorization") != "Basic Z3Vlc3Q6" {
 			t.Error("lost depth or requested user")
 		}
 		return &fs.ListDirResponse{Entries: []*fs.EntryInfo{e}}, nil
@@ -315,7 +571,10 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 	})
 	var n atomic.Int32
 	addUnary(mux, base+"RemoveWatcher", func(q *connect.Request[fs.RemoveWatcherRequest]) (*fs.RemoveWatcherResponse, error) {
-		if n.Add(1) == 1 {
+		switch n.Add(1) {
+		case 3:
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("already removed"))
+		case 1:
 			return nil, connect.NewError(connect.CodeUnavailable, errors.New("busy"))
 		}
 		return &fs.RemoveWatcherResponse{}, nil
@@ -337,6 +596,14 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 	depth := uint32(2)
 	if rows, err := f.List(ctx, "/", &ListOptions{User: Ptr("guest"), Depth: Some(depth)}); err != nil || len(rows) != 1 || rows[0].Name != "f" {
 		t.Fatal(rows, err)
+	}
+	if rows, err := f.List(ctx, "/default", &ListOptions{User: Ptr("guest")}); err != nil || len(rows) != 1 || rows[0].Name != "f" {
+		t.Fatal(rows, err)
+	}
+	for _, zero := range []Optional[uint32]{Some(uint32(0)), Null[uint32]()} {
+		if rows, err := f.List(ctx, "/zero", &ListOptions{User: Ptr("guest"), Depth: zero}); err != nil || len(rows) != 1 || rows[0].Name != "f" {
+			t.Fatal(rows, err)
+		}
 	}
 	if ok, err := f.MakeDir(ctx, "/new", nil); err != nil || !ok {
 		t.Fatal(ok, err)
@@ -367,7 +634,7 @@ func TestFileOperationsAndWatcher(t *testing.T) {
 	if err := h.Stop(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Stop(ctx); err != nil || n.Load() != 2 {
+	if err := h.Stop(ctx); connect.CodeOf(err) != connect.CodeNotFound || n.Load() != 3 {
 		t.Fatal(err, n.Load())
 	}
 	if _, err := h.GetNewEvents(ctx); err == nil {
@@ -478,5 +745,160 @@ func TestOutputStreamPoolNegotiatesHTTP1AfterHTTP2(t *testing.T) {
 	}
 	if got := request(srv.Client()); got != "HTTP/2.0" {
 		t.Fatalf("shared base transport changed to %s", got)
+	}
+}
+
+func TestRebindUsesExplicitVersionAndMatchingIdentity(t *testing.T) {
+	c, err := NewClient(Config{Endpoint: "https://example.invalid", Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "one", TeamID: Ptr("team"), AccessToken: Ptr("first")}}
+	data := DataConnection{URL: "https://envd.example", Version: "0.5.2"}
+	original, err := c.Sandbox.FromConnection(receipt, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data.Version = "0.6.1"
+	receipt.Sandbox.AccessToken = Ptr("renewed")
+	updated, err := c.Sandbox.FromConnection(receipt, data)
+	if err != nil || updated.Files.r.version != "0.6.1" || updated.Files.r.token != "renewed" ||
+		original.Files.r.version != "0.5.2" || original.Files.r.token != "first" {
+		t.Fatalf("independent local binding: %v", err)
+	}
+	receipt.Sandbox.EnvdVersion = Some("0.5.2")
+	if manual, err := c.Sandbox.FromConnection(receipt, data); err != nil || manual.version != data.Version {
+		t.Fatal("offline version override was lost")
+	}
+	data.Version = "0.5.2"
+	receipt.Sandbox.TeamID = Ptr("other")
+	if _, err := original.bindData(data, false); err == nil {
+		t.Fatal("accepted a receipt from another Team")
+	}
+	receipt.Sandbox.TeamID, receipt.Sandbox.SandboxID = Ptr("team"), "two"
+	if _, err := original.bindData(data, false); err == nil {
+		t.Fatal("accepted a receipt for another instance")
+	}
+}
+
+func TestKnownDataOriginAndUnusableToken(t *testing.T) {
+	badHTTP := &http.Client{Transport: targetRoundTrip(func(*http.Request) (*http.Response, error) {
+		t.Error("attempted data IO without a usable token")
+		return nil, errors.New("unexpected request")
+	})}
+	client, err := NewClient(Config{Endpoint: "https://example.invalid", HTTPClient: badHTTP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := DataConnection{URL: "https://envd.example", DirectURL: "https://direct.example", Version: "0.5.2"}
+	for _, token := range []*string{nil, Ptr("token with space")} {
+		sb, err := client.Sandbox.FromConnection(&SandboxConnectionResult{Sandbox: SandboxConnectionInfo{
+			SandboxID: "instance", AccessToken: token,
+		}}, conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if address, err := sb.EnvdAPIURL(); address != conn.URL || err != nil {
+			t.Fatal(address, err)
+		}
+		if address, err := sb.EnvdDirectURL(); address != conn.DirectURL || err != nil {
+			t.Fatal(address, err)
+		}
+		if _, err := sb.IsRunning(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+			t.Fatal(err)
+		}
+		if _, err := sb.Files.Read(t.Context(), "/demo", &ReadOptions{Format: ReadBinary}); !errors.Is(err, ErrDataUnavailable) {
+			t.Fatal(err)
+		}
+		if _, err := sb.Commands.List(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestMultipartLineBreakPathsAndPartialReceipts(t *testing.T) {
+	var paths []string
+	runtime := localRuntime(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Query().Get("path")
+		reader, err := r.MultipartReader()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		part, err := reader.NextPart()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, attrs, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+		if err != nil || strings.ContainsAny(attrs["filename"], "\r\n") || attrs["filename"] == "" {
+			t.Errorf("invalid multipart name %q: %v", attrs["filename"], err)
+		}
+		contents, err := io.ReadAll(part)
+		if err != nil || string(contents) != path {
+			t.Errorf("path or contents changed %q %q: %v", path, contents, err)
+		}
+		if _, err := reader.NextPart(); err != io.EOF {
+			t.Errorf("unexpected part: %v", err)
+		}
+		paths = append(paths, path)
+		if path == "/last" {
+			http.Error(w, "unavailable", 500)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]WriteInfo{{Path: path, Name: "item"}})
+	}), "0.5.2")
+	first, second := "/one\rline", "/two\nline"
+	files := []WriteEntry{{first, first}, {second, strings.NewReader(second)}, {"/last", "/last"}}
+	rows, err := runtime.Files.WriteFiles(t.Context(), files, nil)
+	var unavailable *EnvdHTTPError
+	if !errors.As(err, &unavailable) || unavailable.StatusCode != 500 || len(rows) != 2 ||
+		rows[0].Path != first || rows[1].Path != second || len(paths) != 3 || paths[2] != "/last" {
+		t.Fatalf("multipart results %+v %v, paths %q", rows, err, paths)
+	}
+}
+
+func TestFileUploadsPreservePathsMetadataAndReturnedRows(t *testing.T) {
+	type receipt struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	var responses [][]receipt
+	var calls []url.Values
+	var metadata [][]string
+	runtime := localRuntime(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		calls = append(calls, r.URL.Query())
+		metadata = append(metadata, r.Header.Values("X-Metadata-Color"))
+		if len(responses) == 0 {
+			t.Error("unexpected upload")
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		json.NewEncoder(w).Encode(responses[0])
+		responses = responses[1:]
+	}), "0.6.3")
+	for _, octet := range []bool{false, true} {
+		responses = [][]receipt{{{"/actual", "ok"}}}
+		v, err := runtime.Files.Write(t.Context(), "", "content", &WriteOptions{
+			OctetStream: Ptr(octet), Metadata: map[string]string{"color": "second", "Color": "first"},
+		})
+		i := len(calls) - 1
+		if err != nil || i < 0 || !calls[i].Has("path") || calls[i].Get("path") != "" ||
+			!slices.Equal(metadata[i], []string{"first", "second"}) || v.Path != "/actual" {
+			t.Fatalf("path, metadata or receipt changed: %v %v %+v %v", calls, metadata, v, err)
+		}
+	}
+	responses = [][]receipt{{{"/one", "one"}}, {{"/one", "one"}, {"/two", "two"}}, {}}
+	entries := []WriteEntry{{"/one", "1"}, {"/two", "2"}}
+	got, err := runtime.Files.WriteFiles(t.Context(), entries, nil)
+	if err != nil || len(got) != 1 || got[0].Path != "/one" || calls[len(calls)-1].Has("path") {
+		t.Fatalf("unexpected multipart receipt: %+v %v", got, err)
+	}
+	if _, err := runtime.Files.Write(t.Context(), "/one", "1", nil); err == nil {
+		t.Fatal("single-file upload with two receipts reported success")
+	}
+	if _, err := runtime.Files.WriteFiles(t.Context(), entries, nil); err == nil {
+		t.Fatal("empty batch response reported success")
 	}
 }

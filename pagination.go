@@ -198,7 +198,7 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 // Resolve once per pager. The public Template list already applies the
 // edition's naming rules. Check all pages to distinguish one exact name from two.
 func (c *Client) resolveSandboxListName(ctx context.Context, team, name string) (string, error) {
-	page, err := c.Template.List(ctx, ListTemplatesRequest{TeamID: team, Prefix: Ptr(name), MaxResults: Ptr(int32(100))})
+	page, err := c.Template.List(ctx, ListTemplatesRequest{TeamID: team, Prefix: Ptr(name)})
 	var id string
 	for err == nil {
 		for _, item := range page.Templates {
@@ -237,7 +237,7 @@ func (p *controlRequest) restoreTemplateCursor() error {
 	}
 	encoded, err := base64.RawURLEncoding.DecodeString(token)
 	var parts []string
-	if err != nil || json.Unmarshal(encoded, &parts) != nil || len(parts) != 5 || p.templateName == "" ||
+	if err != nil || json.Unmarshal(encoded, &parts) != nil || len(parts) != 5 ||
 		parts[0] != p.path["teamId"] || parts[1] != p.templateName || parts[2] == "" || parts[3] != p.nameCursorRoute() || parts[4] == "" {
 		return &ControlValidationError{p.action, "request", "$.query.nextToken"}
 	}

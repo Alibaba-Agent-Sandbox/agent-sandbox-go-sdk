@@ -5,11 +5,20 @@
 | 想做什么 | 从哪里开始 |
 | --- | --- |
 | 从已就绪的模板创建实例、运行命令并释放 | [创建实例](#从模板创建实例写文件和执行命令) |
+| 从镜像开始，等待构建、启动并清理 | [完整示例](template-to-sandbox.md) · [模板](template.md) · [配方](recipes.md) · [沙箱](sandbox.md) |
+| 管理数据与磁盘 | [快照](snapshot.md) · [存储卷](volume.md) |
+| 管理团队与访问凭据 | [Team](team.md) · [API Key](api-key.md) · [配额](quota.md) |
+| 配置域名、调整资源组 | [自定义域名](custom-domain.md) · [资源组](resource-group.md) |
+| 了解团队的资源消耗 | [监控指标](metrics.md) · [资源用量](resource-usage.md) |
+| 设置请求超时、代理和调试选项 | [客户端选项](client-options.md) |
+| 分页读取列表，保存进度后继续 | [分页](pagination.md) |
 | 配置 RAM 身份、了解方法所需权限 | [配置与权限](configuration.md) |
 | 查一个控制方法的入参、出参或请求 ID | [控制方法手册](control.md) |
 | 在已有实例中运行命令、操作文件或使用终端 | [命令、文件与终端](data.md) · [逐方法调用与返回](data-examples.md) |
 | 判断暂停、恢复或终止状态 | [实例状态](sandbox-states.md) |
 | 从 preview 迁移 | [逐方法变更](versions.md) |
+
+如果尚未确认服务版本，可先[只读查询一次 Team](#判断地域是否提供此版本)。本版由 RAM 身份管理实例。平台给实例签发的 envd 令牌由 SDK 自动使用，无需向实例传递云账号的凭据。
 
 ## 从模板创建实例、写文件和执行命令
 
@@ -20,7 +29,11 @@ sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
     TeamID: teamID, TemplateID: sandbox.Ptr(templateID), Timeout: sandbox.Ptr(int32(120)),
 })
 if err != nil { return err }
-defer sb.Kill(context.Background())
+defer func() {
+    if _, err := sb.Kill(context.Background()); err != nil {
+        fmt.Println("cleanup failed", sb.SandboxID, err)
+    }
+}()
 if _, err := sb.Files.Write(ctx, "/tmp/message.txt", "ready\n", nil); err != nil { return err }
 result, err := sb.Commands.Run(ctx, "cat /tmp/message.txt", nil)
 if err != nil { return err }

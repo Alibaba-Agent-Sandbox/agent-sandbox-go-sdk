@@ -374,6 +374,8 @@ type GetCustomDomainRequest struct {
 
 // GetMetricDataRequest supplies the parameters to GetMetricData.
 type GetMetricDataRequest struct {
+	// QoS is an alias of SandboxPlan.
+	QoS         *string  `json:"qos,omitzero"`
 	TeamID      *string  `json:"teamID,omitzero"`
 	TemplateID  *string  `json:"templateID,omitzero"`
 	SandboxPlan *string  `json:"sandboxPlan,omitzero"`
@@ -388,6 +390,8 @@ type GetMetricDataRequest struct {
 
 // GetResourceUsageRequest supplies the parameters to GetResourceUsage.
 type GetResourceUsageRequest struct {
+	// QoS is an alias of SandboxPlan.
+	QoS         *string  `json:"qos,omitzero"`
 	TeamID      *string  `json:"teamID,omitzero"`
 	TemplateID  *string  `json:"templateID,omitzero"`
 	SnapshotID  *string  `json:"snapshotID,omitzero"`
@@ -692,7 +696,7 @@ type PublicTemplateLogConfigInfo struct {
 
 type PublicTemplateRuntimeConfigInfo struct {
 	controlResultFields `json:"-"`
-	CPU                 *float32                                      `json:"cpu,omitzero"`
+	CPU                 *float64                                      `json:"cpu,omitzero"`
 	MemorySize          *int32                                        `json:"memorySize,omitzero"`
 	DiskSize            *int32                                        `json:"diskSize,omitzero"`
 	AllowInternetAccess *bool                                         `json:"allowInternetAccess,omitzero"`
@@ -778,7 +782,7 @@ type QuotaGetResult struct {
 type QuotaInfo struct {
 	controlResultFields       `json:"-"`
 	TagValue                  *string  `json:"tagValue,omitzero"`
-	CPU                       *float32 `json:"cpu,omitzero"`
+	CPU                       *float64 `json:"cpu,omitzero"`
 	MemorySize                *int32   `json:"memorySize,omitzero"`
 	InstanceCount             *int32   `json:"instanceCount,omitzero"`
 	ScalingCPUPerMinute       *int64   `json:"scalingCpuPerMinute,omitzero"`
@@ -810,7 +814,7 @@ type QuotaUpdateResult struct {
 
 type QuotaUsageInfo struct {
 	controlResultFields       `json:"-"`
-	CPU                       *float32 `json:"cpu,omitzero"`
+	CPU                       *float64 `json:"cpu,omitzero"`
 	MemorySize                *int32   `json:"memorySize,omitzero"`
 	InstanceCount             *int64   `json:"instanceCount,omitzero"`
 	ScalingCPUPerMinute       *float64 `json:"scalingCpuPerMinute,omitzero"`
@@ -1119,7 +1123,7 @@ type SnapshotInfo struct {
 	UserID              *string                        `json:"userId,omitzero"`
 	ResourceGroupID     *string                        `json:"resourceGroupId,omitzero"`
 	Status              *string                        `json:"status,omitzero"`
-	CPUCount            *float32                       `json:"cpuCount,omitzero"`
+	CPUCount            *float64                       `json:"cpuCount,omitzero"`
 	MemoryMB            *int32                         `json:"memoryMB,omitzero"`
 	SourceSandboxID     *string                        `json:"sourceSandboxId,omitzero"`
 	CreatedTime         *string                        `json:"createdTime,omitzero"`
@@ -1275,7 +1279,7 @@ type TemplatePage struct {
 }
 
 type TemplateRuntimeConfig struct {
-	CPU                 *float32                 `json:"cpu,omitzero"`
+	CPU                 *float64                 `json:"cpu,omitzero"`
 	MemorySize          *int32                   `json:"memorySize,omitzero"`
 	DiskSize            *int32                   `json:"diskSize,omitzero"`
 	AllowInternetAccess *bool                    `json:"allowInternetAccess,omitzero"`
@@ -1285,7 +1289,7 @@ type TemplateRuntimeConfig struct {
 }
 
 type TemplateRuntimeUpdateConfig struct {
-	CPU                 Optional[float32]                       `json:"cpu,omitzero"`
+	CPU                 Optional[float64]                       `json:"cpu,omitzero"`
 	MemorySize          Optional[int32]                         `json:"memorySize,omitzero"`
 	DiskSize            Optional[int32]                         `json:"diskSize,omitzero"`
 	AllowInternetAccess Optional[bool]                          `json:"allowInternetAccess,omitzero"`
@@ -1337,7 +1341,7 @@ type UpdateSandboxRequest struct {
 // UpdateTeamQuotaRequest supplies the parameters to UpdateTeamQuota.
 type UpdateTeamQuotaRequest struct {
 	TeamID                    string          `json:"teamId"`
-	CPU                       *float32        `json:"cpu,omitzero"`
+	CPU                       *float64        `json:"cpu,omitzero"`
 	MemorySize                *int32          `json:"memorySize,omitzero"`
 	InstanceCount             *int32          `json:"instanceCount,omitzero"`
 	ScalingCPUPerMinute       Optional[int64] `json:"scalingCpuPerMinute,omitzero"`
