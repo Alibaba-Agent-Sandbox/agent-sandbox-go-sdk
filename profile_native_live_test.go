@@ -396,6 +396,9 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 	if !matchesLiveSandbox(detail, team, sb.SandboxID, marker) || pointerValue(detail.CPU) != 4 || !ok || memory != 12288 {
 		t.Fatalf("wrong live instance, CPU or memory; got %g vCPU and %d MiB", pointerValue(detail.CPU), memory)
 	}
+	if _, injected := detail.Metadata["abx:profile-physical"]; injected {
+		t.Fatal("launching a specific size added a private key to user metadata")
+	}
 	out, err := connected.Commands.Run(ctx, "printf ready", nil)
 	if err != nil || out.Stdout != "ready" || out.ExitCode != 0 {
 		t.Fatalf("command output: %v", popLiveError(err))
@@ -405,16 +408,20 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 	defer done()
 	found := false
 	for !found {
-		page, err := reader.Sandbox.List(visible, ListSandboxesRequest{TeamID: team, TemplateID: &selected, State: []string{"running"}, MaxResults: Ptr(10)})
+		// The instance runs on the alternative size. An exact one-ID query would miss it.
+		page, err := reader.Sandbox.List(visible, ListSandboxesRequest{TeamID: team, TemplateID: &defaultID, State: []string{"running"}, MaxResults: Ptr(10)})
 		for ; !errors.Is(err, io.EOF); page, err = page.NextPage(visible) {
 			if err != nil {
 				t.Fatalf("Sandbox.List: %v", popLiveError(err))
 			}
 			for _, item := range page.Sandboxes {
-				if pointerValue(item.TemplateID) != defaultID {
+				if pointerValue(item.TemplateID) != defaultID || pointerValue(item.TemplateName) != name {
 					t.Fatal("filtered list contained an unrelated template")
 				}
 				if pointerValue(item.SandboxID) == sb.SandboxID {
+					if page.ResponseMetadata.RequestID == "" {
+						t.Fatal("missing list request ID")
+					}
 					found = true
 					logHostedProfileResult(t, "Sandbox.List", page, page.ResponseMetadata, page.Code,
 						map[string]any{"page_count": len(page.Sandboxes), "has_next": pointerValue(page.NextToken) != "",

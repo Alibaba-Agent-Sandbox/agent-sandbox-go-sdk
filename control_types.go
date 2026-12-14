@@ -86,7 +86,7 @@ type controlOperation struct {
 
 type controlRequest struct {
 	listQueryJSON  []byte
-	templateName   string
+	templateAnchor string // Physical ID used only to resolve multi-size membership.
 	templateSource *sandboxListSource
 	physicalOnly   bool
 	action         string
@@ -179,12 +179,14 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	}
 	switch req := request.(type) {
 	case ListSandboxesRequest:
+		if len(req.Metadata) > 0 && (req.TemplateID != nil || req.TemplateName != nil || len(req.ResourceTags) > 0) {
+			return p, &UnsupportedError{action, "Metadata cannot be combined with TemplateID, TemplateName or ResourceTags. Query separately and match by SandboxID"}
+		}
 		p.listQueryJSON = wire
 		if req.TemplateName != nil {
-			if *req.TemplateName == "" || req.TemplateID != nil {
-				return p, &ControlValidationError{action, "request", "$.templateName"}
-			}
-			p.templateName = *req.TemplateName
+			p.query.Set("templateName", *req.TemplateName)
+		} else if req.TemplateID != nil {
+			p.templateAnchor = *req.TemplateID
 		}
 	case ListSnapshotsRequest:
 		p.listQueryJSON = wire
@@ -280,7 +282,7 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	if err := validateControl(action, "request", value); err != nil {
 		return p, err
 	}
-	if action == "ListSandboxes" {
+	if action == "ListSandboxes" && p.query.Get("templateName") != "" && !p.query.Has("templateId") {
 		if err := p.restoreTemplateCursor(); err != nil {
 			return p, err
 		}

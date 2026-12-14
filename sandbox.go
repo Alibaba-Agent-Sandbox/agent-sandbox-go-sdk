@@ -50,7 +50,7 @@ func (c *Client) bindSandbox(r wireResponse, action, team string) (*Sandbox, err
 	runtime := newRuntime(c.httpClient, id, verifiedDomain, data.Version, "", token, traffic)
 	runtime.authDisabled = r.envdAuthDisabled
 	handle := &Sandbox{Runtime: runtime, SandboxID: id, TeamID: team, Result: result, client: c, reconnectMu: new(sync.Mutex)}
-	if data.URL == "" {
+	if data.URL == "" && data.DirectURL == "" {
 		return handle, nil
 	}
 	handle, err = handle.bindData(data, true)
@@ -68,7 +68,7 @@ func (c *Client) automaticRoute(id, domain string) (string, string) {
 	m := instanceDomain.FindStringSubmatch(domain)
 	// A private gateway must never select a public data route automatically.
 	regional := len(m) > 0 && c.region != "" && (m[1] == c.region || strings.TrimSuffix(m[1], "-vpc") == c.region)
-	if regional || c.sandboxEndpoint == "https://api."+domain {
+	if regional || strings.EqualFold(strings.TrimSuffix(c.sandboxEndpoint, ":443"), "https://api."+domain) {
 		return domain, "https://49983-" + id + "." + domain
 	}
 	return "", ""
@@ -97,8 +97,8 @@ func (service SandboxService) FromConnection(connection *SandboxConnectionResult
 	return handle.bindData(view.connection, false)
 }
 
-func (s *Sandbox) bindData(connection DataConnection, allowUnversioned bool) (*Sandbox, error) {
-	if _, _, ok := envdVersionParts(connection.Version); !ok && !(allowUnversioned && connection.Version == "") {
+func (s *Sandbox) bindData(connection DataConnection, bound bool) (*Sandbox, error) {
+	if _, _, ok := envdVersionParts(connection.Version); !ok && !(bound && connection.Version == "") {
 		return nil, errors.New("sandbox: invalid envd version")
 	}
 	if s.Result == nil || s.Result.Sandbox.SandboxID != s.Runtime.instanceID || s.SandboxID != s.Runtime.instanceID {
@@ -114,11 +114,14 @@ func (s *Sandbox) bindData(connection DataConnection, allowUnversioned bool) (*S
 	domain := strings.TrimSuffix(strings.ToLower(val(info.Domain)), ".")
 	region := ""
 	if issued := instanceDomain.FindStringSubmatch(domain); issued != nil {
-		region = issued[1]
+		region = strings.TrimSuffix(issued[1], "-vpc")
 	}
 
 	matched := false
 	checked := func(raw string, direct bool) (string, error) {
+		if raw == "" && bound {
+			return "", nil
+		}
 		u, err := dataOrigin(raw)
 		if err != nil {
 			return "", err
@@ -127,17 +130,20 @@ func (s *Sandbox) bindData(connection DataConnection, allowUnversioned bool) (*S
 		label, suffix, hasSuffix := strings.Cut(host, ".")
 		regional := instanceDomain.FindStringSubmatch(suffix)
 		if regional != nil {
-			if region != "" && region != regional[1] {
+			location := strings.TrimSuffix(regional[1], "-vpc")
+			if region != "" && region != location {
 				return "", errors.New("sandbox: data origin identifies a different region")
 			}
-			region = regional[1]
+			region = location
 		}
 		if hasSuffix && (suffix == domain || regional != nil) {
 			switch {
 			case label == "49983-"+strings.ToLower(s.SandboxID):
 				matched = matched || suffix == domain
-			case routedPort.MatchString(label), direct && label == "sandbox":
+			case routedPort.MatchString(label):
 				return "", errors.New("sandbox: data origin identifies a different instance or port")
+			case direct && label == "sandbox":
+				return "", errors.New("sandbox: DirectURL requires an instance-specific file origin")
 			}
 		}
 		return u.String(), nil
@@ -154,13 +160,14 @@ func (s *Sandbox) bindData(connection DataConnection, allowUnversioned bool) (*S
 		}
 	}
 	knownDomain := s.Runtime.domain
-	if matched || instanceID.MatchString(s.SandboxID) && instanceDomain.MatchString(domain) {
+	// Only a new offline handle derives its business route from an explicit instance address.
+	if !bound && matched {
 		knownDomain = domain
 	}
 	clone := *s
 	clone.Runtime = newRuntime(s.client.httpClient, s.SandboxID, knownDomain, connection.Version, addr, val(info.AccessToken), val(info.TrafficAccessToken), s.client)
 	clone.Runtime.authDisabled = s.Runtime.authDisabled
-	clone.Runtime.configDomain = domain
+	clone.Runtime.configDomain = val(info.Domain)
 	clone.Runtime.directOrigin = direct
 	return &clone, nil
 }

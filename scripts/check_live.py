@@ -86,7 +86,10 @@ def expected(suite):
 def diagnostic(output):
     # Match known test source locations. Do not echo arbitrary service error text.
     location = re.match(r"\s*([a-z0-9_]+_test\.go:\d+):", output)
-    if not location or "POP_RESULT " in output or "CONTROL_RESULT " in output:
+    # Result and cleanup summaries can follow a failure. A verified deletion logs HTTP 404.
+    if not location or output[location.end():].lstrip().startswith(
+        ("POP_RESULT ", "CONTROL_RESULT ", "PROFILE_RESULT ", "TEMPLATE_CLEANUP verified ")
+    ):
         return None
     result = {"location": location[1], "kind": "test"}
     if status := re.search(r"\b(?:http:|HTTP )([1-5]\d\d)\b", output):

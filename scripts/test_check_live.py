@@ -69,6 +69,30 @@ class TestReleaseLive(unittest.TestCase):
             with self.subTest(exit=rc, events=len(stream)):
                 self.assertTrue(check_live.assess("core", rc, stream)["errors"])
 
+    def test_profile_cleanup_summary_does_not_replace_failure(self):
+        test = "TestHostedNativeTemplateProfiles"
+        selected = events("profiles")
+        selected[test] = "fail"
+        for failure, detail in (
+            ("filtered list contained an unrelated template", {"kind": "test"}),
+            ("Template.GetInfo: HTTP 404", {"kind": "http", "http": 404}),
+        ):
+            with self.subTest(failure=failure):
+                output = [
+                    "110: PROFILE_RESULT {}",
+                    "201: " + failure + " private-value",
+                    "230: PROFILE_RESULT {}",
+                    "234: TEMPLATE_CLEANUP verified HTTP 404 TemplateNotFound for 2/2 physical IDs",
+                ]
+                stream = [json.dumps({"Action": "output", "Test": test,
+                                      "Output": "    profile_native_live_test.go:" + text}) for text in output]
+                result = check_live.assess("profiles", 1, [*stream, *lines(selected)])
+                self.assertIn(test + ": fail", result["errors"])
+                self.assertEqual(result["diagnostics"][test], {
+                    "location": "profile_native_live_test.go:201", **detail,
+                })
+                self.assertNotIn("private-value", json.dumps(result))
+
     def test_cli_rejects_partial_pass_and_omits_service_text(self):
         fixture = events("read")
         test = "TestLivePreviewPOP/read/Quota.GetInfo"

@@ -34,18 +34,14 @@ func (s TemplateSize) String() string {
 
 const templateProfilesEnv = "AGENT_SANDBOX_TEMPLATE_PROFILES"
 
-var physicalProfileName = regexp.MustCompile(`^abx_([A-Za-z0-9][A-Za-z0-9_-]*)_([1-9][0-9]*)_([1-9][0-9]*)(_d)?$`)
-var logicalName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,35}$`)
+var physicalProfileName = regexp.MustCompile(`(?s)^abx_(.+)_([1-9][0-9]*)_([1-9][0-9]*)(_d)?$`)
 
-func profileName(name string, size TemplateSize, defaultSize bool) (string, error) {
+func profileName(name string, size TemplateSize, defaultSize bool) string {
 	physical := "abx_" + name + "_" + strings.Replace(size.String(), "/", "_", 1)
 	if defaultSize {
 		physical += "_d"
 	}
-	if !logicalName.MatchString(name) || len(physical) > 36 {
-		return "", fmt.Errorf("sandbox: invalid template name %q for size %s (physical names must be 1–36 ASCII letters, digits, hyphens or underscores)", name, size)
-	}
-	return physical, nil
+	return physical
 }
 
 func validateSelector(cpu *float32, memory *int32) error {
@@ -81,6 +77,9 @@ func wholeProfileCPU(v any) (int64, bool) {
 }
 
 func creationSizes(name string, declared TemplateSize, profilesJSON string) ([]TemplateSize, error) {
+	if name == "" {
+		return nil, errors.New("sandbox: multi-size templates require a nonempty name")
+	}
 	if err := validateSelector(&declared.CPU, &declared.MemorySize); err != nil {
 		return nil, err
 	}
@@ -124,9 +123,6 @@ func creationSizes(name string, declared TemplateSize, profilesJSON string) ([]T
 	for _, size := range all {
 		if seen[size] {
 			continue
-		}
-		if _, err := profileName(name, size, size == declared); err != nil {
-			return nil, err
 		}
 		seen[size] = true
 		sizes = append(sizes, size)

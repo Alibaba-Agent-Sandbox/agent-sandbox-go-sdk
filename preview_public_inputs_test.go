@@ -79,9 +79,20 @@ func TestSignedListsForwardPaginationLimitsToService(t *testing.T) {
 		_, err = client.CustomDomain.List(ctx, ListCustomDomainsRequest{MaxResults: &size, PageNumber: Ptr(int(number))})
 		check(err, "maxResults", true)
 	}
-	_, err = client.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "t", TemplateID: Ptr(""), ResourceTags: []ResourceTag{{TagKey: "a", TagValue: "b"}}})
-	if err == nil || len(queries) != 0 {
-		t.Fatalf("empty template path must not turn into a tag-only list: %v", err)
+	for key, req := range map[string]ListSandboxesRequest{
+		"templateID":   {TeamID: "t", TemplateID: Ptr(""), ResourceTags: []ResourceTag{{TagKey: "a", TagValue: "b"}}},
+		"templateName": {TeamID: "t", TemplateName: Ptr("")},
+	} {
+		req.State = []string{}
+		_, err = client.Sandbox.List(ctx, req)
+		var api *APIError
+		if !errors.As(err, &api) || api.RequestID != "page-refused" {
+			t.Fatal("expected service refusal for explicit empty values", err)
+		}
+		q := <-queries
+		if !q.Has(key) || q.Get(key) != "" || !q.Has("state") || q.Get("state") != "" {
+			t.Error("lost empty value", q)
+		}
 	}
 }
 

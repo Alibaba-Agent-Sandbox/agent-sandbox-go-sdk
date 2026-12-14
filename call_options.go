@@ -66,7 +66,7 @@ func regionalOrigins(endpoint, apiURL, gateway, domain string) (pop, instance, r
 		instance = gw.String()
 		if m := regionalGateway.FindStringSubmatch(strings.ToLower(gw.Hostname())); gw.Scheme == "https" && (gw.Port() == "" || gw.Port() == "443") && len(m) > 0 {
 			gr := strings.TrimSuffix(m[1], "-vpc")
-			if popRegion != "" && popRegion != gr {
+			if popRegion != "" && strings.TrimSuffix(popRegion, "-vpc") != gr {
 				return "", "", "", errors.New("sandbox: control endpoints are in different regions")
 			}
 			region = m[1]

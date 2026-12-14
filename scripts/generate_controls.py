@@ -41,6 +41,8 @@ for volume_operation in ("CreateVolumeInput", "UpdateVolumeInput"):
 # The regional template create and read operations have no subscription tier field.
 del SCHEMAS["CreateLayerTemplateInput"]["properties"]["qos"]
 del SCHEMAS["PublicTemplate"]["properties"]["qos"]
+# Keep the Layer input distinct while allowing other types through to POP.
+SCHEMAS["CreateDefaultTemplateInput"]["properties"]["templateType"] = {"type": "string", "not": {"const": "layer"}}
 # A regional template update can change the plan and build or runtime fields together.
 del SCHEMAS["PublicUpdateTemplateInput"]["anyOf"]
 # The instance gateway receives explicit pause memory and auto-resume options.
@@ -409,7 +411,7 @@ def normalized(s, mode, parent=None):
         x.pop(key, None)
     if parent != "path":
         x.pop("minLength", None)
-    if parent not in ("templateType", "LifecycleOnTimeout"):
+    if mode != "in" or parent not in ("templateType", "LifecycleOnTimeout"):
         x.pop("enum", None)
     if mode != "in" or x.get("format") in ("uri", "uuid"):
         x.pop("format", None)

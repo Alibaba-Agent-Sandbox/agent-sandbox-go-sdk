@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"strconv"
 	"strings"
 )
 
@@ -167,14 +166,6 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	p.body = maps.Clone(p.body)
 	delete(p.body, "templateName")
 	p.body["templateId"] = physicalID
-	meta := maps.Clone(obj(p.body["metadata"]))
-	if meta == nil {
-		meta = map[string]any{}
-	}
-	if _, supplied := meta[profilePhysicalMeta]; publicName != "" && !supplied {
-		meta[profilePhysicalMeta] = physicalID
-		p.body["metadata"] = meta
-	}
 	r, err := p.physical(ctx, c)
 	if err != nil {
 		return r, err
@@ -232,10 +223,10 @@ func (c *Client) sandboxListSource(ctx context.Context, team, requested string, 
 }
 
 func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (wireResponse, error) {
-	requested := p.query.Get("templateId")
-	if !p.query.Has("templateId") {
-		if p.templateName != "" || p.query.Has("resourceTags") {
-			return c.popSandboxList(ctx, p, p.templateName)
+	requested := p.templateAnchor
+	if requested == "" {
+		if p.query.Has("templateId") || p.query.Has("templateName") || p.query.Has("resourceTags") {
+			return c.popSandboxList(ctx, p)
 		}
 		return p.physical(ctx, c)
 	}
@@ -244,29 +235,23 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 		source = &sandboxListSource{}
 	}
 	if source.memberIDs == nil {
-		allowExact := p.templateName == "" && p.query.Get("metadata") == ""
-		resolved, err := c.sandboxListSource(ctx, p.path["teamId"], requested, allowExact)
+		name := p.query.Get("templateName")
+		resolved, err := c.sandboxListSource(ctx, p.path["teamId"], requested, name == "")
 		if err != nil {
 			return wireResponse{}, err
 		}
-		if p.templateName != "" && (resolved.name != p.templateName || requested != resolved.id) {
+		if name != "" && (resolved.name != name || requested != resolved.id) {
 			return wireResponse{}, &UnsupportedError{p.action, "the template no longer matches the name bound to this continuation"}
 		}
 		*source = resolved
 	}
 	if source.exact {
-		return c.popSandboxList(ctx, p, "")
+		return c.popSandboxList(ctx, p)
 	}
 	p.query = maps.Clone(p.query)
 	p.query.Del("templateId")
-	var r wireResponse
-	var err error
-	fromPOP := p.query.Has("resourceTags") || p.templateName != "" && p.query.Get("metadata") == ""
-	if fromPOP {
-		r, err = c.popSandboxList(ctx, p, "")
-	} else {
-		r, err = p.profileRead(ctx, c)
-	}
+	p.query.Del("templateName")
+	r, err := c.popSandboxList(ctx, p)
 	if err != nil {
 		return r, err
 	}
@@ -275,40 +260,20 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 	for index, item := range rows {
 		row := obj(item)
 		raw := stringField(row, "templateId")
-		if stringField(row, "snapshotId") != "" || !fromPOP && snapshotName.MatchString(raw) {
+		if stringField(row, "snapshotId") != "" {
 			continue
 		}
-		_, direct := source.memberIDs[raw]
-		if !direct {
-			if fromPOP {
-				if raw == "" && source.names[stringField(row, "templateName")] {
-					return r, &ContractError{Action: p.action, Field: fmt.Sprintf("$.sandboxes[%d].templateID", index)}
-				}
-				continue
+		if _, direct := source.memberIDs[raw]; !direct {
+			if raw == "" && source.names[stringField(row, "templateName")] {
+				return r, &ContractError{Action: p.action, Field: fmt.Sprintf("$.sandboxes[%d].templateID", index)}
 			}
-			// The instance gateway can report a name. Its recorded physical
-			// ID must agree with the independently verified member name.
-			pid := stringField(obj(row["metadata"]), profilePhysicalMeta)
-			cloud, known := source.memberIDs[pid]
-			if !known || raw != cloud {
-				if raw == "" || source.names[raw] {
-					return r, &UnsupportedError{p.action, fmt.Sprintf("cannot determine the source of sandbox %q for template %q: service returned templateID=%q", stringField(row, "sandboxId"), requested, raw)}
-				}
-				continue
-			}
+			continue
 		}
 		row["templateId"] = source.id
 		if source.name != "" {
 			row["templateName"] = source.name
 		}
 		matched = append(matched, row)
-	}
-	limit := 20
-	if raw := p.query.Get("maxResults"); raw != "" {
-		limit, _ = strconv.Atoi(raw)
-	} // validated by prepareControl
-	if !fromPOP {
-		r.Body["maxResults"] = limit
 	}
 	r.Body["sandboxes"] = matched
 	return r, nil

@@ -148,44 +148,63 @@ func TestNativeTemplatesFromCloud(t *testing.T) {
 	}
 	f.templates[f.member(t, "abx_reports_2_4096")]["status"] = map[string]string{"state": "building"}
 	before := len(f.templateReads)
-	sb, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &def, CPU: Ptr(float32(4)), MemorySize: Ptr(int32(12288)), Metadata: map[string]string{"work": "sample", "abx:profile-name": "user label"}})
-	if err != nil || !slices.Equal(f.templateReads[before:], []string{def}) || !slices.Equal(f.selected, []string{selected}) || pointerValue(sb.Result.Sandbox.TemplateID) != def || sb.Result.Sandbox.Metadata[profilePhysicalMeta] != selected || sb.Result.Sandbox.Metadata["abx:profile-name"] != "user label" {
+	metadata := map[string]string{"work": "sample", "abx:profile-name": "user label", "abx:profile-physical": "user value"}
+	sb, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &def, CPU: Ptr(float32(4)), MemorySize: Ptr(int32(12288)), Metadata: maps.Clone(metadata)})
+	if err != nil || !slices.Equal(f.templateReads[before:], []string{def}) || !slices.Equal(f.selected, []string{selected}) || pointerValue(sb.Result.Sandbox.TemplateID) != def || !maps.Equal(sb.Result.Sandbox.Metadata, metadata) {
 		t.Fatal(sb, err, f.selected)
 	}
 	sb2, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &selected, CPU: Ptr(float32(1)), MemorySize: Ptr(int32(2048))})
 	if err != nil || pointerValue(sb2.Result.Sandbox.TemplateID) != def || !slices.Equal(f.selected, []string{selected, def}) {
 		t.Fatal(sb2, err, f.selected)
 	}
+	if _, present := f.sandboxes[sb2.SandboxID]["metadata"]; present {
+		t.Fatal("size selection added metadata")
+	}
 	hits := len(f.templateReads) + f.listCalls
+	direct, err := fresh.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: &selected})
+	if err != nil || !slices.Equal(f.selected, []string{selected, def, selected}) {
+		t.Fatal("launch by physical ID without a size", err)
+	}
 	connected, err := fresh.Sandbox.Connect(ctx, ConnectSandboxRequest{TeamID: "scope", SandboxID: sb.SandboxID})
 	if err != nil || pointerValue(connected.Result.Sandbox.TemplateID) != selectedName {
 		t.Fatal(connected, err)
 	}
 	got, err := connected.GetInfo(ctx)
-	if err != nil || pointerValue(got.TemplateID) != selectedName || got.Metadata[profilePhysicalMeta] != selected || got.Metadata["abx:profile-name"] != "user label" {
+	if err != nil || pointerValue(got.TemplateID) != selectedName || !maps.Equal(got.Metadata, metadata) {
 		t.Fatal(got, err)
 	}
 	_, err = fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope"})
 	if err != nil || hits != len(f.templateReads)+f.listCalls {
-		t.Fatalf("sandbox-ID operations made template queries, %v", err)
+		t.Fatalf("direct sandbox operations made template queries, %v", err)
 	}
-	page, err := fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &selected})
-	if err != nil || len(page.Sandboxes) != 2 || pointerValue(page.Sandboxes[0].TemplateID) != def {
-		t.Fatal(page, err)
+	f.regionalSandboxes["0-old"] = map[string]any{"sandboxID": "0-old", "teamID": "scope", "templateID": "old-id", "templateName": selectedName}
+	f.regionalSandboxes["0-snapshot"] = map[string]any{"sandboxID": "0-snapshot", "teamID": "scope", "templateID": selected, "templateName": selectedName, "snapshotID": "snapshot-123"}
+	first, err := fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &selected, Metadata: map[string]string{}, MaxResults: Ptr(2)})
+	if err != nil || len(first.Sandboxes) != 0 || pointerValue(first.NextToken) != "2" || first.ResponseMetadata.RequestID != "regional-2" || f.sandboxPages != 2 {
+		t.Fatal("expected an empty filtered POP page with continuation", first, err)
 	}
-	source := obj(f.sandboxes[sb.SandboxID]["metadata"])
-	if _, present := source[profileDefaultMeta]; present {
-		t.Fatal("the request stored a redundant default template ID")
+	second, err := first.NextPage(ctx)
+	if err != nil || len(second.Sandboxes) != 2 || pointerValue(second.NextToken) != "4" || second.ResponseMetadata.RequestID != "regional-3" {
+		t.Fatal(second, err)
 	}
-	source[profileDefaultMeta] = "old-non-authoritative-default"
-	page, err = fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &selected})
-	if err != nil || len(page.Sandboxes) != 2 || pointerValue(page.Sandboxes[0].TemplateID) != def {
-		t.Fatal(page, err)
+	for i, id := range []string{sb.SandboxID, sb2.SandboxID} {
+		item := second.Sandboxes[i]
+		if pointerValue(item.SandboxID) != id || pointerValue(item.TemplateID) != def || pointerValue(item.TemplateName) != "reports" || item.Metadata != nil {
+			t.Fatal("unexpected member", item)
+		}
 	}
-	source[profilePhysicalMeta] = "old-physical-id"
-	_, err = fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &selected})
-	if err == nil || !strings.Contains(err.Error(), sb.SandboxID) || !strings.Contains(err.Error(), selected) || !strings.Contains(err.Error(), selectedName) {
-		t.Fatal(err)
+	last, err := second.NextPage(ctx)
+	if err != nil || len(last.Sandboxes) != 1 || pointerValue(last.Sandboxes[0].SandboxID) != direct.SandboxID || pointerValue(last.Sandboxes[0].TemplateID) != def || pointerValue(last.NextToken) != "" {
+		t.Fatal("missing direct launch on final page", last, err)
+	}
+	if _, err := last.NextPage(ctx); !errors.Is(err, io.EOF) || f.sandboxPages != 4 {
+		t.Fatal("unexpected page after final POP response", err)
+	}
+	delete(f.regionalSandboxes["0-old"], "templateID")
+	_, err = fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &def})
+	var missing *ContractError
+	if !errors.As(err, &missing) || missing.Field != "$.sandboxes[0].templateID" || missing.RequestID != "regional-5" {
+		t.Fatal("missing physical identity or page request ID", err)
 	}
 	updated, err := c.Template.Update(ctx, UpdateTemplateRequest{TeamID: "scope", TemplateID: selected, RuntimeConfig: Some(TemplateRuntimeUpdateConfig{DiskSize: Some(int32(3072))})})
 	if err != nil || updated.Template.TemplateID != def || pointerValue(updated.RequestID) != "update "+def {
@@ -641,7 +660,7 @@ func TestPartialTemplateWrites(t *testing.T) {
 					t.Fatalf("incomplete recovery details: %+v", *partial)
 				}
 				var denied *APIError
-				if !errors.As(err, &denied) || denied.StatusCode != 403 || err.Error() != "sandbox: template operation failed" {
+				if !errors.As(err, &denied) || denied.StatusCode != 403 || (!strings.Contains(err.Error(), "MissingSizes") || !strings.Contains(err.Error(), "TemplateWrites")) {
 					t.Fatal(err)
 				}
 			}
@@ -729,43 +748,27 @@ func TestFixedTemplatePermissionsAndSinglePageFiltering(t *testing.T) {
 	if !errors.As(err, &api) || api.Code != "Forbidden" || len(f.selected) != 1 {
 		t.Fatal(err)
 	}
-	_, err = c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id})
-	if !errors.As(err, &api) || api.Code != "Forbidden" {
-		t.Fatal(err)
+	for _, status := range []int{401, 403} {
+		f.fail["read "+id] = status
+		_, err = c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id})
+		if !errors.As(err, &api) || api.StatusCode != status || api.RequestID != "rejection" || f.sandboxPages != 0 {
+			t.Fatal("GetTemplate permission failure should stop the list", err)
+		}
 	}
 	sb, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("base"), CPU: Ptr(float32(2)), MemorySize: Ptr(int32(2048))})
 	if err != nil {
 		t.Fatal("available list row should suffice", err)
 	}
 	clear(f.fail)
-	page := func() (*SandboxPage, error) {
-		return c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id, Metadata: map[string]string{"owner": "qa"}})
+	f.regionalSandboxes["0-old"] = map[string]any{"sandboxID": "0-old", "teamID": "scope", "templateID": "old-id", "templateName": "base"}
+	f.regionalSandboxes["instance-1"]["snapshotID"] = "snapshot-123"
+	first, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id, Metadata: map[string]string{}, MaxResults: Ptr(1)})
+	if err != nil || len(first.Sandboxes) != 1 || pointerValue(first.Sandboxes[0].SnapshotID) != "snapshot-123" || pointerValue(first.NextToken) != "1" || pointerValue(first.MaxResults) != 1 || f.sandboxPages != 1 {
+		t.Fatal(first, err)
 	}
-	_, err = page()
-	if err == nil || !strings.Contains(err.Error(), "instance-1") || !strings.Contains(err.Error(), "base") {
-		t.Fatal("name-only ambiguous", err)
-	}
-	f.sandboxes["instance-1"]["templateID"] = "other-id"
-	// Cover an explicit snapshot even when its templateID is also echoed by the service.
-	f.sandboxes["instance-3"] = map[string]any{"sandboxID": "instance-3", "teamID": "scope", "templateID": id, "snapshotID": "snapshot-123", "state": "running"}
-	f.sandboxes["instance-4"] = map[string]any{"sandboxID": "instance-4", "teamID": "scope", "templateID": id, "state": "running"}
-	all, err := page()
-	if err != nil || len(all.Sandboxes) != 2 || pointerValue(all.Sandboxes[0].SandboxID) != sb.SandboxID || pointerValue(all.Sandboxes[0].TemplateID) != id || pointerValue(all.Sandboxes[0].TemplateName) != "base" || pointerValue(all.Sandboxes[1].SandboxID) != "instance-4" {
-		t.Fatal(all, err)
-	}
-	before := f.sandboxPages
-	empty, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id, Metadata: map[string]string{"owner": "qa"}, MaxResults: Ptr(1)})
-	if err != nil || len(empty.Sandboxes) != 0 || empty.NextToken == nil || pointerValue(empty.MaxResults) != 1 || f.sandboxPages != before+1 {
-		t.Fatal(empty, err)
-	}
-	next, err := empty.NextPage(ctx)
-	if err != nil || len(next.Sandboxes) != 1 || pointerValue(next.Sandboxes[0].SandboxID) != sb.SandboxID {
+	next, err := first.NextPage(ctx)
+	if err != nil || len(next.Sandboxes) != 1 || pointerValue(next.Sandboxes[0].SandboxID) != sb.SandboxID || pointerValue(next.Sandboxes[0].TemplateID) != id || pointerValue(next.Sandboxes[0].TemplateName) != "base" || pointerValue(next.NextToken) != "" {
 		t.Fatal(next, err)
-	}
-	f.sandboxes["instance-1"]["templateID"] = nil
-	_, err = page()
-	if err == nil || !strings.Contains(err.Error(), "instance-1") || !strings.Contains(err.Error(), id) {
-		t.Fatal(err)
 	}
 }
 

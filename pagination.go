@@ -93,8 +93,8 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 		if err := json.Unmarshal(p.request.listQueryJSON, &v.Query); err != nil {
 			return nil, err
 		}
-		if p.request.templateName != "" {
-			v.Query.TemplateName = Ptr(p.request.templateName)
+		if p.request.query.Has("templateName") {
+			v.Query.TemplateName = Ptr(p.request.query.Get("templateName"))
 		}
 	case *SnapshotPage:
 		if err := json.Unmarshal(p.request.listQueryJSON, &v.Query); err != nil {
@@ -116,9 +116,9 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 			return fail("non-string cursor")
 		}
 	}
-	if req := p.request; next != "" && req.templateName != "" && req.query.Has("templateId") {
+	if req := p.request; next != "" && req.templateAnchor != "" && req.query.Has("templateName") {
 		// Keep the resolved physical ID when another program resumes by token.
-		fields := []string{req.path["teamId"], req.templateName, req.query.Get("templateId"), req.nameCursorRoute(), next}
+		fields := []string{req.path["teamId"], req.query.Get("templateName"), req.templateAnchor, "pop", next}
 		raw, err := json.Marshal(fields)
 		if err != nil {
 			return fail("invalid template continuation")
@@ -173,13 +173,6 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 
 const templateNameCursor = "asbx-name-v1."
 
-func (p controlRequest) nameCursorRoute() string {
-	if p.query.Get("metadata") != "" {
-		return "gateway"
-	}
-	return "pop"
-}
-
 func (p *controlRequest) restoreTemplateCursor() error {
 	token, ok := strings.CutPrefix(p.query.Get("nextToken"), templateNameCursor)
 	if !ok {
@@ -187,11 +180,14 @@ func (p *controlRequest) restoreTemplateCursor() error {
 	}
 	encoded, err := base64.RawURLEncoding.DecodeString(token)
 	var parts []string
-	if err != nil || json.Unmarshal(encoded, &parts) != nil || len(parts) != 5 || p.templateName == "" ||
-		parts[0] != p.path["teamId"] || parts[1] != p.templateName || parts[2] == "" || parts[3] != p.nameCursorRoute() || parts[4] == "" {
+	if err != nil || json.Unmarshal(encoded, &parts) != nil || len(parts) != 5 ||
+		parts[0] == "" || parts[1] == "" || parts[2] == "" || parts[3] != "pop" || parts[4] == "" {
+		return nil // Native service cursors can share the prefix.
+	}
+	if parts[0] != p.path["teamId"] || parts[1] != p.query.Get("templateName") {
 		return &ControlValidationError{p.action, "request", "$.query.nextToken"}
 	}
-	p.query.Set("templateId", parts[2])
+	p.templateAnchor = parts[2]
 	p.query.Set("nextToken", parts[4])
 	return nil
 }

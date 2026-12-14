@@ -18,10 +18,8 @@ import (
 )
 
 const (
-	profileSetTag       = "abx-profile-set"
-	profileSizesTag     = "abx-profile-sizes"
-	profileDefaultMeta  = "abx:profile-default"
-	profilePhysicalMeta = "abx:profile-physical"
+	profileSetTag   = "abx-profile-set"
+	profileSizesTag = "abx-profile-sizes"
 )
 
 var nativeSetID = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -60,7 +58,7 @@ func profileTags(row map[string]any) (id, manifest string, user []any, err error
 		}
 		*dst = value
 	}
-	if (id != "" || manifest != "") && (!nativeSetID.MatchString(id) || manifest == "" || len(manifest) > 128) {
+	if (id != "" || manifest != "") && (!nativeSetID.MatchString(id) || manifest == "") {
 		err = errors.New("sandbox: invalid template profile identification or size list")
 	}
 	return
@@ -71,6 +69,9 @@ func nativeMember(row map[string]any) (*nativeTemplateSet, int, error) {
 }
 
 func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet, int, error) {
+	if row["templateType"] != "default" {
+		return nil, 0, nil
+	}
 	invalid := func(field string) error { return &ContractError{Action: action, Field: path + "." + field} }
 	cloudName := stringField(row, "name")
 	match := physicalProfileName.FindStringSubmatch(cloudName)
@@ -88,9 +89,6 @@ func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet
 	id, manifest, _, err := profileTags(row)
 	if err != nil || id == "" {
 		return nil, 0, invalid("resourceTags")
-	}
-	if row["templateType"] == "layer" {
-		return nil, 0, invalid("templateType")
 	}
 	set := &nativeTemplateSet{id: id, name: match[1], manifest: manifest}
 	runtime := obj(row["runtimeConfig"])
@@ -113,10 +111,7 @@ func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet
 			}
 		}
 		seen[size] = true
-		name, err := profileName(set.name, size, i == 0)
-		if err != nil {
-			return nil, 0, invalid("name")
-		}
+		name := profileName(set.name, size, i == 0)
 		member := TemplateProfile{TemplateSize: size, CloudName: name}
 		if name == cloudName {
 			if !hasCPU || !hasMemory || actualCPU != cpu || actualMemory != mem {
@@ -273,10 +268,6 @@ func (s *nativeTemplateSet) project(r wireResponse) (wireResponse, error) {
 	return r, nil
 }
 
-func isProfileMetadata(key string) bool {
-	return key == profileDefaultMeta || key == profilePhysicalMeta
-}
-
 func writePhysicalTemplate(ctx context.Context, c *Client, p controlRequest) (wireResponse, error) {
 	op, _ := native.Lookup(p.action)
 	return invokePreviewTemplate(ctx, c.pop, op, p.path, p.query, p.body, true)
@@ -285,9 +276,6 @@ func writePhysicalTemplate(ctx context.Context, c *Client, p controlRequest) (wi
 func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, sizes []TemplateSize) (wireResponse, error) {
 	manifest := manifestFor(sizes)
 	tags, _ := p.body["resourceTags"].([]any)
-	if len(manifest) > 128 || len(tags) > 18 {
-		return wireResponse{}, errors.New("sandbox: multi-size templates allow 18 user tags and a size list of up to 128 characters")
-	}
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return wireResponse{}, err
@@ -305,10 +293,7 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 	members := make([]TemplateProfile, len(sizes))
 	calls := make([]controlRequest, len(sizes))
 	for i, size := range sizes {
-		cloudName, err := profileName(name, size, i == 0)
-		if err != nil {
-			return wireResponse{}, err
-		}
+		cloudName := profileName(name, size, i == 0)
 		members[i] = TemplateProfile{TemplateSize: size, CloudName: cloudName}
 		call := p
 		call.body = maps.Clone(wire)
@@ -502,7 +487,7 @@ func (c *Client) nativeProfileControl(ctx context.Context, p controlRequest) (wi
 	case "CreateTemplate":
 		tags, _ := p.body["resourceTags"].([]any)
 		conf := obj(p.body["runtimeConfig"])
-		if p.body["templateType"] == "layer" || conf["cpu"] == nil || conf["memorySize"] == nil {
+		if kind := p.body["templateType"]; (kind != nil && kind != "default") || conf["cpu"] == nil || conf["memorySize"] == nil {
 			return r, false, nil
 		}
 		if team == "" {

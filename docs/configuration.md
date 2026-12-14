@@ -98,9 +98,9 @@ func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
 | `Quota.GetInfo` | `sandbox:DescribeQuota` | `*` |
 | `Quota.List` | `sandbox:ListQuota` | `*` |
 | `Quota.Update` | `sandbox:UpdateQuota` | `*` |
-| `Sandbox.List` 按云模板名、普通模板 ID 或非空资源标签筛选（无元数据条件） | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
-| `Sandbox.List` 按模板 ID 识别模板 | `sandbox:GetTemplate`。多规格模板有两档及以上时还需 `sandbox:ListTemplates` | `*` |
-| `Sandbox.List` 按公开名查找多规格模板成员，或同时按模板名称和非空实例元数据筛选 | `sandbox:ListTemplates`、`sandbox:GetTemplate` | `*` |
+| `Sandbox.List` 按模板名称、模板 ID 或非空资源标签筛选 | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
+| `Sandbox.List` 单独按非空模板 ID 识别模板 | `sandbox:GetTemplate`。多规格模板有两档及以上时还需 `sandbox:ListTemplates` | `*` |
+| `Sandbox.List` 按公开名查找多规格模板成员 | `sandbox:ListTemplates`、`sandbox:GetTemplate` | `*` |
 | `Snapshot.Create` | `sandbox:CreateSnapshot` | `*` |
 | `Snapshot.Delete` | `sandbox:DeleteSnapshot` | `*` |
 | `Snapshot.GetInfo` | `sandbox:GetSnapshot` | `*` |
@@ -123,7 +123,7 @@ func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
 
 将 ARN 中的地域和账号替换为实际值。需要多项操作时，逐项授权。[阿里云 Sandbox 操作授权定义](https://api.aliyun.com/product/Sandbox)
 
-未指定非空元数据时，按普通模板 ID、模板名或非空资源标签筛选，SDK 向所选地域发送 RAM 签名的 `ListSandboxes`。请在 RAM 控制台为运行程序的用户或角色授予实例列表读取权限。上表的 Action 和 ARN 来自阿里云的控制台授权说明。该版公开 POP 目录未单列此调用的授权条款。[实例列表的 RAM 授权](https://help.aliyun.com/en/agent-sandbox/authorize-ram-users-to-access-the-console)
+按模板 ID、模板名或非空资源标签筛选时，SDK 向所选地域发送 RAM 签名的 `ListSandboxes`。请在 RAM 控制台为运行程序的用户或角色授予实例列表读取权限。上表的 Action 和 ARN 来自阿里云的控制台授权说明。该版公开 POP 目录未单列此调用的授权条款。[实例列表的 RAM 授权](https://help.aliyun.com/en/agent-sandbox/authorize-ram-users-to-access-the-console)
 
 ## 配置 Team API Key
 
@@ -145,9 +145,10 @@ func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
 | `Sandbox.List` 的筛选条件 | 所需凭据 |
 | --- | --- |
 | 不按模板或资源标签筛选，如只指定实例状态 | Team Key |
-| 普通模板 ID、模板名称或非空资源标签，且没有非空的 `Metadata` | RAM 签名查询实例。按 ID 查询还需读取模板详情 |
-| 受管多规格模板的成员 ID，不带非空资源标签 | RAM 核对各档模板，Team Key 读取实例列表 |
-| 非空 `Metadata` | Team Key 读取实例列表。若同时按模板筛选，还需 RAM 确认模板。非空的实例元数据与非空的资源标签不能同时筛选 |
+| 普通模板 ID、模板名称或非空资源标签，且没有非空的 `Metadata` | RAM 签名查询实例。只指定非空模板 ID 时还需读取模板详情 |
+| 同时指定模板 ID 和云模板名 | RAM 签名查询实例，直接按两个条件查询，无需读取模板 |
+| 多规格模板的任一成员 ID 或公开名 | RAM 核对模板成员并读取区域实例列表 |
+| 非空 `Metadata` | Team Key 读取实例列表。不能与模板 ID、模板名或非空资源标签同时筛选 |
 
 将已有 Key 的明文和所属 Team ID 一起传给客户端。Team ID 可向管理员索取或通过 [Team 列表](team.md#查询云资源)取得。Key 由 Team 管理员提供，也可使用创建时安全保存的值。
 

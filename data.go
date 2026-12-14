@@ -314,10 +314,10 @@ func (r *Runtime) EnvdDirectURL() (string, error) {
 	return r.directOrigin, nil
 }
 
-// GetHost formats the public hostname for a port of this instance.
+// GetHost formats the confirmed hostname for a port of this instance.
 func (r *Runtime) GetHost(port int) (string, error) {
 	if r == nil || r.domain == "" || r.instanceID == "" {
-		return "", ErrDataUnavailable
+		return "", fmt.Errorf("%w: no confirmed domain for business ports", ErrDataUnavailable)
 	}
 	return fmt.Sprintf("%d-%s.%s", port, r.instanceID, r.domain), nil
 }

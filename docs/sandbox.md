@@ -71,7 +71,7 @@ fmt.Print(result.Stdout)
 | `OnTimeout` | `*string` | 非必填 | 到期动作。`"kill"` 终止，`"pause"` 请求完整暂停，`"pause_filesystem"` 请求只保留文件系统。省略时由服务采用默认值 |
 | `AutoPauseMemory` | `*bool` | 非必填 | 本次超时暂停是否保留内存。true、false 按原值提交，省略交由服务。`OnTimeout="pause_filesystem"` 自带 false，与显式 true 冲突 |
 | `AutoResume` | `*bool` | 非必填 | 显式传值会作为网关的 `autoResume.enabled` 提交。杭州创建时设为 true 并省略 OnTimeout，或配合 OnTimeout="kill"，均收到带请求 ID 的 400。需要自动恢复时可搭配 OnTimeout="pause" |
-| `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 和调用方的 `abx:profile-*` |
+| `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 等值。选档不会向元数据添加字段 |
 | `Secure` | `*bool` | 非必填 | 是否要求 envd 实例令牌。默认 true，业务端口的访问由网络策略控制 |
 | `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 每项的 MountDir 是实例目录，LayerTemplates 中的 LayerTemplateID 为 Layer 模板 ID。同时传入 `Metadata["layerTemplateMounts"]` 时，以结构化参数为准 |
 | `MCP` | `map[string]any` | 非必填 | 发给实例创建接口的 MCP JSON 对象。保留嵌套键、值和显式空对象；配置服务的运行由所选模板承接 |
@@ -211,34 +211,37 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 
 **入参**
 
-TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例。每次筛选一页实例，空页也可能有非空的 `NextToken`。用 `page.NextPage(ctx)` 继续读取，直至返回 `io.EOF`。疑似匹配的实例来源无法核实时返回错误。
+每次读取一页实例，空页也可能有非空的 `NextToken`。用 `page.NextPage(ctx)` 继续读取，直至返回 `io.EOF`。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记。查第一页时省略，显式空字符串按原值发送 |
-| `TemplateID` | `*string` | 非必填 | 固定模板的 ID，或多规格模板其中任一档的 ID |
-| `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |
+| `TemplateID` | `*string` | 非必填 | 固定规格模板 ID 或多规格模板任一档 ID。汇总多规格模板时，缺少成员 ID 会返回 `*sandbox.TemplateOperationError` |
+| `TemplateName` | `*string` | 非必填 | 云模板名称，保留大小写。单独按名称查询时也可用多规格模板的公开名。 |
 | `MaxResults` | `*int` | 非必填 | 请求的每页条数，省略时 SDK 使用 `20`。可用范围由服务决定 |
 | `ResourceTags` | `[]ResourceTag` | 非必填 | 全部标签应匹配，按原生 POP 查询 |
 | `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
 | `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
-| `Metadata` | `map[string]string` | 非必填 | 按实例元数据键值筛选。翻页时沿用相同条件 |
+| `Metadata` | `map[string]string` | 非必填 | 按实例元数据键值筛选。非空时不能与模板条件或非空资源标签同传。翻页时沿用相同条件 |
 | `Order` | `*string` | 非必填 | 按启动时间的排序请求，如 `asc`、`desc`。每页沿用 |
 | `StartedAfter` | `*string` | 非必填 | ISO 8601 时间字符串，如 `2026-12-01T00:00:00+08:00`。可用 `t.Format(time.RFC3339Nano)` 设置 |
-| `State` | `[]string` | 非必填 | 可用状态由服务决定。省略时实例网关按服务默认范围查询，区域 POP 查询 `running`、`paused`。查历史终态请显式传 `[]string{"terminated"}` |
+| `State` | `[]string` | 非必填 | 省略时使用服务默认范围，区域 POP 可能返回已终止的实例。查历史终态请显式传 `[]string{"terminated"}` |
 
-`Order` 和 `StartedAfter` 随每页交给网关。杭州实测传入未来时间仍可返回较早实例，更换排序方向也可得到相同顺序。
+`Order` 和 `StartedAfter` 随每页交给服务。杭州实测传入未来时间仍可返回较早实例，更换排序方向也可得到相同顺序。
 
-未指定非空实例元数据时，按普通模板名或非空资源标签查询使用 RAM 签名的区域 POP。名称匹配实例记录的完整云模板名，历史模板也可以命中。普通物理名与多规格模板公开名相同时，优先返回原生名称匹配。首页为空且没有后续游标时，具备模板读取权限的调用者还可查询受管多规格模板的成员。普通名称没有匹配项时返回空页。
+按模板或非空资源标签查询时，SDK 用 RAM 签名访问区域 POP。列表可能不含实例元数据。[按筛选条件选择凭据](configuration.md#配置-team-api-key)
 
-按 `TemplateID` 筛选时，SDK 先通过 `sandbox:GetTemplate` 识别多规格模板。对普通模板或返回 `TemplateNotFound` 的历史模板，未指定非空 `Metadata` 时，用 RAM 签名直接按原物理 ID 查询实例，无需读取 Team Key。查询历史实例请显式选择 `terminated`。服务可能省略实例元数据。模板读取被拒时返回对应错误。按多规格模板成员 ID 查询时，不带资源标签用 Team Key 读取实例列表，带非空资源标签用 RAM 查询。[按筛选条件选择凭据](configuration.md#配置-team-api-key)
+- 同时传 `TemplateID` 和 `TemplateName` 时，请使用云端的物理模板 ID 和名称。SDK 将两项原样提交给区域 POP，由服务决定筛选结果，无需读取模板或汇总其他规格。
+- 只按非空 `TemplateID` 查询时，SDK 用 `GetTemplate` 识别多规格模板。普通模板以及详情返回 `404 TemplateNotFound` 的历史模板按原 ID 查询，保留服务返回的快照恢复记录。读取权限不足时返回服务错误。
+- 只按非空 `TemplateName` 查询时，云模板名精确匹配优先，已删除的同名模板也可能命中。首页为空且没有后续游标时，SDK 再查找可见的同名多规格模板。
+- 汇总多规格模板时，SDK 按各档真实 ID 匹配当前页，返回默认档 ID 和公开名，排除快照恢复的实例。空页仍可能有下一页，完整遍历可能读取 Team 内所有符合其他条件的实例。见[分页续读](pagination.md)。
 
-`TemplateName` 与非空 `Metadata` 同传时，SDK 需要模板读取权限，在当前 Team 解析唯一模板 ID 后用 Team Key 按实例元数据查询。`Metadata` 和资源标签各自支持筛选，同时提供非空元数据和非空标签会返回错误。空映射和空标签数组保留在 `page.Query` 中。
+单独按 `Metadata` 查询时，使用 Team Key。实例网关与区域 POP 没有同时按元数据和模板或资源标签筛选的接口。非空 `Metadata` 与 `TemplateID`、`TemplateName` 或非空 `ResourceTags` 同传时，SDK 在发请求前返回 `*sandbox.UnsupportedError`。需要交集时，可用相同的 Team 和状态分别查完两组结果，按 `SandboxID` 取交集。两次查询之间实例状态可能变化。
 
 **出参**
 
-返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateName`、`page.Query.MaxResults`、`page.Query.Order` 和 `page.Query.StartedAfter` 读取名称、请求页大小及排序和时间条件。按原生 POP 查询时，可从 `page.Code`、`page.Message`、`page.RequestID`、`page.MaxResults` 读取该次实收字段。从实例网关按 ID 过滤时，`page.MaxResults` 表示 SDK 采用的页大小。
+返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateName`、`page.Query.MaxResults`、`page.Query.Order` 和 `page.Query.StartedAfter` 读取名称、请求页大小及排序和时间条件。按原生 POP 查询时，可从 `page.Code`、`page.Message`、`page.RequestID`、`page.MaxResults` 读取该次实收字段。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -275,7 +278,7 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 可缺 | 生产 POP 实例项实际返回的资源标签 |
 | `Sandboxes[].ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Sandboxes[].ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Sandboxes[].TemplateID` | `*string` | 可缺 | 原生名称或标签匹配时为实例记录的模板 ID。按真实 ID 或多规格模板成员筛选时为固定模板或默认档的真实 ID |
+| `Sandboxes[].TemplateID` | `*string` | 可缺 | 服务返回的模板标识，实例网关有时只返回模板名称。汇总多规格模板时为默认档 ID。 |
 | `Sandboxes[].TemplateName` | `*string` | 可缺 | 模板名称 |
 | `Sandboxes[].SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
 | `Sandboxes[].EndAt` | `*string` | 可缺 | 预计到期时间 |
@@ -508,7 +511,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Timeout == nil)
 
 创建模板时将 `BuildConfig.InstallStorageClients` 设为 `sandbox.Ptr(true)`，安装存储客户端。给实例配置可访问目标 Bucket 的执行角色，启动实例后即可追加已注册的 OSS 卷。
 
-用 `sb.AppendMounts` 时省略 `TeamID`、`SandboxID` 即可。显式传入与该句柄不符的 ID 会在发请求前返回错误。每次只提交新增的挂载。重复提交同一个挂载时可收到服务错误。OSS 的 MountPoints 项含 BucketName、BucketPath、Endpoint、MountDir、ReadOnly。AgenticFS 支持 UserID、GroupID，挂载点含 ServerAddr、MountDir。AgenticBucket 的挂载点还可传 AgenticBucket。JuiceFS 可传 Envs（保留 `BASE_URL` 等键的原始拼写），每个挂载点含 VolumeName、MountDir、RemoteDir、Token、Args。字段是否适用取决于后端和实例权限。[阿里云追加挂载说明](https://help.aliyun.com/zh/agent-sandbox/append-mount-volume)
+用 `sb.AppendMounts` 时省略 `TeamID`、`SandboxID` 即可。显式传入与该句柄不符的 ID 会在发请求前返回错误。每次只提交新增的挂载。省略两类挂载时会发送 `{}`，由服务判断是否接受。重复提交同一个挂载时可收到服务错误。OSS 的 MountPoints 项含 BucketName、BucketPath、Endpoint、MountDir、ReadOnly。AgenticFS 支持 UserID、GroupID，挂载点含 ServerAddr、MountDir。AgenticBucket 的挂载点还可传 AgenticBucket。JuiceFS 可传 Envs（保留 `BASE_URL` 等键的原始拼写），每个挂载点含 VolumeName、MountDir、RemoteDir、Token、Args。字段是否适用取决于后端和实例权限。[阿里云追加挂载说明](https://help.aliyun.com/zh/agent-sandbox/append-mount-volume)
 
 **出参**
 
@@ -730,7 +733,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Message == nil)
 | `TeamID` | `string` | 必填 | 实例所属 Team |
 | `SandboxID` | `string` | 必填 | 已配置入站 VPC 的运行中实例 ID |
 | `InternalPort` | `int32` | 必填 | 实例在 `0.0.0.0` 监听的 TCP 端口，范围 1 至 65535，49983 为保留端口 |
-| `Protocol` | `*string` | 非必填 | TCP，默认 `tcp` |
+| `Protocol` | `*string` | 非必填 | 省略时发送 `tcp`。显式值按原样发送，可用协议由服务决定 |
 
 **出参**
 
@@ -739,9 +742,9 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Message == nil)
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
 | `Host` | `string` | 必返 | 主机地址 |
-| `Port` | `int32` | 必返 | 对外分配的端口（1–65535） |
+| `Port` | `int32` | 必返 | 服务返回的对外端口 |
 | `InternalPort` | `int32` | 必返 | 实例内的目标端口 |
-| `Protocol` | `string` | 必返 | 传输协议，值为 `tcp` |
+| `Protocol` | `string` | 必返 | 服务返回的传输协议 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -1044,7 +1047,7 @@ func shouldStopPolling(ctx context.Context, client *sandbox.Client, teamID, sand
 
 ### 列出终止记录
 
-未指定状态时，Team Key 网关使用服务默认范围，区域 POP 查询 `running` 和 `paused`。只查看已终止的实例时，传 `State: []string{"terminated"}` 并逐页读取。新删除的实例可能过一段时间才出现在列表里。实例到期时，服务会按照创建时的配置暂停或终止它。
+只查看运行中和已暂停的实例时，显式传 `State: []string{"running", "paused"}`。只查看已终止的实例时，传 `State: []string{"terminated"}` 并逐页读取。新删除的实例可能过一段时间才出现在列表里。实例到期时，服务会按照创建时的配置暂停或终止它。
 
 ```go
 page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, State: []string{"terminated"}})

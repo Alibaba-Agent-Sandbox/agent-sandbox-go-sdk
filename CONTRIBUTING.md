@@ -2,6 +2,8 @@
 
 Start from the public method that a Go application calls. Changes to a method should include its Go signature, the request or response field it affects, an example when usage changes, and a test for the observable behavior. Read the repository's [contributor instructions](AGENTS.md).
 
+Follow the [API forwarding rules](AGENTS.md#keep-business-rules-in-the-api). For changes to validation, use a value outside the known examples and verify the actual request and response through the public method.
+
 Organize the user guide and method reference by the same tasks as the [Python SDK](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/main/docs/README.md). Edit the corresponding resource page under `docs/` and link new tasks from the [guide index](docs/README.md). Document this language’s callable parameters, return types, error handling and examples. Label observed output with its source language when the distinction matters.
 
 Run these commands with Go 1.25 or newer. The generation check also uses Python 3 and gofmt during development.
@@ -16,7 +18,7 @@ python3 scripts/check_docs.py
 go test ./...
 go test -race ./...
 go vet ./...
-python3 -m unittest discover -s scripts -p 'test_check_live.py'
+python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
 The default tests use local protocol fixtures. For opt-in regional tests, set `SANDBOX_GO_LIVE=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and `SANDBOX_TEMPLATE_ID`. Provide the exact RAM actions or Team key needed. The tests create disposable resources that may incur charges. Report outcomes and limitations in the pull request. Keep detailed run logs in CI or a directory outside the checkout. Never include credentials, signed URLs, private account identifiers or unfiltered logs in a contribution.

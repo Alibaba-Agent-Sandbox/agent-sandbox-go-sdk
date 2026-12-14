@@ -21,7 +21,10 @@ type TemplateOperationError struct {
 }
 
 func (e *TemplateOperationError) Error() string {
-	return "sandbox: template operation failed"
+	if len(e.MissingSizes) > 0 {
+		return "sandbox: could not confirm all template sizes. Check MissingSizes and TemplateWrites"
+	}
+	return "sandbox: template operation incomplete. Check FailedTemplateID, RemainingTemplateIDs and Cause"
 }
 func (e *TemplateOperationError) Unwrap() error { return e.Cause }
 

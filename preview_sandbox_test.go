@@ -18,6 +18,7 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	const id = "test-instance"
 	const key = "test-fixture"
 	base := map[string]any{"sandboxID": id, "teamID": team, "domain": "cn-test.e2b.fc.aliyuncs.com", "envdVersion": "0.6.1", "envdAccessToken": "fixture-envd", "state": "running", "templateID": "tmpl", "metadata": map[string]string{"userKey": "ok", "fc.sandbox.private": "hidden"}}
+	base["lifecycle"] = map[string]any{"onTimeout": "future"}
 	base["volumeMounts"] = []any{
 		map[string]any{"name": "reports", "path": "/mnt/reports", "unusedToken": "hidden"},
 		map[string]any{"name": "", "path": "relative/path"},
@@ -60,6 +61,9 @@ func TestPreviewSandboxMethods(t *testing.T) {
 		case "POST /sandboxes/" + id + "/pause", "DELETE /sandboxes/" + id:
 			w.WriteHeader(204)
 		case "POST /sandboxes/" + id + "/fc-l4-ip":
+			if body["protocol"] != "tcp" {
+				t.Errorf("missing default protocol %v", body)
+			}
 			fmt.Fprint(w, `{"host":"host.test","port":2048,"internalPort":80,"protocol":"tcp"}`)
 		default:
 			t.Errorf("unexpected request %v %v", r.Method, r.URL.Path)
@@ -104,10 +108,21 @@ func TestPreviewSandboxMethods(t *testing.T) {
 	if _, err = sb.Pause(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
+	if pointerValue(sb.Result.Sandbox.OnTimeout) != "future" || pointerValue(info.OnTimeout) != "future" || pointerValue(page.Sandboxes[0].OnTimeout) != "future" {
+		t.Fatal("new lifecycle action lost in preview response")
+	}
 	old := sb.Commands
 	connected, err := sb.Connect(ctx, ConnectSandboxRequest{})
 	if err != nil || connected != sb || old == sb.Commands {
 		t.Fatal("did not refresh bound instance", err)
+	}
+	if pointerValue(connected.Result.Sandbox.OnTimeout) != "future" {
+		t.Fatal("new lifecycle action lost after connect")
+	}
+	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: Ptr("tmpl"), OnTimeout: Ptr("future")})
+	var invalid *ControlValidationError
+	if !errors.As(err, &invalid) {
+		t.Fatal(err)
 	}
 	if _, err = sb.AllocateL4Endpoint(ctx, 80, nil); err != nil {
 		t.Fatal(err)
@@ -185,6 +200,63 @@ func TestManualSparseReceiptKeepsControlIdentity(t *testing.T) {
 	}
 }
 
+func TestL4EndpointUsesRequestAndResponseValuesIndependently(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("X-Request-ID", "l4-request")
+		switch body["protocol"] {
+		case "Future-V2":
+			fmt.Fprint(w, `{"host":"测试.example","port":0,"internalPort":8080,"protocol":"gateway-v2"}`)
+		case "MissingHost":
+			fmt.Fprint(w, `{"port":0,"internalPort":8080,"protocol":"tcp"}`)
+		case "MissingPort":
+			fmt.Fprint(w, `{"host":"host.test","port":null,"internalPort":80,"protocol":"tcp"}`)
+		case "StringPort":
+			fmt.Fprint(w, `{"host":"host.test","port":2048,"internalPort":"80","protocol":"tcp"}`)
+		case "Overflow":
+			fmt.Fprint(w, `{"host":"host.test","port":2147483648,"internalPort":80,"protocol":"tcp"}`)
+		case "Underflow":
+			fmt.Fprint(w, `{"host":"host.test","port":2048,"internalPort":-2147483649,"protocol":"tcp"}`)
+		case "Malformed":
+			fmt.Fprint(w, `{"host":"host.test","port":2048,"internalPort":80,"protocol":7}`)
+		case "Unknown":
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"code":"InvalidProtocol"}`)
+		default:
+			t.Errorf("protocol changed: %v", body["protocol"])
+			w.WriteHeader(500)
+		}
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allocate := func(protocol string) (*L4EndpointInfo, error) {
+		return c.Sandbox.AllocateL4Endpoint(t.Context(), AllocateSandboxL4EndpointRequest{TeamID: "t", SandboxID: "s", InternalPort: 80, Protocol: &protocol})
+	}
+	endpoint, err := allocate("Future-V2")
+	if err != nil || endpoint.Host != "测试.example" || endpoint.Port != 0 || endpoint.InternalPort != 8080 || endpoint.Protocol != "gateway-v2" || endpoint.ResponseMetadata.RequestID != "l4-request" {
+		t.Fatal(endpoint, err)
+	}
+	for protocol, field := range map[string]string{
+		"Malformed": "$.protocol", "MissingHost": "$.host", "MissingPort": "$.port", "StringPort": "$.internalPort",
+		"Overflow": "$.port", "Underflow": "$.internalPort",
+	} {
+		var invalid *ContractError
+		if _, err := allocate(protocol); !errors.As(err, &invalid) || invalid.Field != field || invalid.RequestID != "l4-request" {
+			t.Fatal(protocol, err)
+		}
+	}
+	var api *APIError
+	if _, err := allocate("Unknown"); !errors.As(err, &api) || api.StatusCode != 400 || api.Code != "InvalidProtocol" || api.RequestID != "l4-request" {
+		t.Fatal(err)
+	}
+}
+
 func TestSandboxServiceEvaluatesNetworkAndMountInputs(t *testing.T) {
 	var sent []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -250,6 +322,11 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"sandboxID": "created", "domain": "cn-test.e2b.fc.aliyuncs.com",
 				"secure": false, "requestId": "  ", "envdVersion": "0.6.1", "accountID": "tenant", "userID": "user"})
 		case "PUT /sandboxes/created/network", "POST /sandboxes/created/fc-volume-mounts":
+			if strings.HasSuffix(r.URL.Path, "/fc-volume-mounts") && len(body) == 0 {
+				w.WriteHeader(400)
+				fmt.Fprint(w, `{"code":"InvalidMounts"}`)
+				return
+			}
 			w.WriteHeader(204)
 		case "GET /v2/sandboxes":
 			q := r.URL.Query()
@@ -392,6 +469,11 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 		if err == nil || len(requests) != before {
 			t.Fatalf("conflicting bound mount was sent or accepted: %v", err)
 		}
+	}
+	_, err = sb.AppendMounts(ctx, AppendSandboxMountsRequest{})
+	if !errors.As(err, &failure) || failure.StatusCode != 400 || failure.Code != "InvalidMounts" ||
+		failure.RequestID != "from-gateway" || len(requests) != before+1 || requests[before] == nil || len(requests[before]) != 0 {
+		t.Fatal("empty mount request did not reach the gateway", err)
 	}
 	ack, err := sb.AppendMounts(ctx, AppendSandboxMountsRequest{NamedVolumeMounts: []SandboxVolumeMount{{Name: "existing", Path: "/one"}},
 		InlineVolumeMounts: &InlineVolumeMounts{OSS: &InlineOSSMounts{MountPoints: []InlineOSSPoint{{BucketName: Ptr("bucket"), ReadOnly: Ptr(false)}}},

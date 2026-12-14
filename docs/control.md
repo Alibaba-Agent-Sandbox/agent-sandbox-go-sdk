@@ -163,7 +163,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `*sandbox.CommandExitError` | 命令以非零状态退出 | `Result`（同一份输出和退出码） |
 | `*sandbox.EnvdVersionError` | 实例 envd 不支持所请求功能 | `Option`、`Required`、`Actual` |
 
-未显式设置 `Retries` 时，模板详情、模板列表，以及按模板筛选时通过 Team Key 读取的实例列表，遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。通过区域 POP 读取实例列表时不采用这项默认重试。显式设置后，仅在服务返回 429 且给出有效 `Retry-After` 时，按指定次数重试。权限或参数错误、证书错误和取消会直接返回。SDK 只提交一次模板写请求。写入结果未知时，先按资源 ID 核实，再决定是否重试。
+未显式设置 `Retries` 时，模板详情和模板列表，遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。通过区域 POP 读取实例列表时不采用这项默认重试。显式设置后，仅在服务返回 429 且给出有效 `Retry-After` 时，按指定次数重试。权限或参数错误、证书错误和取消会直接返回。SDK 只提交一次模板写请求。写入结果未知时，先按资源 ID 核实，再决定是否重试。
 
 从本次结果的 `ResponseMetadata.EnvelopeFields` 读取服务实际返回的 `success`、`httpStatusCode`，以及 API Key 回包顶层的 `ipWhitelist` 和 `ipBlacklist`。实际 HTTP 状态在 `ResponseMetadata.StatusCode`。
 

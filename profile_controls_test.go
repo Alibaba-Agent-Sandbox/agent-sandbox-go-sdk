@@ -25,6 +25,7 @@ type templateHTTPFixture struct {
 	beforeCreate         func(context.Context, string)
 	malformedCreateName  string
 	templates, sandboxes map[string]map[string]any
+	regionalSandboxes    map[string]map[string]any
 	writes               []string
 	selected             []string
 	fail                 map[string]int
@@ -41,7 +42,7 @@ type templateHTTPFixture struct {
 func newTemplateHTTPFixture(t *testing.T) *templateHTTPFixture {
 	t.Helper()
 	t.Setenv("AGENT_SANDBOX_TEMPLATE_PROFILES", "")
-	f := &templateHTTPFixture{t: t, templates: map[string]map[string]any{}, sandboxes: map[string]map[string]any{}, fail: map[string]int{}}
+	f := &templateHTTPFixture{t: t, templates: map[string]map[string]any{}, sandboxes: map[string]map[string]any{}, regionalSandboxes: map[string]map[string]any{}, fail: map[string]int{}}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.server.Close)
 	return f
@@ -182,6 +183,19 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		items, next := f.page(r, listed, "maxResults")
 		f.write(w, 200, map[string]any{"templates": items, "nextToken": next})
+	case "ListSandboxes":
+		f.sandboxPages++
+		q := r.URL.Query()
+		if r.URL.Path != "/pop/2026-08-20/sandboxes" || q.Has("metadata") || q.Has("templateId") {
+			f.t.Error("wrong regional query", r.URL)
+		}
+		listed := maps.Clone(f.regionalSandboxes)
+		if id := q.Get("templateID"); id != "" {
+			maps.DeleteFunc(listed, func(_ string, row map[string]any) bool { return row["templateID"] != id })
+		}
+		items, next := f.page(r, listed, "maxResults")
+		limit, _ := strconv.Atoi(q.Get("maxResults"))
+		f.write(w, 200, map[string]any{"sandboxes": items, "nextToken": next, "maxResults": limit, "requestId": "regional-" + strconv.Itoa(f.sandboxPages)})
 	case "UpdateTemplate", "DeleteTemplate":
 		key := strings.TrimSuffix(strings.ToLower(action), "template") + " " + id
 		f.writes = append(f.writes, key)
@@ -231,6 +245,8 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 				f.sandboxReply(row)
 			}
 			f.sandboxes[sid] = row
+			// The gateway reports a name. POP keeps the original physical ID even if a name is reused.
+			f.regionalSandboxes[sid] = map[string]any{"sandboxID": sid, "teamID": "scope", "templateID": template, "templateName": name, "state": "running"}
 			f.write(w, 201, row)
 		case r.URL.Path == "/v2/sandboxes":
 			f.sandboxPages++

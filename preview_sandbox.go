@@ -9,12 +9,9 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 )
-
-var snapshotName = regexp.MustCompile(`^[^/:]+/[_A-Za-z][-_A-Za-z0-9]{0,63}(:[_A-Za-z][-_A-Za-z0-9]{0,63})?$`)
 
 func unsupportedFields(action string, values map[string]any, allowed ...string) error {
 	for name := range values {
@@ -289,16 +286,14 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			path += "/network"
 			body = legacyNetwork(obj(b["network"]))
 		default:
-			return r, &UnsupportedError{action, "provide one timeout or one network update"}
+			return r, &UnsupportedError{action, "update Timeout and Network in separate calls"}
 		}
 	case "AllocateSandboxL4Endpoint":
 		path += "/fc-l4-ip"
 		body = b
-		protocol, supplied := body["protocol"].(string)
-		if !supplied {
-			protocol = "tcp"
+		if !keyPresent(body, "protocol") {
+			body["protocol"] = "tcp"
 		}
-		body["protocol"] = strings.ToLower(protocol)
 	}
 	if err != nil {
 		return r, err
@@ -404,11 +399,19 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			r.Body["nextToken"] = r.nextToken
 		}
 	case "AllocateSandboxL4Endpoint":
-		want, wok := numberAsInt(b["internalPort"])
-		got, gok := numberAsInt(m["internalPort"])
-		port, pok := numberAsInt(m["port"])
-		if status != 200 || !printableToken(stringField(m, "host")) || !wok || !gok || want != got || !pok || port < 1 || port > 65535 || m["protocol"] != body["protocol"] {
+		if status != 200 {
 			return r, bad("endpoint")
+		}
+		if _, ok := m["host"].(string); !ok {
+			return r, bad("$.host")
+		}
+		for _, field := range []string{"port", "internalPort"} {
+			if n, ok := numberAsInt(m[field]); !ok || n < math.MinInt32 || n > math.MaxInt32 {
+				return r, bad("$." + field)
+			}
+		}
+		if _, ok := m["protocol"].(string); !ok {
+			return r, bad("$.protocol")
 		}
 		r.Body = map[string]any{"endpoint": m}
 	case "PauseSandbox", "DeleteSandbox", "AppendSandboxMounts":
