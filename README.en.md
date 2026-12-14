@@ -4,6 +4,8 @@ Create Alibaba Cloud sandboxes, run commands, read or write files, and manage te
 
 The `0.0.1` candidate uses Alibaba Cloud Sandbox control API `2026-12-15`. Use the [preview on main](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/tree/main) in regions that return `InvalidVersion`.
 
+Upgrading from preview? Check the [migration guide](docs/versions.md). Use RAM credentials to create or reconnect to a sandbox. Commands and files use the instance token from the connection response.
+
 ## Install the candidate from source
 
 Add the SDK to your Go module by resolving the `0.0.1` branch to a commit.
@@ -30,13 +32,18 @@ The example creates a sandbox, writes a file that prints `Hello from the sandbox
 sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
     TeamID:     teamID,
     TemplateID: sandbox.Ptr(templateID),
+    Timeout:    sandbox.Ptr(int32(180)),
 })
+if err != nil { return err }
 ```
 
 Both `client.Sandbox.Create` and `client.Sandbox.Connect` return a `*sandbox.Sandbox`. Access files, commands and terminals through `sb.Files`, `sb.Commands` and `sb.PTY`. [Runnable example](examples/quickstart/main.go) · [Control methods](docs/control.md) · [Working inside an instance](docs/data.md) · [Changes since preview](docs/versions.md)
 
 ## Documentation and contributing
 
+- [Build a template and start an instance](docs/template-to-sandbox.md) · [Templates](docs/template.md) · [Sandboxes](docs/sandbox.md) · [Snapshots](docs/snapshot.md) · [Volumes](docs/volume.md)
+- [Teams](docs/team.md) · [API keys](docs/api-key.md) · [Quotas](docs/quota.md) · [Custom domains](docs/custom-domain.md) · [Resource groups](docs/resource-group.md)
+- [Metrics](docs/metrics.md) · [Usage](docs/resource-usage.md) · [Client options](docs/client-options.md) · [Pagination](docs/pagination.md) · [Git](docs/git.md)
 - [SDK user guide](docs/README.md) · [RAM credentials and permissions](docs/configuration.md)
 - [Control methods and return values](docs/control.md) · [Migration by method](docs/versions.md)
 - [Commands, files and terminals](docs/data.md) · [Instance states](docs/sandbox-states.md)

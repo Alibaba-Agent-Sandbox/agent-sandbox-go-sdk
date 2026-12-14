@@ -1,5 +1,22 @@
 {
   "labels": {
+    "LayerTemplateID": "Layer 模板 ID",
+    "LayerTemplates": "需要挂载的 Layer 列表",
+    "MountDir": "实例内的挂载目录",
+    "LayerTemplateMounts": "实例需要挂载的 Layer 模板和目标目录",
+    "IngressVPCConfig": "访问实例的入站 VPC 配置",
+    "CredentialRef": "凭据引用",
+    "Scopes": "请求的授权范围",
+    "Provider": "授权提供方",
+    "UserAssertionRef": "用户身份断言的引用",
+    "CallbackURL": "授权完成后回调的地址",
+    "AuthorizationState": "授权回调时核对的状态值",
+    "CustomParameters": "授权请求使用的自定义参数",
+    "UserFederation": "用户联合授权配置",
+    "M2m": "应用间授权配置",
+    "OAuth": "OAuth 授权设置",
+    "IAM": "实例身份设置",
+    "EnvVars": "实例环境变量",
     "ACRInstanceID": "ACR 企业版实例 ID",
     "Copy": "镜像复制目标",
     "EnvdInject": "envd 注入设置",
@@ -488,8 +505,8 @@
       "ListTeams": {
         "name": "",
         "resourceGroupId": "",
-        "maxResults": "服务默认 `20`，≥ `1`，≤ `100`，格式 `int32`",
-        "nextToken": "服务默认 `null`，最少字符 `1`",
+        "maxResults": "每页最多返回的条数。服务默认 `20`，≥ `1`，≤ `100`，格式 `int32`",
+        "nextToken": "上一页返回的续页游标，首次查询时省略。服务默认 `null`，最少字符 `1`",
         "qos": ""
       },
       "GetTeam": {
@@ -506,7 +523,7 @@
         "teamId": ""
       },
       "CreateApiKey": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "name": "",
         "expireTime": "",
         "ipWhitelist": "",
@@ -514,20 +531,20 @@
         "allowedVpcs": "省略、传 null 或 [] 均允许从任意 VPC 使用"
       },
       "ListApiKeys": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "name": "",
         "status": "",
-        "maxResults": "服务默认 `20`，格式 `int32`",
-        "nextToken": "服务默认 `null`",
+        "maxResults": "每页最多返回的条数。服务默认 `20`，格式 `int32`",
+        "nextToken": "上一页返回的续页游标，首次查询时省略。服务默认 `null`",
         "resourceGroupId": "",
         "userId": ""
       },
       "DescribeApiKey": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "apiKeyId": ""
       },
       "UpdateApiKey": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "apiKeyId": "",
         "name": "",
         "status": "",
@@ -537,37 +554,37 @@
         "allowedVpcs": "省略或传 null 保留，[] 清空"
       },
       "ResetApiKey": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "apiKeyId": ""
       },
       "DeleteApiKey": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "apiKeyId": ""
       },
       "ListQuota": {
-        "maxResults": "服务默认 `20`，格式 `int32`",
-        "nextToken": "服务默认 `null`"
+        "maxResults": "每页最多返回的条数。服务默认 `20`，格式 `int32`",
+        "nextToken": "上一页返回的续页游标，首次查询时省略。服务默认 `null`"
       },
       "GetTeamQuota": {
-        "teamId": "最少字符 `1`"
+        "teamId": "所属 Team 的 ID。最少字符 `1`"
       },
       "UpdateTeamQuota": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "cpu": "单位 vCPU。与 memory_size 同时传 -1 可清除两项配额。≥ `-1`，格式 `float`，须为 `1` 的整数倍",
         "memorySize": "单位 MB。≥ `-1`，格式 `int32`",
-        "instanceCount": "格式 `int32`",
+        "instanceCount": "团队的实例数配额。格式 `int32`",
         "scalingCpuPerMinute": "每分钟可新增的 vCPU 核数。0 禁止增加，-1 使用账号共享额度，省略或传 null 保留。格式 `int64`",
-        "createSnapshotConcurrency": "格式 `int32`",
-        "pauseConcurrency": "格式 `int32`",
-        "resumeConcurrency": "格式 `int32`",
-        "createSandboxConcurrency": "格式 `int32`"
+        "createSnapshotConcurrency": "并发创建快照的配额。格式 `int32`",
+        "pauseConcurrency": "并发暂停实例的配额。格式 `int32`",
+        "resumeConcurrency": "并发恢复实例的配额。格式 `int32`",
+        "createSandboxConcurrency": "并发创建实例的配额。格式 `int32`"
       },
       "DeleteTeamQuota": {
-        "teamId": "最少字符 `1`"
+        "teamId": "所属 Team 的 ID。最少字符 `1`"
       },
       "CreateSandbox": {
-        "teamId": "最少字符 `1`",
-        "clientToken": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
+        "clientToken": "标识同一请求的幂等令牌。最少字符 `1`",
         "templateId": "按模板 ID 创建",
         "templateName": "按 Team 内的模板名创建",
         "snapshotId": "按快照 ID 创建，格式为 UUID",
@@ -584,24 +601,24 @@
         "iam": "",
         "ingressVpcConfig": "",
         "egressVpcConfig": "",
-        "volumeMounts": "",
+        "volumeMounts": "按顺序指定的全部卷挂载项。最多 50 项，不能重复",
         "sandboxId": "自定义实例 ID。最少字符 `1`",
         "layerTemplateMounts": ""
       },
       "ListSandboxes": {
-        "teamId": "最少字符 `1`",
-        "nextToken": "服务默认 `null`，最少字符 `1`",
-        "templateId": "最少字符 `1`",
-        "maxResults": "服务默认 `20`，≥ `1`，≤ `100`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
+        "nextToken": "上一页返回的续页游标，首次查询时省略。服务默认 `null`，最少字符 `1`",
+        "templateId": "模板 ID。最少字符 `1`",
+        "maxResults": "每页最多返回的条数。服务默认 `20`，≥ `1`，≤ `100`",
         "state": "按状态筛选。省略时包括仍可见的 `terminated` 记录",
         "resourceTags": ""
       },
       "GetSandbox": {
-        "teamId": "最少字符 `1`",
-        "sandboxId": "最少字符 `1`"
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
+        "sandboxId": "实例 ID。最少字符 `1`"
       },
       "UpdateSandbox": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "sandboxId": "该团队中正在运行、创建来源明确为 `pop` 的实例 ID。可见且非终态的实例若来源为 `e2b`、缺失或未知，服务返回 403。实例代际和 SDK 版本都不能确定创建来源。最少字符 `1`",
         "timeout": "总时长（秒）。1 至 59 按 60 秒计算。≥ `1`，≤ `604740`",
         "idleTimeout": "空闲时长（秒），须小于实际总时长。null 取消空闲超时。≥ `1`，格式 `int64`",
@@ -609,29 +626,29 @@
         "volumeMounts": "完整挂载列表，原有项顺序不变，新卷加在末尾。最少项 `1`，最多项 `50`，元素唯一"
       },
       "PauseSandbox": {
-        "teamId": "最少字符 `1`",
-        "sandboxId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
+        "sandboxId": "实例 ID。最少字符 `1`",
         "memory": "支持的模板可传 false，仅保存文件系统。服务默认 `true`"
       },
       "ConnectSandbox": {
-        "teamId": "最少字符 `1`",
-        "sandboxId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
+        "sandboxId": "实例 ID。最少字符 `1`",
         "timeout": "运行秒数，仅延长剩余运行时间。服务默认 `300`，≥ `1`，≤ `604740`",
         "memory": "从仅保留文件系统的暂停状态恢复时传 false。服务默认 `true`"
       },
       "DeleteSandbox": {
-        "teamId": "最少字符 `1`",
-        "sandboxId": "最少字符 `1`"
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
+        "sandboxId": "实例 ID。最少字符 `1`"
       },
       "AllocateSandboxL4Endpoint": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "sandboxId": "创建时已设置 ingress_vpc_config 的运行中实例 ID。最少字符 `1`",
         "internalPort": "不能映射管理端口 49983。≥ `1`，≤ `65535`，格式 `int32`",
         "protocol": "仅支持 TCP，大小写均可。服务默认 `tcp`"
       },
       "CreateTemplate": {
-        "teamId": "最少字符 `1`",
-        "clientToken": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
+        "clientToken": "标识同一请求的幂等令牌。最少字符 `1`",
         "name": "团队内唯一的模板名称。普通模板 最少字符 `1`，Layer 模板 正则 `\\S`",
         "runtimeConfig": "普通模板的 CPU、内存和网络。Layer 模板可省略或传 null",
         "buildConfig": "镜像及构建配置。Image 必填，普通模板可使用 FromImage 构造的配方",
@@ -641,53 +658,53 @@
       },
       "ListTemplates": {
         "teamId": "仅列出该 Team 中可见的二代普通模板和 Layer。最少字符 `1`",
-        "maxResults": "服务默认 `20`，≥ `1`，≤ `100`，格式 `int32`",
-        "nextToken": "服务默认 `null`",
+        "maxResults": "每页最多返回的条数。服务默认 `20`，≥ `1`，≤ `100`，格式 `int32`",
+        "nextToken": "上一页返回的续页游标，首次查询时省略。服务默认 `null`",
         "resourceTags": ""
       },
       "GetTemplate": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "templateId": "二代普通模板或 Layer 的 ID。一代或代际不明的普通模板返回 404"
       },
       "UpdateTemplate": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "templateId": "支持更新的二代普通模板 ID。一代、代际不明的普通模板和 Layer 返回 400，仅修改套餐也受此限制",
         "runtimeConfig": "省略的字段保留原值。允许为空的字段传 null 恢复默认值，列表须完整填写",
         "buildConfig": "省略的字段保留原值。允许为空的字段传 null 恢复默认值，列表须完整填写",
         "qos": "普通模板套餐。单独传入，null 恢复默认值"
       },
       "DeleteTemplate": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "templateId": "二代普通模板或 Layer 的 ID。一代或代际不明的普通模板返回 404"
       },
       "CreateSnapshot": {
-        "teamId": "最少字符 `1`",
-        "clientToken": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
+        "clientToken": "标识同一请求的幂等令牌。最少字符 `1`",
         "sandboxId": "该团队中创建来源明确为 `pop` 的实例 ID。可见实例若来源为 `e2b`、缺失或未知，服务返回 403",
         "snapshotRetention": "快照保留秒数，省略时使用地域默认值。格式 `int64`",
         "name": "",
         "resourceTags": ""
       },
       "ListSnapshots": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "sandboxId": "",
         "name": "",
         "resourceGroupId": "",
-        "maxResults": "服务默认 `20`，格式 `int32`",
-        "nextToken": "服务默认 `null`",
+        "maxResults": "每页最多返回的条数。服务默认 `20`，格式 `int32`",
+        "nextToken": "上一页返回的续页游标，首次查询时省略。服务默认 `null`",
         "resourceTags": ""
       },
       "GetSnapshot": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "snapshotId": ""
       },
       "DeleteSnapshot": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "snapshotId": ""
       },
       "CreateVolume": {
-        "teamId": "最少字符 `1`",
-        "name": "最多字符 `128`，正则 `^[a-zA-Z0-9_-]+$`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
+        "name": "卷名称。最多字符 `128`，正则 `^[a-zA-Z0-9_-]+$`",
         "ossVolumeConfig": "",
         "role": "OSS、Agentic Bucket 或 AgenticFS 使用的角色 ARN",
         "vpcConfig": "AgenticFS 或 JuiceFS 使用的 VPC 配置",
@@ -696,21 +713,21 @@
         "agenticFsVolumeConfig": ""
       },
       "ListVolumes": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "name": "",
         "status": "",
         "resourceGroupId": "",
         "userId": "",
-        "maxResults": "服务默认 `20`，≥ `1`，≤ `100`，格式 `int32`",
-        "nextToken": "服务默认 `null`",
+        "maxResults": "每页最多返回的条数。服务默认 `20`，≥ `1`，≤ `100`，格式 `int32`",
+        "nextToken": "上一页返回的续页游标，首次查询时省略。服务默认 `null`",
         "storageClass": ""
       },
       "GetVolume": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "volumeId": ""
       },
       "UpdateVolume": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "volumeId": "状态为 AVAILABLE 或 ERROR 的卷 ID",
         "ossVolumeConfig": "",
         "role": "省略保留，null 清除",
@@ -720,7 +737,7 @@
         "agenticFsVolumeConfig": ""
       },
       "DeleteVolume": {
-        "teamId": "最少字符 `1`",
+        "teamId": "所属 Team 的 ID。最少字符 `1`",
         "volumeId": ""
       },
       "ListCustomDomains": {

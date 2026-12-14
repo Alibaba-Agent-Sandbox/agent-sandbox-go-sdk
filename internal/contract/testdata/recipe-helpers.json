@@ -1,0 +1,115 @@
+{
+  "upstream": "e2b==2.51.0",
+  "image_defaults": {
+    "debian": "debian:stable",
+    "ubuntu": "ubuntu:latest",
+    "fedora": "fedora:44",
+    "alpine": "alpine:3.24",
+    "arch": "archlinux:latest",
+    "python": "python:3",
+    "node": "node:lts",
+    "bun": "oven/bun:latest",
+    "base": "e2bdev/base"
+  },
+  "steps": [
+    {
+      "type": "RUN",
+      "args": [
+        "rm -r -f '/a b' 'q'\"'\"'u'",
+        "builder"
+      ],
+      "force": false
+    },
+    {
+      "type": "RUN",
+      "args": [
+        "mv 'one file' dest -f",
+        "build"
+      ],
+      "force": false
+    },
+    {
+      "type": "RUN",
+      "args": [
+        "mkdir -p -m 0750 '/work one' /two",
+        "root"
+      ],
+      "force": false
+    },
+    {
+      "type": "RUN",
+      "args": [
+        "ln -s -f abc /bin/link"
+      ],
+      "force": false
+    },
+    {
+      "type": "RUN",
+      "args": [
+        "pip install .",
+        "root"
+      ],
+      "force": false
+    },
+    {
+      "type": "RUN",
+      "args": [
+        "pip install --user toolbox"
+      ],
+      "force": false
+    },
+    {
+      "type": "RUN",
+      "args": [
+        "npm install -g --save-dev one two",
+        "root"
+      ],
+      "force": false
+    },
+    {
+      "type": "RUN",
+      "args": [
+        "bun install --dev"
+      ],
+      "force": false
+    },
+    {
+      "type": "RUN",
+      "args": [
+        "apt-get update && DEBIAN_FRONTEND=noninteractive DEBCONF_NOWARNINGS=yes apt-get install -y --no-install-recommends --fix-missing git curl",
+        "root"
+      ],
+      "force": false
+    },
+    {
+      "type": "RUN",
+      "args": [
+        "git clone https://example.test/repo.git --branch 'feature one' --single-branch --depth 2 '/work tree'",
+        "builder"
+      ],
+      "force": false
+    },
+    {
+      "type": "WORKDIR",
+      "args": [
+        "/app"
+      ],
+      "force": false
+    },
+    {
+      "type": "USER",
+      "args": [
+        "1000:1000"
+      ],
+      "force": false
+    },
+    {
+      "type": "ENV",
+      "args": [
+        "LANGUAGE",
+        "中文🦄<test>"
+      ],
+      "force": false
+    }
+  ]
+}

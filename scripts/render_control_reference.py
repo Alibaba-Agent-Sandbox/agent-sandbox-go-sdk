@@ -273,6 +273,41 @@ def example_call(models, resource, method, action, req, args, mode, allowed):
     return ["```go", *lines, "})", "```", ""]
 
 
+RESOURCE_FILES = {
+    "Sandbox": "sandbox", "Template": "template", "Team": "team", "APIKey": "api-key",
+    "Quota": "quota", "Volume": "volume", "Snapshot": "snapshot", "CustomDomain": "custom-domain",
+    "ResourceGroup": "resource-group", "Metrics": "metrics", "ResourceUsage": "resource-usage",
+}
+
+
+def resource_header(resource):
+    lines = [f"# {resource}", "",
+             "[控制方法与请求 ID](control.md) · [配置与权限](configuration.md) · [分页](pagination.md)", ""]
+    if resource in ("Sandbox", "Template"):
+        lines.extend(["[完整示例：从镜像创建模板、等待就绪、运行命令并清理](template-to-sandbox.md)", ""])
+    if resource == "Template":
+        lines.extend(["[镜像、构建步骤和就绪检查的配方写法](recipes.md)", ""])
+    version = "2026-08-20" if resource in ("CustomDomain", "ResourceGroup", "Metrics", "ResourceUsage") else "2026-12-15"
+    lines.extend([f"使用所选地域的 `{version}` 接口。表中业务取值和范围由服务端判定，嵌套字段的必填条件在填写父对象时生效。"
+                  "示例中的 ID 和资源名称请换成自己的值。未附实际输出的示例仅展示调用和取值方式。", ""])
+    return lines
+
+
+def reference_pages(index, resources):
+    """Keep old method links usable while distributing the reference by resource."""
+    files = {}
+    for name, lines in resources.items():
+        filename = RESOURCE_FILES[name] + ".md"
+        index.extend(["", f"## {name}", ""])
+        for line in lines:
+            if line.startswith("## "):
+                method = line[3:].strip("`")
+                anchor = method.lower().replace(".", "")
+                index.extend([f'<a id="{anchor}"></a>', f'- [`{method}`]({filename}#{anchor})', ""])
+        files[filename] = "\n".join(lines).strip() + "\n"
+    files["control.md"] = "\n".join(index).strip() + "\n"
+    return files
+
 def render(root, models, ops, mode, schemas, go_name):
     reference = json.loads((root / "contracts/reference.zh.json").read_text())
     samples = {
@@ -296,7 +331,7 @@ def render(root, models, ops, mode, schemas, go_name):
         "| --- | --- | --- |",
     ]
     for res in ORDER:
-        names = [f"[{m}](#{r.lower()}{m.lower()})" for _, r, m, *_ in order if r == res]
+        names = [f"[{m}]({RESOURCE_FILES[r]}.md#{r.lower()}{m.lower()})" for _, r, m, *_ in order if r == res]
         lines.append(f"| `client.{res}` | {RESOURCE[res]} | {', '.join(names)} |")
     lines += [
         "",
@@ -322,10 +357,11 @@ def render(root, models, ops, mode, schemas, go_name):
         "服务返回的业务码可从 `apiErr.Code` 读取字符串形式。从 `apiErr.RawCode` 可区分 JSON 字符串（`string`）和数字（`json.Number`）。服务省略业务码时这两个字段分别为 `\"\"` 和 `nil`。HTTP 状态码单独从 `apiErr.StatusCode` 读取。", "",
         "服务已响应但缺少必须字段时，`*sandbox.ContractError` 提供有问题的 `Field` 和收到的 `RequestID`。在发送前发现输入错误时没有云端请求 ID。实例内命令、文件和终端的错误使用相应的数据接口。[实例方法](data-examples.md)", "",
     ])
+    index, resources = lines, {}
     current = None
     for action, resource, method, req, ret, fields in order:
         if resource != current:
-            lines += [f"## {resource}", ""]
+            lines = resources[resource] = resource_header(resource)
             if resource == "CustomDomain":
                 lines.extend(["以下 Go 示例使用新加坡地域端点 `https://sandbox.ap-southeast-1.aliyuncs.com`。示例以 `*.sandbox.example.com` 代替实际提交的通配符域名，描述也已脱敏。在这次调用中，服务返回 `api.sandbox.example.com`。各段中的 `domainName` 均为创建时提交的通配符域名，输出中的 `true` 表示本次响应带有请求 ID。", ""])
             current = resource
@@ -336,7 +372,7 @@ def render(root, models, ops, mode, schemas, go_name):
             "AllocateSandboxL4Endpoint": "L4EndpointInfo",
         }.get(action, ret)
         lines += [
-            f"### {resource}.{method}",
+            f"## {resource}.{method}",
             "",
             "**入参**",
             "",
@@ -425,6 +461,8 @@ def render(root, models, ops, mode, schemas, go_name):
                     desc = REGIONAL_OUTPUT.get(name, {}).get(go, desc)
                     if resource == "CustomDomain":
                         desc = DOMAIN_OUTPUT.get(go, desc)
+                if action == "GetMetricData" and output and go == "Value":
+                    desc = "该时刻的指标采样值，单位见 Unit"
                 if name == "SnapshotInfo" and go == "MemoryMB":
                     desc = "创建快照时的内存规格"
                 if go == "EmptyBody":
@@ -464,8 +502,20 @@ def render(root, models, ops, mode, schemas, go_name):
                     continue
                 if not output and pos == "QoS" and mode == "preview":
                     continue
-                if mode == "target" and root_input and action == "CreateTemplate":
-                    if pos == "TemplateType":
+                if mode == "target" and not output and action == "CreateTemplate":
+                    if pos == "BuildConfig.VPCConfig":
+                        desc = "构建时访问镜像仓库的网络。Layer 填写此项时需提供以下三个字段"
+                    elif pos.startswith("BuildConfig.VPCConfig."):
+                        required_text = "普通模板非必填，Layer 模板必填"
+                    elif pos == "BuildConfig.RegistryConfig.AuthConfig":
+                        desc = "Layer 使用认证时同时传入用户名和密码。无需认证时可省略或传空对象"
+                    elif pos.startswith("BuildConfig.RegistryConfig.CertConfig") or (
+                        pos.startswith("BuildConfig.") and not pos.startswith(
+                            ("BuildConfig.Image", "BuildConfig.RegistryConfig")
+                        )
+                    ):
+                        required_text = "仅适用于 普通模板，" + required_text
+                    elif pos == "TemplateType":
                         required_text = "普通模板非必填，Layer 模板必填"
                         desc = "普通模板可省略或传 default，创建 Layer 必须传 layer。Layer 的 BuildConfig 只接受 Image、VPCConfig 和 RegistryConfig"
                     elif pos == "QoS":
@@ -477,7 +527,7 @@ def render(root, models, ops, mode, schemas, go_name):
                         desc = "套餐。取值为 economy、default、performance"
                     elif go == "TemplateType":
                         required_text = "必返"
-                        desc = "模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer`"
+                        desc = "模板类型，例如 `default`、`layer`。服务省略该字段或返回空字符串时按 `default` 读取，其他字符串原样保留"
                 desc = desc.strip("。").replace("|", r"\|") or "—"
                 lines.append(f"| `{pos}` | `{typ}` | {required_text} | {desc} |")
                 inner = unwrap(typ)
@@ -488,13 +538,15 @@ def render(root, models, ops, mode, schemas, go_name):
                     collect(inner, pos + array + ".", output=output)
 
         collect(req, root_input=True)
+        if action in {"GetMetricData", "GetResourceUsage"}:
+            lines.append("| `QoS` | `*string` | 非必填 | `SandboxPlan` 的同义参数。二选一，同时提供时取值须一致 |")
         if mode == "target" and action == "ListTemplates":
             lines.append("| `Prefix` | `*string` | 非必填 | 按服务返回的模板名区分大小写筛选。省略或空字符串保留全部匹配项，空页仍可有下一页 |")
         elif action == "ListSandboxes":
             lines += [
                 "| `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |",
                 "",
-                "SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板，再向实例列表提交真实模板 ID。需要读取模板和实例列表的权限。没有匹配模板或匹配到多个不同 ID 时返回查找错误。分页期间沿用首次确定的 ID。",
+                "仅在指定 `TemplateName` 时，SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板，再向实例列表提交真实模板 ID。需要读取模板和实例列表的权限。没有匹配模板或匹配到多个不同 ID 时返回查找错误。分页期间沿用首次确定的 ID。",
             ]
         if bound:
             lines.append("| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |")
@@ -592,6 +644,4 @@ def render(root, models, ops, mode, schemas, go_name):
             lines.extend(["", "本操作的业务成功码为字符串 `\"200\"`。服务在 HTTP 200 正文中返回其他非空字符串业务码时，会返回 `*sandbox.APIError`，可读取 `StatusCode`、`Code` 和 `RequestID`。", ""])
         if action in REGIONAL_OBSERVATIONS:
             lines.extend(["**实际输出**", "", REGIONAL_OBSERVATIONS[action], ""])
-    lines += ["## 嵌套输入字段", "",
-              "每个资源方法的入参表按父对象列出可填写的子字段，`[]` 表示列表项。网络、身份和卷挂载见 [Sandbox.Create](#sandboxcreate)，镜像、构建和运行规格见 [Template.Create](#templatecreate)，密钥来源限制见 [APIKey.Update](#apikeyupdate)。", ""]
-    return "\n".join(lines)
+    return reference_pages(index, resources)

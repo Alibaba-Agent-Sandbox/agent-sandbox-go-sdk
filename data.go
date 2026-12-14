@@ -73,9 +73,7 @@ func envdHTTPError(resp *http.Response, operation string) *EnvdHTTPError {
 
 // Runtime provides the data operations on one sandbox. Contexts belong to individual calls.
 type Runtime struct {
-	mcp                                                                    *mcpTokenCache
 	configDomain                                                           string // Issued domain captured when binding the envd configuration.
-	authDisabled                                                           bool
 	requestTimeout                                                         *time.Duration
 	userAgent                                                              string
 	Commands                                                               *Commands
@@ -116,7 +114,7 @@ func newRuntime(client *http.Client, id, domain, version, origin, token, traffic
 	}
 	// Tokens and routing headers are valid only at this instance's original address.
 	hc := &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	r := &Runtime{http: hc, instanceID: id, domain: domain, version: version, origin: strings.TrimRight(origin, "/"), token: token, trafficToken: trafficToken}
+	r := &Runtime{http: hc, instanceID: id, domain: domain, version: envdRelease(version), origin: strings.TrimRight(origin, "/"), token: token, trafficToken: trafficToken}
 	if domain != "" {
 		r.directOrigin = "https://49983-" + id + "." + domain
 	}
@@ -128,21 +126,20 @@ func newRuntime(client *http.Client, id, domain, version, origin, token, traffic
 		c := owner[0]
 		r.requestTimeout = c.connection.RequestTimeout
 		r.userAgent = c.headers.Get("User-Agent")
-		if c.connection.Proxy != "" && origin == "https://49983-"+id+"."+domain && instanceDomain.MatchString(domain) {
+		if (c.connection.Proxy != "" || c.directProxy) && origin == "https://49983-"+id+"."+domain && instanceDomain.MatchString(strings.ToLower(domain)) {
 			if base, ok := hc.Transport.(*http.Transport); ok {
 				streamHTTP.Transport = http1StreamPool(base)
 			}
 		}
-		if log := c.connection.Logger; log != nil {
+		if log := c.connection.Logger; log != nil || c.debug {
 			tr := hc.Transport
 			if tr == nil {
 				tr = http.DefaultTransport
 			}
-			hc.Transport = observedTransport{tr, log}
-			streamHTTP.Transport = observedTransport{streamHTTP.Transport, log}
+			hc.Transport = observedTransport{tr, log, c.debug}
+			streamHTTP.Transport = observedTransport{streamHTTP.Transport, log, c.debug}
 		}
 	}
-	r.mcp = &mcpTokenCache{}
 	r.Commands = &Commands{r: r, rpc: envd.NewProcess(hc, &streamHTTP, r.origin, r.requestTimeout)}
 	r.Git = &Git{commands: r.Commands}
 	r.Files = &Files{r: r, rpc: envd.NewFilesystem(hc, &streamHTTP, r.origin, r.requestTimeout)}
@@ -154,7 +151,14 @@ func (r *Runtime) String() string   { return "Runtime(" + r.instanceID + ")" }
 func (r *Runtime) GoString() string { return r.String() }
 
 func (r *Runtime) available() error {
-	if r == nil || r.origin == "" || (!printableToken(r.token) && !r.authDisabled) || r.version == "" {
+	if r == nil || r.origin == "" {
+		return ErrDataUnavailable
+	}
+	return r.checkIdentity()
+}
+
+func (r *Runtime) checkIdentity() error {
+	if !printableToken(r.token) || r.version == "" {
 		return ErrDataUnavailable
 	}
 	if _, _, ok := envdVersionParts(r.version); !ok {
@@ -164,15 +168,30 @@ func (r *Runtime) available() error {
 }
 
 var envdSuffix = regexp.MustCompile(`^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$`)
+var envdPythonPrerelease = regexp.MustCompile(`^(\d+\.\d+\.\d+)(a|b|rc)(\d+)$`)
 
-// The provider checks build aliases before binding. A prerelease precedes its final version.
+// The same instance reports this build in /health and 0.6.1 at creation.
+func envdRelease(v string) string {
+	if v == "0.6.1-microsandbox-20260602" {
+		return "0.6.1"
+	}
+	return v
+}
+
+// A prerelease precedes its final version.
 func envdVersionParts(v string) ([3]int, bool, bool) {
 	var numbers [3]int
 	var build string
 	var hasBuild bool
+	v = strings.TrimPrefix(v, "v")
 	v, build, hasBuild = strings.Cut(v, "+")
 	if hasBuild && !envdSuffix.MatchString(build) {
 		return numbers, false, false
+	}
+	// The Python SDK also accepts compact prerelease spellings when a caller
+	// supplies an envd version explicitly. Keep their pre-release ordering.
+	if match := envdPythonPrerelease.FindStringSubmatch(v); match != nil {
+		v = match[1] + "-" + match[2] + match[3]
 	}
 	base, suffix, pre := strings.Cut(v, "-")
 	if pre {
@@ -309,10 +328,10 @@ func (r *Runtime) EnvdDirectURL() (string, error) {
 	return r.directOrigin, nil
 }
 
-// GetHost formats the public hostname for a port of this instance.
+// GetHost formats the confirmed hostname for a port of this instance.
 func (r *Runtime) GetHost(port int) (string, error) {
 	if r == nil || r.domain == "" || r.instanceID == "" {
-		return "", ErrDataUnavailable
+		return "", fmt.Errorf("%w: no confirmed domain for business ports", ErrDataUnavailable)
 	}
 	return fmt.Sprintf("%d-%s.%s", port, r.instanceID, r.domain), nil
 }
@@ -336,7 +355,10 @@ func (r *Runtime) DownloadURL(path string, options *FileURLOptions) (string, err
 	return r.fileURL(path, "read", options)
 }
 func (r *Runtime) fileURL(path, op string, options *FileURLOptions) (string, error) {
-	if err := r.available(); err != nil {
+	if r == nil || r.directOrigin == "" {
+		return "", ErrDataUnavailable
+	}
+	if err := r.checkIdentity(); err != nil {
 		return "", err
 	}
 	if options == nil {
@@ -350,9 +372,6 @@ func (r *Runtime) fileURL(path, op string, options *FileURLOptions) (string, err
 	if user != "" {
 		q.Set("username", user)
 	}
-	if r.directOrigin == "" {
-		return "", ErrDataUnavailable
-	}
 	if r.token == "" {
 		if options.SignatureExpirationSeconds != nil {
 			return "", errors.New("signature expiration requires a secured sandbox")
@@ -363,18 +382,39 @@ func (r *Runtime) fileURL(path, op string, options *FileURLOptions) (string, err
 		}
 		return u, nil
 	}
-	msg := strings.Join([]string{path, op, user, r.token}, ":")
-	if expiry := options.SignatureExpirationSeconds; expiry != nil {
-		value := strconv.FormatInt(time.Now().Unix()+*expiry, 10)
-		msg += ":" + value
-		q.Set("signature_expiration", value)
+	sig, err := GetSignature(path, op, &user, r.token, options.SignatureExpirationSeconds)
+	if err != nil {
+		return "", err
 	}
-	digest := sha256.Sum256([]byte(msg))
-	q.Set("signature", "v1_"+base64.RawStdEncoding.EncodeToString(digest[:]))
-	if r.directOrigin == "" {
-		return "", ErrDataUnavailable
+	q.Set("signature", sig.Signature)
+	if sig.Expiration != nil {
+		q.Set("signature_expiration", strconv.FormatInt(*sig.Expiration, 10))
 	}
 	return r.directOrigin + "/files?" + strings.ReplaceAll(q.Encode(), "+", "%20"), nil
+}
+
+// FileSignature is a local v1 signature and its optional Unix expiration in seconds.
+type FileSignature struct {
+	Signature  string
+	Expiration *int64
+}
+
+// GetSignature signs a read or write file operation for one instance.
+// A nil user selects the empty user; a nil lifetime omits the expiration.
+func GetSignature(path, operation string, user *string, envdAccessToken string, expirationInSeconds *int64) (FileSignature, error) {
+	if envdAccessToken == "" {
+		return FileSignature{}, errors.New("sandbox: an envd access token is required to generate a file signature")
+	}
+	msg := strings.Join([]string{path, operation, pointerValue(user), envdAccessToken}, ":")
+	var result FileSignature
+	if expirationInSeconds != nil {
+		expiration := time.Now().Unix() + *expirationInSeconds
+		result.Expiration = &expiration
+		msg += ":" + strconv.FormatInt(expiration, 10)
+	}
+	digest := sha256.Sum256([]byte(msg))
+	result.Signature = "v1_" + base64.RawStdEncoding.EncodeToString(digest[:])
+	return result, nil
 }
 
 // The first event and individual streaming reads have separate limits from the

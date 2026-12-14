@@ -2,7 +2,7 @@
 
 Standard library only. Does not import the SDK, regenerate files or contact a
 backend. Like the Python SDK's scripts/check_docs.py, it validates local links
-and anchors and the argument tables in docs/control.md.
+and anchors and the argument tables in the resource guides.
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def main():
         origin = path.relative_to(ROOT)
         public_page = origin in PUBLIC_ENTRIES or origin.parts[0] == "docs"
         content = "\n".join(without_fences(path.read_text(encoding="utf-8")))
-        if origin == Path("docs/control.md"):
+        if origin.parent == Path("docs"):
             for table in re.findall(r"^\| 入参 \|[^\n]*(?:\n\|[^\n]*)*", content, re.MULTILINE):
                 rows = table.splitlines()
                 if rows[0] != "| 入参 | Go 类型 | 填写条件 | 含义和取值 |":
@@ -88,6 +88,7 @@ def main():
                     cells = [cell.strip() for cell in row.strip("|").split("|")]
                     if len(cells) != 4 or cells[2] not in {
                         "必填", "非必填", "普通模板非必填，Layer 模板必填", "仅适用于 Layer 模板，非必填",
+                        "仅适用于 普通模板，非必填", "仅适用于 普通模板，必填",
                     }:
                         failures.append(f"{origin}: invalid argument row: {row}")
         for raw in re.findall(r"\[[^\]\n]*\]\(([^)\n]+)\)", content):

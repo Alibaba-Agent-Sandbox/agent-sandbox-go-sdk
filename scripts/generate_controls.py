@@ -129,7 +129,7 @@ def body_fields(raw):
     if not branches:
         return {}, set()
     # The ordinary-template build model is a superset of the Layer input. Both go through
-    # the full oneOf validator, which selects and constrains the variant on the wire.
+    # the request shape check while the service selects the variant.
     merged = {}
     for b in branches:
         for k, v in b["properties"].items():
@@ -273,7 +273,7 @@ class Writer:
         if k == "integer":
             return {"int32": "int32", "int64": "int64"}.get(s.get("format"), "int")
         if k == "number":
-            return "float32" if s.get("format") == "float" else "float64"
+            return "float64"
         return {"string": "string", "boolean": "bool", "null": "any"}[k]
 
     def field(self, name, wire, shape, required, out):
@@ -318,6 +318,8 @@ class Writer:
             if name.endswith("Request"):
                 lines.append(f"// {name} supplies the parameters to {name[:-7]}.")
             lines.append(f"type {name} struct {{")
+            if name in ("GetMetricDataRequest", "GetResourceUsageRequest"):
+                lines.extend(["// QoS is an alias of SandboxPlan.", 'QoS *string `json:"qos,omitzero"`'])
             if name in self.outputs:
                 lines.append('controlResultFields `json:"-"`')
                 if name.endswith("Page"):
@@ -339,16 +341,26 @@ def normalized(s, mode, parent=None):
     if "$ref" in s:
         return {"$ref": "#/$defs/" + mode + "_" + ref(s)}
     x = copy.deepcopy(s)
-    # Go's regexp compiler needs a literal code point for ECMAScript's Unicode escape.
-    # The Python contract applies format assertions only to requests; response date
-    # strings and future service formats are carried through as returned.
-    if mode != "in":
-        x.pop("format", None)
-    if "pattern" in x:
-        x["pattern"] = x["pattern"].replace(r"\u0000", chr(0))
-    # Python accepts unknown future Sandbox state strings in results.
-    if mode != "in" and parent == "SandboxState":
-        return {"type": "string"}
+    # Keep the JSON types and source structure. The service evaluates business values.
+    for key in ("pattern", "minimum", "maximum", "minLength", "maxLength", "maxItems", "multipleOf",
+                "minItems", "uniqueItems", "minProperties", "maxProperties", "format"):
+        x.pop(key, None)
+    if parent == "CreateLayerTemplateBuildConfig":
+        registry = x["properties"]["registryConfig"]
+        registry["properties"]["authConfig"].pop("oneOf")
+    if x.get("enum") != [None]:
+        x.pop("enum", None)
+    if parent == "CreateSandboxRequest":
+        x.pop("not", None)
+    if parent in ("TemplateBuildStep", "PublicTemplate", "CreateVolumeInput", "UpdateVolumeInput"):
+        x.pop("oneOf", None)
+    if parent in ("PublicUpdateTemplateInput", "UpdateSandboxRequest"):
+        x.pop("anyOf", None)
+    if parent == "CreateTemplateInput":
+        # Both request shapes can match once their templateType enums are open.
+        x["anyOf"] = x.pop("oneOf")
+    if mode == "out" and x.get("additionalProperties") is False:
+        x.pop("additionalProperties")
     if mode == "in" and parent in NULL_INPUT:
         for k in NULL_INPUT[parent]:
             x["properties"][k]["nullable"] = True
@@ -368,15 +380,6 @@ def normalized(s, mode, parent=None):
             x.setdefault("allOf", []).extend(
                 {"not": {"required": [k]}} for k in forbidden
             )
-    # Public numeric formats are encoded in Go types. Bounds here also cover shape-only inputs.
-    intbits = {"int32": 32, "int64": 64}.get(x.get("format"))
-    if intbits:
-        x["minimum"] = max(
-            x.get("minimum", -(1 << (intbits - 1))), -(1 << (intbits - 1))
-        )
-        x["maximum"] = min(
-            x.get("maximum", (1 << (intbits - 1)) - 1), (1 << (intbits - 1)) - 1
-        )
     if x.get("nullable"):
         del x["nullable"]
         return {"anyOf": [x, {"type": "null"}]}
@@ -524,16 +527,12 @@ def generate():
             retries = "req.Retries" if a == "ConnectSandbox" else "nil"
             lines.append(f"s.c,err=s.c.connectionForCall(ctx,req.Connection,{retries});if err!=nil{{return nil,err}}")
         if bind:
-            expected = (
-                "req.SandboxID"
-                if a == "ConnectSandbox"
-                else "pointerValue(req.SandboxID)"
-            )
+            expected = "&req.SandboxID" if a == "ConnectSandbox" else "req.SandboxID"
             lines.extend(
                 [
                     "r,err:=p.execute(ctx,s.c)",
                     "if err!=nil{return nil,err}",
-                    f"return s.c.bindSandbox(ctx,r,req.TeamID,{expected})",
+                    f"return s.c.bindSandbox(ctx,r,p.action,req.TeamID,{expected})",
                 ]
             )
         elif m == "List":
@@ -585,7 +584,7 @@ def main():
     )
     args = p.parse_args()
     files, index, w = generate()
-    files["docs/control.md"] = render(
+    guides = render(
         ROOT,
         w,
         index,
@@ -593,6 +592,7 @@ def main():
         json.loads(files["internal/contract/schemas.json"])["$defs"],
         go_name,
     )
+    files.update({"docs/" + filename: page for filename, page in guides.items()})
     for name, value in files.items():
         if name.endswith(".go"):
             value = subprocess.run(

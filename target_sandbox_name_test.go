@@ -23,8 +23,8 @@ func TestTargetSandboxNameUsesOneExactIDAcrossPages(t *testing.T) {
 		body := map[string]any{"code": "200", "message": "ok", "requestId": "lookup"}
 		switch r.Header.Get("x-acs-action") {
 		case "ListTemplates":
-			if query.Has("prefix") {
-				t.Error("sent unsupported POP template prefix")
+			if query.Has("prefix") || query.Has("maxResults") {
+				t.Error("altered POP template query")
 			}
 			templateReads++
 			if query.Get("nextToken") == "" {
@@ -99,5 +99,25 @@ func TestTargetSandboxNameUsesOneExactIDAcrossPages(t *testing.T) {
 	n := templateReads
 	if _, err := c.Sandbox.List(t.Context(), req); err == nil || templateReads != n || sandboxReads != 3 {
 		t.Fatal("mutually exclusive selectors", err)
+	}
+}
+
+func TestTargetSandboxIDPassesOpaqueCursor(t *testing.T) {
+	const token = "asbx-name-v1.server"
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if r.Header.Get("x-acs-action") != "ListSandboxes" || query.Get("templateId") != "id" || query.Get("nextToken") != token {
+			t.Error("misrouted opaque cursor", query)
+		}
+		_, _ = fmt.Fprint(w, `{"code":"OK","message":"","requestId":"rid","sandboxes":[],"maxResults":7}`)
+	}))
+	defer svc.Close()
+	c, err := NewClient(Config{Endpoint: svc.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := c.Sandbox.List(t.Context(), ListSandboxesRequest{TeamID: "team", TemplateID: Ptr("id"), NextToken: Some(token)})
+	if err != nil || page.ResponseMetadata.RequestID != "rid" {
+		t.Fatalf("service cursor interrupted: %v", err)
 	}
 }

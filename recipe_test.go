@@ -51,31 +51,33 @@ func TestLocalRecipeAndPrivateRegistryWire(t *testing.T) {
 	}
 }
 
-func TestLocalRecipeInvalidInputsReturnErrors(t *testing.T) {
-	if _, e := FromImage(" "); e == nil {
-		t.Fatal("accepted blank image")
-	}
-	if _, e := FromImage("image", CreateTemplateRegistryAuthConfig{UserName: Ptr("reader")}); e == nil {
-		t.Fatal("accepted unpaired registry credential")
-	}
+func TestLocalRecipeShapesAndForwardedValues(t *testing.T) {
 	b, _ := FromImage("image")
-	for _, attempt := range []func() (TemplateBuildConfig, error){
-		func() (TemplateBuildConfig, error) { return b.RunCmd([]string{"id", "\x00"}) },
-		func() (TemplateBuildConfig, error) { return b.RunCmd(nil) },
-		func() (TemplateBuildConfig, error) { return b.RunCmd("echo hi", "root:users") },
-		func() (TemplateBuildConfig, error) { return b.SetWorkdir(" ") },
-		func() (TemplateBuildConfig, error) { return b.SetUser("0:users") },
-		func() (TemplateBuildConfig, error) { return b.SetEnvs(map[string]string{"A": "one\ntwo"}) },
-		func() (TemplateBuildConfig, error) { return b.SetEnvs(map[string]string{"a-b": "x"}) },
-		func() (TemplateBuildConfig, error) { return b.SetReadyCmd("  ") },
-		func() (TemplateBuildConfig, error) { return b.SetStartCmd(strings.Repeat("测", 5462), "true") },
-	} {
-		c, e := attempt()
-		if e == nil || !reflect.DeepEqual(b, c) {
-			t.Fatal("invalid helper input accepted or changed the source")
-		}
+	if c, e := b.RunCmd(nil); e == nil || !reflect.DeepEqual(b, c) {
+		t.Fatal("bad shape accepted")
 	}
-	c, e := b.SetEnvs(nil)
+	c, e := FromImage(" ")
+	if e != nil || c.Image != " " {
+		t.Fatal("blank image changed")
+	}
+	c, e = c.RunCmd("echo hi", "root:users")
+	if e != nil || c.Steps[0].Args[1] != "root:users" {
+		t.Fatal(c, e)
+	}
+	c, e = c.SetUser("0:users")
+	if e != nil || c.Steps[1].Args[0] != "0:users" {
+		t.Fatal(c, e)
+	}
+	c, e = c.SetEnvs(map[string]string{"a-b": "one\ntwo"})
+	if e != nil || !reflect.DeepEqual(c.Steps[2].Args, []string{"a-b", "one\ntwo"}) {
+		t.Fatal(c, e)
+	}
+	start := strings.Repeat("测", 5462)
+	c, e = c.SetStartCmd(start, WaitForPort(8080))
+	if e != nil || *c.StartCommand != start || *c.ReadyCommand != WaitForPort(8080).GetCmd() {
+		t.Fatal(e)
+	}
+	c, e = b.SetEnvs(nil)
 	if e != nil || !reflect.DeepEqual(c, b) {
 		t.Fatal("empty environment produced a spurious build step")
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -112,10 +113,10 @@ func fileUser(opts *FileOptions) *string {
 	}
 	return opts.User
 }
-func fileParams(r *Runtime, path string, user *string) url.Values {
+func fileParams(r *Runtime, path *string, user *string) url.Values {
 	q := url.Values{}
-	if path != "" {
-		q.Set("path", path)
+	if path != nil {
+		q.Set("path", *path)
 	}
 	if name := r.userOrDefault(user); name != "" {
 		q.Set("username", name)
@@ -173,6 +174,13 @@ func (f *Files) Read(ctx context.Context, path string, options *ReadOptions) (Re
 func decodeEnvdText(reader io.Reader, contentType string) ([]byte, error) {
 	decoder := unicode.UTF8.NewDecoder()
 	if _, attrs, err := mime.ParseMediaType(contentType); err == nil && attrs["charset"] != "" {
+		if isUTF7(attrs["charset"]) {
+			data, err := io.ReadAll(reader)
+			if err != nil {
+				return nil, err
+			}
+			return decodeUTF7(data, true)
+		}
 		if enc, err := ianaindex.MIME.Encoding(attrs["charset"]); err == nil && enc != nil {
 			decoder = enc.NewDecoder()
 		}
@@ -223,7 +231,7 @@ func (f *Files) openRead(ctx context.Context, path string, options *ReadOptions)
 	if options == nil {
 		options = &ReadOptions{}
 	}
-	q := fileParams(f.r, path, options.User)
+	q := fileParams(f.r, &path, options.User)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.r.origin+"/files?"+q.Encode(), nil)
 	if err != nil {
 		return nil, "", err
@@ -264,7 +272,8 @@ var metadataKey = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 
 func uploadHeaders(meta map[string]string) (http.Header, error) {
 	h := make(http.Header)
-	for k, v := range meta {
+	for _, k := range slices.Sorted(maps.Keys(meta)) {
+		v := meta[k]
 		if !metadataKey.MatchString(k) {
 			return nil, errors.New("file metadata keys must be HTTP header tokens")
 		}
@@ -273,11 +282,7 @@ func uploadHeaders(meta map[string]string) (http.Header, error) {
 				return nil, errors.New("file metadata values must be printable ASCII")
 			}
 		}
-		name := http.CanonicalHeaderKey("X-Metadata-" + k)
-		if _, exists := h[name]; exists {
-			return nil, errors.New("file metadata contains duplicate case-insensitive keys")
-		}
-		h.Set(name, v)
+		h.Add("X-Metadata-"+k, v)
 	}
 	return h, nil
 }
@@ -288,6 +293,9 @@ func (f *Files) Write(ctx context.Context, path string, data any, options *Write
 	rows, err := f.WriteFiles(ctx, []WriteEntry{{path, data}}, options)
 	if err != nil {
 		return WriteInfo{}, err
+	}
+	if len(rows) != 1 {
+		return WriteInfo{}, fmt.Errorf("envd returned %d file receipts for a single upload", len(rows))
 	}
 	return rows[0], nil
 }
@@ -307,9 +315,6 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 	readers := make([]io.Reader, len(files))
 	hasStream := false
 	for i, file := range files {
-		if file.Path == "" {
-			return nil, errors.New("each upload requires a remote path")
-		}
 		switch content := file.Data.(type) {
 		case string:
 			readers[i] = strings.NewReader(content)
@@ -355,7 +360,7 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 				})
 			}
 			_, streaming := file.Data.(io.Reader)
-			rows, err := f.upload(ctx, fileParams(f.r, file.Path, options.User), h, body, 1, streaming)
+			rows, err := f.upload(ctx, fileParams(f.r, &file.Path, options.User), h, body, streaming)
 			if err != nil {
 				return result, err
 			}
@@ -385,9 +390,9 @@ func (f *Files) WriteFiles(ctx context.Context, files []WriteEntry, options *Wri
 var multipartLineBreaks = strings.NewReplacer("\r", "%0D", "\n", "%0A")
 
 func (f *Files) uploadMultipart(ctx context.Context, files []WriteEntry, readers []io.Reader, h http.Header, user *string, streaming bool) ([]WriteInfo, error) {
-	path := ""
+	var path *string
 	if len(files) == 1 {
-		path = files[0].Path
+		path = &files[0].Path
 	}
 	input, output := io.Pipe()
 	writer := multipart.NewWriter(output)
@@ -407,18 +412,20 @@ func (f *Files) uploadMultipart(ctx context.Context, files []WriteEntry, readers
 		}()
 		output.CloseWithError(err)
 	}()
-	return f.upload(ctx, fileParams(f.r, path, user), h, input, len(files), streaming)
+	return f.upload(ctx, fileParams(f.r, path, user), h, input, streaming)
 }
 func pipeUpload(fn func(io.Writer) error) io.ReadCloser {
 	input, output := io.Pipe()
 	go func() { output.CloseWithError(fn(output)) }()
 	return input
 }
-func (f *Files) upload(ctx context.Context, query url.Values, headers http.Header, body io.ReadCloser, count int, streaming bool) ([]WriteInfo, error) {
+func (f *Files) upload(ctx context.Context, query url.Values, headers http.Header, body io.ReadCloser, streaming bool) ([]WriteInfo, error) {
 	defer body.Close()
 	var cancel context.CancelFunc
 	if streaming {
-		ctx, cancel = envd.StreamContext(ctx)
+		// A timeout set via the SDK applies to buffered requests. Streaming
+		// uploads remain bounded by the caller's own context or HTTP client.
+		ctx, cancel = context.WithCancel(ctx)
 	} else {
 		ctx, cancel = envd.RequestContext(ctx, f.r.requestTimeout)
 	}
@@ -441,8 +448,8 @@ func (f *Files) upload(ctx context.Context, query url.Values, headers http.Heade
 	if err = json.NewDecoder(resp.Body).Decode(&wire); err != nil {
 		return nil, err
 	}
-	if len(wire) != count {
-		return nil, fmt.Errorf("envd returned %d file receipts for %d uploads", len(wire), count)
+	if len(wire) == 0 {
+		return nil, errors.New("envd returned no file receipts")
 	}
 	rows := make([]WriteInfo, len(wire))
 	for i, raw := range wire {
@@ -457,12 +464,8 @@ func (f *Files) upload(ctx context.Context, query url.Values, headers http.Heade
 
 // WriteInfoFromMap decodes one /files upload receipt without contacting envd.
 func WriteInfoFromMap(payload map[string]any) (WriteInfo, error) {
-	encoded, err := json.Marshal(payload)
+	raw, err := rawFileFields(payload)
 	if err != nil {
-		return WriteInfo{}, err
-	}
-	var raw map[string]json.RawMessage
-	if err = json.Unmarshal(encoded, &raw); err != nil {
 		return WriteInfo{}, err
 	}
 	return parseWriteInfo(raw, false)
@@ -470,11 +473,11 @@ func WriteInfoFromMap(payload map[string]any) (WriteInfo, error) {
 
 func parseWriteInfo(raw map[string]json.RawMessage, hosted bool) (WriteInfo, error) {
 	var row WriteInfo
-	if err := json.Unmarshal(raw["name"], &row.Name); err != nil || hosted && row.Name == "" {
-		return row, errors.New("envd file receipt is missing its name")
+	if err := json.Unmarshal(raw["name"], &row.Name); err != nil || hosted && string(raw["name"]) == "null" {
+		return row, errors.New("envd file receipt requires a string name")
 	}
-	if err := json.Unmarshal(raw["path"], &row.Path); err != nil || hosted && row.Path == "" {
-		return row, errors.New("envd file receipt is missing its path")
+	if err := json.Unmarshal(raw["path"], &row.Path); err != nil || hosted && string(raw["path"]) == "null" {
+		return row, errors.New("envd file receipt requires a string path")
 	}
 	if data := raw["metadata"]; data != nil {
 		if err := json.Unmarshal(data, &row.Metadata); err != nil {
@@ -533,9 +536,6 @@ func (f *Files) List(ctx context.Context, path string, options *ListOptions) ([]
 		depth = 0
 	} else if stated, ok := options.Depth.Get(); ok {
 		depth = stated
-		if depth == 0 {
-			return nil, errors.New("depth must be at least one")
-		}
 	}
 	resp, err := f.rpc.ListDir(ctx, dataRequest(f.r, &fs.ListDirRequest{Path: path, Depth: depth}, options.User, true, false))
 	if err != nil {
@@ -711,9 +711,6 @@ func (h *WatchHandle) Stop(ctx context.Context) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.stopped {
-		return nil
-	}
 	_, err := h.files.rpc.RemoveWatcher(ctx, dataRequest(h.files.r, &fs.RemoveWatcherRequest{WatcherId: h.id}, &h.user, true, false))
 	if err == nil {
 		h.stopped = true

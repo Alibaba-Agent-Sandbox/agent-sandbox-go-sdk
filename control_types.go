@@ -9,9 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"path"
 	"reflect"
-	"regexp"
 	"strings"
 	"sync"
 
@@ -203,6 +201,13 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	if err := decoder.Decode(&fields); err != nil {
 		return p, err
 	}
+	if qos, ok := fields["qos"]; ok && (action == "GetMetricData" || action == "GetResourceUsage") {
+		if plan, supplied := fields["sandboxPlan"]; supplied && plan != qos {
+			return p, &ControlValidationError{action, "request", "$.qos"}
+		}
+		fields["sandboxPlan"] = qos
+		delete(fields, "qos")
+	}
 	pathValues, queryValues := map[string]any{}, map[string]any{}
 	for _, k := range op.path {
 		id, ok := fields[k].(string)
@@ -260,10 +265,7 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	if err := validateControl(action, "request", value); err != nil {
 		return p, err
 	}
-	if err := validateCombinations(action, p.body); err != nil {
-		return p, err
-	}
-	if action == "ListSandboxes" {
+	if p.templateName != "" {
 		if err := p.restoreTemplateCursor(); err != nil {
 			return p, err
 		}
@@ -327,13 +329,13 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireRes
 			// malformed. Never attribute a receipt from a different Team or requested ID.
 			row := obj(canonical["sandbox"])
 			id := stringField(row, "sandboxId")
-			expected := p.path["sandboxId"]
+			expected, supplied := p.path["sandboxId"]
 			if p.action == "CreateSandbox" {
-				expected = stringField(p.body, "sandboxId")
+				expected, supplied = p.body["sandboxId"].(string)
 			}
 			var failure *ContractError
 			if errors.As(err, &failure) && stringField(row, "teamId") == p.path["teamId"] &&
-				instanceID.MatchString(id) && (expected == "" || expected == id) {
+				printableToken(id) && (!supplied || expected == id) {
 				failure.SandboxID = id
 			}
 		}
@@ -389,115 +391,6 @@ func fetchControlPage[T any](ctx context.Context, c *Client, p controlRequest, f
 }
 
 func obj(x any) map[string]any { m, _ := x.(map[string]any); return m }
-func integer(x any) int64      { n, _ := x.(json.Number); i, _ := n.Int64(); return i }
-
-func validateCombinations(action string, body map[string]any) error {
-	bad := func(name string) error { return &ControlValidationError{action, "request", "$.body." + name} }
-	switch action {
-	case "CreateSandbox", "UpdateSandbox":
-		timeout, idle := integer(body["timeout"]), integer(body["idleTimeout"])
-		if timeout > 0 && idle >= max(timeout, 60) {
-			return bad("idleTimeout")
-		}
-		oauth := obj(obj(obj(body["iam"])["managedIdentity"])["oauth"])
-		_, ref := oauth["userAssertionRef"]
-		_, user := oauth["userId"]
-		_, state := oauth["authorizationState"]
-		_, callback := oauth["callbackUrl"]
-		if ref && user || state != callback {
-			return bad("iam.managedIdentity.oauth")
-		}
-		meta := obj(body["metadata"])
-		for _, k := range []string{"fc.sandbox.id", "layerTemplateMounts"} {
-			if _, ok := meta[k]; ok {
-				return bad("metadata")
-			}
-		}
-		mounts, _ := body["volumeMounts"].([]any)
-		used := map[string]bool{"/": true, "/bin": true, "/opt": true, "/var": true, "/dev": true}
-		for _, v := range mounts {
-			dest, _ := obj(v)["path"].(string)
-			dest = path.Clean("/" + strings.TrimLeft(dest, "/"))
-			if used[dest] || strings.Contains(dest, "/.") {
-				return bad("volumeMounts.path")
-			}
-			used[dest] = true
-		}
-	case "CreateTemplate", "UpdateTemplate":
-		return validateBuild(action, obj(body["buildConfig"]))
-	case "AllocateSandboxL4Endpoint":
-		if integer(body["internalPort"]) == 49983 {
-			return bad("internalPort")
-		}
-		if v, ok := body["protocol"].(string); ok && !strings.EqualFold(v, "tcp") {
-			return bad("protocol")
-		}
-	case "UpdateApiKey":
-		a, _ := body["ipWhitelist"].([]any)
-		b, _ := body["ipBlacklist"].([]any)
-		if len(a) > 0 && len(b) > 0 {
-			return bad("ipWhitelist")
-		}
-	case "UpdateTeamQuota":
-		cpu, _ := body["cpu"].(json.Number)
-		cores, _ := cpu.Float64()
-		if (cores == -1) != (integer(body["memorySize"]) == -1) {
-			return bad("memorySize")
-		}
-		if integer(body["scalingCpuPerMinute"]) < -1 {
-			return bad("scalingCpuPerMinute")
-		}
-	}
-	return nil
-}
-
-var envName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]*$`)
-var numericID = regexp.MustCompile(`^[0-9]+$`)
-
-func validateBuild(action string, config map[string]any) error {
-	bad := func(field string) error {
-		return &ControlValidationError{action, "request", "$.body.buildConfig." + field}
-	}
-	for _, f := range []string{"startCommand", "readyCommand"} {
-		if cmd, ok := config[f].(string); ok && len(cmd) > 16*1024 {
-			return bad(f)
-		}
-	}
-	steps, _ := config["steps"].([]any)
-	if arch, ok := config["osType"].(string); action == "CreateTemplate" && ok && arch != "" && arch != "linux-amd64" && (len(steps) > 0 || config["installStorageClients"] == true) {
-		return bad("osType")
-	}
-	for i, s := range steps {
-		step := obj(s)
-		args, _ := step["args"].([]any)
-		value := func(i int) string { v, _ := args[i].(string); return v }
-		name := fmt.Sprintf("steps[%d].args", i)
-		switch step["type"] {
-		case "ENV":
-			if len(args)%2 != 0 {
-				return bad(name)
-			}
-			for i := 0; i < len(args); i += 2 {
-				if !envName.MatchString(value(i)) || strings.ContainsAny(value(i+1), "\r\n") {
-					return bad(name)
-				}
-			}
-		case "USER":
-			ids := strings.Split(value(0), ":")
-			if len(ids) > 2 || ids[0] == "" || len(ids) == 2 && (ids[1] == "" || numericID.MatchString(ids[0]) != numericID.MatchString(ids[1])) {
-				return bad(name)
-			}
-			if len(args) == 2 && value(1) != "true" && value(1) != "false" {
-				return bad(name)
-			}
-		case "RUN":
-			if value(0) == "" || len(args) == 2 && strings.Contains(value(1), ":") {
-				return bad(name)
-			}
-		}
-	}
-	return nil
-}
 
 // Every typed control result, including list entries and nested configurations, carries
 // the originating request's metadata and additional fields allowed by its response schema.
@@ -537,7 +430,7 @@ func annotateControl(v reflect.Value, raw any, meta ResponseMetadata) {
 			return
 		}
 		if template, ok := model.(*TemplateInfo); ok {
-			if _, present := row["templateType"]; !present {
+			if v, present := row["templateType"]; !present || v == "" {
 				template.TemplateType = Ptr("default")
 			}
 		}

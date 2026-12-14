@@ -26,11 +26,11 @@ type CredentialProvider interface {
 
 // Client is safe for concurrent use. Resource methods take a context per call.
 type Client struct {
-	apiClient        *APIClient
-	baseHTTP         *http.Client
-	connection       DataConnection
-	retries          int
-	envdAuthDisabled bool
+	apiClient                                       *APIClient
+	baseHTTP                                        *http.Client
+	connection                                      DataConnection
+	retries                                         int
+	retriesSet, debug, directProxy, inheritedDirect bool
 	Resources
 	endpoint, region string
 	httpClient       *http.Client
@@ -41,7 +41,7 @@ type Client struct {
 	headers          http.Header
 }
 
-var regionalPOP = regexp.MustCompile(`^sandbox\.([a-z0-9-]+)\.aliyuncs\.com$`)
+var regionalPOP = regexp.MustCompile(`^sandbox(-vpc)?\.([a-z0-9-]+)\.aliyuncs\.com$`)
 var instanceDomain = regexp.MustCompile(`^([a-z0-9-]+)\.(?:e2b\.fc|sandbox)\.aliyuncs\.com$`)
 var instanceID = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 
@@ -61,6 +61,15 @@ func origin(raw string) (*url.URL, error) {
 	}
 	u.Path = ""
 	return u, nil
+}
+
+// An envd connection uses an explicit absolute origin. Regional control
+// endpoints also accept a bare hostname, but data URLs are used with instance tokens.
+func dataOrigin(raw string) (*url.URL, error) {
+	if !strings.Contains(raw, "://") {
+		return nil, errors.New("sandbox: envd URL requires a scheme")
+	}
+	return origin(raw)
 }
 
 // NewClient creates a regional client and resolves RAM credentials for signed requests.
@@ -83,25 +92,30 @@ func NewClient(config Config) (*Client, error) {
 	hc.Jar = nil
 	c := &Client{endpoint: u.String(), httpClient: &hc, credential: config.Credential, credentialMu: new(sync.Mutex)}
 	c.baseHTTP = &hc
-	c.connection = DataConnection{Proxy: config.Proxy, Logger: config.Logger}
-	c, err = c.connectionView(&DataConnection{APIHeaders: config.APIHeaders, RequestTimeout: config.RequestTimeout}, &config.Retries)
-	if err != nil {
-		return nil, err
-	}
+	c.debug = config.Debug
 	if c.credential == nil {
 		c.credential, err = credentials.NewCredential(nil)
 		if err != nil {
 			return nil, fmt.Errorf("sandbox: configure RAM credentials: %w", err)
 		}
 	}
-	if m := regionalPOP.FindStringSubmatch(strings.ToLower(u.Hostname())); u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") && len(m) > 0 && !strings.HasSuffix(m[1], "-vpc") {
-		c.region = m[1]
-	}
-	metricsEndpoint, _, _ := c.metricBinding()
+	c.region = popRegion(u)
+	metricsEndpoint := c.metricsEndpoint()
 	if config.APIClient != nil && !config.APIClient.matchesEndpoint(c.endpoint) && !config.APIClient.matchesEndpoint(metricsEndpoint) {
 		return nil, errors.New("sandbox: APIClient must match a configured control origin")
 	}
 	c.apiClient = config.APIClient
+	sandboxURL := config.SandboxURL
+	if sandboxURL == "" && config.APIClient != nil {
+		sandboxURL = config.APIClient.explicitSandboxURL
+	}
+	opts := CallOptions{SandboxURL: &sandboxURL, Retries: config.Retries, RequestTimeout: config.RequestTimeout, APIHeaders: config.APIHeaders, Logger: config.Logger}
+	if config.Proxy != "" {
+		opts.Proxy = &config.Proxy
+	}
+	if err := c.applyTransportOptions(opts, true); err != nil {
+		return nil, err
+	}
 	c.Resources = newResources(c)
 	return c, nil
 }
@@ -225,16 +239,16 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 		}
 		pattern = strings.ReplaceAll(pattern, "{"+name+"}", escapeID(id))
 	}
-	if action == "ConnectSandbox" && c.retries > 0 {
-		return c.connectAttempts(ctx, func(current context.Context) (wireResponse, error) {
-			return c.pop(current, action, "2026-12-15", method, pattern, query, body)
-		})
+	send := func(ctx context.Context) (wireResponse, error) {
+		if controlRoutes[action].version == regionalPOPVersion {
+			return c.regionalPOP(ctx, action, method, pattern, query, body)
+		}
+		return c.pop(ctx, action, "2026-12-15", method, pattern, query, body)
 	}
-	if controlRoutes[action].version == regionalPOPVersion {
-		return c.regionalPOP(ctx, action, method, pattern, query, body)
+	if action == "ConnectSandbox" || method == http.MethodGet {
+		return c.readAttempts(ctx, c.endpoint, send)
 	}
-	return c.pop(ctx, action, "2026-12-15", method, pattern, query, body)
-
+	return send(ctx)
 }
 
 func escapeID(id string) string {

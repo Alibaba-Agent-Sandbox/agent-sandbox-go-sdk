@@ -164,7 +164,7 @@ def check(checkout):
             }[t]
             fmt = shape.get("format")
             if fmt in ("int32", "int64", "float", "double"):
-                expected = {{"float": "float32", "double": "float64"}.get(fmt, fmt)}
+                expected = {{"float": "float64", "double": "float64"}.get(fmt, fmt)}
             if base not in expected:
                 raise ValueError(f"{path}: {typ} does not represent {fmt or t}")
 
@@ -176,7 +176,7 @@ def check(checkout):
         if action == "CreateSandbox" and (checkout / "VERSION").read_text().strip().endswith("-preview"):
             block = re.search(r"^type CreateSandboxRequest struct \{(.*?)^\}", modelSrc, re.M | re.S).group(1)
             sdk_inputs = dict(re.findall(r'^\s*(CPU|MemorySize)\s+(\S+)\s+`json:"-"`', block, re.M))
-            if sdk_inputs != {"CPU": "*float32", "MemorySize": "*int32"}:
+            if sdk_inputs != {"CPU": "*float64", "MemorySize": "*int32"}:
                 raise ValueError(f"{action}: expected the two typed, SDK-only size selectors")
             signature.update(snake(name) for name in sdk_inputs)
         block = re.search(r"^type " + request + r" struct \{(.*?)^\}", modelSrc, re.M | re.S).group(1)
@@ -225,7 +225,12 @@ def check(checkout):
         path_names = set(re.findall(r'"([^"]+)"', path[1])) if path else set()
         query_names = set(re.findall(r'"([^"]+)":', query[1])) if query else set()
         locations = {(key, "path") for key in path_names} | {(key, "query") for key in query_names}
-        locations.update((key, "body") for key in models[request].keys() - path_names - query_names)
+        regional_aliases = set()
+        if action in {"GetMetricData", "GetResourceUsage"} and "qos" in models[request]:
+            if models[request]["qos"] != models[request].get("sandboxPlan") or business.get("qos", ())[:2] != ("query", "sandboxPlan"):
+                raise ValueError(f"{action}: both QoS inputs must map to the sandboxPlan query")
+            regional_aliases.add("qos")
+        locations.update((key, "body") for key in models[request].keys() - path_names - query_names - regional_aliases)
         expected = {(key, loc) for loc, key, _, _ in business.values()}
         if locations != expected:
             raise ValueError(f"{action}: field names or positions differ: {sorted(locations ^ expected)}")

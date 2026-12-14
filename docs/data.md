@@ -4,7 +4,7 @@
 
 客户端的 `Config.RequestTimeout` 同时设置控制和实例请求的默认期限。`ctx, err := sandbox.WithRequestTimeout(ctx, limit)` 可覆盖一笔请求，传 0 关闭 SDK 的该期限。创建或连接时使用 `Connection.RequestTimeout` 可为新句柄设置默认值；对已有句柄调用 `sb.Connect` 时的超时仅限制本次控制请求。`DataConnection.URL`、`DirectURL` 分别用于 envd 请求与外部文件链接。`Proxy` 和 `Logger` 可在客户端或单次绑定时设置。实例 HTTP 使用 `APIHeaders` 中的 `User-Agent`，RPC 使用协议客户端的标识。
 
-`client.Sandbox.Create` 和 `client.Sandbox.Connect` 返回的 `*sandbox.Sandbox` 都有 `Commands`、`Files` 和 `PTY`。使用标准地域端点时，SDK 使用实例返回的凭据读取 envd 版本。暂时读不到版本时，仍可操作实例生命周期，实例内的方法会返回 `ErrDataUnavailable`。以下示例中的 `sb` 是创建或连接成功的实例，`ctx` 是 `context.Context`。
+`client.Sandbox.Create` 和 `client.Sandbox.Connect` 返回的 `*sandbox.Sandbox` 都有 `Commands`、`Files` 和 `PTY`。SDK 优先使用回执中的 envd 版本。仅缺版本且已有可信地址时，SDK 会请求实例的 `/health`。暂时读不到版本时，仍可操作实例生命周期，实例内的方法会返回 `ErrDataUnavailable`。以下示例中的 `sb` 是创建或连接成功的实例，`ctx` 是 `context.Context`。
 
 ```go
 result, err := sb.Commands.Run(ctx, "printf ready", nil)
@@ -85,6 +85,7 @@ fmt.Print(result.Stdout)
 | 方法或字段 | 返回值和用途 |
 | --- | --- |
 | `h.PID` | `uint32`，实例内的进程 ID。 |
+| `h.Progress()` | 返回 `CommandProgress`。`Stdout`、`Stderr` 为已经读到的字符串，`ExitCode`（`*int`）在收到退出事件前为 `nil`，`Error`（`*string`）为可选错误信息。仅读取当前结果，流由 `Wait` 或启动时提供的写入器消费。 |
 | `h.Wait(ctx)` | `(CommandResult, error)`，读取输出直到进程退出。 |
 | `h.Disconnect()` | `error`，释放本地输出连接。远端进程可以继续运行。 |
 | `h.Kill(ctx)` | `(bool, error)`，终止这个 PID。 |
@@ -92,7 +93,7 @@ fmt.Print(result.Stdout)
 
 `ConnectOptions` 的 `Timeout` 和 `RequestTimeout` 与 `CommandOptions` 含义相同。`Output` 的类型为 `sandbox.ProcessOutput`。`Output.Stdout`、`Output.Stderr` 和 `Output.PTY` 都接受 `io.Writer`。创建或连接时传入的 `ctx` 需要在整个输出连接期间保持有效。取消该 `ctx` 会停止接收输出，需要结束进程时调用 `Kill`。通过 `Config.HTTPClient` 自行设置 `Transport` 时，该传输也用于命令流。默认配置为长连接使用 HTTP/1.1，使输出打开时可同时发送输入或查询 PID。
 
-`Commands.Run` 返回 `RunResult`。前台读取 `Stdout`、`Stderr` 和 `ExitCode`，后台设置 `CommandOptions.Background: true` 并读取 `Handle`。`Handle.Wait(ctx, sandbox.ProcessOutput{Stdout: writer})` 可在等待时接收输出。
+`Commands.Run` 返回 `RunResult`。前台读取 `Stdout`、`Stderr` 和 `ExitCode`，后台设置 `CommandOptions.Background: true` 并读取 `Handle`。`Handle.Wait(ctx, sandbox.ProcessOutput{Stdout: writer})` 可在等待时接收输出。若在创建或连接时已经传入写入器，请直接调用 `Handle.Wait(ctx)`。
 
 `Files.Read` 返回 `ReadResult`。省略 `ReadOptions.Format` 或选择 `sandbox.ReadText` 取 `Text`，选择 `sandbox.ReadBinary` 取 `Bytes`，选择 `sandbox.ReadStreaming` 取 `Stream`。
 
@@ -223,8 +224,23 @@ _, err = sb.Files.Write(ctx, "/tmp/hello.txt", content, nil)
 return err
 ```
 
-
-
 ## 手动指定已有实例的连接信息
 
 已有服务的实例回执时，用 `client.Sandbox.FromConnection(receipt, sandbox.DataConnection{URL: envdURL, Version: envdVersion})` 建立本机句柄。另有外部文件地址时可传 `DirectURL`。标准地域会从回执的实例版本或实例本身取得版本，连接信息不足时实例内方法会返回 `sandbox.ErrDataUnavailable`。[连接参数](configuration.md#从已有连接回执构造实例) · [实例方法和本地工具](data-examples.md)
+
+配置 `Config.SandboxURL` 后可省略每次调用的 `DataConnection.URL`。共享网关如需实例 ID 请求头，不能单独用作文件链接。此时请另外提供专用于本实例的文件直连地址。只有回执、实际版本和文件直连地址时，也可在本地生成链接。
+
+```go
+files, err := client.Sandbox.FromConnection(receipt, sandbox.DataConnection{
+    Version: envdVersion, DirectURL: fileOrigin,
+})
+if err != nil { return err }
+download, err := files.DownloadURL("/tmp/report.txt", &sandbox.FileURLOptions{
+    SignatureExpirationSeconds: sandbox.Ptr(int64(60)),
+})
+if err != nil { return err }
+```
+
+生成链接不会发起下载，也无法验证地址是否可达。不要记录签名 URL 或访问令牌。只有文件地址且没有命令服务地址时，可生成文件链接，不能执行命令或直接调用文件服务。[签名参数和本地示例](data-examples.md#为文件操作生成签名)
+
+私网 POP 地址只用于管理请求。请确认实例数据地址和客户端网络均可访问对应的私网服务。自定义地址只填写可信的主机和协议，需要时带上端口。手动核对实例域名时，HTTPS 默认端口和显式 `:443` 等价。若回执域名包含 `:8443`，实例地址也需包含相同端口，才能据此确定业务端口和 MCP 的地址。控制请求使用的端口不会代替实例地址中的端口。

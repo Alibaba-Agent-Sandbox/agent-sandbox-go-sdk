@@ -1,14 +1,6 @@
 package sandbox
 
-import (
-	"context"
-	"sync"
-)
-
-type mcpTokenCache struct {
-	mu    sync.Mutex
-	token string
-}
+import "context"
 
 // GetMCPURL returns the MCP gateway address on this sandbox's business-port route.
 func (r *Runtime) GetMCPURL() (string, error) {
@@ -19,22 +11,14 @@ func (r *Runtime) GetMCPURL() (string, error) {
 	return "https://" + host + "/mcp", nil
 }
 
-// GetMCPToken reads the gateway token as root. A missing file returns the filesystem error.
+// GetMCPToken reads the current gateway token as root on each call.
 func (r *Runtime) GetMCPToken(ctx context.Context) (string, error) {
-	if r == nil || r.Files == nil || r.mcp == nil {
+	if r == nil || r.Files == nil {
 		return "", ErrDataUnavailable
 	}
-	cache := r.mcp
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	if cache.token != "" {
-		return cache.token, nil
-	}
-	root := "root"
-	result, err := r.Files.Read(ctx, "/etc/mcp-gateway/.token", &ReadOptions{User: &root})
+	result, err := r.Files.Read(ctx, "/etc/mcp-gateway/.token", &ReadOptions{User: Ptr("root")})
 	if err != nil {
 		return "", err
 	}
-	cache.token = result.Text
-	return cache.token, nil
+	return result.Text, nil
 }

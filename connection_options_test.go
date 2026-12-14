@@ -25,7 +25,6 @@ import (
 )
 
 func TestConnectKeepsExplicitTransportAndRefreshesCredentials(t *testing.T) {
-	const domain = "cn-test.sandbox.aliyuncs.com"
 	var connects atomic.Int32
 	var log bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -58,7 +57,7 @@ func TestConnectKeepsExplicitTransportAndRefreshesCredentials(t *testing.T) {
 	}))
 	defer data.Close()
 	client, err := NewClient(Config{Endpoint: control.URL, Credential: exampleRAM{},
-		APIHeaders: http.Header{"X-Client": {"global"}}, RequestTimeout: Ptr(2 * time.Second), Retries: 1})
+		APIHeaders: http.Header{"X-Client": {"global"}}, RequestTimeout: Ptr(2 * time.Second), Retries: Ptr(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +81,7 @@ func TestConnectKeepsExplicitTransportAndRefreshesCredentials(t *testing.T) {
 	if sb.requestTimeout == nil || *sb.requestTimeout != time.Second {
 		t.Fatal("control timeout replaced handle default")
 	}
-	if host, err := sb.GetHost(8080); host != "8080-instance."+domain || err != nil {
+	if host, err := sb.GetHost(8080); host != "" || !errors.Is(err, ErrDataUnavailable) {
 		t.Fatal(host, err)
 	}
 	if url, err := sb.DownloadURL("/file", nil); err != nil || !strings.HasPrefix(url, data.URL+"/files?") {
@@ -315,7 +314,7 @@ func TestBoundedConnectRetryRejections(t *testing.T) {
 	for _, value := range []string{"", "-1", "1.5", "tomorrow", "2147483648", "10"} {
 		attempts := 0
 		c := Client{retries: 3, connection: DataConnection{RequestTimeout: Ptr(time.Millisecond)}}
-		_, _ = c.connectAttempts(t.Context(), func(context.Context) (wireResponse, error) {
+		_, _ = c.readAttempts(t.Context(), c.endpoint, func(context.Context) (wireResponse, error) {
 			attempts++
 			return wireResponse{Metadata: ResponseMetadata{StatusCode: 429, Headers: http.Header{"Retry-After": {value}}}}, errors.New("limited")
 		})
@@ -370,6 +369,67 @@ func TestFileContentEncodingPresenceAndUnicodeByteOrder(t *testing.T) {
 				} else if err != nil || !reflect.DeepEqual(got, tc.want) {
 					t.Errorf("%s: got %#v, err %v, want %#v", name, got, err, tc.want)
 				}
+			}
+		})
+	}
+}
+
+func TestHTTPProxyCarriesBothRequests(t *testing.T) {
+	for _, mode := range []string{"plain", "client", "connection"} {
+		t.Run(mode, func(t *testing.T) {
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				t.Error("direct request bypassed the selected proxy")
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			defer origin.Close()
+			var calls atomic.Int32
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch calls.Add(1) {
+				case 1:
+					if r.Method != "POST" || r.RequestURI != origin.URL+"/pop/2026-12-15/teams/team/sandboxes/instance/action/connect" || r.Header.Get("Authorization") == "" {
+						t.Error("expected connect through the proxy")
+					}
+					fmt.Fprint(w, `{"code":"OK","message":"","requestId":"proxy","sandbox":{"sandboxId":"instance","teamId":"team","state":"running","onTimeout":"kill","autoResume":false,"envdVersion":"0.6.1","domain":"unit.test","accessToken":"fixture"}}`)
+				case 2:
+					if r.Method != "GET" || r.RequestURI != origin.URL+"/health" || r.Header.Get("X-Access-Token") != "fixture" {
+						t.Error("expected authenticated health through the proxy")
+					}
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					t.Error("unexpected extra proxy request")
+				}
+			}))
+			defer proxy.Close()
+			cfg := Config{Endpoint: origin.URL, Credential: exampleRAM{}, SandboxURL: origin.URL}
+			if mode != "plain" {
+				cc, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &origin.URL}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg.APIClient, err = NewAPIClient(cc)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			c, err := NewClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := ConnectSandboxRequest{TeamID: "team", SandboxID: "instance"}
+			if mode == "client" {
+				c, err = c.WithOptions(CallOptions{Proxy: &proxy.URL})
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				req.Connection = &DataConnection{Proxy: proxy.URL}
+			}
+			sb, err := c.Sandbox.Connect(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := sb.IsRunning(t.Context()); err != nil || !ok || calls.Load() != 2 {
+				t.Fatal(ok, err, calls.Load())
 			}
 		})
 	}

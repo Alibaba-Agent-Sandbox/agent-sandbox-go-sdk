@@ -101,6 +101,9 @@ func exerciseLiveEnvd(t *testing.T, sb *Sandbox) {
 	})
 	if watcher != nil {
 		t.Cleanup(func() {
+			if watcher.stopped {
+				return
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
 			if err := watcher.Stop(ctx); err != nil {

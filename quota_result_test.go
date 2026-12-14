@@ -39,7 +39,7 @@ func TestUpdateQuotaRequiresUsage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := client.Quota.Update(t.Context(), UpdateTeamQuotaRequest{TeamID: "team", CPU: Ptr(float32(2)), MemorySize: Ptr(int32(4096))})
+			got, err := client.Quota.Update(t.Context(), UpdateTeamQuotaRequest{TeamID: "team", CPU: Ptr(2.0), MemorySize: Ptr(int32(4096))})
 			if calls != 1 {
 				t.Fatalf("made %d cloud requests", calls)
 			}
