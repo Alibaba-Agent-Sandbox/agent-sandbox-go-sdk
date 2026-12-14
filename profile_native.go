@@ -140,13 +140,16 @@ func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet
 // name alone cannot authorize a write to a different template.
 func (c *Client) nativeTemplateSet(ctx context.Context, team string, seed map[string]any) (*nativeTemplateSet, error) {
 	set, _, err := nativeMember(seed)
-	if err != nil || set == nil || len(set.members) == 1 {
+	if err != nil || set == nil {
 		return set, err
 	}
-	return set, set.discover(ctx, c, team, false)
+	return set, set.discover(ctx, c, team, false, false)
 }
 
-func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string, checkConflicts bool, selectedNames ...string) error {
+func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string, checkConflicts, displayOnly bool, selectedNames ...string) error {
+	if len(s.members) == 1 {
+		return nil
+	}
 	query := url.Values{"maxResults": {"100"}}
 	if !checkConflicts {
 		query.Set("resourceTags", fmt.Sprintf(`[{"tagKey":"%s","tagValue":"%s"}]`, profileSetTag, s.id))
@@ -184,6 +187,9 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 				continue
 			}
 			if err != nil {
+				if displayOnly {
+					continue
+				}
 				return err
 			}
 			if id != s.id {
@@ -197,11 +203,17 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 			}
 			other, i, err := nativeMemberAt(row, "ListTemplates", fmt.Sprintf("$.templates[%d]", index))
 			if err != nil {
+				if displayOnly {
+					continue
+				}
 				var contract *ContractError
 				if errors.As(err, &contract) {
 					contract.RequestID, contract.StatusCode = r.Metadata.RequestID, r.Metadata.StatusCode
 				}
 				return err
+			}
+			if displayOnly && (other == nil || s.name != other.name || s.manifest != other.manifest) {
+				continue
 			}
 			if other == nil {
 				return &ContractError{Action: "ListTemplates", Field: fmt.Sprintf("$.templates[%d].name", index), RequestID: r.Metadata.RequestID, StatusCode: r.Metadata.StatusCode}
@@ -374,9 +386,6 @@ func (c *Client) createNativeProfiles(ctx context.Context, p controlRequest, siz
 				call := controlRequest{action: "DeleteTemplate", path: map[string]string{"teamId": team, "templateId": members[i].TemplateID}}
 				r, err := writePhysicalTemplate(ctx, c, call)
 				cleanups = addTemplateWrite(cleanups, "DeleteTemplate", members[i].TemplateID, r)
-				if err == nil && stringField(r.Body, "code") != "200" {
-					err = &ContractError{Action: call.action, Field: "confirmed delete receipt"}
-				}
 				if err == nil {
 					deleted[members[i].TemplateID] = true
 					continue
@@ -414,7 +423,7 @@ func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequ
 	// their tag. A same-name replacement never proves that a missing member
 	// belongs to this operation.
 	if deleting && slices.ContainsFunc(s.members, func(m TemplateProfile) bool { return m.TemplateID == "" }) {
-		if err := s.discover(ctx, c, team, true); err != nil {
+		if err := s.discover(ctx, c, team, true, false); err != nil {
 			return r, err
 		}
 	}
@@ -459,9 +468,6 @@ func (s *nativeTemplateSet) change(ctx context.Context, c *Client, p controlRequ
 		var err error
 		r, err = writePhysicalTemplate(ctx, c, p)
 		writes = addTemplateWrite(writes, p.action, m.TemplateID, r)
-		if err == nil && deleting && stringField(r.Body, "code") != "200" {
-			err = &ContractError{Action: p.action, Field: "confirmed delete receipt"}
-		}
 		if err != nil {
 			failure := operationError(err)
 			failure.FailedTemplateID = m.TemplateID

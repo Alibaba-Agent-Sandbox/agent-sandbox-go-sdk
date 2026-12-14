@@ -143,3 +143,44 @@ func TestRegionalDomainDeleteUsesOnlyItsDocumentedCode(t *testing.T) {
 		})
 	}
 }
+
+func TestDomainPagingUsesServicePositionAndSeparatesTokens(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		w.Header().Set("X-Acs-Request-Id", "domain-page")
+		row := map[string]any{"customDomains": []any{}, "pageNumber": 1, "pageSize": 1, "total": 3}
+		switch {
+		case q.Get("pageNumber") == "9" || (q.Get("pageNumber") == "2" && q.Has("nextToken") && q.Get("nextToken") == ""):
+		case q.Get("pageNumber") == "2" && !q.Has("nextToken"):
+			row["nextToken"] = "2"
+		case q.Get("nextToken") == "2" && !q.Has("pageNumber"):
+		default:
+			t.Error("unexpected domain query", q)
+		}
+		json.NewEncoder(w).Encode(row)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	for _, start := range []ListCustomDomainsRequest{
+		{PageNumber: Ptr(9), PageSize: Ptr(1)},
+		{PageNumber: Ptr(2), PageSize: Ptr(1), NextToken: Ptr("")},
+	} {
+		page, err := c.CustomDomain.List(ctx, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err = page.NextPage(ctx)
+		if err != nil || val(page.NextToken) != "2" {
+			t.Fatal(page, err)
+		}
+		page, err = page.NextPage(ctx)
+		var repeated *PaginationError
+		if !errors.As(err, &repeated) || repeated.LastResult != page || repeated.RequestID != "domain-page" {
+			t.Fatal(err)
+		}
+	}
+}

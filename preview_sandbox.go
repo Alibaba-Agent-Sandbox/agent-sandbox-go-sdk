@@ -42,6 +42,8 @@ func numberAsInt(v any) (int64, bool) {
 func keyPresent(m map[string]any, k string) bool { _, ok := m[k]; return ok }
 func encodeValue(v any) string                   { b, _ := json.Marshal(v); return string(b) }
 
+const replacementsHeader = "fc.sandbox.network.header-value-replacements"
+
 func legacyNetwork(values map[string]any) map[string]any {
 	for _, entry := range obj(values["rules"]) {
 		rules, _ := entry.([]any)
@@ -55,7 +57,7 @@ func legacyNetwork(values map[string]any) map[string]any {
 				h = map[string]any{}
 			}
 			if v, ok := tr["headerValueReplacements"]; ok {
-				h["fc.sandbox.network.header-value-replacements"] = encodeValue(v)
+				h[replacementsHeader] = encodeValue(v)
 				delete(tr, "headerValueReplacements")
 			}
 			if v, ok := tr["tlsSkipVerify"]; ok {
@@ -97,6 +99,7 @@ func legacyOAuth(oauth, network map[string]any) error {
 	for _, value := range entries {
 		entry := obj(value)
 		ref := "${fc.sandbox.identity.oauth.userFederation:" + stringField(entry, "provider") + "}"
+		quoted := encodeValue(ref)
 		found := false
 		for host, values := range rules {
 			if host == "@fc.sandbox.identity" {
@@ -104,9 +107,9 @@ func legacyOAuth(oauth, network map[string]any) error {
 			}
 			items, _ := values.([]any)
 			for _, item := range items {
-				for _, text := range obj(obj(obj(item)["transform"])["headers"]) {
+				for key, text := range obj(obj(obj(item)["transform"])["headers"]) {
 					v, _ := text.(string)
-					if strings.Contains(v, ref) {
+					if strings.Contains(v, ref) || (key == replacementsHeader && strings.Contains(v, quoted[1:len(quoted)-1])) {
 						found = true
 					}
 				}
@@ -179,6 +182,11 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 	if v, ok := b["sandboxId"]; ok {
 		meta["fc.sandbox.id"] = v
 	}
+	network := legacyNetwork(obj(b["network"]))
+	if allow, ok := network["allow_internet_access"]; ok {
+		out["allow_internet_access"] = allow
+		delete(network, "allow_internet_access")
+	}
 	iam := obj(b["iam"])
 	if tokens, present := iam["tokens"]; present {
 		out["iam"] = map[string]any{"tokens": tokens}
@@ -187,10 +195,8 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 	}
 	if id := obj(iam["managedIdentity"]); id != nil {
 		if oauth := obj(id["oauth"]); oauth != nil {
-			network := obj(b["network"])
 			if network == nil {
 				network = map[string]any{}
-				b["network"] = network
 			}
 			if err := legacyOAuth(oauth, network); err != nil {
 				return nil, err
@@ -208,13 +214,8 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 	if len(meta) != 0 || keyPresent(b, "metadata") {
 		out["metadata"] = meta
 	}
-	if v := obj(b["network"]); v != nil {
-		n := legacyNetwork(v)
-		if allow, ok := n["allow_internet_access"]; ok {
-			out["allow_internet_access"] = allow
-			delete(n, "allow_internet_access")
-		}
-		out["network"] = n
+	if network != nil {
+		out["network"] = network
 	}
 	out["templateID"] = source
 	return out, nil
@@ -246,11 +247,9 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		if states, ok := q["state"]; ok {
 			query.Set("state", strings.Join(states, ","))
 		}
-		limit := q.Get("maxResults")
-		if limit == "" {
-			limit = "20"
+		if q.Has("maxResults") {
+			query.Set("limit", q.Get("maxResults"))
 		}
-		query.Set("limit", limit)
 		for _, field := range []string{"metadata", "order", "startedAfter", "nextToken"} {
 			if q.Has(field) {
 				query.Set(field, q.Get(field))
@@ -446,7 +445,7 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 		}
 	}
 	bad := func(field string) error { return &ContractError{Action: "Sandbox", Field: field, SandboxID: id} }
-	if !connection && stringField(m, "state") == "" {
+	if _, ok := m["state"].(string); !connection && !ok {
 		return nil, bad("state")
 	}
 	for _, k := range []string{"state", "startedAt", "endAt"} {
@@ -455,7 +454,7 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 		}
 	}
 	for _, key := range []string{"snapshotID", "snapshotId"} {
-		if snapshot := stringField(m, key); snapshot != "" {
+		if snapshot, ok := m[key].(string); ok {
 			row["snapshotId"] = snapshot
 			break
 		}
@@ -477,19 +476,16 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 		row["metadata"] = v
 	}
 	if v := m["cpuCount"]; v != nil {
-		if _, ok := numberAsInt(v); !ok {
-			return nil, bad("cpuCount")
-		}
 		row["cpu"] = v
 	}
 	for old, new := range map[string]string{"memoryMB": "memorySize", "diskSizeMB": "diskSize"} {
 		if v := m[old]; v != nil {
 			n, ok := numberAsInt(v)
-			if !ok || n < 0 {
+			if !ok {
 				return nil, bad(old)
 			}
 			// The hosted gateway and POP report the same allocation in MB.
-			if n <= math.MaxInt32 {
+			if math.MinInt32 <= n && n <= math.MaxInt32 {
 				row[new] = n
 			}
 		}

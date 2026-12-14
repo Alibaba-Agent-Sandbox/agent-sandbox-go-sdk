@@ -146,7 +146,7 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 		// A caller-supplied transport may contain origin authentication, including mTLS.
 		v.baseHTTP = &http.Client{CheckRedirect: stopAPIRedirect}
 		v.connection.URL, v.connection.DirectURL, v.connection.Version = "", "", ""
-		v.envdAuthDisabled = false
+		v.envdAuthDisabled, v.inheritedDirect = false, false
 	}
 	if o.APIKey != "" || o.Credential != nil {
 		v.useTeamKeyResources = o.APIKey != "" && o.Credential == nil
@@ -169,6 +169,7 @@ func (v *Client) applyTransportOptions(o CallOptions, reset bool) error {
 			}
 		}
 		v.connection.URL, v.connection.DirectURL = *o.SandboxURL, *o.SandboxURL
+		v.inheritedDirect = *o.SandboxURL != ""
 	}
 	if o.Retries != nil {
 		if *o.Retries < 0 {

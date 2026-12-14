@@ -177,7 +177,9 @@ true true
 
 ## 手动指定实例地址
 
-选择私网实例网关时，业务端口和 MCP 只使用已确认的私网域名。设置 `DataConnection.URL`、`DataConnection.DirectURL` 或 `SandboxURL` 只影响对应的命令和文件地址。即使回执中有公网域名，`GetHost` 和 `GetMCPURL` 也不会据此生成公网地址。仅设置文件直连地址时可以读取配置值，生成签名链接还需要可用的数据连接。自定义网关按 HTTPS 默认端口匹配业务域名。使用其他控制端口时，请显式指定 envd 地址。
+选择私网实例网关时，业务端口和 MCP 只使用已确认的私网域名。设置 `DataConnection.URL`、`DataConnection.DirectURL` 或 `SandboxURL` 只影响对应的命令和文件地址。即使回执中有公网域名，`GetHost` 和 `GetMCPURL` 也不会据此生成公网地址。自定义控制地址可带端口，例如 `https://api.example.com:8443`。控制端口不决定实例数据地址。若回执无法确定实例路由，请显式填写数据地址。
+
+创建或重连时，若只需生成上传或下载链接，可以单独指定实例专属的 `DataConnection.DirectURL`。SDK 用回执里的 envd 版本及相应凭据在本地签名，无需连接实例。运行命令和直接读写文件仍需 envd 请求地址。共享网关 `https://sandbox.<地域>.e2b.fc.aliyuncs.com` 依赖请求头定位实例，生成链接时请另填实例专属地址。
 
 如果使用自定义网关，请向服务提供方获取该实例的 envd 地址和版本。回执含实例 ID 和访问令牌时，即使没有 `Domain`，也可以用 `URL` 检查健康状态、运行命令、操作终端和读写文件。`GetHost(port)` 需要已确认的实例端口域名。使用 `FromConnection` 手动绑定时，需要生成文件链接就传入 `DirectURL`，或在客户端显式指定共用的 `SandboxURL`。仅指定请求地址和版本时仍可用 `Files` 直接读写。
 

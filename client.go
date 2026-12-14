@@ -33,6 +33,7 @@ type Client struct {
 	retriesSet          bool
 	debug               bool
 	directProxy         bool
+	inheritedDirect     bool
 	useTeamKeyResources bool
 	envdAuthDisabled    bool
 	Resources

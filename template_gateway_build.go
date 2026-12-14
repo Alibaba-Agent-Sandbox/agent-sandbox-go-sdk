@@ -239,23 +239,27 @@ func buildLogRecord(row map[string]any) (slog.Record, error) {
 	if err != nil {
 		return slog.Record{}, fmt.Errorf("sandbox: invalid template build log timestamp: %w", err)
 	}
-	level := slog.LevelInfo
-	switch stringField(row, "level") {
-	case "debug":
-		level = slog.LevelDebug
-	case "info":
-	case "warn":
-		level = slog.LevelWarn
-	case "error":
-		level = slog.LevelError
-	default:
+	level, ok := row["level"].(string)
+	if !ok {
 		return slog.Record{}, errors.New("sandbox: invalid template build log severity")
 	}
 	msg, ok := row["message"].(string)
 	if !ok {
 		return slog.Record{}, errors.New("sandbox: invalid template build log message")
 	}
-	return slog.NewRecord(timestamp, level, buildANSI.ReplaceAllString(msg, ""), 0), nil
+	record := slog.NewRecord(timestamp, slog.LevelInfo, buildANSI.ReplaceAllString(msg, ""), 0)
+	switch level {
+	case "debug":
+		record.Level = slog.LevelDebug
+	case "info":
+	case "warn":
+		record.Level = slog.LevelWarn
+	case "error":
+		record.Level = slog.LevelError
+	default:
+		record.AddAttrs(slog.String("build_level", level))
+	}
+	return record, nil
 }
 
 func (s TemplateService) uploadBuildFile(ctx context.Context, req BuildTemplateRequest, templateID string, file recipeBuildUpload) (ResponseMetadata, error) {

@@ -491,3 +491,141 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 		t.Fatal(b, ack)
 	}
 }
+
+func TestServiceDecidesNetworkHeaderCount(t *testing.T) {
+	headers := map[string]string{}
+	for i := range 21 {
+		headers[fmt.Sprintf("X-Test-%d", i)] = fmt.Sprint(i)
+	}
+	rules := map[string][]HTTPHeaderRule{"example.test": {{Transform: &HTTPHeaderTransform{Headers: headers}}}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if r.Method == http.MethodPost {
+			body = obj(body["network"])
+		}
+		if encodeValue(body["rules"]) != encodeValue(rules) {
+			t.Errorf("unexpected header rules: %v", body)
+		}
+		w.Header().Set("X-Request-ID", "header-count")
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"code":"InvalidInput"}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, createErr := c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tmpl"), Network: &SandboxNetworkCreate{Rules: rules}})
+	_, updateErr := c.Sandbox.Update(t.Context(), UpdateSandboxRequest{TeamID: "t", SandboxID: "s", Network: &SandboxNetworkUpdate{Rules: Some(rules)}})
+	for _, err := range []error{createErr, updateErr} {
+		var api *APIError
+		if !errors.As(err, &api) || api.StatusCode != 400 || api.Code != "InvalidInput" || api.RequestID != "header-count" {
+			t.Error(err)
+		}
+	}
+}
+
+func TestGatewayPreservesInstanceValues(t *testing.T) {
+	const receipt = `{"sandboxID":"s","domain":"example.test","envdVersion":"0.6.1","envdAccessToken":"fixture","cpuCount":%s}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-ID", "cpu")
+		switch r.URL.Path {
+		case "/sandboxes":
+			w.WriteHeader(201)
+			fmt.Fprintf(w, receipt, "1.5")
+		case "/sandboxes/s/connect":
+			fmt.Fprintf(w, receipt, "1.0")
+		case "/v2/sandboxes":
+			fmt.Fprint(w, `[{"sandboxID":"s","state":"","snapshotID":"","cpuCount":2.75,"memoryMB":-1,"diskSizeMB":-2147483648}]`)
+		case "/sandboxes/s":
+			fmt.Fprint(w, `{"sandboxID":"s","state":"running","cpuCount":0.5,"memoryMB":2147483648,"diskSizeMB":-2147483649}`)
+		default:
+			id := strings.TrimPrefix(r.URL.Path, "/sandboxes/")
+			fmt.Fprintf(w, `{"sandboxID":%q,"state":"running","cpuCount":%s}`, id, map[string]string{"bool": "true", "string": `"1.5"`}[id])
+		}
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	sb, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tmpl")})
+	if err != nil || pointerValue(sb.Result.Sandbox.CPU) != 1.5 {
+		t.Fatal("create", err)
+	}
+	connected, err := sb.Connect(ctx, ConnectSandboxRequest{})
+	if err != nil || pointerValue(connected.Result.Sandbox.CPU) != 1 {
+		t.Fatal("connect", err)
+	}
+	info, err := sb.GetInfo(ctx)
+	if err != nil || pointerValue(info.CPU) != 0.5 || info.MemorySize != nil || info.DiskSize != nil ||
+		fmt.Sprint(info.ExtraFields["memoryMB"]) != "2147483648" || fmt.Sprint(info.ExtraFields["diskSizeMB"]) != "-2147483649" {
+		t.Fatal("get", err)
+	}
+	page, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "t"})
+	if err != nil || len(page.Sandboxes) != 1 || pointerValue(page.Sandboxes[0].CPU) != 2.75 ||
+		page.Sandboxes[0].State == nil || *page.Sandboxes[0].State != "" || page.Sandboxes[0].SnapshotID == nil || *page.Sandboxes[0].SnapshotID != "" ||
+		pointerValue(page.Sandboxes[0].MemorySize) != -1 || pointerValue(page.Sandboxes[0].DiskSize) != -2147483648 {
+		t.Fatal("list", err)
+	}
+	for _, id := range []string{"bool", "string"} {
+		var invalid *ContractError
+		_, err := c.Sandbox.GetInfo(ctx, GetSandboxRequest{TeamID: "t", SandboxID: id})
+		if !errors.As(err, &invalid) || invalid.RequestID != "cpu" {
+			t.Error(id, err)
+		}
+	}
+}
+
+func TestDelegatedProviderInReplacementsAndMetadataPriority(t *testing.T) {
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("X-Request-ID", "gateway")
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"code":"Rejected"}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := []HeaderValueReplacement{{Placeholder: "REF", Value: "${fc.sandbox.identity.oauth.userFederation:委托&external}"}}
+	create := func(oauth OAuthConfiguration) error {
+		_, err := c.Sandbox.Create(t.Context(), CreateSandboxRequest{
+			TeamID: "t", TemplateID: Ptr("base"), SandboxID: Ptr("owned"),
+			Metadata: map[string]string{"fc.sandbox.id": "raw-id", "fc.sandbox.identity.name": "raw-name", "fc.sandbox.custom": "keep"},
+			IAM:      &SandboxIdentity{ManagedIdentity: &ManagedIdentity{Name: "configured", OAuth: &oauth}},
+			Network: &SandboxNetworkCreate{Rules: map[string][]HTTPHeaderRule{
+				"service.example": {{Transform: &HTTPHeaderTransform{HeaderValueReplacements: rows}}},
+			}},
+		})
+		return err
+	}
+	if err := create(OAuthConfiguration{UserFederation: []OAuthFederationProvider{{Provider: "missing"}}}); err == nil || !strings.Contains(err.Error(), "provider reference") || body != nil {
+		t.Fatal(err, body)
+	}
+	if err := create(OAuthConfiguration{M2m: []OAuthProvider{{Provider: "same"}, {Provider: "same"}}}); err == nil || !strings.Contains(err.Error(), "duplicate OAuth") || body != nil {
+		t.Fatal(err, body)
+	}
+	err = create(OAuthConfiguration{UserFederation: []OAuthFederationProvider{{Provider: "委托&external"}}, Jwt: Ptr("fixture")})
+	var api *APIError
+	if !errors.As(err, &api) || api.RequestID != "gateway" || api.Code != "Rejected" {
+		t.Fatal(err)
+	}
+	meta := obj(body["metadata"])
+	if meta["fc.sandbox.id"] != "owned" || meta["fc.sandbox.identity.name"] != "configured" || meta["fc.sandbox.custom"] != "keep" {
+		t.Fatal(meta)
+	}
+	rules := obj(obj(body["network"])["rules"])
+	headers := func(host string) map[string]any { return obj(obj(obj(rules[host].([]any)[0])["transform"])["headers"]) }
+	if headers("service.example")["fc.sandbox.network.header-value-replacements"] != encodeValue(rows) || headers("@fc.sandbox.identity")["fc.sandbox.identity.oauth.userFederation.jwt"] != "fixture" {
+		t.Fatal(rules)
+	}
+}

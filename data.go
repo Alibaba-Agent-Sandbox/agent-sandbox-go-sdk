@@ -127,7 +127,7 @@ func newRuntime(client *http.Client, id, domain, version, origin, token, traffic
 		c := owner[0]
 		r.requestTimeout = c.connection.RequestTimeout
 		r.userAgent = c.headers.Get("User-Agent")
-		if (c.connection.Proxy != "" || c.directProxy) && origin == "https://49983-"+id+"."+domain && instanceDomain.MatchString(domain) {
+		if (c.connection.Proxy != "" || c.directProxy) && origin == "https://49983-"+id+"."+domain && instanceDomain.MatchString(strings.ToLower(domain)) {
 			if base, ok := hc.Transport.(*http.Transport); ok {
 				streamHTTP.Transport = http1StreamPool(base)
 			}
@@ -152,7 +152,14 @@ func (r *Runtime) String() string   { return "Runtime(" + r.instanceID + ")" }
 func (r *Runtime) GoString() string { return r.String() }
 
 func (r *Runtime) available() error {
-	if r == nil || r.origin == "" || (!printableToken(r.token) && !r.authDisabled) || r.version == "" {
+	if r == nil || r.origin == "" {
+		return ErrDataUnavailable
+	}
+	return r.checkIdentity()
+}
+
+func (r *Runtime) checkIdentity() error {
+	if (!printableToken(r.token) && !r.authDisabled) || r.version == "" {
 		return ErrDataUnavailable
 	}
 	if _, _, ok := envdVersionParts(r.version); !ok {
@@ -341,7 +348,10 @@ func (r *Runtime) DownloadURL(path string, options *FileURLOptions) (string, err
 	return r.fileURL(path, "read", options)
 }
 func (r *Runtime) fileURL(path, op string, options *FileURLOptions) (string, error) {
-	if err := r.available(); err != nil {
+	if r == nil || r.directOrigin == "" {
+		return "", ErrDataUnavailable
+	}
+	if err := r.checkIdentity(); err != nil {
 		return "", err
 	}
 	if options == nil {
@@ -354,9 +364,6 @@ func (r *Runtime) fileURL(path, op string, options *FileURLOptions) (string, err
 	}
 	if user != "" {
 		q.Set("username", user)
-	}
-	if r.directOrigin == "" {
-		return "", ErrDataUnavailable
 	}
 	if r.token == "" {
 		if options.SignatureExpirationSeconds != nil {

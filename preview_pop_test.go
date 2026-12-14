@@ -814,20 +814,33 @@ func TestPreviewNonStringTemplateTypeIsNotDefaulted(t *testing.T) {
 	}
 }
 
-func TestTemplateListReportsCorruptGroupTagsAtReturnedItem(t *testing.T) {
+func TestTemplateListKeepsPhysicalRowsWithIncompleteProfileTags(t *testing.T) {
+	const tagged = `{"templateID":"tagged","teamID":"t","name":"abx_owned_1_2048_d","resourceTags":[{"tagKey":"abx-profile-set","tagValue":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("x-acs-request-id", "bad-item")
-		io.WriteString(w, `{"templates":[{"templateID":"plain","teamID":"t"},{"templateID":"tagged","teamID":"t","name":"abx_owned_1_2048_d","resourceTags":[{"tagKey":"abx-profile-set","tagValue":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}]}`)
+		if r.Header.Get("x-acs-action") == "ListTemplates" {
+			io.WriteString(w, `{"templates":[{"templateID":"plain","teamID":"t"},`+tagged+`]}`)
+			return
+		}
+		io.WriteString(w, tagged)
 	}))
 	defer server.Close()
 	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "t"})
+	page, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "t"})
+	if err != nil || len(page.Templates) != 2 || page.Templates[0].TemplateID != "plain" || pointerValue(page.RequestID) != "bad-item" {
+		t.Fatal(page, err)
+	}
+	item := page.Templates[1]
+	if item.TemplateID != "tagged" || pointerValue(item.Name) != "abx_owned_1_2048_d" || len(item.ResourceTags) != 1 {
+		t.Fatal(item)
+	}
+	_, err = c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "t", TemplateID: "tagged"})
 	var issue *ContractError
-	if !errors.As(err, &issue) || issue.Field != "$.templates[1].resourceTags" || issue.RequestID != "bad-item" {
+	if !errors.As(err, &issue) || issue.Field != "$.template.resourceTags" || issue.RequestID != "bad-item" {
 		t.Fatal(err, issue)
 	}
 }

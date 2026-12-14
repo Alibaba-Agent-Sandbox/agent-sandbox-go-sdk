@@ -65,10 +65,10 @@ func (c *Client) automaticRoute(id, domain string) (string, string) {
 	if !instanceID.MatchString(id) {
 		return "", ""
 	}
-	m := instanceDomain.FindStringSubmatch(domain)
+	m := instanceDomain.FindStringSubmatch(strings.ToLower(domain))
 	// A private gateway must never select a public data route automatically.
 	regional := len(m) > 0 && c.region != "" && (m[1] == c.region || strings.TrimSuffix(m[1], "-vpc") == c.region)
-	if regional || strings.EqualFold(strings.TrimSuffix(c.sandboxEndpoint, ":443"), "https://api."+domain) {
+	if regional || (!strings.Contains(domain, ":") && strings.EqualFold(strings.TrimSuffix(c.sandboxEndpoint, ":443"), "https://api."+domain)) {
 		return domain, "https://49983-" + id + "." + domain
 	}
 	return "", ""
@@ -112,8 +112,10 @@ func (s *Sandbox) bindData(connection DataConnection, bound bool) (*Sandbox, err
 		return nil, errors.New("sandbox: version differs from the instance receipt")
 	}
 	domain := strings.TrimSuffix(strings.ToLower(val(info.Domain)), ".")
+	hostDomain, _, _ := strings.Cut(domain, ":")
+	hostDomain = strings.TrimSuffix(hostDomain, ".")
 	region := ""
-	if issued := instanceDomain.FindStringSubmatch(domain); issued != nil {
+	if issued := instanceDomain.FindStringSubmatch(hostDomain); issued != nil {
 		region = strings.TrimSuffix(issued[1], "-vpc")
 	}
 
@@ -136,13 +138,17 @@ func (s *Sandbox) bindData(connection DataConnection, bound bool) (*Sandbox, err
 			}
 			region = location
 		}
-		if hasSuffix && (suffix == domain || regional != nil) {
+		if hasSuffix && (suffix == hostDomain || regional != nil) {
 			switch {
 			case label == "49983-"+strings.ToLower(s.SandboxID):
 				matched = matched || suffix == domain
 			case routedPort.MatchString(label):
 				return "", errors.New("sandbox: data origin identifies a different instance or port")
 			case direct && label == "sandbox":
+				// A shared request gateway needs instance headers that a file link cannot carry.
+				if s.client.inheritedDirect {
+					return "", nil
+				}
 				return "", errors.New("sandbox: DirectURL requires an instance-specific file origin")
 			}
 		}

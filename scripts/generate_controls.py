@@ -362,6 +362,9 @@ class Writer:
             if shape.get("writeOnly" if out else "readOnly"):
                 continue
             required = k in s.get("required", [])
+            # A key-only ListSandboxes filter differs from an explicit empty value.
+            if not out and name == "ResourceTag":
+                required = False
             if out and (
                 k in (sparse or ())
                 or k in ("requestId", "code", "message")
@@ -407,7 +410,8 @@ def normalized(s, mode, parent=None):
         return {"$ref": "#/$defs/" + mode + "_" + ref(s)}
     x = copy.deepcopy(s)
     # Preserve wire types and dispatch choices. Business values are evaluated by the API.
-    for key in ("pattern", "minimum", "maximum", "maxLength", "maxItems", "minItems", "uniqueItems", "minProperties"):
+    for key in ("pattern", "minimum", "maximum", "maxLength", "maxItems", "minItems",
+                "uniqueItems", "minProperties", "maxProperties"):
         x.pop(key, None)
     if parent != "path":
         x.pop("minLength", None)
@@ -433,6 +437,8 @@ def normalized(s, mode, parent=None):
     if mode == "in" and parent in NULL_INPUT:
         for k in NULL_INPUT[parent]:
             x["properties"][k]["nullable"] = True
+    if mode == "in" and parent == "Tag":
+        x.pop("required")
     for k in ("items", "not", "additionalProperties"):
         if isinstance(x.get(k), dict):
             x[k] = normalized(x[k], mode)

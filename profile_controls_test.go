@@ -30,7 +30,7 @@ type templateHTTPFixture struct {
 	selected             []string
 	fail                 map[string]int
 	unknownCreateName    string
-	loseDelete           string
+	omitDeleteCode       bool
 	listCalls            int
 	sandboxPages         int
 	omitTagID            string
@@ -209,8 +209,8 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if action == "DeleteTemplate" {
 			delete(f.templates, id)
-			if f.loseDelete == id {
-				f.write(w, 200, map[string]any{})
+			if f.omitDeleteCode {
+				f.write(w, 200, map[string]any{"requestId": key, "success": true, "httpStatusCode": 200})
 				return
 			}
 		}

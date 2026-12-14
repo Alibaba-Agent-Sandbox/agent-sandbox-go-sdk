@@ -92,9 +92,10 @@ func TestPreviewNumberedCursorsAndFailingAcknowledgements(t *testing.T) {
 		t.Fatalf("invalid cursor reached the service: %v", err)
 	}
 	q.Set("nextToken", next)
+	first["pageSize"] = 0
 	_, err = invokePreviewPOP(context.Background(), send, "ListApiKeys", scope, q, nil)
 	if err == nil || call != 2 {
-		t.Fatal("inconsistent counters were accepted")
+		t.Fatal("zero page size cannot yield a usable cursor")
 	}
 	n := 0
 	bad := func(_ context.Context, action, version, method, path string, query url.Values, body map[string]any) (wireResponse, error) {
@@ -113,11 +114,14 @@ func TestPreviewQuotaUnitsAndVolumeFields(t *testing.T) {
 	for _, v := range []struct {
 		in   string
 		want float64
-	}{{"0.1", 102.4}, {"1.5", 1536}, {"-1", -1}, {"0", 0}, {"2", 2048}} {
+	}{{"-0.5", -512}, {"0.1", 102.4}, {"1.5", 1536}, {"-1", -1}, {"0", 0}, {"2", 2048}} {
 		data, err := op.Project(map[string]any{"quota": map[string]any{"memoryGB": json.Number("1")}, "usage": map[string]any{"memoryGB": json.Number(v.in)}})
 		if err != nil || obj(data["usage"])["memorySize"] != v.want {
 			t.Fatalf("%s GB: %v, %v", v.in, data, err)
 		}
+	}
+	if value, err := native.MemoryMB(json.Number("-2")); err != nil || value != -2048 {
+		t.Error("negative service value", value, err)
 	}
 	if _, err := native.MemoryMB(json.Number("0.0001")); err == nil {
 		t.Fatal("fractional MB silently rounded")

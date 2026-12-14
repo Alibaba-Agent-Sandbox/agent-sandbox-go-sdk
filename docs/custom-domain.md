@@ -98,6 +98,8 @@ api.sandbox.example.com 示例域名
 
 ### CustomDomain.List
 
+服务返回非空游标时，分页器用该游标继续查询。若服务只返回数字页码、每页条数和总数，分页器按实际返回的页码计算下一页。使用 `page.NextPage(ctx)` 读取后续页，读到 `io.EOF` 时结束。
+
 **入参**
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |

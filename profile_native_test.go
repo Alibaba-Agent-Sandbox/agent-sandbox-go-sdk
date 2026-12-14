@@ -177,6 +177,7 @@ func TestNativeTemplatesFromCloud(t *testing.T) {
 	if err != nil || hits != len(f.templateReads)+f.listCalls {
 		t.Fatalf("direct sandbox operations made template queries, %v", err)
 	}
+	f.regionalSandboxes[sb.SandboxID]["templateid"] = nil // Unknown field, distinct from templateID.
 	f.regionalSandboxes["0-old"] = map[string]any{"sandboxID": "0-old", "teamID": "scope", "templateID": "old-id", "templateName": selectedName}
 	f.regionalSandboxes["0-snapshot"] = map[string]any{"sandboxID": "0-snapshot", "teamID": "scope", "templateID": selected, "templateName": selectedName, "snapshotID": "snapshot-123"}
 	first, err := fresh.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &selected, Metadata: map[string]string{}, MaxResults: Ptr(2)})
@@ -189,6 +190,11 @@ func TestNativeTemplatesFromCloud(t *testing.T) {
 	}
 	for i, id := range []string{sb.SandboxID, sb2.SandboxID} {
 		item := second.Sandboxes[i]
+		for _, key := range []string{"templateID", "templateName"} {
+			if item.ExtraFields[key] != f.regionalSandboxes[id][key] {
+				t.Fatal("lost physical template field", key, item)
+			}
+		}
 		if pointerValue(item.SandboxID) != id || pointerValue(item.TemplateID) != def || pointerValue(item.TemplateName) != "reports" || item.Metadata != nil {
 			t.Fatal("unexpected member", item)
 		}
@@ -215,6 +221,7 @@ func TestNativeTemplatesFromCloud(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
+	f.omitDeleteCode = true
 	_, err = c.Template.Delete(ctx, DeleteTemplateRequest{TeamID: "scope", TemplateID: selected})
 	if err != nil || len(f.templates) != 0 || f.writes[len(f.writes)-1] != "delete "+def {
 		t.Fatal(err, f.writes)
@@ -442,23 +449,21 @@ func TestTemplateListPrefixCursorBoundaries(t *testing.T) {
 			t.Fatal(q)
 		}
 	}
-	first, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", Prefix: Ptr("Example"), NextToken: Some("")})
-	if err != nil || pointerValue(first.NextToken) != "tpl:ordinary:opaque:1" || queries[len(queries)-1].Has("nextToken") {
-		t.Fatal(first, err, queries)
+	for _, token := range []string{"", "raw:+/=", "tpl:ordinary:"} {
+		first, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", Prefix: Ptr("Example"), NextToken: Some(token)})
+		if err != nil || pointerValue(first.NextToken) != "tpl:ordinary:opaque:1" {
+			t.Fatal(first, err, queries)
+		}
+		q := queries[len(queries)-1]
+		if !q.Has("nextToken") || q.Get("nextToken") != token || q.Get("prefix") != "Example" {
+			t.Fatalf("changed native cursor %q: %v", token, q)
+		}
 	}
-	for _, token := range []string{"tpl:ordinary:opaque:1", "tpl:managed:opaque:1"} {
+	for _, token := range []string{"opaque:1", "tpl:ordinary:opaque:1", "tpl:managed:opaque:1"} {
 		_, err = c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", Prefix: Ptr("Example"), NextToken: Some(token)})
 		var malformed *PaginationError
 		if !errors.As(err, &malformed) || malformed.LastResult == nil {
 			t.Fatalf("repeated native cursor %q: %v", token, err)
-		}
-	}
-	before := len(queries)
-	for _, token := range []string{"raw:token", "tpl:ordinary:"} {
-		_, err = c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", Prefix: Ptr("Example"), NextToken: Some(token)})
-		var badRequest *ControlValidationError
-		if !errors.As(err, &badRequest) || len(queries) != before {
-			t.Fatalf("invalid public cursor %q: %v, queries %v", token, err, queries)
 		}
 	}
 }
@@ -530,6 +535,41 @@ func TestLaunchNeedsOnlyTheDefaultAndSelectedIDs(t *testing.T) {
 	req.TemplateID, req.CPU, req.MemorySize = &target, Ptr(float32(4)), Ptr(int32(8192))
 	if _, err = c.Sandbox.Create(t.Context(), req); !errors.As(err, &incomplete) || !slices.Equal(f.selected, []string{target}) {
 		t.Fatal(err, f.selected)
+	}
+}
+
+func TestTemplateListPreservesDriftedPhysicalRows(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	created, err := c.Template.Create(t.Context(), nativeCreateRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	drifted := created.Template.Profiles[3].TemplateID
+	row := f.templates[drifted]
+	obj(row["runtimeConfig"])["cpu"] = 16
+	page, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope"})
+	if err != nil || len(page.Templates) != 2 || pointerValue(page.Templates[0].Name) != "reports" || page.Templates[1].TemplateID != drifted {
+		t.Fatal(page, err)
+	}
+	delete(obj(row["runtimeConfig"]), "cpu")
+	for _, query := range []ListTemplatesRequest{
+		{TeamID: "scope", Prefix: Ptr("abx_reports_")},
+		{TeamID: "scope", ResourceTags: []ListTemplatesResourceTagsItem{{TagKey: Ptr("business"), TagValue: Ptr("reports")}}},
+	} {
+		page, err = c.Template.List(t.Context(), query)
+		if err != nil || len(page.Templates) != 1 || page.Templates[0].TemplateID != drifted || pointerValue(page.Templates[0].Name) != row["name"] || len(page.Templates[0].ResourceTags) != 3 {
+			t.Fatal(page, err)
+		}
+	}
+	row["templateType"] = "system"
+	page, err = c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope", ResourceTags: []ListTemplatesResourceTagsItem{{TagKey: Ptr("business")}}})
+	if err != nil || len(page.Templates) != 1 || page.Templates[0].TemplateID != drifted || pointerValue(page.Templates[0].TemplateType) != "system" {
+		t.Fatal(page, err)
+	}
+	row["teamID"] = "wrong"
+	if _, err = c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope"}); err == nil {
+		t.Fatal("accepted template from another Team")
 	}
 }
 
@@ -636,6 +676,7 @@ func TestPartialTemplateWrites(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTemplateHTTPFixture(t)
 			const cloud = "abx_reports_2_4096"
+			f.omitDeleteCode = tc.name == "rejected"
 			f.fail["create "+cloud] = tc.status
 			if tc.malformed {
 				f.malformedCreateName = cloud

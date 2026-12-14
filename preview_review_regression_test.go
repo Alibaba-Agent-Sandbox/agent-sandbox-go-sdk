@@ -512,7 +512,7 @@ func TestBuildResultsPreserveMalformedResponseMetadata(t *testing.T) {
 	for _, bad := range []string{
 		`{"templateID":"t","buildID":"b","status":"ready","logs":[null],"logEntries":[]}`,
 		`{"templateID":"t","buildID":"b","status":"ready","logs":[],"logEntries":[null]}`,
-		`{"templateID":"t","buildID":"b","status":"","logs":[],"logEntries":[]}`,
+		`{"templateID":"t","buildID":"b","status":null,"logs":[],"logEntries":[]}`,
 		`{"templateID":"","buildID":"b","status":"ready","logs":[],"logEntries":[]}`,
 		`not json`,
 	} {
@@ -523,10 +523,12 @@ func TestBuildResultsPreserveMalformedResponseMetadata(t *testing.T) {
 			t.Fatal("malformed status lost error response", err)
 		}
 	}
-	body = `{"templateID":"t","buildID":"b","status":"new-state","logs":[],"logEntries":[]}`
-	result, err := c.Template.GetBuildStatus(t.Context(), GetTemplateBuildStatusRequest{TeamID: "t", TemplateID: "t", BuildID: "b"})
-	if err != nil || result.Status != "new-state" {
-		t.Fatal(result, err)
+	for _, state := range []string{"", "new-state"} {
+		body = `{"templateID":"t","buildID":"b","status":"` + state + `","logs":[],"logEntries":[]}`
+		result, err := c.Template.GetBuildStatus(t.Context(), GetTemplateBuildStatusRequest{TeamID: "t", TemplateID: "t", BuildID: "b"})
+		if err != nil || result.Status != state {
+			t.Fatal(result, err)
+		}
 	}
 	status, body = 201, `{"buildID":"b","tags":[null]}`
 	_, err = c.Template.AssignTags(t.Context(), AssignTemplateTagsRequest{TeamID: "t", TargetName: "n", Tags: []string{"x"}})

@@ -337,10 +337,7 @@ func (req previewPOPRequest) completeNumberedPage(r *wireResponse, data map[stri
 	number, nok := native.Int(r.Body["pageNumber"])
 	size, sok := native.Int(r.Body["pageSize"])
 	total, tok := native.Int(r.Body["total"])
-	items, _ := data[req.op.Items].([]any)
-	requestedPage, _ := strconv.ParseInt(req.query.Get("pageNumber"), 10, 32)
-	if !nok || !sok || !tok || total < 0 || size <= 0 || number <= 0 || (requestedPage > 0 && number != requestedPage) ||
-		int64(len(items)) > max(int64(0), min(size, total-(number-1)*size)) {
+	if !nok || !sok || !tok || total < 0 || size <= 0 || number <= 0 {
 		return &ContractError{Action: req.op.Action, Field: "$.pagination"}
 	}
 	if r.Metadata.EnvelopeFields == nil {
@@ -348,7 +345,7 @@ func (req previewPOPRequest) completeNumberedPage(r *wireResponse, data map[stri
 	}
 	maps.Copy(r.Metadata.EnvelopeFields, map[string]any{"pageNumber": number, "pageSize": size, "total": total})
 	data["maxResults"] = size
-	if number*size < total {
+	if total > 0 && number <= (total-1)/size {
 		data["nextToken"] = strconv.FormatInt(number+1, 10)
 	} else {
 		delete(data, "nextToken")

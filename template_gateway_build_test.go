@@ -70,6 +70,7 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 			row := map[string]any{"templateID": "tpl.dot", "buildID": "build/one", "logs": []string{}, "status": "ready", "logEntries": []any{}}
 			switch offset {
 			case "0":
+				item["level"] = "notice"
 				row["status"], row["logEntries"] = "building", []any{item}
 			case "1":
 				row["logEntries"] = []any{item}
@@ -146,6 +147,11 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 	verify(res)
 	if !reflect.DeepEqual(offsets, []string{"0", "1", "2"}) || len(events) != 9 || events[0].Message != "Build started" || events[len(events)-1].Message != "Build finished" || events[6].Message != "event 0" || events[7].Message != "event 1" || events[7].Level != slog.LevelWarn || events[7].Time.UTC().Year() != 2026 {
 		t.Fatal(offsets, events)
+	}
+	var original slog.Attr
+	events[6].Attrs(func(a slog.Attr) bool { original = a; return false })
+	if events[6].Level != slog.LevelInfo || !original.Equal(slog.String("build_level", "notice")) {
+		t.Fatal("unexpected log level mapping", events[6], events[7])
 	}
 	mode, events, offsets = "error", nil, nil
 	res, err = c.Template.Build(t.Context(), req)

@@ -38,6 +38,9 @@ func TestPrivateGatewayDoesNotBindPublicData(t *testing.T) {
 		bind            bool
 	}{
 		{private, public, false},
+		{private, strings.ToUpper(public), false},
+		{private, "CN-HANGZHOU-VPC.e2b.fc.aliyuncs.com", true},
+		{private, "CN-BEIJING-VPC.e2b.fc.aliyuncs.com", false},
 		{private, "cn-beijing.e2b.fc.aliyuncs.com", false},
 		{private, "cn-hangzhou.e2b.fc.aliyuncs.com", false},
 		{private, private, true},
@@ -46,6 +49,7 @@ func TestPrivateGatewayDoesNotBindPublicData(t *testing.T) {
 		{"example.test", "example.test", true},
 		{"EXAMPLE.TEST:443", "example.test", true},
 		{"example.test:8443", "example.test", false},
+		{"example.test:8443", "example.test:8443", false},
 	} {
 		t.Run(tc.gateway+"/"+tc.domain, func(t *testing.T) {
 			hc := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -55,13 +59,34 @@ func TestPrivateGatewayDoesNotBindPublicData(t *testing.T) {
 				body := `{"sandboxID":"inst","teamID":"team","domain":"` + tc.domain + `","envdVersion":"0.6.1","envdAccessToken":"test-token"}`
 				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 			})}
-			c, err := NewClient(Config{Endpoint: "sandbox-vpc.cn-hangzhou.aliyuncs.com", SandboxEndpoint: "https://api." + tc.gateway, APIKey: "test", APIKeyTeamID: "team", HTTPClient: hc})
+			cfg := Config{Endpoint: "sandbox-vpc.cn-hangzhou.aliyuncs.com", APIKey: "test", APIKeyTeamID: "team", HTTPClient: hc}
+			if strings.Contains(tc.gateway, ":") {
+				cfg.Domain = tc.gateway
+			} else {
+				cfg.SandboxEndpoint = "https://api." + tc.gateway
+			}
+			c, err := NewClient(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
 			sb, err := c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "team", SandboxID: "inst"})
 			if err != nil || sb.SandboxDomain() != tc.domain {
 				t.Fatalf("control receipt: %v", err)
+			}
+			if strings.Contains(tc.domain, ":") {
+				if _, err := sb.WithOptions(CallOptions{SandboxURL: Ptr("https://49983-other." + tc.domain)}); err == nil || !strings.Contains(err.Error(), "different instance") {
+					t.Errorf("unrecognized instance conflict: %v", err)
+				}
+				shared, err := sb.WithOptions(CallOptions{SandboxURL: Ptr("https://sandbox." + tc.domain)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if addr, err := shared.EnvdAPIURL(); err != nil || addr != "https://sandbox."+tc.domain {
+					t.Error(addr, err)
+				}
+				if _, err := shared.EnvdDirectURL(); !errors.Is(err, ErrDataUnavailable) {
+					t.Error("unexpected file origin", err)
+				}
 			}
 			custom, err := sb.WithOptions(CallOptions{SandboxURL: Ptr("https://envd.example.test")})
 			if err != nil {
@@ -111,13 +136,20 @@ func TestPrivateEnvdAndFileOriginsAreIndependent(t *testing.T) {
 	requests := 0
 	hc := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		requests++
+		if req.URL.Path == "/health" {
+			if req.URL.String() != shared+"/health" || req.Header.Get("X-Access-Token") != "test-token" || req.Header.Get("E2b-Sandbox-Id") != "inst" || req.Header.Get("X-API-Key") != "" {
+				t.Fatal("unexpected envd route or credentials")
+			}
+			return &http.Response{StatusCode: 204, Body: http.NoBody, Request: req}, nil
+		}
 		if req.URL.Hostname() != "api."+private || req.URL.Path != "/sandboxes" {
 			t.Fatal("unexpected request")
 		}
 		body := `{"sandboxID":"inst","templateID":"actual","teamID":"team","domain":"cn-hangzhou.e2b.fc.aliyuncs.com","envdVersion":"0.6.1","envdAccessToken":"test-token"}`
 		return &http.Response{StatusCode: 201, Header: http.Header{"X-Request-Id": {"created"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})}
-	c, err := NewClient(Config{Endpoint: "sandbox-vpc.cn-hangzhou.aliyuncs.com", SandboxEndpoint: "https://api." + private, APIKey: "test", APIKeyTeamID: "team", HTTPClient: hc})
+	config := Config{Endpoint: "sandbox-vpc.cn-hangzhou.aliyuncs.com", SandboxEndpoint: "https://api." + private, APIKey: "test", APIKeyTeamID: "team", HTTPClient: hc}
+	c, err := NewClient(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,9 +170,16 @@ func TestPrivateEnvdAndFileOriginsAreIndependent(t *testing.T) {
 		if _, err := sb.GetHost(8080); !errors.Is(err, ErrDataUnavailable) {
 			t.Error("unexpected business route")
 		}
-		if api != "" && files != "" {
-			if addr, err := sb.DownloadURL("/demo", nil); err != nil || !strings.HasPrefix(addr, direct+"/files?") {
-				t.Error("missing file route", err)
+		if api == "" {
+			if _, err := sb.IsRunning(t.Context()); !errors.Is(err, ErrDataUnavailable) {
+				t.Error("unexpected RPC route", err)
+			}
+		}
+		if files != "" {
+			for _, sign := range []func(string, *FileURLOptions) (string, error){sb.DownloadURL, sb.UploadURL} {
+				if addr, err := sign("/demo", nil); err != nil || !strings.HasPrefix(addr, direct+"/files?") || !strings.Contains(addr, "signature=") {
+					t.Error("missing signed file route", err)
+				}
 			}
 		}
 	}
@@ -158,7 +197,35 @@ func TestPrivateEnvdAndFileOriginsAreIndependent(t *testing.T) {
 			t.Errorf("bad connection diagnostic: %v", err)
 		}
 	}
-	if requests != 7 {
+	config.SandboxURL = shared
+	c, err = NewClient(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := create(DataConnection{DirectURL: shared}); err == nil || !strings.Contains(err.Error(), "instance-specific") {
+		t.Error("expected a conflict for an explicit shared file origin", err)
+	}
+	for _, override := range []string{"", direct} {
+		sb, err := create(DataConnection{DirectURL: override})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if addr, err := sb.EnvdDirectURL(); addr != override || (err == nil) != (override != "") {
+			t.Error("unexpected file origin", addr, err)
+		}
+		if _, err := sb.GetHost(8080); !errors.Is(err, ErrDataUnavailable) {
+			t.Error("unexpected business route")
+		}
+		if override == "" {
+			if _, err := sb.DownloadURL("/demo", nil); !errors.Is(err, ErrDataUnavailable) {
+				t.Error("unexpected file link", err)
+			}
+		}
+		if ok, err := sb.IsRunning(t.Context()); err != nil || !ok {
+			t.Error("envd health", err)
+		}
+	}
+	if requests != 12 {
 		t.Fatal("unexpected extra requests", requests)
 	}
 }

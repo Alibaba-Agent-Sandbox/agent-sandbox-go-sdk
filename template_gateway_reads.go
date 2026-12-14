@@ -116,7 +116,7 @@ func (s TemplateService) GetBuildStatus(ctx context.Context, req GetTemplateBuil
 	}
 	r.Body = row
 	for _, key := range []string{"templateID", "buildID", "status"} {
-		if stringField(row, key) == "" {
+		if value, ok := row[key].(string); !ok || (key != "status" && value == "") {
 			return nil, resourceContract("GetTemplateBuildStatus", key, r)
 		}
 	}

@@ -71,7 +71,7 @@ fmt.Print(result.Stdout)
 | `OnTimeout` | `*string` | 非必填 | 到期动作。`"kill"` 终止，`"pause"` 请求完整暂停，`"pause_filesystem"` 请求只保留文件系统。省略时由服务采用默认值 |
 | `AutoPauseMemory` | `*bool` | 非必填 | 本次超时暂停是否保留内存。true、false 按原值提交，省略交由服务。`OnTimeout="pause_filesystem"` 自带 false，与显式 true 冲突 |
 | `AutoResume` | `*bool` | 非必填 | 显式传值会作为网关的 `autoResume.enabled` 提交。杭州创建时设为 true 并省略 OnTimeout，或配合 OnTimeout="kill"，均收到带请求 ID 的 400。需要自动恢复时可搭配 OnTimeout="pause" |
-| `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 等值。选档不会向元数据添加字段 |
+| `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 等值。选档不会向元数据添加字段。结构化参数和元数据写入同一键时，以结构化参数为准，例如 `SandboxID` 优先于 `Metadata["fc.sandbox.id"]`。其他键按原值提交 |
 | `Secure` | `*bool` | 非必填 | 是否要求 envd 实例令牌。默认 true，业务端口的访问由网络策略控制 |
 | `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 每项的 MountDir 是实例目录，LayerTemplates 中的 LayerTemplateID 为 Layer 模板 ID。同时传入 `Metadata["layerTemplateMounts"]` 时，以结构化参数为准 |
 | `MCP` | `map[string]any` | 非必填 | 发给实例创建接口的 MCP JSON 对象。保留嵌套键、值和显式空对象；配置服务的运行由所选模板承接 |
@@ -100,7 +100,7 @@ fmt.Print(result.Stdout)
 | `IAM.ManagedIdentity.SessionPolicy` | `map[string]any` | 非必填 | 会话权限策略 |
 | `IAM.ManagedIdentity.RoleDomains` | `[]string` | 非必填 | 允许使用的角色域名 |
 | `IAM.ManagedIdentity.OAuth` | `*OAuthConfiguration` | 非必填 | 委托身份可指定 UserID 或 Jwt，授权可传 AuthorizationState、CallbackURL |
-| `IAM.ManagedIdentity.OAuth.M2m` | `[]OAuthProvider` | 非必填 | 每项填写 Provider（string），可选 Scopes（[]string）和 CustomParameters（map[string]any） |
+| `IAM.ManagedIdentity.OAuth.M2m` | `[]OAuthProvider` | 非必填 | 每项填写 Provider（string），可选 Scopes（[]string）和 CustomParameters（map[string]any）。M2M 配置按提供商名称发送，同一名称只能出现一次。 |
 | `IAM.ManagedIdentity.OAuth.UserFederation` | `[]OAuthFederationProvider` | 非必填 | 每项填写 Provider（string），对应目标请求头中引用的提供商名称 |
 | `IAM.ManagedIdentity.FailStrategy` | `*string` | 非必填 | 身份准备失败时的处理方式，可取 `block`、`allow` |
 | `IngressVPCConfig` | `*VPCConfig` | 非必填 | 入站 VPC、交换机和安全组，须先开通入站 VPC |
@@ -118,7 +118,7 @@ fmt.Print(result.Stdout)
 | `CPU` | `*float32` | 非必填 | 正整核，与 MemorySize 同时指定或同时省略，只填一项返回错误 |
 | `MemorySize` | `*int32` | 非必填 | 正整数，单位 MB，1 至 2147483647，与 CPU 同时指定 |
 
-应用 OAuth 配置可在 M2m 中按提供商填写 Scopes 和 CustomParameters。用户委托的提供商通过访问目标的 Network.Rules 请求头引用，例如 `${fc.sandbox.identity.oauth.userFederation:提供商名}`。UserID 与 Jwt 中选一项。授权回调同时填写 AuthorizationState、CallbackURL。
+应用 OAuth 配置可在 M2m 中按提供商填写 Scopes 和 CustomParameters。用户委托的提供商通过访问目标的 `Network.Rules` 请求头或 `HeaderValueReplacements` 的 `Value` 引用，例如 `${fc.sandbox.identity.oauth.userFederation:提供商名}`。UserID 与 Jwt 中选一项。授权回调同时填写 AuthorizationState、CallbackURL。
 
 **出参**
 
@@ -138,7 +138,7 @@ fmt.Print(result.Stdout)
 | `Sandbox.CreatedAt` | `*string` | 始终为 nil | 创建时间。 |
 | `Sandbox.UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
 | `Sandbox.Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
-| `Sandbox.CPU` | `*float64` | 可缺 | vCPU 核数 |
+| `Sandbox.CPU` | `*float64` | 可缺 | 分配的 vCPU 核数，可含小数 |
 | `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量，单位 MB |
 | `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
@@ -219,10 +219,10 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 | `NextToken` | `Optional[string]` | 非必填 | 上一页的续页标记。查第一页时省略，显式空字符串按原值发送 |
 | `TemplateID` | `*string` | 非必填 | 固定规格模板 ID 或多规格模板任一档 ID。汇总多规格模板时，缺少成员 ID 会返回 `*sandbox.TemplateOperationError` |
 | `TemplateName` | `*string` | 非必填 | 云模板名称，保留大小写。单独按名称查询时也可用多规格模板的公开名。 |
-| `MaxResults` | `*int` | 非必填 | 请求的每页条数，省略时 SDK 使用 `20`。可用范围由服务决定 |
-| `ResourceTags` | `[]ResourceTag` | 非必填 | 全部标签应匹配，按原生 POP 查询 |
-| `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
-| `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
+| `MaxResults` | `*int` | 非必填 | 请求的每页条数。省略时使用服务默认值 |
+| `ResourceTags` | `[]ResourceTag` | 非必填 | 全部标签应匹配。传空切片表示不按标签筛选。与模板条件同传时，区域 POP 会收到空列表。 |
+| `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键。在杭州查询时，省略键会收到服务端的 `InvalidParameter` |
+| `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值。省略时匹配该键下的所有值，`sandbox.Ptr("")` 只匹配空值 |
 | `Metadata` | `map[string]string` | 非必填 | 按实例元数据键值筛选。非空时不能与模板条件或非空资源标签同传。翻页时沿用相同条件 |
 | `Order` | `*string` | 非必填 | 按启动时间的排序请求，如 `asc`、`desc`。每页沿用 |
 | `StartedAfter` | `*string` | 非必填 | ISO 8601 时间字符串，如 `2026-12-01T00:00:00+08:00`。可用 `t.Format(time.RFC3339Nano)` 设置 |
@@ -230,12 +230,32 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 
 `Order` 和 `StartedAfter` 随每页交给服务。杭州实测传入未来时间仍可返回较早实例，更换排序方向也可得到相同顺序。
 
+例如，查询带有 `stage` 标签的已终止实例。若只查测试环境，在筛选项中再填 `TagValue: sandbox.Ptr("test")`。
+
+```go
+page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
+    TeamID: teamID, State: []string{"terminated"},
+    ResourceTags: []sandbox.ResourceTag{{TagKey: sandbox.Ptr("stage")}},
+})
+for err == nil {
+    for _, item := range page.Sandboxes {
+        if item.SandboxID != nil {
+            fmt.Println(*item.SandboxID)
+        }
+    }
+    page, err = page.NextPage(ctx)
+}
+if !errors.Is(err, io.EOF) {
+    return err
+}
+```
+
 按模板或非空资源标签查询时，SDK 用 RAM 签名访问区域 POP。列表可能不含实例元数据。[按筛选条件选择凭据](configuration.md#配置-team-api-key)
 
 - 同时传 `TemplateID` 和 `TemplateName` 时，请使用云端的物理模板 ID 和名称。SDK 将两项原样提交给区域 POP，由服务决定筛选结果，无需读取模板或汇总其他规格。
 - 只按非空 `TemplateID` 查询时，SDK 用 `GetTemplate` 识别多规格模板。普通模板以及详情返回 `404 TemplateNotFound` 的历史模板按原 ID 查询，保留服务返回的快照恢复记录。读取权限不足时返回服务错误。
 - 只按非空 `TemplateName` 查询时，云模板名精确匹配优先，已删除的同名模板也可能命中。首页为空且没有后续游标时，SDK 再查找可见的同名多规格模板。
-- 汇总多规格模板时，SDK 按各档真实 ID 匹配当前页，返回默认档 ID 和公开名，排除快照恢复的实例。空页仍可能有下一页，完整遍历可能读取 Team 内所有符合其他条件的实例。见[分页续读](pagination.md)。
+- 汇总多规格模板时，SDK 按各档真实 ID 匹配当前页，返回默认档 ID 和公开名，排除快照恢复的实例。可通过 `item.ExtraFields["templateID"]` 读取实例对应的真实档位 ID。服务返回档位名称时，可通过 `item.ExtraFields["templateName"]` 读取。空页仍可能有下一页，完整遍历可能读取 Team 内所有符合其他条件的实例。见[分页续读](pagination.md)。
 
 单独按 `Metadata` 查询时，使用 Team Key。实例网关与区域 POP 没有同时按元数据和模板或资源标签筛选的接口。非空 `Metadata` 与 `TemplateID`、`TemplateName` 或非空 `ResourceTags` 同传时，SDK 在发请求前返回 `*sandbox.UnsupportedError`。需要交集时，可用相同的 Team 和状态分别查完两组结果，按 `SandboxID` 取交集。两次查询之间实例状态可能变化。
 
@@ -260,7 +280,7 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 | `Sandboxes[].VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 实例当前挂载的卷。服务省略时为 nil，返回空数组时长度为 0。 |
 | `Sandboxes[].VolumeMounts[].Name` | `string` | 每项必返 | 卷名称。 |
 | `Sandboxes[].VolumeMounts[].Path` | `string` | 每项必返 | 实例内的挂载目录。 |
-| `Sandboxes[].CPU` | `*float64` | 可缺 | vCPU 核数 |
+| `Sandboxes[].CPU` | `*float64` | 可缺 | 分配的 vCPU 核数，可含小数 |
 | `Sandboxes[].MemorySize` | `*int32` | 可缺 | 内存容量，单位 MB |
 | `Sandboxes[].DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandboxes[].Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
@@ -345,7 +365,7 @@ running 2
 | `VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 实例当前挂载的卷。服务省略时为 nil，返回空数组时长度为 0。 |
 | `VolumeMounts[].Name` | `string` | 每项必返 | 卷名称。 |
 | `VolumeMounts[].Path` | `string` | 每项必返 | 实例内的挂载目录。 |
-| `CPU` | `*float64` | 可缺 | vCPU 核数 |
+| `CPU` | `*float64` | 可缺 | 分配的 vCPU 核数，可含小数 |
 | `MemorySize` | `*int32` | 可缺 | 内存容量（MB） |
 | `DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
@@ -628,7 +648,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.CreatedAt` | `*string` | 始终为 nil | 创建时间。 |
 | `Sandbox.UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
 | `Sandbox.Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
-| `Sandbox.CPU` | `*float64` | 可缺 | vCPU 核数 |
+| `Sandbox.CPU` | `*float64` | 可缺 | 分配的 vCPU 核数，可含小数 |
 | `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量，单位 MB |
 | `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
