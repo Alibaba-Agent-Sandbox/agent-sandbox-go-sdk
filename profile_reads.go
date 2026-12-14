@@ -178,6 +178,11 @@ func (p controlRequest) profileRead(ctx context.Context, c *Client) (wireRespons
 			return r, ctx.Err()
 		case <-timer.C:
 		}
+		if attempt == 1 && !retryDeadline.IsZero() {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, retryDeadline)
+			defer cancel()
+		}
 	}
 }
 
