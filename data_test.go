@@ -151,6 +151,10 @@ func TestOfflineFileSigningWithoutRPC(t *testing.T) {
 	}
 	receipt := &SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance", Domain: Ptr("sandbox.example"), AccessToken: Ptr("instance-token")}}
 	const direct = "https://files.sandbox.example"
+	alias, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1-microsandbox-20260602", DirectURL: direct})
+	if err != nil || !alias.supports("0.6.1") {
+		t.Fatal("vendor build must expose the same features as the corresponding release", err)
+	}
 	sb, err := c.Sandbox.FromConnection(receipt, DataConnection{Version: "0.6.1", DirectURL: direct})
 	if err != nil {
 		t.Fatal(err)

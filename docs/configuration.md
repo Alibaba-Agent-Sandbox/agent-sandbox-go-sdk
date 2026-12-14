@@ -147,4 +147,4 @@ sb, err := client.Sandbox.FromConnection(receipt, sandbox.DataConnection{
 if err != nil { return err }
 ```
 
-`Version` 填实例实际使用的版本。只需在本地生成文件链接时，提供 `DirectURL` 和版本即可省略 `URL`。要运行命令或访问文件服务，需有 `URL` 或可继承的 `SandboxURL`。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。
+`Version` 填实例实际使用的版本。跨语言传递时建议采用三段版本号，例如 `0.6.1`。已知构建号 `0.6.1-microsandbox-20260602` 按 `0.6.1` 识别，回执中的原始值不变。只需在本地生成文件链接时，提供 `DirectURL` 和版本即可省略 `URL`。要运行命令或访问文件服务，需有 `URL` 或可继承的 `SandboxURL`。从回执手动构造的句柄只使用其中已确认的 Team ID。回执含实例凭据，请在可信环境内传递。

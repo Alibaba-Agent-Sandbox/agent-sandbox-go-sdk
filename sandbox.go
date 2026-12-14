@@ -102,11 +102,7 @@ func (c *Client) healthVersion(ctx context.Context, runtime *Runtime) string {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 || len(values) != 1 {
 		return ""
 	}
-	v := values[0]
-	if v == "0.6.1-microsandbox-20260602" {
-		return "0.6.1"
-	}
-	// Recognize stable versions and only the vendor build attested above.
+	v := envdRelease(values[0])
 	if _, pre, ok := envdVersionParts(v); len(v) > 128 || !ok || pre || strings.Contains(v, "+") {
 		return ""
 	}

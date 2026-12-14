@@ -30,6 +30,7 @@ func TestTargetInstanceConnection(t *testing.T) {
 		health                             bool
 	}{
 		{"known vendor build", "cn-hangzhou.e2b.fc.aliyuncs.com", "instance-token", "0.6.1-microsandbox-20260602", "0.6.1", true},
+		{"known build on receipt", "cn-hangzhou.e2b.fc.aliyuncs.com", "instance-token", "0.6.1-microsandbox-20260602", "0.6.1", false},
 		{"unrecognized build", "cn-hangzhou.e2b.fc.aliyuncs.com", "instance-token", "0.6.1-unknown", "", true},
 		{"missing version", "cn-hangzhou.e2b.fc.aliyuncs.com", "instance-token", "", "", true},
 		{"foreign region", "cn-shanghai.e2b.fc.aliyuncs.com", "instance-token", "", "", false},
@@ -49,6 +50,9 @@ func TestTargetInstanceConnection(t *testing.T) {
 						t.Fatal("incorrect control credentials")
 					}
 					payload := map[string]any{"requestId": "rid", "code": "OK", "message": "", "sandbox": map[string]any{"sandboxId": id, "state": "running", "teamId": team, "onTimeout": "kill", "autoResume": false, "domain": test.domain, "accessToken": test.token}}
+					if !test.health && test.version != "" {
+						payload["sandbox"].(map[string]any)["envdVersion"] = test.version
+					}
 					buf, _ := json.Marshal(payload)
 					out.Body = io.NopCloser(strings.NewReader(string(buf)))
 					return out, nil
@@ -73,6 +77,11 @@ func TestTargetInstanceConnection(t *testing.T) {
 			sb, err := client.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: team, TemplateID: Ptr("template")})
 			if err != nil || sb.SandboxID != id || sb.version != test.want {
 				t.Fatalf("create/bind: %v", err)
+			}
+			if !test.health && test.version != "" {
+				if value, _ := sb.Result.Sandbox.EnvdVersion.Get(); value != test.version || !sb.supports("0.6.1") {
+					t.Fatal("raw receipt or runtime version lost")
+				}
 			}
 			if control != 1 || (read == 1) != test.health {
 				t.Errorf("%d control and %d instance calls", control, read)

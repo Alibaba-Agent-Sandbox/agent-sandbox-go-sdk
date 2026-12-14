@@ -114,7 +114,7 @@ func newRuntime(client *http.Client, id, domain, version, origin, token, traffic
 	}
 	// Tokens and routing headers are valid only at this instance's original address.
 	hc := &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	r := &Runtime{http: hc, instanceID: id, domain: domain, version: version, origin: strings.TrimRight(origin, "/"), token: token, trafficToken: trafficToken}
+	r := &Runtime{http: hc, instanceID: id, domain: domain, version: envdRelease(version), origin: strings.TrimRight(origin, "/"), token: token, trafficToken: trafficToken}
 	if domain != "" {
 		r.directOrigin = "https://49983-" + id + "." + domain
 	}
@@ -170,7 +170,15 @@ func (r *Runtime) checkIdentity() error {
 var envdSuffix = regexp.MustCompile(`^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$`)
 var envdPythonPrerelease = regexp.MustCompile(`^(\d+\.\d+\.\d+)(a|b|rc)(\d+)$`)
 
-// The provider checks build aliases before binding. A prerelease precedes its final version.
+// The same instance reports this build in /health and 0.6.1 at creation.
+func envdRelease(v string) string {
+	if v == "0.6.1-microsandbox-20260602" {
+		return "0.6.1"
+	}
+	return v
+}
+
+// A prerelease precedes its final version.
 func envdVersionParts(v string) ([3]int, bool, bool) {
 	var numbers [3]int
 	var build string

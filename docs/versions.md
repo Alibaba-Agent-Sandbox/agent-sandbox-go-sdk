@@ -32,7 +32,11 @@
 出参
 
 - 删除
-  - **移除自动查找 Team Key 时返回的 `TeamKeyError`。**
+  - **移除自动查找 Team Key 时返回的 `*TeamKeyError`。**
+  - `Reason`（`string`，错误字段）。
+  - **移除 `*UnsupportedError`。**
+  - `Action`（`string`，错误字段）。
+  - `Reason`（`string`，错误字段）。
 
 </td>
 </tr>
@@ -43,7 +47,12 @@
 入参
 
 - 删除
-  - **`APIKey`、`APIKeyTeamID`、`SandboxEndpoint`、`Domain`（原非必填，`string`）。** 使用 [RAM 身份、POP 地址及本次请求选项](client-options.md)。仍可覆盖代理、重试、超时、调试及默认实例地址。
+  - `APIKey`（`string`，原非必填）。
+  - `APIKeyTeamID`（`string`，原非必填）。
+  - `SandboxEndpoint`（`string`，原非必填）。
+  - `Domain`（`string`，原非必填）。
+
+使用 [RAM 身份、POP 地址及本次请求选项](client-options.md)。仍可覆盖代理、重试、超时、调试及默认实例地址。
 
 </td>
 </tr>
@@ -54,7 +63,12 @@
 入参
 
 - 删除
-  - **`APIKey`、`APIKeyTeamID`、`SandboxEndpoint`、`Domain`（原非必填，`string`）。** 使用 [RAM 身份、POP 地址及本次请求选项](client-options.md)。仍可覆盖代理、重试、超时、调试及默认实例地址。
+  - `APIKey`（`string`，原非必填）。
+  - `APIKeyTeamID`（`string`，原非必填）。
+  - `SandboxEndpoint`（`string`，原非必填）。
+  - `Domain`（`string`，原非必填）。
+
+使用 [RAM 身份、POP 地址及本次请求选项](client-options.md)。仍可覆盖代理、重试、超时、调试及默认实例地址。
 
 </td>
 </tr>
@@ -136,6 +150,45 @@
 </td>
 </tr>
 <tr>
+<td valign="top"><a id="sdk-secret-fill" name="sdk-secret-fill"></a><code>sandbox.Secret.Fill</code><br><strong>【可能不兼容变更】</strong></td>
+<td>
+
+入参
+
+- 删除
+  - `name`（`string`，必填）。
+
+出参
+
+- 删除
+  - **`(string, error)`，用于引用密钥的占位符。**
+
+0.0.1 没有对应的占位符生成方法。
+
+</td>
+</tr>
+<tr>
+<td valign="top"><a id="sdk-secret-iam-token" name="sdk-secret-iam-token"></a><code>sandbox.Secret.IAMToken</code><br><strong>【可能不兼容变更】</strong></td>
+<td>
+
+入参
+
+- 删除
+  - `audience`（`string`，必填）。
+  - `tokenType`（`string`，必填）。
+
+出参
+
+- 删除
+  - **`SandboxIAMToken`。**
+  - `Audience`（`string`，必返）。
+  - `TokenType`（`string`，必返）。
+
+0.0.1 的实例创建接口不再接收具名令牌定义。
+
+</td>
+</tr>
+<tr>
 <td valign="top"><a id="sdk-sandbox-connect" name="sdk-sandbox-connect"></a><a href="sandbox.md#sandboxconnect"><code>client.Sandbox.Connect</code></a><br><strong>【可能不兼容变更】</strong></td>
 <td>
 
@@ -178,7 +231,7 @@
 入参
 
 - 调整
-  - `data.Version`（`string`）手动绑定时填写实例实际版本。preview 可从 `connection.Sandbox.ExtraFields["envdVersion"]` 取值。0.0.1 在服务提供该字段时用 `connection.Sandbox.EnvdVersion.Get()` 读取，服务省略时须从实例取得。两版的 `Create` 和 `Connect` 也可在请求的 `Connection` 中设置 `Version`。
+  - `data.Version`（`string`）手动绑定时填写实例实际版本。preview 可从 `connection.Sandbox.ExtraFields["envdVersion"]` 取值。0.0.1 在服务提供该字段时用 `connection.Sandbox.EnvdVersion.Get()` 读取，服务省略时须从实例取得。在 `Create` 和 `Connect` 中，preview 要求显式传入的 `Connection.Version` 与回执一致。0.0.1 优先使用回执中的有效版本，仅在版本缺失或无法识别时采用调用者提供的版本。
 
 出参
 
@@ -300,12 +353,64 @@
 </td>
 </tr>
 <tr>
-<td valign="top"><a id="sdk-sandbox-append-mounts" name="sdk-sandbox-append-mounts"></a><code>client.Sandbox.AppendMounts</code><br><strong>【可能不兼容变更】</strong></td>
+<td valign="top"><a id="sdk-sandbox-append-mounts" name="sdk-sandbox-append-mounts"></a><code>client.Sandbox.AppendMounts</code><br><code>sb.AppendMounts</code><br><strong>【可能不兼容变更】</strong></td>
 <td>
 
+入参
+
 - 删除
-  - **preview 独立追加方法及其本次追加回执**。按需接收 `NamedVolumeMounts`（`[]SandboxVolumeMount`）与 `InlineVolumeMounts`（`*InlineVolumeMounts`）。成功的空正文可以取得追加请求自己的 HTTP 状态和请求 ID。
-  - 迁移已注册卷时使用 `Sandbox.Update` 的 `VolumeMounts`，传入完整的有序目标列表，原有挂载需保留为前缀。目标合同没有 OSS、AgenticFS、AgenticBucket、JuiceFS 的独立运行时内联追加入口。
+  - `SandboxID`（`string`，资源方法必填，实例句柄自动提供）。
+  - `TeamID`（`string`，资源方法必填，实例句柄自动提供）。
+  - `NamedVolumeMounts`（`[]SandboxVolumeMount`，非必填）。
+  - `NamedVolumeMounts[].Name`（`string`，每项必填）。
+  - `NamedVolumeMounts[].Path`（`string`，每项必填）。
+  - `InlineVolumeMounts`（`*InlineVolumeMounts`，非必填）。
+  - `InlineVolumeMounts.OSS`（`*InlineOSSMounts`，非必填）。
+  - `InlineVolumeMounts.OSS.MountPoints`（`[]InlineOSSPoint`，非必填）。
+  - `InlineVolumeMounts.OSS.MountPoints[].BucketName`（`*string`，非必填）。
+  - `InlineVolumeMounts.OSS.MountPoints[].BucketPath`（`*string`，非必填）。
+  - `InlineVolumeMounts.OSS.MountPoints[].Endpoint`（`*string`，非必填）。
+  - `InlineVolumeMounts.OSS.MountPoints[].MountDir`（`*string`，非必填）。
+  - `InlineVolumeMounts.OSS.MountPoints[].ReadOnly`（`*bool`，非必填）。
+  - `InlineVolumeMounts.AgenticFS`（`*InlineAgenticFSMounts`，非必填）。
+  - `InlineVolumeMounts.AgenticFS.UserID`（`*int`，非必填）。
+  - `InlineVolumeMounts.AgenticFS.GroupID`（`*int`，非必填）。
+  - `InlineVolumeMounts.AgenticFS.MountPoints`（`[]InlineAgenticFSPoint`，非必填）。
+  - `InlineVolumeMounts.AgenticFS.MountPoints[].ServerAddr`（`*string`，非必填）。
+  - `InlineVolumeMounts.AgenticFS.MountPoints[].MountDir`（`*string`，非必填）。
+  - `InlineVolumeMounts.AgenticBucket`（`*InlineAgenticBucketMounts`，非必填）。
+  - `InlineVolumeMounts.AgenticBucket.MountPoints`（`[]InlineAgenticBucketPoint`，非必填）。
+  - `InlineVolumeMounts.AgenticBucket.MountPoints[].AgenticBucket`（`*string`，非必填）。
+  - `InlineVolumeMounts.AgenticBucket.MountPoints[].BucketName`（`*string`，非必填）。
+  - `InlineVolumeMounts.AgenticBucket.MountPoints[].BucketPath`（`*string`，非必填）。
+  - `InlineVolumeMounts.AgenticBucket.MountPoints[].Endpoint`（`*string`，非必填）。
+  - `InlineVolumeMounts.AgenticBucket.MountPoints[].MountDir`（`*string`，非必填）。
+  - `InlineVolumeMounts.AgenticBucket.MountPoints[].ReadOnly`（`*bool`，非必填）。
+  - `InlineVolumeMounts.JuiceFS`（`*InlineJuiceFSMounts`，非必填）。
+  - `InlineVolumeMounts.JuiceFS.Envs`（`map[string]string`，非必填）。
+  - `InlineVolumeMounts.JuiceFS.MountPoints`（`[]InlineJuiceFSPoint`，非必填）。
+  - `InlineVolumeMounts.JuiceFS.MountPoints[].VolumeName`（`*string`，非必填）。
+  - `InlineVolumeMounts.JuiceFS.MountPoints[].MountDir`（`*string`，非必填）。
+  - `InlineVolumeMounts.JuiceFS.MountPoints[].RemoteDir`（`*string`，非必填）。
+  - `InlineVolumeMounts.JuiceFS.MountPoints[].Token`（`*string`，非必填）。
+  - `InlineVolumeMounts.JuiceFS.MountPoints[].Args`（`[]string`，非必填）。
+
+出参
+
+- 删除
+  - **`*OperationSuccessResult`。**
+  - `result.Code`（`*string`，可缺）。
+  - `result.Message`（`*string`，可缺）。
+  - `result.RequestID`（`*string`，可缺）。
+  - `result.ExtraFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata.StatusCode`（`int`，必返）。
+  - `result.ResponseMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.ResponseMetadata.Headers`（`http.Header`，可空）。
+  - `result.ResponseMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+
+已注册卷改用 `Sandbox.Update` 的 `VolumeMounts`，提交完整的有序挂载列表，保留原有项和顺序，将新项加在末尾。0.0.1 未提供运行中追加内联挂载的接口。
 
 </td>
 </tr>
@@ -363,9 +468,9 @@
 - 调整
   - **Layer 模板的 `BuildConfig` 仅保留 `Image`、`RegistryConfig.AuthConfig` 和 `VPCConfig`。** 不再接收 `RegistryConfig.CertConfig.Insecure`（`*bool`）、`OSType`、`StartCommand`、`ReadyCommand`（`*string`）、`Steps`（`[]TemplateBuildStep`）或 `InstallStorageClients`（`*bool`）。传 VPC 配置时，`VPCID`、`VSwitchID` 和 `SecurityGroupID`（均为 `*string`）改为必填。
   - **`RuntimeConfig.CPU`（非必填，`*float64`）、`RuntimeConfig.MemorySize`（非必填，`*int32`，MB） 在 0.0.1 指定单个模板的规格。** preview 可按这两个参数和 `AGENT_SANDBOX_TEMPLATE_PROFILES` 创建多档。0.0.1 不读取该变量。需要多个规格时，为每个规格指定不同名称，分别创建并保存各自的模板 ID。
-  - `QoS`（非必填，`Optional[string]`） 仅适用于 Layer 模板的空值，创建普通模板时省略。
 
 - 新增
+  - `QoS`（非必填，`Optional[string]`）仅适用于 Layer 模板的空值，创建普通模板时省略。
   - `ClientToken`（非必填，非空 `*string`）是创建请求的去重标识。服务支持时，同一账号和 Team 内有效期为首次受理后 24 小时。
 - 删除
   - **`RuntimeConfig.SandboxConfig.Generation`（原非必填，`*int32`）是 preview 的运行代际写入参数。按 0.0.1 接口约定，创建普通模板时固定使用二代，Layer 使用独立的创建规则。**
@@ -526,18 +631,51 @@
 </td>
 </tr>
 <tr>
+<td valign="top"><a id="sdk-template-operation-error" name="sdk-template-operation-error"></a><code>TemplateOperationError</code><br><strong>【可能不兼容变更】</strong></td>
+<td>
+
+出参
+
+- 删除
+  - **多规格操作异常及其逐档结果。**
+  - `TemplateID`（`string`，异常属性）。
+  - `FailedTemplateID`（`string`，异常属性）。
+  - `RemainingTemplateIDs`（`[]string`，异常属性）。
+  - `MissingSizes`（`[]TemplateSize`，异常属性）。
+  - `CreationMarker`（`string`，异常属性）。
+  - `Cause`（`error`，异常属性）。
+  - `TemplateWrites`（`[]TemplateWriteReceipt`，异常属性）。
+  - `RequestIDs`（`[]string`，异常属性）。
+
+0.0.1 每次只操作一个模板。服务拒绝时从 `APIError.RequestID` 读取请求 ID。
+
+</td>
+</tr>
+<tr>
 <td valign="top"><a id="sdk-template-list-available" name="sdk-template-list-available"></a><code>client.Template.ListAvailable</code><br><strong>【可能不兼容变更】</strong></td>
 <td>
 
 入参
 
 - 删除
-  - **`TeamID`（`string`，必填）、`Limit`（`*int`，非必填）、`NextToken`（`*string`，非必填）。**
+  - `TeamID`（`string`，必填）。
+  - `Limit`（`*int`，非必填）。
+  - `NextToken`（`*string`，非必填）。
 
 出参
 
 - 删除
-  - **`AvailableResourcePage`，含 `Items`（`[]map[string]any`）、`NextToken`（`*string`）与 `ResponseMetadata`。** 用 [Template 列表](template.md#templatelist) 查询 Team 中可见的云模板。原网关目录中的别名、构建历史和统计信息没有完整对应字段。
+  - **`*AvailableResourcePage`。**
+  - `result.Items`（`[]map[string]any`，必返）。
+  - `result.NextToken`（`*string`，可缺）。
+  - `result.ResponseMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata.StatusCode`（`int`，必返）。
+  - `result.ResponseMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.ResponseMetadata.Headers`（`http.Header`，可空）。
+  - `result.ResponseMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+
+用 [Template 列表](template.md#templatelist) 查询 Team 中可见的云模板。原网关目录中的别名、构建历史和统计信息没有完整对应字段。
 
 </td>
 </tr>
@@ -548,12 +686,15 @@
 入参
 
 - 删除
-  - **`TeamID`（`string`，必填）、`Name`（`string`，必填）。**
+  - `TeamID`（`string`，必填）。
+  - `Name`（`string`，必填）。
 
 出参
 
 - 删除
-  - **`bool`。** 按实际模板 ID 查询详情。若只有名称，可遍历模板列表并逐个核对完整名称。没有别名存在性接口。
+  - **`bool`，存在性判断结果。**
+
+按实际模板 ID 查询详情。若只有名称，可遍历模板列表并逐个核对完整名称。没有别名存在性接口。
 
 </td>
 </tr>
@@ -564,12 +705,15 @@
 入参
 
 - 删除
-  - **`TeamID`（`string`，必填）、`Alias`（`string`，必填）。**
+  - `TeamID`（`string`，必填）。
+  - `Alias`（`string`，必填）。
 
 出参
 
 - 删除
-  - **`bool`。** 目标接口只提供云模板名和 ID。不要将查无同名模板视作别名可用。
+  - **`bool`，存在性判断结果。**
+
+目标接口只提供云模板名和 ID。不要将查无同名模板视作别名可用。
 
 </td>
 </tr>
@@ -580,12 +724,49 @@
 入参
 
 - 删除
-  - **`TeamID`（`string`，必填）、`Template`（`TemplateBuildConfig`，必填）、`Name`（`string`，非必填）、`Alias`（`string`，非必填）、`Tags`（`[]string`，非必填）、`CPUCount`（`*float64`，非必填）、`MemoryMB`（`*int`，非必填）、`MinFreeDiskMB`（`*int`，非必填）、`SkipCache`（`bool`，非必填）、`OnBuildLogs`（`func(slog.Record)`，非必填）。**
+  - `TeamID`（`string`，必填）。
+  - `Template`（`TemplateBuildConfig`，必填）。
+  - `Name`（`string`，非必填）。
+  - `Alias`（`string`，非必填）。
+  - `Tags`（`[]string`，非必填）。
+  - `CPUCount`（`*float64`，非必填）。
+  - `MemoryMB`（`*int`，非必填）。
+  - `MinFreeDiskMB`（`*int`，非必填）。
+  - `SkipCache`（`bool`，非必填）。
+  - `OnBuildLogs`（`func(slog.Record)`，非必填）。
 
 出参
 
 - 删除
-  - **`TemplateBuildResult`，包括 `TemplateID`（`string`，必返）、`BuildID`（`string`，必返）、`Name`（`string`，必返）、`Alias`（`string`，必返）、`Tags`（`[]string`，必返）、`ExtraFields`（`map[string]any`，必返）、`RequestMetadata`（`ResponseMetadata`，必返）、`ResponseMetadata`（`ResponseMetadata`，必返）、`ResponseMetadata.StatusCode`（`int`，必返）、`ResponseMetadata.RequestID`（`string`，可缺）、`ResponseMetadata.Headers`（`http.Header`，必返）、`ResponseMetadata.EnvelopeFields`（`map[string]any`，可缺）。** 改用 [创建模板](template.md#templatecreate) 提交镜像和构建步骤，再按模板 ID 查询状态。创建成功仅表示已受理。
+  - **`*TemplateBuildResult`。**
+  - `result.TemplateID`（`string`，必返）。
+  - `result.BuildID`（`string`，必返）。
+  - `result.Name`（`string`，必返）。
+  - `result.Alias`（`string`，必返）。
+  - `result.Tags`（`[]string`，必返）。
+  - `result.ExtraFields`（`map[string]any`，可空）。
+  - `result.RequestMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata.StatusCode`（`int`，必返）。
+  - `result.ResponseMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.ResponseMetadata.Headers`（`http.Header`，可空）。
+  - `result.ResponseMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+  - `result.RequestMetadata.StatusCode`（`int`，必返）。
+  - `result.RequestMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.RequestMetadata.Headers`（`http.Header`，可空）。
+  - `result.RequestMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.RequestMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+
+- 删除
+  - **`*TemplateBuildError`，原用于构建申请成功后的错误。**
+  - `TemplateID`（`string`，错误字段）。
+  - `BuildID`（`string`，错误字段）。
+  - `RequestMetadata`（`ResponseMetadata`，错误字段）。
+  - `ResponseMetadata`（`ResponseMetadata`，错误字段）。
+  - `Err`（`error`，错误字段）。
+
+改用 [创建模板](template.md#templatecreate) 提交镜像和构建步骤，再按模板 ID 查询状态。创建成功仅表示已受理。
 
 </td>
 </tr>
@@ -596,12 +777,49 @@
 入参
 
 - 删除
-  - **`TeamID`（`string`，必填）、`Template`（`TemplateBuildConfig`，必填）、`Name`（`string`，非必填）、`Alias`（`string`，非必填）、`Tags`（`[]string`，非必填）、`CPUCount`（`*float64`，非必填）、`MemoryMB`（`*int`，非必填）、`MinFreeDiskMB`（`*int`，非必填）、`SkipCache`（`bool`，非必填）、`OnBuildLogs`（`func(slog.Record)`，非必填）。**
+  - `TeamID`（`string`，必填）。
+  - `Template`（`TemplateBuildConfig`，必填）。
+  - `Name`（`string`，非必填）。
+  - `Alias`（`string`，非必填）。
+  - `Tags`（`[]string`，非必填）。
+  - `CPUCount`（`*float64`，非必填）。
+  - `MemoryMB`（`*int`，非必填）。
+  - `MinFreeDiskMB`（`*int`，非必填）。
+  - `SkipCache`（`bool`，非必填）。
+  - `OnBuildLogs`（`func(slog.Record)`，非必填）。
 
 出参
 
 - 删除
-  - **`TemplateBuildResult`，包括 `TemplateID`（`string`，必返）、`BuildID`（`string`，必返）、`Name`（`string`，必返）、`Alias`（`string`，必返）、`Tags`（`[]string`，必返）、`ExtraFields`（`map[string]any`，必返）、`RequestMetadata`（`ResponseMetadata`，必返）、`ResponseMetadata`（`ResponseMetadata`，必返）、`ResponseMetadata.StatusCode`（`int`，必返）、`ResponseMetadata.RequestID`（`string`，可缺）、`ResponseMetadata.Headers`（`http.Header`，必返）、`ResponseMetadata.EnvelopeFields`（`map[string]any`，可缺）。** 目标创建请求受理后会返回模板信息。保存模板 ID，后续按该 ID 查询构建状态。
+  - **`*TemplateBuildResult`。**
+  - `result.TemplateID`（`string`，必返）。
+  - `result.BuildID`（`string`，必返）。
+  - `result.Name`（`string`，必返）。
+  - `result.Alias`（`string`，必返）。
+  - `result.Tags`（`[]string`，必返）。
+  - `result.ExtraFields`（`map[string]any`，可空）。
+  - `result.RequestMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata.StatusCode`（`int`，必返）。
+  - `result.ResponseMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.ResponseMetadata.Headers`（`http.Header`，可空）。
+  - `result.ResponseMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+  - `result.RequestMetadata.StatusCode`（`int`，必返）。
+  - `result.RequestMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.RequestMetadata.Headers`（`http.Header`，可空）。
+  - `result.RequestMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.RequestMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+
+- 删除
+  - **`*TemplateBuildError`，原用于构建申请成功后的错误。**
+  - `TemplateID`（`string`，错误字段）。
+  - `BuildID`（`string`，错误字段）。
+  - `RequestMetadata`（`ResponseMetadata`，错误字段）。
+  - `ResponseMetadata`（`ResponseMetadata`，错误字段）。
+  - `Err`（`error`，错误字段）。
+
+目标创建请求受理后会返回模板信息。保存模板 ID，后续按该 ID 查询构建状态。
 
 </td>
 </tr>
@@ -612,12 +830,48 @@
 入参
 
 - 删除
-  - **`TeamID`（`string`，必填）、`TemplateID`（`string`，必填）、`BuildID`（`string`，必填）、`LogsOffset`（`*int`，非必填）。**
+  - `TeamID`（`string`，必填）。
+  - `TemplateID`（`string`，必填）。
+  - `BuildID`（`string`，必填）。
+  - `LogsOffset`（`*int`，非必填）。
 
 出参
 
 - 删除
-  - **`TemplateBuildStatusResult`。** 用模板详情中的 `result.Template.Status.State` 查看当前状态。目标接口没有按构建 ID 查询某次日志的等价方法。
+  - **`*TemplateBuildStatusResult`。**
+  - `result.TemplateID`（`string`，必返）。
+  - `result.BuildID`（`string`，必返）。
+  - `result.Status`（`string`，必返）。
+  - `result.Logs`（`[]string`，必返）。
+  - `result.LogEntries`（`[]map[string]any`，必返）。
+  - `result.Reason`（`Optional[map[string]any]`，可缺）。
+  - `result.ExtraFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata.StatusCode`（`int`，必返）。
+  - `result.ResponseMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.ResponseMetadata.Headers`（`http.Header`，可空）。
+  - `result.ResponseMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+
+用模板详情中的 `result.Template.Status.State` 查看当前状态。目标接口没有按构建 ID 查询某次日志的等价方法。
+
+</td>
+</tr>
+<tr>
+<td valign="top"><a id="sdk-template-build-logger" name="sdk-template-build-logger"></a><code>sandbox.DefaultBuildLogger</code><br><strong>【可能不兼容变更】</strong></td>
+<td>
+
+入参
+
+- 删除
+  - `minLevel`（`*slog.Level`，非必填）。
+
+出参
+
+- 删除
+  - **`func(slog.Record)`，构建日志回调。**
+
+0.0.1 不再按构建 ID 读取日志。
 
 </td>
 </tr>
@@ -628,12 +882,25 @@
 入参
 
 - 删除
-  - **`TeamID`（`string`，必填）、`TemplateID`（`string`，必填）。**
+  - `TeamID`（`string`，必填）。
+  - `TemplateID`（`string`，必填）。
 
 出参
 
 - 删除
-  - **`TemplateTagsResult`。** 构建标签与资源标签用途不同。资源标签无法还原某次构建的别名。
+  - **`*TemplateTagsResult`。**
+  - `result.Items`（`[]map[string]any`，必返）。
+  - `result.Items[i]["tag"]`（`string`，必返）。
+  - `result.Items[i]["buildID"]`（`string`，必返）。
+  - `result.Items[i]["createdAt"]`（`string`，必返）。
+  - `result.ResponseMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata.StatusCode`（`int`，必返）。
+  - `result.ResponseMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.ResponseMetadata.Headers`（`http.Header`，可空）。
+  - `result.ResponseMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+
+构建标签与资源标签用途不同。资源标签无法还原某次构建的别名。
 
 </td>
 </tr>
@@ -644,12 +911,25 @@
 入参
 
 - 删除
-  - **`TeamID`（`string`，必填）、`TargetName`（`string`，必填）、`Tags`（`[]string`，必填）。**
+  - `TeamID`（`string`，必填）。
+  - `TargetName`（`string`，必填）。
+  - `Tags`（`[]string`，必填）。
 
 出参
 
 - 删除
-  - **`AssignedTemplateTags`。** 需要固定版本时保存实际的模板 ID。资源标签不指向构建 ID。
+  - **`*AssignedTemplateTags`。**
+  - `result.BuildID`（`string`，必返）。
+  - `result.Tags`（`[]string`，必返）。
+  - `result.ExtraFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata.StatusCode`（`int`，必返）。
+  - `result.ResponseMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.ResponseMetadata.Headers`（`http.Header`，可空）。
+  - `result.ResponseMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+
+需要固定版本时保存实际的模板 ID。资源标签不指向构建 ID。
 
 </td>
 </tr>
@@ -660,12 +940,26 @@
 入参
 
 - 删除
-  - **`TeamID`（`string`，必填）、`Name`（`string`，必填）、`Tags`（`[]string`，必填）。**
+  - `TeamID`（`string`，必填）。
+  - `Name`（`string`，必填）。
+  - `Tags`（`[]string`，必填）。
 
 出参
 
 - 删除
-  - **`OperationSuccessResult`。** 目标接口没有移除构建别名的操作。不要用删除模板来代替。
+  - **`*OperationSuccessResult`。**
+  - `result.Code`（`*string`，可缺）。
+  - `result.Message`（`*string`，可缺）。
+  - `result.RequestID`（`*string`，可缺）。
+  - `result.ExtraFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata.StatusCode`（`int`，必返）。
+  - `result.ResponseMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.ResponseMetadata.Headers`（`http.Header`，可空）。
+  - `result.ResponseMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+
+目标接口没有移除构建别名的操作。不要用删除模板来代替。
 
 </td>
 </tr>
@@ -676,12 +970,32 @@
 入参
 
 - 删除
-  - **`RecipeOptions.FileContextPath`（原非必填，`string`）和 `FileIgnorePatterns`（原非必填，`[]string`）。** 直接调用 `sandbox.FromImage` 或对应的基础镜像方法。
+  - `options`（`*RecipeOptions`，可传 nil）。
+  - `options.FileContextPath`（`string`，非必填）。
+  - `options.FileIgnorePatterns`（`[]string`，非必填）。
 
 出参
 
-- 调整
-  - 不再需要通过 `RecipeBuilder` 选取镜像。 先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
+- 删除
+  - **`*RecipeBuilder`。**
+
+改用 `cfg, err := sandbox.FromImage(image)`。下列构建器方法改用同名包函数，参数与用法见[镜像配方](recipes.md)。
+
+  - `builder.FromImage` → `sandbox.FromImage`。
+  - `builder.FromDebianImage` → `sandbox.FromDebianImage`。
+  - `builder.FromUbuntuImage` → `sandbox.FromUbuntuImage`。
+  - `builder.FromFedoraImage` → `sandbox.FromFedoraImage`。
+  - `builder.FromAlpineImage` → `sandbox.FromAlpineImage`。
+  - `builder.FromArchImage` → `sandbox.FromArchImage`。
+  - `builder.FromNodeImage` → `sandbox.FromNodeImage`。
+  - `builder.FromBunImage` → `sandbox.FromBunImage`。
+  - `builder.FromPythonImage` → `sandbox.FromPythonImage`。
+  - `builder.FromBaseImage` → `sandbox.FromBaseImage`。
+
+普通模板和 Layer 均要求镜像。以下两个 Go 助手已移除，直接填写 `TemplateBuildConfig.Image`。
+
+  - `sandbox.EmptyTemplateBuildConfig()` 无入参，原返回 `TemplateBuildConfig`。
+  - `cfg.WithImage(image string)` 要求填写镜像字符串，原返回 `TemplateBuildConfig`。
 
 </td>
 </tr>
@@ -692,12 +1006,14 @@
 入参
 
 - 删除
-  - **`template`（必填，字符串，模板 ID 或别名）。**
+  - `template`（`string`，必填）。
 
 出参
 
 - 删除
-  - **以另一模板为基础的配方。** 先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
+  - **`(TemplateBuildConfig, error)`，以另一模板为基础的配方。**
+
+先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
 
 </td>
 </tr>
@@ -708,12 +1024,14 @@
 入参
 
 - 删除
-  - **`contentOrPath`（必填，Dockerfile 文本或路径）。**
+  - `contentOrPath`（`string`，必填）。
 
 出参
 
 - 删除
-  - **从 Dockerfile 解析的配方。** 先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
+  - **`(TemplateBuildConfig, error)`，从 Dockerfile 解析的配方。**
+
+先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
 
 </td>
 </tr>
@@ -724,12 +1042,17 @@
 入参
 
 - 删除
-  - **`image`、`accessKeyID`、`secretAccessKey`、`region`（均为必填字符串）。**
+  - `image`（`string`，必填）。
+  - `accessKeyID`（`string`，必填）。
+  - `secretAccessKey`（`string`，必填）。
+  - `region`（`string`，必填）。
 
 出参
 
 - 删除
-  - **含 AWS 仓库配置的配方。** 先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
+  - **`(TemplateBuildConfig, error)`，含 AWS 仓库配置的配方。**
+
+先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
 
 </td>
 </tr>
@@ -740,12 +1063,15 @@
 入参
 
 - 删除
-  - **`image`（必填，字符串）和 `serviceAccountJSON`（必填，服务账号对象或路径）。**
+  - `image`（`string`，必填）。
+  - `serviceAccountJSON`（`any`，必填，接受文件路径 `string` 或服务账号对象 `map[string]any`、`map[string]string`）。
 
 出参
 
 - 删除
-  - **含 GCP 仓库配置的配方。** 先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
+  - **`(TemplateBuildConfig, error)`，含 GCP 仓库配置的配方。**
+
+先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
 
 </td>
 </tr>
@@ -756,12 +1082,14 @@
 入参
 
 - 删除
-  - **无参的基础层缓存开关。**
+  - 无入参。
 
 出参
 
 - 删除
-  - **带缓存设置的构建器。** 目标创建请求没有跳过缓存的字段。
+  - **`*RecipeBuilder`，带缓存设置的构建器。**
+
+目标创建请求没有跳过缓存的字段。
 
 </td>
 </tr>
@@ -772,12 +1100,14 @@
 入参
 
 - 删除
-  - **无参的后续步骤缓存开关。**
+  - 无入参。
 
 出参
 
 - 删除
-  - **带缓存设置的配方。** 目标创建请求没有逐步骤的缓存开关。
+  - **`(TemplateBuildConfig, error)`，带缓存设置的配方。**
+
+目标创建请求没有逐步骤的缓存开关。
 
 </td>
 </tr>
@@ -788,12 +1118,21 @@
 入参
 
 - 删除
-  - **`src`（必填，路径或路径列表）、`dest`（必填，字符串），选填 `RecipeCopyOptions` 中的 `ForceUpload`、`User`、`Mode`、`ResolveSymlinks`、`Gzip`。**
+  - `src`（`any`，必填，接受 `string` 或 `[]string`）。
+  - `dest`（`string`，必填）。
+  - `options`（`...RecipeCopyOptions`，非必填）。
+  - `options.ForceUpload`（`*bool`，非必填）。
+  - `options.User`（`string`，非必填）。
+  - `options.Mode`（`*int`，非必填）。
+  - `options.ResolveSymlinks`（`*bool`，非必填）。
+  - `options.Gzip`（`*bool`，非必填）。
 
 出参
 
 - 删除
-  - **本机文件 COPY 步骤。** 先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
+  - **`(TemplateBuildConfig, error)`，本机文件 COPY 步骤。**
+
+先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
 
 </td>
 </tr>
@@ -804,12 +1143,21 @@
 入参
 
 - 删除
-  - **`items`（必填，含源路径、目标及复制选项的列表）。**
+  - `items`（`[]RecipeCopyItem`，必填）。
+  - `items[].Src`（`any`，必填，接受 `string` 或 `[]string`）。
+  - `items[].Dest`（`string`，必填）。
+  - `items[].ForceUpload`（`*bool`，非必填）。
+  - `items[].User`（`string`，非必填）。
+  - `items[].Mode`（`*int`，非必填）。
+  - `items[].ResolveSymlinks`（`*bool`，非必填）。
+  - `items[].Gzip`（`*bool`，非必填）。
 
 出参
 
 - 删除
-  - **批量 COPY 步骤。** 先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
+  - **`(TemplateBuildConfig, error)`，批量 COPY 步骤。**
+
+先在构建环境中生成目标地域可拉取的镜像，随后按[镜像配方](recipes.md)创建模板。
 
 </td>
 </tr>
@@ -820,12 +1168,14 @@
 入参
 
 - 删除
-  - **无参导出方法。**
+  - 无入参。
 
 出参
 
 - 删除
-  - **网关配方的 JSON 文本。** 可在应用中保存创建模板用的镜像和步骤。
+  - **`(string, error)`，网关配方的 JSON 文本。**
+
+可在应用中保存创建模板用的镜像和步骤。
 
 </td>
 </tr>
@@ -836,12 +1186,14 @@
 入参
 
 - 删除
-  - **无参导出方法。**
+  - 无入参。
 
 出参
 
 - 删除
-  - **Dockerfile 文本。** 需要 Dockerfile 时请维护原始构建文件。
+  - **`(string, error)`，Dockerfile 文本。**
+
+需要 Dockerfile 时请维护原始构建文件。
 
 </td>
 </tr>
@@ -1236,12 +1588,22 @@
 入参
 
 - 删除
-  - **`TeamID`（`string`，必填）。**
+  - `TeamID`（`string`，必填）。
 
 出参
 
 - 删除
-  - **`AvailableResourcePage`，含 `Items`（`[]map[string]any`）、`NextToken`（`*string`）与 `ResponseMetadata`。** 用 [Volume 列表](volume.md#volumelist) 按 Team 查询已注册的卷。它使用 RAM 签名，返回结构和可见范围与网关目录不同。
+  - **`*AvailableResourcePage`。**
+  - `result.Items`（`[]map[string]any`，必返）。
+  - `result.NextToken`（`*string`，可缺）。
+  - `result.ResponseMetadata`（`ResponseMetadata`，必返）。
+  - `result.ResponseMetadata.StatusCode`（`int`，必返）。
+  - `result.ResponseMetadata.RequestID`（`string`，缺失时为空字符串）。
+  - `result.ResponseMetadata.Headers`（`http.Header`，可空）。
+  - `result.ResponseMetadata.EnvelopeFields`（`map[string]any`，可空）。
+  - `result.ResponseMetadata.TemplateWrites`（`[]TemplateWriteReceipt`，可空）。
+
+用 [Volume 列表](volume.md#volumelist) 按 Team 查询已注册的卷。它使用 RAM 签名，返回结构和可见范围与网关目录不同。
 
 </td>
 </tr>
