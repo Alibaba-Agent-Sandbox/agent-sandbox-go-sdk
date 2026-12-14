@@ -374,8 +374,6 @@ type GetCustomDomainRequest struct {
 
 // GetMetricDataRequest supplies the parameters to GetMetricData.
 type GetMetricDataRequest struct {
-	// QoS is an alias of SandboxPlan.
-	QoS         *string  `json:"qos,omitzero"`
 	TeamID      *string  `json:"teamID,omitzero"`
 	TemplateID  *string  `json:"templateID,omitzero"`
 	SandboxPlan *string  `json:"sandboxPlan,omitzero"`
@@ -390,8 +388,6 @@ type GetMetricDataRequest struct {
 
 // GetResourceUsageRequest supplies the parameters to GetResourceUsage.
 type GetResourceUsageRequest struct {
-	// QoS is an alias of SandboxPlan.
-	QoS         *string  `json:"qos,omitzero"`
 	TeamID      *string  `json:"teamID,omitzero"`
 	TemplateID  *string  `json:"templateID,omitzero"`
 	SnapshotID  *string  `json:"snapshotID,omitzero"`
@@ -537,7 +533,6 @@ type ListSandboxesRequest struct {
 	MaxResults   *int             `json:"maxResults,omitzero"`
 	State        []string         `json:"state,omitzero"`
 	ResourceTags []ResourceTag    `json:"resourceTags,omitzero"`
-	TemplateName *string          `json:"-"`
 }
 
 // ListSnapshotsRequest supplies the parameters to ListSnapshots.
@@ -1316,8 +1311,6 @@ type UpdateAPIKeyRequest struct {
 	IPWhitelist Optional[[]IPConfig] `json:"ipWhitelist,omitzero"`
 	IPBlacklist Optional[[]IPConfig] `json:"ipBlacklist,omitzero"`
 	AllowedVPCs Optional[[]string]   `json:"allowedVpcs,omitzero"`
-	// EmptyBody sends {} when no update fields are set.
-	EmptyBody bool `json:"-"`
 }
 
 // UpdateCustomDomainRequest supplies the parameters to UpdateCustomDomain.

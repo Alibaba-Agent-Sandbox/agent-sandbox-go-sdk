@@ -48,7 +48,7 @@ type VolumeService struct{ c *Client }
 
 // List calls ListQuota for the selected resource.
 func (s QuotaService) List(ctx context.Context, req ListQuotaRequest) (*QuotaPage, error) {
-	p, err := prepareControl("ListQuota", req, false)
+	p, err := prepareControl("ListQuota", req)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (s QuotaService) List(ctx context.Context, req ListQuotaRequest) (*QuotaPag
 
 // Delete calls DeleteTeamQuota for the selected resource.
 func (s QuotaService) Delete(ctx context.Context, req DeleteTeamQuotaRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteTeamQuota", req, false)
+	p, err := prepareControl("DeleteTeamQuota", req)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func (s QuotaService) Delete(ctx context.Context, req DeleteTeamQuotaRequest) (*
 
 // GetInfo calls GetTeamQuota for the selected resource.
 func (s QuotaService) GetInfo(ctx context.Context, req GetTeamQuotaRequest) (*QuotaGetResult, error) {
-	p, err := prepareControl("GetTeamQuota", req, false)
+	p, err := prepareControl("GetTeamQuota", req)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (s QuotaService) GetInfo(ctx context.Context, req GetTeamQuotaRequest) (*Qu
 
 // Update calls UpdateTeamQuota for the selected resource.
 func (s QuotaService) Update(ctx context.Context, req UpdateTeamQuotaRequest) (*QuotaUpdateResult, error) {
-	p, err := prepareControl("UpdateTeamQuota", req, false)
+	p, err := prepareControl("UpdateTeamQuota", req)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +84,7 @@ func (s QuotaService) Update(ctx context.Context, req UpdateTeamQuotaRequest) (*
 
 // Create calls CreateApiKey for the selected resource.
 func (s APIKeyService) Create(ctx context.Context, req CreateAPIKeyRequest) (*APIKeyCreateResult, error) {
-	p, err := prepareControl("CreateApiKey", req, false)
+	p, err := prepareControl("CreateApiKey", req)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func (s APIKeyService) Create(ctx context.Context, req CreateAPIKeyRequest) (*AP
 
 // List calls ListApiKeys for the selected resource.
 func (s APIKeyService) List(ctx context.Context, req ListAPIKeysRequest) (*APIKeyPage, error) {
-	p, err := prepareControl("ListApiKeys", req, false)
+	p, err := prepareControl("ListApiKeys", req)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func (s APIKeyService) List(ctx context.Context, req ListAPIKeysRequest) (*APIKe
 
 // Create calls CreateTeam for the selected resource.
 func (s TeamService) Create(ctx context.Context, req CreateTeamRequest) (*TeamCreateResult, error) {
-	p, err := prepareControl("CreateTeam", req, false)
+	p, err := prepareControl("CreateTeam", req)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +111,7 @@ func (s TeamService) Create(ctx context.Context, req CreateTeamRequest) (*TeamCr
 
 // List calls ListTeams for the selected resource.
 func (s TeamService) List(ctx context.Context, req ListTeamsRequest) (*TeamPage, error) {
-	p, err := prepareControl("ListTeams", req, false)
+	p, err := prepareControl("ListTeams", req)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func (s TeamService) List(ctx context.Context, req ListTeamsRequest) (*TeamPage,
 
 // Delete calls DeleteApiKey for the selected resource.
 func (s APIKeyService) Delete(ctx context.Context, req DeleteAPIKeyRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteApiKey", req, false)
+	p, err := prepareControl("DeleteApiKey", req)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func (s APIKeyService) Delete(ctx context.Context, req DeleteAPIKeyRequest) (*Op
 
 // GetInfo calls DescribeApiKey for the selected resource.
 func (s APIKeyService) GetInfo(ctx context.Context, req DescribeAPIKeyRequest) (*APIKeyGetResult, error) {
-	p, err := prepareControl("DescribeApiKey", req, false)
+	p, err := prepareControl("DescribeApiKey", req)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (s APIKeyService) GetInfo(ctx context.Context, req DescribeAPIKeyRequest) (
 
 // Update calls UpdateApiKey for the selected resource.
 func (s APIKeyService) Update(ctx context.Context, req UpdateAPIKeyRequest) (*APIKeyUpdateResult, error) {
-	p, err := prepareControl("UpdateApiKey", req, req.EmptyBody)
+	p, err := prepareControl("UpdateApiKey", req)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (s APIKeyService) Update(ctx context.Context, req UpdateAPIKeyRequest) (*AP
 
 // Delete calls DeleteTeam for the selected resource.
 func (s TeamService) Delete(ctx context.Context, req DeleteTeamRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteTeam", req, false)
+	p, err := prepareControl("DeleteTeam", req)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func (s TeamService) Delete(ctx context.Context, req DeleteTeamRequest) (*Operat
 
 // GetInfo calls GetTeam for the selected resource.
 func (s TeamService) GetInfo(ctx context.Context, req GetTeamRequest) (*TeamGetResult, error) {
-	p, err := prepareControl("GetTeam", req, false)
+	p, err := prepareControl("GetTeam", req)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func (s TeamService) GetInfo(ctx context.Context, req GetTeamRequest) (*TeamGetR
 
 // Update calls UpdateTeam for the selected resource.
 func (s TeamService) Update(ctx context.Context, req UpdateTeamRequest) (*TeamUpdateResult, error) {
-	p, err := prepareControl("UpdateTeam", req, false)
+	p, err := prepareControl("UpdateTeam", req)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ func (s TeamService) Update(ctx context.Context, req UpdateTeamRequest) (*TeamUp
 
 // Reset calls ResetApiKey for the selected resource.
 func (s APIKeyService) Reset(ctx context.Context, req ResetAPIKeyRequest) (*APIKeyResetResult, error) {
-	p, err := prepareControl("ResetApiKey", req, false)
+	p, err := prepareControl("ResetApiKey", req)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +183,7 @@ func (s APIKeyService) Reset(ctx context.Context, req ResetAPIKeyRequest) (*APIK
 
 // Create calls CreateSandbox for the selected resource.
 func (s SandboxService) Create(ctx context.Context, req CreateSandboxRequest) (*Sandbox, error) {
-	p, err := prepareControl("CreateSandbox", req, false)
+	p, err := prepareControl("CreateSandbox", req)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +200,7 @@ func (s SandboxService) Create(ctx context.Context, req CreateSandboxRequest) (*
 
 // List calls ListSandboxes for the selected resource.
 func (s SandboxService) List(ctx context.Context, req ListSandboxesRequest) (*SandboxPage, error) {
-	p, err := prepareControl("ListSandboxes", req, false)
+	p, err := prepareControl("ListSandboxes", req)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +209,7 @@ func (s SandboxService) List(ctx context.Context, req ListSandboxesRequest) (*Sa
 
 // GetInfo calls GetSandbox for the selected resource.
 func (s SandboxService) GetInfo(ctx context.Context, req GetSandboxRequest) (*SandboxInfo, error) {
-	p, err := prepareControl("GetSandbox", req, false)
+	p, err := prepareControl("GetSandbox", req)
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +218,7 @@ func (s SandboxService) GetInfo(ctx context.Context, req GetSandboxRequest) (*Sa
 
 // Kill calls DeleteSandbox for the selected resource.
 func (s SandboxService) Kill(ctx context.Context, req DeleteSandboxRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteSandbox", req, false)
+	p, err := prepareControl("DeleteSandbox", req)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +227,7 @@ func (s SandboxService) Kill(ctx context.Context, req DeleteSandboxRequest) (*Op
 
 // Update calls UpdateSandbox for the selected resource.
 func (s SandboxService) Update(ctx context.Context, req UpdateSandboxRequest) (*SandboxInfo, error) {
-	p, err := prepareControl("UpdateSandbox", req, false)
+	p, err := prepareControl("UpdateSandbox", req)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +236,7 @@ func (s SandboxService) Update(ctx context.Context, req UpdateSandboxRequest) (*
 
 // Pause calls PauseSandbox for the selected resource.
 func (s SandboxService) Pause(ctx context.Context, req PauseSandboxRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("PauseSandbox", req, false)
+	p, err := prepareControl("PauseSandbox", req)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +245,7 @@ func (s SandboxService) Pause(ctx context.Context, req PauseSandboxRequest) (*Op
 
 // Connect calls ConnectSandbox for the selected resource.
 func (s SandboxService) Connect(ctx context.Context, req ConnectSandboxRequest) (*Sandbox, error) {
-	p, err := prepareControl("ConnectSandbox", req, false)
+	p, err := prepareControl("ConnectSandbox", req)
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +262,7 @@ func (s SandboxService) Connect(ctx context.Context, req ConnectSandboxRequest) 
 
 // AllocateL4Endpoint calls AllocateSandboxL4Endpoint for the selected resource.
 func (s SandboxService) AllocateL4Endpoint(ctx context.Context, req AllocateSandboxL4EndpointRequest) (*L4EndpointInfo, error) {
-	p, err := prepareControl("AllocateSandboxL4Endpoint", req, false)
+	p, err := prepareControl("AllocateSandboxL4Endpoint", req)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +271,7 @@ func (s SandboxService) AllocateL4Endpoint(ctx context.Context, req AllocateSand
 
 // Create calls CreateTemplate for the selected resource.
 func (s TemplateService) Create(ctx context.Context, req CreateTemplateRequest) (*TemplateCreateResult, error) {
-	p, err := prepareControl("CreateTemplate", req, false)
+	p, err := prepareControl("CreateTemplate", req)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +280,7 @@ func (s TemplateService) Create(ctx context.Context, req CreateTemplateRequest) 
 
 // List calls ListTemplates for the selected resource.
 func (s TemplateService) List(ctx context.Context, req ListTemplatesRequest) (*TemplatePage, error) {
-	p, err := prepareControl("ListTemplates", req, false)
+	p, err := prepareControl("ListTemplates", req)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +289,7 @@ func (s TemplateService) List(ctx context.Context, req ListTemplatesRequest) (*T
 
 // Delete calls DeleteTemplate for the selected resource.
 func (s TemplateService) Delete(ctx context.Context, req DeleteTemplateRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteTemplate", req, false)
+	p, err := prepareControl("DeleteTemplate", req)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +298,7 @@ func (s TemplateService) Delete(ctx context.Context, req DeleteTemplateRequest) 
 
 // GetInfo calls GetTemplate for the selected resource.
 func (s TemplateService) GetInfo(ctx context.Context, req GetTemplateRequest) (*TemplateGetResult, error) {
-	p, err := prepareControl("GetTemplate", req, false)
+	p, err := prepareControl("GetTemplate", req)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +307,7 @@ func (s TemplateService) GetInfo(ctx context.Context, req GetTemplateRequest) (*
 
 // Update calls UpdateTemplate for the selected resource.
 func (s TemplateService) Update(ctx context.Context, req UpdateTemplateRequest) (*TemplateUpdateResult, error) {
-	p, err := prepareControl("UpdateTemplate", req, false)
+	p, err := prepareControl("UpdateTemplate", req)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func (s TemplateService) Update(ctx context.Context, req UpdateTemplateRequest) 
 
 // Create calls CreateSnapshot for the selected resource.
 func (s SnapshotService) Create(ctx context.Context, req CreateSnapshotRequest) (*SnapshotCreateResult, error) {
-	p, err := prepareControl("CreateSnapshot", req, false)
+	p, err := prepareControl("CreateSnapshot", req)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +325,7 @@ func (s SnapshotService) Create(ctx context.Context, req CreateSnapshotRequest) 
 
 // List calls ListSnapshots for the selected resource.
 func (s SnapshotService) List(ctx context.Context, req ListSnapshotsRequest) (*SnapshotPage, error) {
-	p, err := prepareControl("ListSnapshots", req, false)
+	p, err := prepareControl("ListSnapshots", req)
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +334,7 @@ func (s SnapshotService) List(ctx context.Context, req ListSnapshotsRequest) (*S
 
 // Delete calls DeleteSnapshot for the selected resource.
 func (s SnapshotService) Delete(ctx context.Context, req DeleteSnapshotRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteSnapshot", req, false)
+	p, err := prepareControl("DeleteSnapshot", req)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +343,7 @@ func (s SnapshotService) Delete(ctx context.Context, req DeleteSnapshotRequest) 
 
 // GetInfo calls GetSnapshot for the selected resource.
 func (s SnapshotService) GetInfo(ctx context.Context, req GetSnapshotRequest) (*SnapshotGetResult, error) {
-	p, err := prepareControl("GetSnapshot", req, false)
+	p, err := prepareControl("GetSnapshot", req)
 	if err != nil {
 		return nil, err
 	}
@@ -352,7 +352,7 @@ func (s SnapshotService) GetInfo(ctx context.Context, req GetSnapshotRequest) (*
 
 // Create calls CreateVolume for the selected resource.
 func (s VolumeService) Create(ctx context.Context, req CreateVolumeRequest) (*VolumeCreateResult, error) {
-	p, err := prepareControl("CreateVolume", req, false)
+	p, err := prepareControl("CreateVolume", req)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +361,7 @@ func (s VolumeService) Create(ctx context.Context, req CreateVolumeRequest) (*Vo
 
 // List calls ListVolumes for the selected resource.
 func (s VolumeService) List(ctx context.Context, req ListVolumesRequest) (*VolumePage, error) {
-	p, err := prepareControl("ListVolumes", req, false)
+	p, err := prepareControl("ListVolumes", req)
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +370,7 @@ func (s VolumeService) List(ctx context.Context, req ListVolumesRequest) (*Volum
 
 // Delete calls DeleteVolume for the selected resource.
 func (s VolumeService) Delete(ctx context.Context, req DeleteVolumeRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteVolume", req, false)
+	p, err := prepareControl("DeleteVolume", req)
 	if err != nil {
 		return nil, err
 	}
@@ -379,7 +379,7 @@ func (s VolumeService) Delete(ctx context.Context, req DeleteVolumeRequest) (*Op
 
 // GetInfo calls GetVolume for the selected resource.
 func (s VolumeService) GetInfo(ctx context.Context, req GetVolumeRequest) (*VolumeGetResult, error) {
-	p, err := prepareControl("GetVolume", req, false)
+	p, err := prepareControl("GetVolume", req)
 	if err != nil {
 		return nil, err
 	}
@@ -388,7 +388,7 @@ func (s VolumeService) GetInfo(ctx context.Context, req GetVolumeRequest) (*Volu
 
 // Update calls UpdateVolume for the selected resource.
 func (s VolumeService) Update(ctx context.Context, req UpdateVolumeRequest) (*VolumeUpdateResult, error) {
-	p, err := prepareControl("UpdateVolume", req, false)
+	p, err := prepareControl("UpdateVolume", req)
 	if err != nil {
 		return nil, err
 	}
@@ -397,7 +397,7 @@ func (s VolumeService) Update(ctx context.Context, req UpdateVolumeRequest) (*Vo
 
 // List calls ListCustomDomains for the selected resource.
 func (s CustomDomainService) List(ctx context.Context, req ListCustomDomainsRequest) (*CustomDomainPage, error) {
-	p, err := prepareControl("ListCustomDomains", req, false)
+	p, err := prepareControl("ListCustomDomains", req)
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +406,7 @@ func (s CustomDomainService) List(ctx context.Context, req ListCustomDomainsRequ
 
 // Create calls CreateCustomDomain for the selected resource.
 func (s CustomDomainService) Create(ctx context.Context, req CreateCustomDomainRequest) (*CustomDomainCreateResult, error) {
-	p, err := prepareControl("CreateCustomDomain", req, false)
+	p, err := prepareControl("CreateCustomDomain", req)
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +415,7 @@ func (s CustomDomainService) Create(ctx context.Context, req CreateCustomDomainR
 
 // GetInfo calls GetCustomDomain for the selected resource.
 func (s CustomDomainService) GetInfo(ctx context.Context, req GetCustomDomainRequest) (*CustomDomainGetResult, error) {
-	p, err := prepareControl("GetCustomDomain", req, false)
+	p, err := prepareControl("GetCustomDomain", req)
 	if err != nil {
 		return nil, err
 	}
@@ -424,7 +424,7 @@ func (s CustomDomainService) GetInfo(ctx context.Context, req GetCustomDomainReq
 
 // Update calls UpdateCustomDomain for the selected resource.
 func (s CustomDomainService) Update(ctx context.Context, req UpdateCustomDomainRequest) (*CustomDomainUpdateResult, error) {
-	p, err := prepareControl("UpdateCustomDomain", req, false)
+	p, err := prepareControl("UpdateCustomDomain", req)
 	if err != nil {
 		return nil, err
 	}
@@ -433,7 +433,7 @@ func (s CustomDomainService) Update(ctx context.Context, req UpdateCustomDomainR
 
 // Delete calls DeleteCustomDomain for the selected resource.
 func (s CustomDomainService) Delete(ctx context.Context, req DeleteCustomDomainRequest) (*CustomDomainDeleteResult, error) {
-	p, err := prepareControl("DeleteCustomDomain", req, false)
+	p, err := prepareControl("DeleteCustomDomain", req)
 	if err != nil {
 		return nil, err
 	}
@@ -442,7 +442,7 @@ func (s CustomDomainService) Delete(ctx context.Context, req DeleteCustomDomainR
 
 // Change calls ChangeResourceGroup for the selected resource.
 func (s ResourceGroupService) Change(ctx context.Context, req ChangeResourceGroupRequest) (*ResourceGroupChangeResult, error) {
-	p, err := prepareControl("ChangeResourceGroup", req, false)
+	p, err := prepareControl("ChangeResourceGroup", req)
 	if err != nil {
 		return nil, err
 	}
@@ -451,7 +451,7 @@ func (s ResourceGroupService) Change(ctx context.Context, req ChangeResourceGrou
 
 // GetInfo calls GetMetricData for the selected resource.
 func (s MetricsService) GetInfo(ctx context.Context, req GetMetricDataRequest) (*MetricsGetResult, error) {
-	p, err := prepareControl("GetMetricData", req, false)
+	p, err := prepareControl("GetMetricData", req)
 	if err != nil {
 		return nil, err
 	}
@@ -460,7 +460,7 @@ func (s MetricsService) GetInfo(ctx context.Context, req GetMetricDataRequest) (
 
 // GetInfo calls GetResourceUsage for the selected resource.
 func (s ResourceUsageService) GetInfo(ctx context.Context, req GetResourceUsageRequest) (*ResourceUsageGetResult, error) {
-	p, err := prepareControl("GetResourceUsage", req, false)
+	p, err := prepareControl("GetResourceUsage", req)
 	if err != nil {
 		return nil, err
 	}

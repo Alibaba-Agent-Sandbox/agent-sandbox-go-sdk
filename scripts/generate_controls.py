@@ -318,8 +318,6 @@ class Writer:
             if name.endswith("Request"):
                 lines.append(f"// {name} supplies the parameters to {name[:-7]}.")
             lines.append(f"type {name} struct {{")
-            if name in ("GetMetricDataRequest", "GetResourceUsageRequest"):
-                lines.extend(["// QoS is an alias of SandboxPlan.", 'QoS *string `json:"qos,omitzero"`'])
             if name in self.outputs:
                 lines.append('controlResultFields `json:"-"`')
                 if name.endswith("Page"):
@@ -329,8 +327,6 @@ class Writer:
                     lines.append("// Query is an independent copy of the caller's original list parameters.")
                     lines.append(f'Query {query_type} `json:"-"`')
             for go, t, wire, req in fields:
-                if go == "EmptyBody" and wire == "-":
-                    lines.append("// EmptyBody sends {} when no update fields are set.")
                 tag = wire + ("" if wire == "-" or req else ",omitzero")
                 lines.append(f'{go} {t} `json:"{tag}"`')
             lines.extend(["}", ""])
@@ -414,10 +410,6 @@ def generate():
             w.structs[req].append(("Connection", "*DataConnection", "-", False))
         if a == "ConnectSandbox":
             w.structs[req].append(("Retries", "*int", "-", False))
-        if a == "ListSandboxes":
-            w.structs[req].append(("TemplateName", "*string", "-", False))
-        if a == "UpdateApiKey":
-            w.structs[req].append(("EmptyBody", "bool", "-", False))
         code, shape = next(iter(success.items()))
         ret = output_name(a, resource, method, shape)
         w.responses.add(ret)
@@ -517,9 +509,7 @@ def generate():
                 "",
                 f"// {m} calls {a} for the selected resource.",
                 f"func (s {r}Service) {m}(ctx context.Context, req {req}) (*{dest},error) {{",
-                f"p,err:=prepareControl({jsonlit(a)}, req, "
-                + ("req.EmptyBody" if a == "UpdateApiKey" else "false")
-                + ")",
+                f"p,err:=prepareControl({jsonlit(a)}, req)",
                 "if err!=nil { return nil,err }",
             ]
         )

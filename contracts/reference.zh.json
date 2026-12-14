@@ -610,7 +610,7 @@
         "nextToken": "上一页返回的续页游标，首次查询时省略。服务默认 `null`，最少字符 `1`",
         "templateId": "模板 ID。最少字符 `1`",
         "maxResults": "每页最多返回的条数。服务默认 `20`，≥ `1`，≤ `100`",
-        "state": "按状态筛选。省略时包括仍可见的 `terminated` 记录",
+        "state": "按状态筛选，每个值对应一个 `state` 查询参数。空列表和省略都不发送 `state`，结果可包含仍可见的 `terminated` 记录",
         "resourceTags": ""
       },
       "GetSandbox": {

@@ -20,7 +20,6 @@
 | `Time` | `*string` | 非必填 | 单点查询的时刻，填写当前或过去的 UTC 时间，精确到秒。省略 time、startTime 和 endTime 时，查询当前时刻 |
 | `StartTime` | `*string` | 非必填 | 时序查询的开始时间，包含此时刻。请按示例填写 UTC 时间，精确到秒，并同时填写 endTime |
 | `EndTime` | `*string` | 非必填 | 时序查询的结束时间，区间不含此时刻。使用 UTC 整秒时间，须晚于 startTime。一次最多查询 7 天。区间须包含至少一个按 period 对齐的时间点，且这些时间点不能晚于当前时间 |
-| `QoS` | `*string` | 非必填 | `SandboxPlan` 的同义参数。二选一，同时提供时取值须一致 |
 
 **出参**
 

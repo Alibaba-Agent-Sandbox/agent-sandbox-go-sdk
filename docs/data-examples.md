@@ -766,6 +766,14 @@ defer w.Stop(ctx)
 
 #### CommandHandle.Wait
 
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 控制等待的取消和截止时间。 |
+| `output` | `ProcessOutput` | 非必填 | 最多传一组输出目标。若在启动或连接命令时已指定输出目标，调用 `Wait` 时请省略。 |
+| `output.Stdout`、`output.Stderr`、`output.PTY` | `io.Writer` | 非必填 | 分别接收标准输出、标准错误和终端输出。 |
+
 **调用**　`result, err := h.Wait(ctx)`
 
 **出参**　`(CommandResult, error)`，读取输出直到进程退出
@@ -781,6 +789,13 @@ defer w.Stop(ctx)
 **示例结果**　对上一步断开输出的进程返回 `true, nil`
 
 #### CommandHandle.SendStdin
+
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `ctx` | `context.Context` | 必填 | 控制请求的取消和截止时间。 |
+| `data` | `string` 或 `[]byte` | 必填 | 写入该命令标准输入的文本或字节。 |
 
 **调用**　`err := h.SendStdin(ctx, []byte("handle-input"))`
 
@@ -843,6 +858,10 @@ case <-ctx.Done(): return ctx.Err()
 ### 上传回执
 
 #### sandbox.WriteInfoFromMap
+
+**入参**　`payload`（必填，`map[string]any`）为文件上传回执。请提供字符串 `name`、`path`，可带 `type`（`"file"` 或 `"dir"`）和 `metadata`。
+
+**出参**　`(WriteInfo, error)`。
 
 `sandbox.WriteInfoFromMap` 将一份已有的上传响应解析为 `WriteInfo`。正常的 `Files.Write` 和 `WriteFiles` 已返回这些对象。
 
@@ -910,9 +929,14 @@ fmt.Println(row.Name, row.Path)
 
 #### FileContent.FromPath
 
-**入参**　`path string` 是本机路径。省略编码或传 `nil` 时返回原字节。另传 `"utf-8"` 或 `"cp1252"` 可取得文本。
+**入参**
 
-**出参**　`(any, error)`。默认返回的具体类型为 `[]byte`。
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `path` | `string` | 必填 | 本机文件路径。 |
+| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | 文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`，UTF-7 可传 `"utf-7"`。 |
+
+**出参**　`(any, error)`。省略编码或传 `nil` 时返回 `[]byte`，指定编码时返回 `string`。读取或解码失败时返回错误。
 
 ```go
 content, err := sandbox.FileContent.FromPath(localPath)
@@ -922,7 +946,14 @@ fmt.Printf("%T\n", content)
 
 #### FileContent.FromBase64
 
-`Files.Write` 的字符串参数表示文件正文。上传本地文件时，用 `os.Open` 得到流，传给 `Files.Write` 并在上传结束后关闭。已知内容是标准 Base64 时可用 `sandbox.FileContent.FromBase64` 得到原始字节，再传给 `Files.Write`。此函数要求正确的填充，拒绝空白和换行。
+**入参**
+
+| 入参 | Go 类型 | 填写条件 | 含义和取值 |
+| --- | --- | --- | --- |
+| `value` | `string` 或 `[]byte` | 必填 | 标准 Base64 内容，填充须正确。空白和换行会导致解码错误。 |
+| `encoding` | `string`、`encoding.Encoding` 或 `nil` | 非必填 | Base64 解码后使用的文本编码名称或 Go 解码器。UTF-8 可传 `"utf-8"` 或 `"cp65001"`，UTF-7 可传 `"utf-7"`。 |
+
+**出参**　`(any, error)`。省略编码或传 `nil` 时返回原始 `[]byte`，指定编码时返回解码后的 `string`。Base64 或文本解码失败时返回错误。
 
 ```go
 content, err := sandbox.FileContent.FromBase64("aGVsbG8K")

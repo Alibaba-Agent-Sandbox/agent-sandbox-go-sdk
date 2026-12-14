@@ -90,15 +90,10 @@ func TestPOPServiceDecidesBusinessValues(t *testing.T) {
 	check(err, `{"snapshotId":"not-a-uuid","onTimeout":"pause_filesystem","autoResume":true,"timeout":30,"idleTimeout":60,"metadata":{"fc.sandbox.id":"opaque"},"volumeMounts":[{"name":"vol","path":"/opt"}]}`)
 	_, err = c.Sandbox.AllocateL4Endpoint(ctx, AllocateSandboxL4EndpointRequest{TeamID: "team", SandboxID: "s", InternalPort: 49983, Protocol: Ptr("udp")})
 	check(err, `{"internalPort":49983,"protocol":"udp"}`)
-	_, err = c.Metrics.GetInfo(ctx, GetMetricDataRequest{MetricNames: []string{"cpu"}, Period: 60, QoS: Ptr("future")})
+	_, err = c.Metrics.GetInfo(ctx, GetMetricDataRequest{MetricNames: []string{"cpu"}, Period: 60, SandboxPlan: Ptr("future")})
 	check(err, "")
-	_, err = c.ResourceUsage.GetInfo(ctx, GetResourceUsageRequest{UsageNames: []string{"memory"}, SandboxPlan: Ptr("future"), QoS: Ptr("future")})
+	_, err = c.ResourceUsage.GetInfo(ctx, GetResourceUsageRequest{UsageNames: []string{"memory"}, SandboxPlan: Ptr("future")})
 	check(err, "")
-	_, err = c.ResourceUsage.GetInfo(ctx, GetResourceUsageRequest{UsageNames: []string{"memory"}, SandboxPlan: Ptr("foo"), QoS: Ptr("bar")})
-	var conflict *ControlValidationError
-	if !errors.As(err, &conflict) || conflict.Field != "$.qos" || len(sent) != 0 {
-		t.Fatalf("conflicting aliases: %v", err)
-	}
 }
 
 func TestPOPCreateRetainsReceiptIdentityOnBindingFailure(t *testing.T) {

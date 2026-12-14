@@ -337,7 +337,7 @@ def render(root, models, ops, mode, schemas, go_name):
         "",
         "## 如何调用资源方法",
         "",
-        "可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。",
+        "可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。JSON 中，切片和映射的零值表示省略，非 nil 的空切片或空映射显式传空。重复的查询参数按元素发送，空切片不产生查询项。",
         "",
         "`page, err := resource.List(ctx, req)` 返回首页。继续读取请调用 `page.NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每一页可用 context 设置期限。从 `client.WithAPIHeaders(headers)` 返回的客户端调用 `List`，设置的请求头适用于每一页。用 `page.NextPage(ctx, overrides)` 覆盖本页的同名请求头，其他请求头继续发送。再调用 `NextPage(ctx)` 时沿用该客户端的设置。",
         "",
@@ -436,7 +436,6 @@ def render(root, models, ops, mode, schemas, go_name):
                     root_input
                     and mode == "preview"
                     and wire not in params[action]
-                    and go != "EmptyBody"
                 ):
                     continue
                 if (
@@ -451,7 +450,7 @@ def render(root, models, ops, mode, schemas, go_name):
                     and pos.startswith("IAM.ManagedIdentity.OAuth")
                 ):
                     continue
-                if wire == "-" and go != "EmptyBody":
+                if wire == "-":
                     continue
                 shape = fields.get(wire) if root_input else None
                 desc = (
@@ -465,10 +464,6 @@ def render(root, models, ops, mode, schemas, go_name):
                     desc = "该时刻的指标采样值，单位见 Unit"
                 if name == "SnapshotInfo" and go == "MemoryMB":
                     desc = "创建快照时的内存规格"
-                if go == "EmptyBody":
-                    desc = "设为 true 并省略更新字段，显式提交空对象。"
-                    if mode == "preview":
-                        desc += "此操作会同时移除 IP 和 VPC 限制。"
                 if not output and mode == "preview" and resource == "Template":
                     if pos == "RuntimeConfig.CPU":
                         desc = "vCPU 核数，至少 1 核，须为整核"
@@ -538,18 +533,21 @@ def render(root, models, ops, mode, schemas, go_name):
                     collect(inner, pos + array + ".", output=output)
 
         collect(req, root_input=True)
-        if action in {"GetMetricData", "GetResourceUsage"}:
-            lines.append("| `QoS` | `*string` | 非必填 | `SandboxPlan` 的同义参数。二选一，同时提供时取值须一致 |")
+        if action == "UpdateApiKey":
+            lines += ["", "省略所有更新字段时不发请求体。要清空全部来源限制，将 `IPWhitelist` 和 `IPBlacklist` 都设为 `sandbox.Some([]sandbox.IPConfig{})`，将 `AllowedVPCs` 设为 `sandbox.Some([]string{})`。"]
         if mode == "target" and action == "ListTemplates":
             lines.append("| `Prefix` | `*string` | 非必填 | 按服务返回的模板名区分大小写筛选。省略或空字符串保留全部匹配项，空页仍可有下一页 |")
-        elif action == "ListSandboxes":
-            lines += [
-                "| `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |",
-                "",
-                "仅在指定 `TemplateName` 时，SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板，再向实例列表提交真实模板 ID。需要读取模板和实例列表的权限。没有匹配模板或匹配到多个不同 ID 时返回查找错误。分页期间沿用首次确定的 ID。",
-            ]
         if bound:
-            lines.append("| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |")
+            lines += [
+                "| `Connection` | `*DataConnection` | 非必填 | 本次调用及返回的实例句柄使用的连接设置。省略时沿用客户端设置 |",
+                "| `Connection.URL` | `string` | 非必填 | 实例的 envd 地址，供命令、文件和健康检查等请求使用 |",
+                "| `Connection.DirectURL` | `string` | 非必填 | 生成文件上传和下载链接使用的直连地址，须能从使用链接的一端访问 |",
+                "| `Connection.Version` | `string` | 非必填 | 实例运行的 envd 版本。回执包含版本时，显式填写的版本应与回执一致 |",
+                "| `Connection.RequestTimeout` | `*time.Duration` | 非必填 | 本次控制请求及新句柄的请求超时。指向零值时关闭 SDK 超时，仍可通过 context 取消 |",
+                "| `Connection.APIHeaders` | `http.Header` | 非必填 | 控制请求的附加 HTTP 头。同名字段覆盖客户端设置，认证和签名头由 SDK 生成 |",
+                "| `Connection.Proxy` | `string` | 非必填 | 本次控制请求及新句柄的代理 URL，例如 `http://proxy.example:8080` |",
+                "| `Connection.Logger` | `*slog.Logger` | 非必填 | 记录本次控制请求及新句柄的请求日志 |",
+            ]
             if action == "ConnectSandbox":
                 lines.append("| `Retries` | `*int` | 非必填 | 同一实例连接的 429 重试次数，要求有效 Retry-After 且在截止时间内。默认 0 |")
         lines += ["", "**出参**"]
@@ -559,7 +557,7 @@ def render(root, models, ops, mode, schemas, go_name):
                 "返回 `*sandbox.Sandbox`。用 `sb.SandboxID` 读取实例 ID，`sb.TeamID` 读取 Team ID，`sb.Result` 读取本次调用的结果。连接就绪后，可使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。下表列出 `sb.Result` 的字段。",
             ]
         elif action == "ListSandboxes":
-            lines += ["", "返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateName` 和 `page.Query.MaxResults` 读取名称与请求页大小。`page.MaxResults` 表示本页结果携带的值。"]
+            lines += ["", "返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateID` 和 `page.Query.MaxResults` 读取模板 ID 与请求页大小。`page.MaxResults` 表示本页结果携带的值。"]
         elif action == "ListSnapshots":
             lines += ["", "返回 `*sandbox.SnapshotPage`。每页可从 `page.Query.Name`、`page.Query.SandboxID`、`page.Query.MaxResults` 读取最初传入的参数，即使本页为空也能读取。"]
         else:

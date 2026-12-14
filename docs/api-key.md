@@ -221,7 +221,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `IPBlacklist[].IPAddress` | `*string` | 非必填 | IPv4 地址或 IPv4 CIDR 网段 |
 | `IPBlacklist[].Description` | `*string` | 非必填 | 说明 |
 | `AllowedVPCs` | `Optional[[]string]` | 非必填 | 省略或传 null 保留，[] 清空 |
-| `EmptyBody` | `bool` | 非必填 | 设为 true 并省略更新字段，显式提交空对象 |
+
+省略所有更新字段时不发请求体。要清空全部来源限制，将 `IPWhitelist` 和 `IPBlacklist` 都设为 `sandbox.Some([]sandbox.IPConfig{})`，将 `AllowedVPCs` 设为 `sandbox.Some([]string{})`。
 
 **出参**
 
