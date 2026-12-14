@@ -16,6 +16,7 @@ python3 scripts/check_docs.py
 go test ./...
 go test -race ./...
 go vet ./...
+python3 -m unittest discover -s scripts -p 'test_check_live.py'
 ```
 
 The default tests use local protocol fixtures. For opt-in regional tests, set `SANDBOX_GO_LIVE=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and `SANDBOX_TEMPLATE_ID`. Provide the exact RAM actions or Team key needed. The tests create disposable resources that may incur charges. Report outcomes and limitations in the pull request. Keep detailed run logs in CI or a directory outside the checkout. Never include credentials, signed URLs, private account identifiers or unfiltered logs in a contribution.
@@ -36,4 +37,30 @@ The opt-in extended tests reuse one owned instance. Set `SANDBOX_GO_LIVE=1`, `SA
 
 - `SANDBOX_GO_LIVE_SNAPSHOT_RESTORE=1` recovers a binary file separately by snapshot ID and qualified name.
 - `SANDBOX_GO_TARGET_TEST_BIN` points to a local test executable built from the 0.0.1 checkout with `go test -c -o /tmp/go-sdk-target.test .`. Both implementations run their data and handle checks on the same instance. The target receives its actual connection through stdin.
-- `SANDBOX_GO_LIVE_APPEND_MOUNTS=1` requires a template with a storage client installed. For a second-generation template, set `BuildConfig.InstallStorageClients` to `sandbox.Ptr(true)` when building it. Set `SANDBOX_GO_OSS_BUCKET`, `SANDBOX_GO_OSS_ENDPOINT`, `SANDBOX_GO_OSS_OBJECT` and `SANDBOX_GO_OSS_OBJECT_SHA256`. Supply an existing readable object and its independently verified SHA-256. If the template needs an explicit FC storage role for the test bucket, set `SDK_ACCEPTANCE_MOUNT_ROLE_ARN` to its existing role ARN. Only the mount source receives it. When snapshot or data tests also run, their instance keeps its normal role. The test creates a read-only volume, appends it to the running instance, verifies the reported mount and hashes the bytes it reads. It releases the instance before deleting its volume.
+- `SANDBOX_GO_LIVE_APPEND_MOUNTS=1` requires a template with a storage client installed. For a second-generation template, set `BuildConfig.InstallStorageClients` to `sandbox.Ptr(true)` when building it. Set `SANDBOX_GO_OSS_BUCKET`, `SANDBOX_GO_OSS_ENDPOINT`, `SANDBOX_GO_OSS_OBJECT` and `SANDBOX_GO_OSS_OBJECT_SHA256`. For Hangzhou use an OSS endpoint such as `https://oss-cn-hangzhou.aliyuncs.com`. Supply an existing readable object and its independently verified SHA-256. If the template needs an explicit FC storage role for the test bucket, set `SDK_ACCEPTANCE_MOUNT_ROLE_ARN` to its existing role ARN. Only the mount source receives it. When snapshot or data tests also run, their instance keeps its normal role. The test creates a read-only volume, appends it to the running instance, verifies the reported mount and hashes the bytes it reads. It releases the instance before deleting its volume.
+
+## Release checks on the hosted service
+
+Run [the live test runner](scripts/check_live.py) from the module root with Python 3.10 or newer and Go 1.25 or newer. Use a dedicated Team, a ready test template, the applicable switches above and a new output file outside the checkout. Each selected suite creates its own disposable resources when needed. The runner does not enable any opt-in switches. Remove test filters and fail-fast flags from `GOFLAGS` so that cleanup subtests can run.
+
+| Suite | Scope and additional setup |
+| --- | --- |
+| `core` | Create, inspect, list, change timeout, pause, reconnect and delete. After updating from 1200 to 600 seconds, check the expiry in a separate detail request. |
+| `data`, `regional` | Run the envd and handle checks locally. The regional suite runs them from both locations. Set `SANDBOX_GO_LIVE_REGION=1` and `SANDBOX_GO_LINUX_TEST_BINARY` to the executable from the same checkout built with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$SANDBOX_GO_LINUX_TEST_BINARY" .`. |
+| `pop` | Set `AGENT_SANDBOX_GO_LIVE_POP=1`, `SANDBOX_GO_TEMPLATE_IMAGE` and the OSS volume fixture. Runs `lists` and `owned`. Checks quota, template, snapshot and volume details on resources created by this run. The POP test uses RAM for snapshots and looks up the Team’s only readable active key for the source sandbox, even when `SANDBOX_API_KEY` is set. |
+| `read` | Separate read-only check with `AGENT_SANDBOX_GO_LIVE_POP=1`. Requires existing quota, key, template, snapshot and volume entries. Missing entries block this check. |
+| `keys` | Only with separate long-lived key authorization and both key switches above. Exercises a key in a new Team. |
+| `profiles`, `snapshot`, `mount`, `l4` | Use the multi-size, snapshot restore, read-only OSS mount and private network fixtures described above. Run `l4` from a host that can reach the private address. |
+| `instance`, `metrics`, `build`, `volume`, `group`, `domain` | Set `SANDBOX_GO_LIVE_RELEASE=1` and prepare [the additional fixtures](scripts/release-methods.md). These groups cover Git, MCP helpers, instance metrics, monitoring, usage, template builds, the volume catalog, resource group moves and custom domains. |
+
+For a full run, configure all required fixtures first. Run the key command only after obtaining explicit approval for that run.
+
+```sh
+reports=$(mktemp -d)
+python3 scripts/check_live.py --output "$reports/main.json" core data pop profiles snapshot mount regional
+python3 scripts/check_live.py --output "$reports/additional.json" instance metrics build volume group domain
+python3 scripts/check_live.py --output "$reports/private.json" l4
+python3 scripts/check_live.py --output "$reports/keys.json" keys
+```
+
+Require success from each command. A nonzero exit, failed package, missing result, duplicate terminal event, skipped or failed subtest blocks that selection. A subset can only certify the named suites. Each JSON summary records the selected suites, process status and individual outcomes without raw service logs. The default offline test command does not run these cloud checks.

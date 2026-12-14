@@ -226,6 +226,67 @@ func TestExplicitProxyTransportsControlAndData(t *testing.T) {
 	}
 }
 
+func TestHTTPProxyCarriesBothRequests(t *testing.T) {
+	for _, mode := range []string{"plain", "client", "connection"} {
+		t.Run(mode, func(t *testing.T) {
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				t.Error("direct request bypassed the selected proxy")
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			defer origin.Close()
+			var calls atomic.Int32
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch calls.Add(1) {
+				case 1:
+					if r.Method != "POST" || r.RequestURI != origin.URL+"/sandboxes/instance/connect" {
+						t.Error("expected connect through the proxy")
+					}
+					fmt.Fprint(w, `{"sandboxID":"instance","teamID":"team","envdVersion":"0.6.1","domain":"unit.test","envdAccessToken":"fixture"}`)
+				case 2:
+					if r.Method != "GET" || r.RequestURI != origin.URL+"/health" || r.Header.Get("X-Access-Token") != "fixture" {
+						t.Error("expected authenticated health through the proxy")
+					}
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					t.Error("unexpected extra proxy request")
+				}
+			}))
+			defer proxy.Close()
+			cfg := Config{Endpoint: origin.URL, SandboxEndpoint: origin.URL, APIKey: "test", APIKeyTeamID: "team", SandboxURL: origin.URL}
+			if mode != "plain" {
+				cc, err := NewConnectionConfig(ConnectionConfigOptions{APIParams: APIParams{APIURL: &origin.URL}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg.APIClient, err = NewAPIClient(cc)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			c, err := NewClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := ConnectSandboxRequest{TeamID: "team", SandboxID: "instance"}
+			if mode == "client" {
+				c, err = c.WithOptions(CallOptions{Proxy: &proxy.URL})
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				req.Connection = &DataConnection{Proxy: proxy.URL}
+			}
+			sb, err := c.Sandbox.Connect(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := sb.IsRunning(t.Context()); err != nil || !ok || calls.Load() != 2 {
+				t.Fatal(ok, err, calls.Load())
+			}
+		})
+	}
+}
+
 // The test proxy accepts only the fixture's own HTTP address.
 func localSOCKS(t *testing.T, address string) (string, *atomic.Int32) {
 	t.Helper()

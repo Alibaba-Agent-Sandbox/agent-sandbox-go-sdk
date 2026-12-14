@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strings"
+	"regexp"
 	"testing"
 	"time"
 )
@@ -63,10 +63,23 @@ func TestLiveEnvdRegional(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			report = strings.ReplaceAll(strings.ReplaceAll(report, sb.Runtime.token, "<redacted>"), sb.SandboxID, "<instance>")
-			t.Log("regional worker results\n" + report)
+			t.Run("Regional", func(t *testing.T) {
+				// Surface individual worker outcomes to go test -json without
+				// forwarding command output, connection details or tokens.
+				outcomes := regionalOutcomes(report)
+				if len(outcomes) == 0 {
+					t.Fatal("regional worker reported no checks")
+				}
+				for _, item := range outcomes {
+					t.Run(item[2], func(t *testing.T) {
+						if item[1] != "PASS" {
+							t.Errorf("worker check ended in %s", item[1])
+						}
+					})
+				}
+			})
 			if status != "0" {
-				t.Fatalf("worker exit code %s", status)
+				t.Fatal("regional worker failed")
 			}
 			return
 		}
@@ -103,4 +116,22 @@ func TestRegionalEnvdWorker(t *testing.T) {
 	}
 	sb := &Sandbox{SandboxID: id, Runtime: newRuntime(nil, id, domain, v, "https://49983-"+id+"."+domain, token, "")}
 	exerciseLiveEnvd(t, sb)
+}
+
+func regionalOutcomes(report string) [][]string {
+	line := regexp.MustCompile(`(?m)^[ \t]*--- (PASS|SKIP|FAIL): TestRegionalEnvdWorker/([A-Za-z0-9./_-]+) \([0-9.]+s\)$`)
+	return line.FindAllStringSubmatch(report, -1)
+}
+
+func TestRegionalOutcomes(t *testing.T) {
+	report := `=== RUN   TestRegionalEnvdWorker
+--- PASS: TestRegionalEnvdWorker (3.06s)
+    --- PASS: TestRegionalEnvdWorker/Files/Read/bytes (0.01s)
+    --- SKIP: TestRegionalEnvdWorker/PTY/Create (0.00s)
+    --- FAIL: TestRegionalEnvdWorker/PTY/Connect (1.33s)
+PASS`
+	got := regionalOutcomes(report)
+	if len(got) != 3 || got[0][2] != "Files/Read/bytes" || got[1][1] != "SKIP" || got[2][1] != "FAIL" {
+		t.Fatal("incorrect worker test results")
+	}
 }

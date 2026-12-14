@@ -2,6 +2,8 @@
 
 先在所属团队创建卷配置，再将卷名和实例内目录交给实例。读取卷内文件时，在已挂载的沙箱中按实际路径读写。[创建或追加挂载](sandbox.md) · [读写文件](files.md)
 
+挂载 OSS 卷时，使用与存储桶地域匹配的完整 endpoint，例如杭州的 `https://oss-cn-hangzhou.aliyuncs.com`。卷配置创建成功后，还需确认模板已安装存储客户端，实例执行角色有权读取目标对象。
+
 [初始化客户端](control.md#如何调用资源方法) · [读取请求 ID](control.md#读取请求-id-和公共响应信息)
 
 **管理团队的卷配置**　[`List`](#volumelist)、[`GetInfo`](#volumegetinfo)、[`Create`](#volumecreate)、[`Update`](#volumeupdate)、[`Delete`](#volumedelete)

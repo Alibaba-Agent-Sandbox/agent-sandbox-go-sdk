@@ -143,9 +143,19 @@ func TestGitPublicWorkflow(t *testing.T) {
 	check(git.Push(ctx, repo, &GitPushOptions{GitOptions: base, SetUpstream: &falseValue}))
 	check(git.Pull(ctx, clone, &GitPullOptions{GitOptions: base}))
 	read(filepath.Join(dir, clone, filename), "second\n")
-	// Git ignores --depth for a plain local path. Use the file transport after two pushes.
+	// Use file:// for depth and a branch with different contents from remote HEAD.
+	check(git.CreateBranch(ctx, repo, "topic", &base))
+	write("topic only\n")
+	check(git.Add(ctx, repo, &GitAddOptions{GitOptions: base}))
+	check(git.Commit(ctx, repo, "topic", &GitCommitOptions{GitOptions: base}))
+	check(git.Push(ctx, repo, &GitPushOptions{GitOptions: base, Remote: "origin", Branch: "topic"}))
+	check(git.CheckoutBranch(ctx, repo, "main", &base))
 	source := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(remote), "/")}
-	check(git.Clone(ctx, source.String(), &GitCloneOptions{GitOptions: base, Path: "shallow", Depth: 1, Branch: "main"}))
+	check(git.Clone(ctx, source.String(), &GitCloneOptions{GitOptions: base, Path: "shallow", Depth: 1, Branch: "topic"}))
+	read(filepath.Join(dir, "shallow", filename), "topic only\n")
+	if s, err := git.Status(ctx, "shallow", &base); err != nil || pointerValue(s.CurrentBranch) != "topic" {
+		t.Fatal(s, err)
+	}
 	count, err := git.run(ctx, "shallow", base, "rev-list", "--count", "HEAD")
 	check(count, err)
 	if strings.TrimSpace(count.Stdout) != "1" {

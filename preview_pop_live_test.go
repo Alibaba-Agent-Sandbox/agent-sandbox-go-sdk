@@ -25,6 +25,8 @@ func TestLivePreviewPOP(t *testing.T) {
 		t.Skip("set AGENT_SANDBOX_GO_LIVE_POP=1 for live POP acceptance")
 	}
 	cfg, team := liveConfig(t)
+	// Snapshot ownership checks require POP fields missing from the Team gateway.
+	cfg.APIKey, cfg.APIKeyTeamID = "", ""
 	cfg.CreateAPIKeyIfMissing = false
 	c, err := NewClient(cfg)
 	if err != nil {
