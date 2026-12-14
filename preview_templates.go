@@ -84,7 +84,8 @@ func invokePreviewTemplate(ctx context.Context, send nativePOPCall, op native.Op
 
 func previewTemplateBody(action, team string, public map[string]any) (map[string]any, error) {
 	create := action == "CreateTemplate"
-	layer := public["templateType"] == "layer"
+	kind := public["templateType"]
+	ordinary := kind == nil || kind == "default"
 	values := obj(public["runtimeConfig"])
 	for key, value := range public {
 		if create {
@@ -112,8 +113,8 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 			req["teamID"] = team
 		}
 	}
-	if layer {
-		req["templateType"] = "layer"
+	if !ordinary {
+		req["templateType"] = kind
 	}
 	if v, exists := public["resourceTags"]; exists {
 		tags, err := previewTags(v)
@@ -137,7 +138,7 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	sandbox := previewSubset(build, previewBuildFields...)
 	if generation, set := obj(values["sandboxConfig"])["generation"]; set {
 		sandbox["generation"] = generation
-	} else if create && !layer {
+	} else if create && ordinary {
 		sandbox["generation"] = 2
 	}
 	registry, _ := build["registryConfig"].(map[string]any)

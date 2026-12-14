@@ -762,11 +762,11 @@ func TestFixedTemplatePermissionsAndSinglePageFiltering(t *testing.T) {
 	clear(f.fail)
 	f.regionalSandboxes["0-old"] = map[string]any{"sandboxID": "0-old", "teamID": "scope", "templateID": "old-id", "templateName": "base"}
 	f.regionalSandboxes["instance-1"]["snapshotID"] = "snapshot-123"
-	empty, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id, Metadata: map[string]string{}, MaxResults: Ptr(1)})
-	if err != nil || len(empty.Sandboxes) != 0 || pointerValue(empty.NextToken) != "1" || pointerValue(empty.MaxResults) != 1 || f.sandboxPages != 1 {
-		t.Fatal(empty, err)
+	first, err := c.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "scope", TemplateID: &id, Metadata: map[string]string{}, MaxResults: Ptr(1)})
+	if err != nil || len(first.Sandboxes) != 1 || pointerValue(first.Sandboxes[0].SnapshotID) != "snapshot-123" || pointerValue(first.NextToken) != "1" || pointerValue(first.MaxResults) != 1 || f.sandboxPages != 1 {
+		t.Fatal(first, err)
 	}
-	next, err := empty.NextPage(ctx)
+	next, err := first.NextPage(ctx)
 	if err != nil || len(next.Sandboxes) != 1 || pointerValue(next.Sandboxes[0].SandboxID) != sb.SandboxID || pointerValue(next.Sandboxes[0].TemplateID) != id || pointerValue(next.Sandboxes[0].TemplateName) != "base" || pointerValue(next.NextToken) != "" {
 		t.Fatal(next, err)
 	}

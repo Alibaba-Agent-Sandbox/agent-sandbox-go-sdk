@@ -99,7 +99,7 @@ func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
 | `Quota.List` | `sandbox:ListQuota` | `*` |
 | `Quota.Update` | `sandbox:UpdateQuota` | `*` |
 | `Sandbox.List` 按模板名称、模板 ID 或非空资源标签筛选 | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
-| `Sandbox.List` 按模板 ID 识别模板 | `sandbox:GetTemplate`。多规格模板有两档及以上时还需 `sandbox:ListTemplates` | `*` |
+| `Sandbox.List` 单独按非空模板 ID 识别模板 | `sandbox:GetTemplate`。多规格模板有两档及以上时还需 `sandbox:ListTemplates` | `*` |
 | `Sandbox.List` 按公开名查找多规格模板成员 | `sandbox:ListTemplates`、`sandbox:GetTemplate` | `*` |
 | `Snapshot.Create` | `sandbox:CreateSnapshot` | `*` |
 | `Snapshot.Delete` | `sandbox:DeleteSnapshot` | `*` |
@@ -145,7 +145,8 @@ func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
 | `Sandbox.List` 的筛选条件 | 所需凭据 |
 | --- | --- |
 | 不按模板或资源标签筛选，如只指定实例状态 | Team Key |
-| 普通模板 ID、模板名称或非空资源标签，且没有非空的 `Metadata` | RAM 签名查询实例。按 ID 查询还需读取模板详情 |
+| 普通模板 ID、模板名称或非空资源标签，且没有非空的 `Metadata` | RAM 签名查询实例。只指定非空模板 ID 时还需读取模板详情 |
+| 同时指定模板 ID 和云模板名 | RAM 签名查询实例，直接按两个条件查询，无需读取模板 |
 | 多规格模板的任一成员 ID 或公开名 | RAM 核对模板成员并读取区域实例列表 |
 | 非空 `Metadata` | Team Key 读取实例列表。不能与模板 ID、模板名或非空资源标签同时筛选 |
 

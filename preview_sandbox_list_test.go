@@ -36,13 +36,16 @@ func TestNamedSandboxUsesRegionalFiltersAndReceipts(t *testing.T) {
 			}
 			if q.Get("nextToken") == "" {
 				result["requestId"] = "one"
-				result["nextToken"] = "native-cursor"
+				result["nextToken"] = "asbx-name-v1.next/="
 				result["sandboxes"] = []any{map[string]any{"sandboxID": "real-id", "teamID": "scope", "templateID": "deleted-template", "templateName": "exact", "state": "terminated", "cpu": 2, "memorySize": 2048, "autoPause": true, "resourceTags": []any{map[string]any{"tagKey": "mode", "tagValue": "yes"}}}}
 			} else {
+				if q.Get("nextToken") != "asbx-name-v1.next/=" {
+					t.Error(q)
+				}
 				result["requestId"] = "two"
 				result["nextToken"] = ""
 			}
-		} else if q.Get("state") != "running,paused" {
+		} else if q.Has("state") {
 			t.Error("wrong default state", q)
 		}
 		json.NewEncoder(w).Encode(result)
@@ -58,12 +61,17 @@ func TestNamedSandboxUsesRegionalFiltersAndReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Sandboxes) != 1 || pointerValue(page.NextToken) != "native-cursor" || page.ResponseMetadata.RequestID != "one" || page.Query.TemplateID != nil || pointerValue(page.Query.TemplateName) != "exact" || reads != 0 {
+	if len(page.Sandboxes) != 1 || pointerValue(page.NextToken) != "asbx-name-v1.next/=" || page.ResponseMetadata.RequestID != "one" || page.Query.TemplateID != nil || pointerValue(page.Query.TemplateName) != "exact" || reads != 0 {
 		t.Fatal("wrong name lookup result")
 	}
 	item := page.Sandboxes[0]
 	if pointerValue(item.TemplateID) != "deleted-template" || pointerValue(item.CPU) != 2 || pointerValue(item.MemorySize) != 2048 || item.Metadata != nil || len(item.ResourceTags) != 1 || item.ExtraFields["autoPause"] != true {
 		t.Fatal("incorrect production item fields")
+	}
+	resumed := req
+	resumed.NextToken = Some(*page.NextToken)
+	if tail, err := client.Sandbox.List(t.Context(), resumed); err != nil || tail.ResponseMetadata.RequestID != "two" {
+		t.Fatal("failed to resume native token", err)
 	}
 	name = "changed"
 	req.State[0] = "stopped"
@@ -84,18 +92,53 @@ func TestNamedSandboxUsesRegionalFiltersAndReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := len(names)
-	for _, invalid := range []ListSandboxesRequest{
-		{TeamID: "scope", TemplateName: Ptr("")},
-		{TeamID: "scope", TemplateName: Ptr("exact"), TemplateID: Ptr("id")},
-		{TeamID: "scope", Metadata: map[string]string{"m": "val"}, ResourceTags: []ResourceTag{{TagKey: "mode", TagValue: "yes"}}},
-	} {
-		if _, err := client.Sandbox.List(t.Context(), invalid); err == nil {
-			t.Error("invalid combination accepted")
-		}
-	}
-	if before != len(names) || !reflect.DeepEqual(names, []string{"exact", "exact", "missing", ""}) {
+	if !reflect.DeepEqual(names, []string{"exact", "exact", "exact", "missing", ""}) {
 		t.Error(names)
+	}
+}
+
+func TestCombinedTemplateFiltersUseOnlyNativeSandboxPages(t *testing.T) {
+	const first, next = "asbx-name-v1.initial/+", "asbx-name-v1.next/="
+	calls := 0
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		q := r.URL.Query()
+		if r.Header.Get("x-acs-action") != "ListSandboxes" || r.URL.Path != "/pop/2026-08-20/sandboxes" ||
+			q.Get("templateID") != "Id-1" || q.Has("templateId") || q.Get("templateName") != "App Test" || q.Has("state") {
+			t.Error("unexpected regional request", r.URL)
+		}
+		token := ""
+		if calls == 1 {
+			if q.Get("nextToken") != first {
+				t.Error("changed initial cursor", q)
+			}
+			token = next
+		} else if q.Get("nextToken") != next {
+			t.Error("changed service cursor", q)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"requestId":"page-%d","sandboxes":[{"teamID":"scope","sandboxID":"s","templateID":"returned","templateName":"APP TEST","snapshotID":"snap","state":"terminated"}],"nextToken":%q}`, calls, token)
+	}))
+	defer svc.Close()
+	c, err := NewClient(Config{Endpoint: svc.URL, Credential: exampleRAM{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := ListSandboxesRequest{TeamID: "scope", TemplateID: Ptr("Id-1"), TemplateName: Ptr("App Test"), NextToken: Some(first)}
+	page, err := c.Sandbox.List(t.Context(), req)
+	if err != nil || calls != 1 || pointerValue(page.NextToken) != next || page.ResponseMetadata.RequestID != "page-1" || len(page.Sandboxes) != 1 {
+		t.Fatal("incorrect first page", err, calls)
+	}
+	row := page.Sandboxes[0]
+	if pointerValue(row.TemplateID) != "returned" || pointerValue(row.TemplateName) != "APP TEST" || pointerValue(row.SnapshotID) != "snap" {
+		t.Fatal("changed native response", row)
+	}
+	*page.Query.TemplateName = "changed"
+	*req.TemplateID = "modified"
+	last, err := page.NextPage(t.Context())
+	if err != nil || calls != 2 || pointerValue(last.NextToken) != "" || last.ResponseMetadata.RequestID != "page-2" ||
+		pointerValue(last.Query.TemplateID) != "Id-1" || pointerValue(last.Query.TemplateName) != "App Test" {
+		t.Fatal("incorrect continuation", err, calls)
 	}
 }
 
@@ -178,7 +221,7 @@ func TestNativeSandboxPageCodesAndOpaqueIDs(t *testing.T) {
 		t.Fatal("lost regional failure", err)
 	}
 	code, upper = nil, false
-	for _, key := range []string{"sandboxID", "teamID", "templateName"} {
+	for _, key := range []string{"sandboxID", "teamID"} {
 		old := row[key]
 		row[key] = ""
 		_, err = c.Sandbox.List(t.Context(), req)
@@ -209,7 +252,7 @@ func TestManagedNameUsesOnePOPStreamAndResumesByPhysicalID(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		q := r.URL.Query()
-		if q.Get("state") != "running,paused" {
+		if q.Has("state") {
 			t.Error("state", q)
 		}
 		rows := []any{}

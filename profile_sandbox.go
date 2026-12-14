@@ -223,10 +223,10 @@ func (c *Client) sandboxListSource(ctx context.Context, team, requested string, 
 }
 
 func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (wireResponse, error) {
-	requested := p.query.Get("templateId")
-	if !p.query.Has("templateId") {
-		if p.templateName != "" || p.query.Has("resourceTags") {
-			return c.popSandboxList(ctx, p, p.templateName)
+	requested := p.templateAnchor
+	if requested == "" {
+		if p.query.Has("templateId") || p.query.Has("templateName") || p.query.Has("resourceTags") {
+			return c.popSandboxList(ctx, p)
 		}
 		return p.physical(ctx, c)
 	}
@@ -235,22 +235,23 @@ func (c *Client) nativeProfileSandboxes(ctx context.Context, p controlRequest) (
 		source = &sandboxListSource{}
 	}
 	if source.memberIDs == nil {
-		allowExact := p.templateName == ""
-		resolved, err := c.sandboxListSource(ctx, p.path["teamId"], requested, allowExact)
+		name := p.query.Get("templateName")
+		resolved, err := c.sandboxListSource(ctx, p.path["teamId"], requested, name == "")
 		if err != nil {
 			return wireResponse{}, err
 		}
-		if p.templateName != "" && (resolved.name != p.templateName || requested != resolved.id) {
+		if name != "" && (resolved.name != name || requested != resolved.id) {
 			return wireResponse{}, &UnsupportedError{p.action, "the template no longer matches the name bound to this continuation"}
 		}
 		*source = resolved
 	}
 	if source.exact {
-		return c.popSandboxList(ctx, p, "")
+		return c.popSandboxList(ctx, p)
 	}
 	p.query = maps.Clone(p.query)
 	p.query.Del("templateId")
-	r, err := c.popSandboxList(ctx, p, "")
+	p.query.Del("templateName")
+	r, err := c.popSandboxList(ctx, p)
 	if err != nil {
 		return r, err
 	}

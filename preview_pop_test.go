@@ -783,11 +783,6 @@ func TestPreviewTemplateTypeOnRead(t *testing.T) {
 			t.Fatal(i, result, page.Templates[i], err)
 		}
 	}
-	_, err = c.Template.Create(t.Context(), CreateTemplateRequest{TeamID: Ptr("team"), Name: "test", TemplateType: Ptr("future"), BuildConfig: TemplateBuildConfig{Image: "base"}})
-	var invalid *ControlValidationError
-	if !errors.As(err, &invalid) {
-		t.Fatal(err)
-	}
 }
 
 func TestPreviewNonStringTemplateTypeIsNotDefaulted(t *testing.T) {

@@ -25,15 +25,12 @@ var nativeSandboxInfoFields = func() map[string]bool {
 
 // Native ListSandboxes selects by the stored cloud name, including the names of
 // archived templates. Its listing does not carry E2B metadata.
-func (c *Client) popSandboxList(ctx context.Context, p controlRequest, name string) (wireResponse, error) {
+func (c *Client) popSandboxList(ctx context.Context, p controlRequest) (wireResponse, error) {
 	query := url.Values{"teamID": {p.path["teamId"]}}
-	if name != "" {
-		query.Set("templateName", name)
+	if p.query.Has("templateId") {
+		query.Set("templateID", p.query.Get("templateId"))
 	}
-	if id := p.query.Get("templateId"); id != "" {
-		query.Set("templateID", id)
-	}
-	for _, key := range []string{"maxResults", "nextToken", "order", "startedAfter"} {
+	for _, key := range []string{"templateName", "maxResults", "nextToken", "order", "startedAfter"} {
 		if p.query.Has(key) {
 			query.Set(key, p.query.Get(key))
 		}
@@ -41,11 +38,9 @@ func (c *Client) popSandboxList(ctx context.Context, p controlRequest, name stri
 	if !query.Has("maxResults") {
 		query.Set("maxResults", "20")
 	}
-	states := p.query["state"]
-	if len(states) == 0 {
-		states = []string{"running", "paused"}
+	if states, ok := p.query["state"]; ok {
+		query.Set("state", strings.Join(states, ","))
 	}
-	query.Set("state", strings.Join(states, ","))
 	if tags := p.query.Get("resourceTags"); tags != "" {
 		var src []ResourceTag
 		if err := json.Unmarshal([]byte(tags), &src); err != nil {
@@ -95,12 +90,6 @@ func (c *Client) popSandboxList(ctx context.Context, p controlRequest, name stri
 		if stringField(source, "sandboxID") == "" {
 			return result, &ContractError{Action: p.action, Field: path + "sandboxID"}
 		}
-		if name != "" && stringField(source, "templateName") != name {
-			return result, &ContractError{Action: p.action, Field: path + "templateName"}
-		}
-		if id := query.Get("templateID"); id != "" && stringField(source, "templateID") != id {
-			return result, &ContractError{Action: p.action, Field: path + "templateID"}
-		}
 		row, extras := map[string]any{}, map[string]any{}
 		for key, value := range source {
 			wire := key
@@ -121,9 +110,6 @@ func (c *Client) popSandboxList(ctx context.Context, p controlRequest, name stri
 			} else {
 				extras[key] = value
 			}
-		}
-		if query.Has("templateID") && stringField(row, "snapshotId") != "" {
-			continue
 		}
 		itemExtras = append(itemExtras, extras)
 		if network := obj(row["network"]); network != nil {
@@ -169,12 +155,13 @@ func (p *pager[T]) executeListPage(ctx context.Context, client *Client) (wireRes
 	if req.query.Get("resourceTags") == "[]" {
 		req.query.Del("resourceTags")
 	}
-	team, name := req.path["teamId"], req.templateName
-	if req.templateSource == nil && (name != "" || req.query.Has("templateId")) {
+	team, name := req.path["teamId"], req.query.Get("templateName")
+	lookupName := name != "" && !req.query.Has("templateId") && req.templateAnchor == ""
+	if req.templateSource == nil && (req.templateAnchor != "" || lookupName) {
 		req.templateSource = &sandboxListSource{}
 	}
 	result, err := req.execute(ctx, client)
-	if err != nil || name == "" || req.query.Has("templateId") || req.query.Get("nextToken") != "" || stringField(result.Body, "nextToken") != "" {
+	if err != nil || !lookupName || req.query.Get("nextToken") != "" || stringField(result.Body, "nextToken") != "" {
 		return result, err
 	}
 	if rows, ok := result.Body["sandboxes"].([]any); !ok || len(rows) != 0 {
@@ -193,6 +180,6 @@ func (p *pager[T]) executeListPage(ctx context.Context, client *Client) (wireRes
 	if row == nil {
 		return result, nil
 	}
-	req.query.Set("templateId", stringField(row, "templateId"))
+	req.templateAnchor = stringField(row, "templateId")
 	return req.execute(ctx, client)
 }

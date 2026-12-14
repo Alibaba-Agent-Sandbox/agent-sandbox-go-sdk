@@ -254,12 +254,12 @@ for _, size := range result.Template.Profiles {
 
 普通模板同时填写 `RuntimeConfig.CPU` 和 `RuntimeConfig.MemorySize` 时，这组值就是默认规格。默认档先创建。去重后共 10 档时，默认档取得真实 ID 后，SDK 并发提交其余 9 档。SDK 不另设并发档数上限，每档分别占用云模板配额。
 
-服务明确拒绝默认档创建时，调用返回原服务错误。默认档的写入结果未知或任一附加档创建失败时，整次调用返回 `*sandbox.TemplateOperationError`。多规格模板最多可加 18 个自定义标签。用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的其余规格，传 `[]` 只创建默认档。[自定义规格](#自定义规格)
+服务明确拒绝默认档创建时，调用返回原服务错误。默认档的写入结果未知或任一附加档创建失败时，整次调用返回 `*sandbox.TemplateOperationError`。用环境变量 `AGENT_SANDBOX_TEMPLATE_PROFILES` 替换内置的其余规格，传 `[]` 只创建默认档。[自定义规格](#自定义规格)
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `*string` | 非必填 | 单次创建普通模板或 Layer 时，省略会使用账号的默认 Team。多规格模板必须指定 Team ID。创建需要 sandbox:CreateTemplate，多规格还需 sandbox:ListTemplates，清理已建档需 sandbox:DeleteTemplate |
-| `Name` | `string` | 必填 | Team 内唯一的模板名 |
+| `Name` | `string` | 必填 | Team 内唯一的模板名。多规格模板需填写非空名称，服务按各档完整名称校验 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存与网络。Layer 可省略或传 null |
 | `RuntimeConfig.CPU` | `*float64` | 非必填 | 单次创建接受原生 float 范围内的 vCPU 数值。普通模板同时填写 CPU 和内存时按多规格创建，CPU 须为能以 float32 精确表示的正整核 |
 | `RuntimeConfig.MemorySize` | `*int32` | 非必填 | 内存容量，单位 MB，服务决定可用规格。多规格模板创建时必须为正数 |
@@ -312,10 +312,10 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.Steps[].Type` | `*string` | 非必填 | 常见指令有 `USER`、`WORKDIR`、`ENV` 和 `RUN`。例如 `sandbox.Ptr("RUN")`。`nil` 省略字段，`sandbox.Ptr("")` 传空字符串。指令是否支持由服务判断。 |
 | `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配方示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `*bool` | 非必填 | 是否安装存储客户端 |
-| `ResourceTags` | `[]CreateTemplateResourceTagsItem` | 非必填 | 资源标签 |
+| `ResourceTags` | `[]CreateTemplateResourceTagsItem` | 非必填 | 自定义资源标签。多规格模板保留 `abx-profile-set`、`abx-profile-sizes` 两个标签键 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
-| `TemplateType` | `*string` | 非必填 | 默认 `"default"`，创建普通模板。传 `"layer"` 创建 Layer 模板，账号未开通 Layer 时返回 403 |
+| `TemplateType` | `*string` | 非必填 | 省略或传 `"default"` 创建普通模板。传 `"layer"` 创建 Layer 模板，账号未开通 Layer 时返回 403。其他字符串原样提交，由服务判断是否支持。仅普通模板启用多规格和默认代际 |
 
 普通模板省略代际时，SDK 发送第二代。仅填写源镜像时，SDK 将其发送到 `runtimeConfig.sandboxConfig.image`，服务可采用默认构建行为。普通模板与 Layer 均可提交本表的构建字段。SDK 将 `Copy`、`EnvdInject` 和 `InstallStorageClients` 发送到原生 `buildConfig`，将 `Steps` 发送到 `runtimeConfig.sandboxConfig.steps`。构建参数和目标镜像、代际、系统的组合由地域服务判定，服务拒绝时可从 `*sandbox.APIError` 读取错误码和请求 ID。
 
@@ -1150,7 +1150,7 @@ for _, p := range created.Template.Profiles {
 
 只填 CPU、只填内存或都不填时，SDK 只提交一次普通模板创建请求，只发送已填的规格字段。服务拒绝时返回原错误。要明确只建指定的一档，填齐 CPU 和内存，并将 `AGENT_SANDBOX_TEMPLATE_PROFILES` 设为 `[]`。Layer 模板单独创建。
 
-使用上面的自定义清单时，控制台显示 `abx_reports_1_2048_d`（默认档）和 `abx_reports_4_12288`。公开名称以英文字母或数字开头，可包含英文字母、数字、连字符和下划线。控制台中每档的完整名称最长 36 个字符。SDK 自动写入两个资源标签。`abx-profile-set` 标识同一次创建的模板，`abx-profile-sizes` 记录创建时的规格。你还可以填写 18 个自己的标签。规格按 `1x2048.4x12288` 的格式写入标签，最长 128 个字符。
+使用上面的自定义清单时，控制台显示 `abx_reports_1_2048_d`（默认档）和 `abx_reports_4_12288`。SDK 为每档添加两个资源标签。`abx-profile-set` 标识同一次创建的模板，`abx-profile-sizes` 记录规格，例如 `1x2048.4x12288`。服务按各档的完整云模板名和全部标签校验名称、标签数量及长度。
 
 <a id="查询和启动"></a>
 
@@ -1196,7 +1196,7 @@ SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档
 | 查询各档 | 用任一档的 ID 调用 `client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: id})`。`result.Template.TemplateID` 是默认档的 ID。`result.Template.Profiles` 含各档自己的 ID、规格和构建状态。构建失败的档位会返回指向 `"error"` 的 `Status.State`。若某档暂时查不到，调用返回 `*sandbox.TemplateOperationError` |
 | 列出模板 | `client.Template.List(ctx, sandbox.ListTemplatesRequest{TeamID: teamID})` 读取一页。多规格模板按默认档显示一行。`Prefix` 按公开名称的前缀匹配，区分大小写。省略或传空字符串时保留符合其他筛选条件的所有模板。带用户标签筛选时，各档都须可见并匹配。`MaxResults` 限制服务每页读取的模板数。合并后，三页可能分别有 10、5、8 个模板，也可能出现空页。有非空续页游标时继续读取 |
 | 更新配置 | `client.Template.Update(ctx, req)` 更新各档的共同配置。按规格清单创建的模板保留各档原有的 CPU 和内存，包括用 `[]` 创建的默认档。普通单规格模板可以修改 CPU 和内存 |
-| 筛选实例 | `client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, TemplateID: &id})` 返回从该模板直接启动的实例。可传固定模板 ID 或多规格模板任一档的 ID。空页仍可能有非空的 `NextToken`。缺少某档的 ID 时返回 `*sandbox.TemplateOperationError`。列表按各档真实 ID 匹配，省略规格直接启动的实例也能命中 |
+| 筛选实例 | `client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: teamID, TemplateID: &id})` 可传多规格模板任一档的 ID。按多规格聚合时只列出从各档直接启动的实例，排除快照恢复的实例。缺少某档的 ID 时返回 `*sandbox.TemplateOperationError`。按普通或历史模板 ID 查询，或同时传 `TemplateID` 和 `TemplateName` 时，按物理模板查询，保留服务返回的全部实例。空页仍可能有非空的 `NextToken` |
 | 删除模板 | `client.Template.Delete(ctx, sandbox.DeleteTemplateRequest{TeamID: teamID, TemplateID: id})`。单规格只删传入的 ID，多规格可传其中任一档的 ID，默认档最后删除。ID 不存在或无权读取时，返回查询错误 |
 
 例如，`Prefix="rep"` 可以匹配公开名称 `reports`，`"Rep"` 不匹配。SDK 先按 `rep` 查询普通云模板，再按 `abx_rep` 查询受管云模板并还原公开名称。阶段切换时也可能返回空页。手动翻页须沿用同一个前缀和其他筛选条件。

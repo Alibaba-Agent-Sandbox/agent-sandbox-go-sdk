@@ -41,6 +41,8 @@ for volume_operation in ("CreateVolumeInput", "UpdateVolumeInput"):
 # The regional template create and read operations have no subscription tier field.
 del SCHEMAS["CreateLayerTemplateInput"]["properties"]["qos"]
 del SCHEMAS["PublicTemplate"]["properties"]["qos"]
+# Keep the Layer input distinct while allowing other types through to POP.
+SCHEMAS["CreateDefaultTemplateInput"]["properties"]["templateType"] = {"type": "string", "not": {"const": "layer"}}
 # A regional template update can change the plan and build or runtime fields together.
 del SCHEMAS["PublicUpdateTemplateInput"]["anyOf"]
 # The instance gateway receives explicit pause memory and auto-resume options.

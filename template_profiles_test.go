@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -18,16 +19,16 @@ func TestTemplateProfilePlan(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(sizes, want) {
 		t.Fatal(sizes, err)
 	}
-	if name, err := profileName("x", TemplateSize{134217728, 2048}, true); err != nil || name != "abx_x_134217728_2048_d" {
-		t.Fatal("rounded integer in cloud name", name, err)
+	if name := profileName("x", TemplateSize{134217728, 2048}, true); name != "abx_x_134217728_2048_d" {
+		t.Fatal("rounded integer in cloud name", name)
 	}
 	if _, err := creationSizes("x", TemplateSize{CPU: float32(math.Exp2(63)), MemorySize: 2048}, ""); err == nil {
 		t.Fatal("accepted a CPU beyond the common registry type")
 	}
 	for i, size := range sizes {
-		name, err := profileName("foo_bar", size, i == 0)
-		if err != nil || strings.HasSuffix(name, "_d") != (i == 0) {
-			t.Fatal(name, err)
+		name := profileName("foo_bar", size, i == 0)
+		if strings.HasSuffix(name, "_d") != (i == 0) {
+			t.Fatal(name)
 		}
 	}
 	for config, want := range map[string][]TemplateSize{
@@ -45,8 +46,74 @@ func TestTemplateProfilePlan(t *testing.T) {
 			t.Errorf("accepted %s", bad)
 		}
 	}
-	if _, err := creationSizes(strings.Repeat("x", 29), TemplateSize{2, 4096}, ""); err == nil {
-		t.Fatal("one or more physical names exceed 36 characters")
+}
+
+func TestProfileNameAndTagLimitsAreDecidedByPOP(t *testing.T) {
+	f := newTemplateHTTPFixture(t)
+	c := f.client()
+	var sizes []TemplateSize
+	for mb := int32(1024); mb < 1042; mb++ {
+		sizes = append(sizes, TemplateSize{CPU: 2, MemorySize: mb})
+	}
+	config, err := json.Marshal(sizes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(templateProfilesEnv, string(config))
+	req := nativeCreateRequest()
+	req.Name = "_group.实验_" + strings.Repeat("x", 37) + "_1_2048_d"
+	for i := 0; i < 18; i++ {
+		req.ResourceTags = append(req.ResourceTags, CreateTemplateResourceTagsItem{TagKey: Ptr(fmt.Sprintf("k%d", i)), TagValue: Ptr("v")})
+	}
+	result, err := c.Template.Create(t.Context(), req)
+	if err != nil || len(result.Template.Profiles) != 19 {
+		t.Fatal(result, err)
+	}
+	raw := f.templates[result.Template.TemplateID]
+	tags := raw["resourceTags"].([]map[string]any)
+	if raw["name"] != "abx_"+req.Name+"_1_2048_d" || len(tags) != 21 || len(stringField(tags[20], "tagValue")) <= 128 {
+		t.Fatal(raw)
+	}
+	read, err := c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "scope", TemplateID: result.Template.Profiles[18].TemplateID})
+	if err != nil || pointerValue(read.Template.Name) != req.Name || len(read.Template.Profiles) != 19 || len(read.Template.ResourceTags) != 19 {
+		t.Fatal(read, err)
+	}
+	page, err := c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "scope"})
+	if err != nil || len(page.Templates) != 1 || pointerValue(page.Templates[0].Name) != req.Name {
+		t.Fatal(page, err)
+	}
+	req.Name += "x"
+	f.fail["create abx_"+req.Name+"_1_2048_d"] = 400
+	_, err = c.Template.Create(t.Context(), req)
+	var service *APIError
+	if !errors.As(err, &service) || service.StatusCode != 400 || service.RequestID != "rejection" {
+		t.Fatal(err)
+	}
+}
+
+func TestTemplateTypeIsForwardedWithoutProfileSelection(t *testing.T) {
+	for _, kind := range []string{"future", ""} {
+		f := newTemplateHTTPFixture(t)
+		c := f.client()
+		req := nativeCreateRequest()
+		req.TemplateType = Ptr(kind)
+		result, err := c.Template.Create(t.Context(), req)
+		if err != nil || len(result.Template.Profiles) != 0 || f.listCalls != 0 || len(f.writes) != 1 {
+			t.Fatal(result, err, f.writes)
+		}
+		row := f.templates[result.Template.TemplateID]
+		rt := obj(row["runtimeConfig"])
+		sandbox := obj(rt["sandboxConfig"])
+		if row["name"] != req.Name || row["templateType"] != kind || rt["cpu"] != float64(1) || rt["memorySize"] != float64(2048) ||
+			sandbox["image"] != req.BuildConfig.Image || sandbox["generation"] != nil {
+			t.Fatal(row)
+		}
+		f.fail["create "+req.Name] = 400
+		_, err = c.Template.Create(t.Context(), req)
+		var service *APIError
+		if !errors.As(err, &service) || service.StatusCode != 400 || service.RequestID != "rejection" {
+			t.Fatal(err)
+		}
 	}
 }
 
