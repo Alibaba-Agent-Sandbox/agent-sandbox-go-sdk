@@ -22,7 +22,7 @@
 
 ## 如何调用资源方法
 
-可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。切片和映射的零值表示省略，空切片或空映射表示显式传空。
+可选标量用 `sandbox.Ptr(value)`。字段类型为 `sandbox.Optional[T]` 时，零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。JSON 中，切片和映射的零值表示省略，非 nil 的空切片或空映射显式传空。重复的查询参数按元素发送，空切片不产生查询项。
 
 `page, err := resource.List(ctx, req)` 返回首页。继续读取请调用 `page.NextPage(ctx)`，读完后返回 `io.EOF`。空页也可能带下一页游标。每一页可用 context 设置期限。从 `client.WithAPIHeaders(headers)` 返回的客户端调用 `List`，设置的请求头适用于每一页。用 `page.NextPage(ctx, overrides)` 覆盖本页的同名请求头，其他请求头继续发送。再调用 `NextPage(ctx)` 时沿用该客户端的设置。
 

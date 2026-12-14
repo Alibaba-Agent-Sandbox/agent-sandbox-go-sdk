@@ -90,14 +90,12 @@ func targetRoute(action string) (string, string, bool) {
 }
 
 type controlRequest struct {
-	listQueryJSON        []byte
-	verifyTemplateCursor bool
-	templateName         string
-	templatePrefix       string
-	action               string
-	path                 map[string]string
-	query                url.Values
-	body                 map[string]any
+	listQueryJSON  []byte
+	templatePrefix string
+	action         string
+	path           map[string]string
+	query          url.Values
+	body           map[string]any
 }
 
 //go:embed internal/contract/schemas.json
@@ -173,7 +171,7 @@ func validateControl(action, direction string, value any) error {
 	return &ControlValidationError{action, direction, location}
 }
 
-func prepareControl(action string, request any, explicitEmpty bool) (controlRequest, error) {
+func prepareControl(action string, request any) (controlRequest, error) {
 	op := controlRoutes[action]
 	p := controlRequest{action: action, path: make(map[string]string), query: make(url.Values)}
 	if tpl, ok := request.(ListTemplatesRequest); ok && tpl.Prefix != nil {
@@ -183,16 +181,8 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	if err != nil {
 		return p, fmt.Errorf("%s: encode parameters: %w", action, err)
 	}
-	switch req := request.(type) {
-	case ListSandboxesRequest:
-		p.listQueryJSON = wire
-		if req.TemplateName != nil {
-			if *req.TemplateName == "" || req.TemplateID != nil {
-				return p, &ControlValidationError{action, "request", "$.templateName"}
-			}
-			p.templateName = *req.TemplateName
-		}
-	case ListSnapshotsRequest:
+	switch request.(type) {
+	case ListSandboxesRequest, ListSnapshotsRequest:
 		p.listQueryJSON = wire
 	}
 	fields := map[string]any{}
@@ -200,13 +190,6 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 	decoder.UseNumber()
 	if err := decoder.Decode(&fields); err != nil {
 		return p, err
-	}
-	if qos, ok := fields["qos"]; ok && (action == "GetMetricData" || action == "GetResourceUsage") {
-		if plan, supplied := fields["sandboxPlan"]; supplied && plan != qos {
-			return p, &ControlValidationError{action, "request", "$.qos"}
-		}
-		fields["sandboxPlan"] = qos
-		delete(fields, "qos")
 	}
 	pathValues, queryValues := map[string]any{}, map[string]any{}
 	for _, k := range op.path {
@@ -255,20 +238,12 @@ func prepareControl(action string, request any, explicitEmpty bool) (controlRequ
 		}
 	}
 	value := map[string]any{"path": pathValues, "query": queryValues}
-	if explicitEmpty && len(fields) > 0 {
-		return p, fmt.Errorf("%s: EmptyBody cannot be combined with body fields", action)
-	}
-	if len(fields) > 0 || explicitEmpty || op.bodyRequired {
+	if len(fields) > 0 || op.bodyRequired {
 		p.body = fields
 		value["body"] = fields
 	}
 	if err := validateControl(action, "request", value); err != nil {
 		return p, err
-	}
-	if p.templateName != "" {
-		if err := p.restoreTemplateCursor(); err != nil {
-			return p, err
-		}
 	}
 	return p, nil
 }

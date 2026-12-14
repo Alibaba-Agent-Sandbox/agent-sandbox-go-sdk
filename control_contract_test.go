@@ -185,29 +185,27 @@ func TestTargetControlMethods(t *testing.T) {
 
 func TestControlInputPresence(t *testing.T) {
 	id := UpdateAPIKeyRequest{TeamID: "team", APIKeyID: "key"}
-	p, err := prepareControl("UpdateApiKey", id, false)
+	p, err := prepareControl("UpdateApiKey", id)
 	if err != nil || p.body != nil {
 		t.Fatalf("omitted body = %#v, %v", p.body, err)
 	}
-	p, err = prepareControl("UpdateApiKey", id, true)
-	if err != nil || p.body == nil || len(p.body) != 0 {
-		t.Fatalf("empty body = %#v, %v", p.body, err)
-	}
 	id.AllowedVPCs = Null[[]string]()
-	p, err = prepareControl("UpdateApiKey", id, false)
+	p, err = prepareControl("UpdateApiKey", id)
 	v, ok := p.body["allowedVpcs"]
 	if err != nil || !ok || v != nil {
 		t.Fatalf("null field = %#v, %v", p.body, err)
 	}
 	id.AllowedVPCs = Some([]string{})
-	p, err = prepareControl("UpdateApiKey", id, false)
+	p, err = prepareControl("UpdateApiKey", id)
 	if err != nil || !reflect.DeepEqual(p.body["allowedVpcs"], []any{}) {
 		t.Fatalf("empty slice = %#v, %v", p.body, err)
 	}
-	if _, err := prepareControl("UpdateApiKey", id, true); err == nil {
-		t.Error("accepted empty body and supplied fields")
+	id.IPWhitelist, id.IPBlacklist = Some([]IPConfig{}), Some([]IPConfig{})
+	p, err = prepareControl("UpdateApiKey", id)
+	if err != nil || !reflect.DeepEqual(p.body, map[string]any{"ipWhitelist": []any{}, "ipBlacklist": []any{}, "allowedVpcs": []any{}}) {
+		t.Fatalf("source limits: %#v, %v", p.body, err)
 	}
-	p, err = prepareControl("CreateSandbox", CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tpl"), AutoResume: Ptr(false), Timeout: Ptr(int32(0)), Metadata: map[string]string{}}, false)
+	p, err = prepareControl("CreateSandbox", CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tpl"), AutoResume: Ptr(false), Timeout: Ptr(int32(0)), Metadata: map[string]string{}})
 	if err != nil || p.body["autoResume"] != false || p.body["timeout"] != json.Number("0") || !reflect.DeepEqual(p.body["metadata"], map[string]any{}) {
 		t.Fatalf("zero values lost: %#v, %v", p.body, err)
 	}
@@ -215,7 +213,7 @@ func TestControlInputPresence(t *testing.T) {
 		{TeamID: "t"},
 		{TeamID: "t", TemplateID: Ptr("tpl"), TemplateName: Ptr("name")},
 	} {
-		if _, err := prepareControl("CreateSandbox", bad, false); err == nil {
+		if _, err := prepareControl("CreateSandbox", bad); err == nil {
 			t.Fatalf("accepted invalid source %#v", bad)
 		}
 	}

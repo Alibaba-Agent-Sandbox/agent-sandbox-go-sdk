@@ -80,7 +80,14 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `LayerTemplateMounts[].MountDir` | `string` | 必填 | 实例内的挂载目录 |
 | `LayerTemplateMounts[].LayerTemplates` | `[]LayerTemplateRef` | 必填 | 需要挂载的 Layer 列表 |
 | `LayerTemplateMounts[].LayerTemplates[].LayerTemplateID` | `string` | 必填 | Layer 模板 ID |
-| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
+| `Connection` | `*DataConnection` | 非必填 | 本次调用及返回的实例句柄使用的连接设置。省略时沿用客户端设置 |
+| `Connection.URL` | `string` | 非必填 | 实例的 envd 地址，供命令、文件和健康检查等请求使用 |
+| `Connection.DirectURL` | `string` | 非必填 | 生成文件上传和下载链接使用的直连地址，须能从使用链接的一端访问 |
+| `Connection.Version` | `string` | 非必填 | 实例运行的 envd 版本。回执包含版本时，显式填写的版本应与回执一致 |
+| `Connection.RequestTimeout` | `*time.Duration` | 非必填 | 本次控制请求及新句柄的请求超时。指向零值时关闭 SDK 超时，仍可通过 context 取消 |
+| `Connection.APIHeaders` | `http.Header` | 非必填 | 控制请求的附加 HTTP 头。同名字段覆盖客户端设置，认证和签名头由 SDK 生成 |
+| `Connection.Proxy` | `string` | 非必填 | 本次控制请求及新句柄的代理 URL，例如 `http://proxy.example:8080` |
+| `Connection.Logger` | `*slog.Logger` | 非必填 | 记录本次控制请求及新句柄的请求日志 |
 
 **出参**
 
@@ -166,17 +173,14 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 | `NextToken` | `Optional[string]` | 非必填 | 上一页返回的续页游标，首次查询时省略。服务默认 `null`，最少字符 `1` |
 | `TemplateID` | `*string` | 非必填 | 模板 ID。最少字符 `1` |
 | `MaxResults` | `*int` | 非必填 | 每页最多返回的条数。服务默认 `20`，≥ `1`，≤ `100` |
-| `State` | `[]string` | 非必填 | 按状态筛选。省略时包括仍可见的 `terminated` 记录 |
+| `State` | `[]string` | 非必填 | 按状态筛选，每个值对应一个 `state` 查询参数。空列表和省略都不发送 `state`，结果可包含仍可见的 `terminated` 记录 |
 | `ResourceTags` | `[]ResourceTag` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
 | `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
-| `TemplateName` | `*string` | 非必填 | 当前 Team 的完整模板名称，区分大小写。与 TemplateID 互斥 |
-
-仅在指定 `TemplateName` 时，SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板，再向实例列表提交真实模板 ID。需要读取模板和实例列表的权限。没有匹配模板或匹配到多个不同 ID 时返回查找错误。分页期间沿用首次确定的 ID。
 
 **出参**
 
-返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateName` 和 `page.Query.MaxResults` 读取名称与请求页大小。`page.MaxResults` 表示本页结果携带的值。
+返回 `*sandbox.SandboxPage`。`page.Query` 保留调用者传入的参数，每页都有独立副本。可从 `page.Query.TemplateID` 和 `page.Query.MaxResults` 读取模板 ID 与请求页大小。`page.MaxResults` 表示本页结果携带的值。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -465,7 +469,14 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `SandboxID` | `string` | 必填 | 实例 ID。最少字符 `1` |
 | `Timeout` | `*int` | 非必填 | 运行秒数，仅延长剩余运行时间。服务默认 `300`，≥ `1`，≤ `604740` |
 | `Memory` | `*bool` | 非必填 | 从仅保留文件系统的暂停状态恢复时传 false。服务默认 `true` |
-| `Connection` | `*DataConnection` | 非必填 | 实例连接选项。URL、DirectURL、Version、RequestTimeout、APIHeaders、Proxy 和 Logger 均可单独指定 |
+| `Connection` | `*DataConnection` | 非必填 | 本次调用及返回的实例句柄使用的连接设置。省略时沿用客户端设置 |
+| `Connection.URL` | `string` | 非必填 | 实例的 envd 地址，供命令、文件和健康检查等请求使用 |
+| `Connection.DirectURL` | `string` | 非必填 | 生成文件上传和下载链接使用的直连地址，须能从使用链接的一端访问 |
+| `Connection.Version` | `string` | 非必填 | 实例运行的 envd 版本。回执包含版本时，显式填写的版本应与回执一致 |
+| `Connection.RequestTimeout` | `*time.Duration` | 非必填 | 本次控制请求及新句柄的请求超时。指向零值时关闭 SDK 超时，仍可通过 context 取消 |
+| `Connection.APIHeaders` | `http.Header` | 非必填 | 控制请求的附加 HTTP 头。同名字段覆盖客户端设置，认证和签名头由 SDK 生成 |
+| `Connection.Proxy` | `string` | 非必填 | 本次控制请求及新句柄的代理 URL，例如 `http://proxy.example:8080` |
+| `Connection.Logger` | `*slog.Logger` | 非必填 | 记录本次控制请求及新句柄的请求日志 |
 | `Retries` | `*int` | 非必填 | 同一实例连接的 429 重试次数，要求有效 Retry-After 且在截止时间内。默认 0 |
 
 **出参**

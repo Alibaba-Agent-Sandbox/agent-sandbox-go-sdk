@@ -2,6 +2,7 @@
 
 Keep API decisions under `notes/` and designs under `design/`. Report check summaries in the pull request. Save detailed output outside the checkout or as CI artifacts.
 
+- [Service parameters and sandbox list filters](notes/implemented/2026-12-14-target-sdk-parameters.md)
 - [Target POP options, parameter forwarding and migration](notes/implemented/2026-12-14-pop-client-parity.md)
 - [Regional clients and resource results](notes/implemented/2026-12-14-sdk-migration.md)
 - [Regional preview fields in the upgrade guide](notes/implemented/2026-12-12-preview-field-migration.md)
