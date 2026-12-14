@@ -73,6 +73,16 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 			case "0":
 				item["level"] = "notice"
 				row["status"], row["logEntries"] = "building", []any{item}
+				switch mode {
+				case "wait":
+					row["status"] = "queued"
+				case "missing-status":
+					delete(row, "status")
+				case "null-status":
+					row["status"] = nil
+				case "numeric-status":
+					row["status"] = 1
+				}
 			case "1":
 				row["logEntries"] = []any{item}
 				if mode == "error" {
@@ -172,12 +182,43 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 	if reason["step"] != "FROM" || reason["logEntries"].([]any)[0].(map[string]any)["extra"] != json.Number("9007199254740995") {
 		t.Fatal("incomplete build failure reason", reason)
 	}
-	for _, sample := range []struct{ which, id string }{{"wrong-ID", "poll-1"}, {"wrong-tail", "poll-2"}} {
+	for _, sample := range []struct{ which, id string }{
+		{"wrong-ID", "poll-1"}, {"wrong-tail", "poll-2"},
+		{"missing-status", "poll-0"}, {"null-status", "poll-0"}, {"numeric-status", "poll-0"},
+	} {
 		mode = sample.which
 		res, err = c.Template.Build(t.Context(), req)
 		var contract *ContractError
 		if res != nil || !errors.As(err, &contract) || contract.RequestID != sample.id || !errors.As(err, &fail) || fail.BuildID != "build/one" {
-			t.Fatalf("accepted another build or lost identifiers: %s %v", mode, err)
+			t.Fatalf("accepted a malformed build response or lost identifiers: %s %v", mode, err)
+		}
+	}
+}
+
+func TestTemplateBuildForwardsEmptyName(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if r.Method != http.MethodPost || r.URL.Path != "/v3/templates" || json.NewDecoder(r.Body).Decode(&body) != nil || body["name"] != "" {
+			t.Errorf("unexpected build request %s %s %v", r.Method, r.URL, body)
+		}
+		w.Header().Set("X-Request-Id", "name-error")
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"code":"InvalidName","message":"empty name"}`)
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "team-key", APIKeyTeamID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := FromImage("alpine:3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, build := range []func(context.Context, BuildTemplateRequest) (*TemplateBuildResult, error){c.Template.Build, c.Template.BuildInBackground} {
+		_, err := build(t.Context(), BuildTemplateRequest{TeamID: "t", Template: recipe})
+		var api *APIError
+		if !errors.As(err, &api) || api.StatusCode != 400 || api.Code != "InvalidName" || api.RequestID != "name-error" {
+			t.Fatal("expected the gateway name error", err)
 		}
 	}
 }

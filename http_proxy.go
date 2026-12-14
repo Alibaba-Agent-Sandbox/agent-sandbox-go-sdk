@@ -34,6 +34,9 @@ func selectProxy(override, fallback *ProxyConfig) *ProxyConfig {
 
 // transport configures a fixed proxy below credentials, cookies and signing.
 func (p *ProxyConfig) transport(base http.RoundTripper) (http.RoundTripper, error) {
+	if p.URL == "" {
+		return proxyTransport(base, "")
+	}
 	u, err := url.Parse(p.URL)
 	if err != nil || u.Hostname() == "" {
 		return nil, errors.New("sandbox: invalid proxy URL")

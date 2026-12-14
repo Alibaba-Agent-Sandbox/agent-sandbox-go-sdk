@@ -129,7 +129,7 @@ func (c *Client) teamSnapshot(ctx context.Context, action string, p map[string]s
 			return wireResponse{}, err
 		}
 		id := stringField(b, "sandboxId")
-		if id == "" || id == "." || id == ".." {
+		if id == "" {
 			return wireResponse{}, errors.New("sandbox: invalid sandbox ID")
 		}
 		method, path = http.MethodPost, "/sandboxes/"+escapeID(id)+"/snapshots"
@@ -148,7 +148,7 @@ func (c *Client) teamSnapshot(ctx context.Context, action string, p map[string]s
 		}
 	case "DeleteSnapshot":
 		id := p["snapshotId"]
-		if id == "" || id == "." || id == ".." {
+		if id == "" {
 			return wireResponse{}, errors.New("sandbox: invalid snapshot ID")
 		}
 		method, path = http.MethodDelete, "/templates/"+escapeID(id)

@@ -18,7 +18,6 @@ var encoded []byte
 type Operation struct {
 	Action, Method, Path, ReceiptCode, Items string
 	Locations                                map[string]string
-	Success, HTTPStatusCode                  bool
 	Statuses                                 []int
 	Response                                 shape
 }

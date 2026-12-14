@@ -17,7 +17,7 @@ import (
 )
 
 // BuildTemplateRequest starts a build of an E2B template recipe for this Team.
-// Name takes precedence over Alias. Optional numeric pointers preserve zero.
+// A nonempty Name takes precedence over Alias. Optional numeric pointers preserve zero.
 type BuildTemplateRequest struct {
 	TeamID        string
 	Template      TemplateBuildConfig
@@ -74,9 +74,6 @@ func (s TemplateService) BuildInBackground(ctx context.Context, req BuildTemplat
 	name := req.Name
 	if name == "" {
 		name = req.Alias
-	}
-	if name == "" {
-		return nil, errors.New("sandbox: a template name is required")
 	}
 	recipe, uploads, err := req.Template.prepareBuildRecipe()
 	if err != nil {
@@ -161,9 +158,6 @@ func (s TemplateService) BuildInBackground(ctx context.Context, req BuildTemplat
 // Build submits the same recipe as BuildInBackground, then waits until the
 // gateway reports ready or error and drains any remaining ordered build logs.
 func (s TemplateService) Build(ctx context.Context, req BuildTemplateRequest) (*TemplateBuildResult, error) {
-	if req.Name == "" && req.Alias == "" {
-		return nil, errors.New("sandbox: a template name is required")
-	}
 	buildMessage(req.OnBuildLogs, slog.LevelDebug, "Build started")
 	defer buildMessage(req.OnBuildLogs, slog.LevelDebug, "Build finished")
 	result, err := s.BuildInBackground(ctx, req)
@@ -200,14 +194,8 @@ func (s TemplateService) Build(ctx context.Context, req BuildTemplateRequest) (*
 			}
 		}
 		offset += len(status.LogEntries)
-		if terminal == nil {
-			switch status.Status {
-			case "ready", "error":
-				terminal = status
-			case "building", "waiting":
-			default:
-				return nil, result.failure(status.ResponseMetadata, fmt.Errorf("sandbox: unknown build status %q", status.Status))
-			}
+		if terminal == nil && (status.Status == "ready" || status.Status == "error") {
+			terminal = status
 		}
 		if terminal != nil {
 			if len(status.LogEntries) > 0 {

@@ -7,6 +7,15 @@ import (
 	"strings"
 )
 
+// Helpers with a string option use the zero value to inherit the image user.
+// A caller passing a second argument to RunCmd supplied it explicitly.
+func (b *TemplateBuildConfig) runWithOptionalUser(command, user string) (TemplateBuildConfig, error) {
+	if user == "" {
+		return b.RunCmd(command)
+	}
+	return b.RunCmd(command, user)
+}
+
 func oneRecipeOption[T any](options []T) (T, error) {
 	var zero T
 	switch len(options) {
@@ -157,7 +166,7 @@ func (b *TemplateBuildConfig) Remove(path any, opts ...RecipeRemoveOptions) (Tem
 	if o.Force {
 		args = append(args, "-f")
 	}
-	return b.RunCmd(strings.Join(append(args, words...), " "), o.User)
+	return b.runWithOptionalUser(strings.Join(append(args, words...), " "), o.User)
 }
 
 // Rename appends an mv step inside the image.
@@ -170,7 +179,7 @@ func (b *TemplateBuildConfig) Rename(src, dest string, opts ...RecipeForceOption
 	if o.Force {
 		args = append(args, "-f")
 	}
-	return b.RunCmd(strings.Join(args, " "), o.User)
+	return b.runWithOptionalUser(strings.Join(args, " "), o.User)
 }
 
 // MakeDir appends a mkdir -p step for one or more paths.
@@ -187,7 +196,7 @@ func (b *TemplateBuildConfig) MakeDir(path any, opts ...RecipeDirectoryOptions) 
 	if o.Mode != 0 {
 		args = append(args, "-m", fmt.Sprintf("%04o", o.Mode))
 	}
-	return b.RunCmd(strings.Join(append(args, paths...), " "), o.User)
+	return b.runWithOptionalUser(strings.Join(append(args, paths...), " "), o.User)
 }
 
 // MakeSymlink appends a symbolic link creation step inside the image.
@@ -201,7 +210,7 @@ func (b *TemplateBuildConfig) MakeSymlink(src, dest string, opts ...RecipeForceO
 		args = append(args, "-f")
 	}
 	args = append(args, quoteShellWord(src), quoteShellWord(dest))
-	return b.RunCmd(strings.Join(args, " "), o.User)
+	return b.runWithOptionalUser(strings.Join(args, " "), o.User)
 }
 
 // PipInstall installs supplied packages, or the current directory when omitted.
@@ -223,7 +232,7 @@ func (b *TemplateBuildConfig) PipInstall(opts ...PipInstallOptions) (TemplateBui
 	if len(packages) == 0 {
 		packages = []string{"."}
 	}
-	return b.RunCmd(strings.Join(append(args, packages...), " "), user)
+	return b.runWithOptionalUser(strings.Join(append(args, packages...), " "), user)
 }
 
 func (b *TemplateBuildConfig) packageInstall(tool, devFlag string, opts []PackageInstallOptions) (TemplateBuildConfig, error) {
@@ -244,7 +253,7 @@ func (b *TemplateBuildConfig) packageInstall(tool, devFlag string, opts []Packag
 	if o.Dev {
 		args = append(args, devFlag)
 	}
-	return b.RunCmd(strings.Join(append(args, packages...), " "), user)
+	return b.runWithOptionalUser(strings.Join(append(args, packages...), " "), user)
 }
 
 // NPMInstall appends an npm install step.
@@ -297,5 +306,5 @@ func (b *TemplateBuildConfig) GitClone(url string, opts ...RecipeGitCloneOptions
 	if o.Path != "" {
 		args = append(args, quoteShellWord(o.Path))
 	}
-	return b.RunCmd(strings.Join(args, " "), o.User)
+	return b.runWithOptionalUser(strings.Join(args, " "), o.User)
 }

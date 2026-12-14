@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -163,11 +164,12 @@ func TestNumberedPagesUseServicePageSize(t *testing.T) {
 
 func TestRegionalNumberedListTokens(t *testing.T) {
 	var queries []url.Values
+	refused := []string{"2147483648", "-2147483649", "01", "+1", " 1 ", "２", "一页", "1.5", "word", ""}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		queries = append(queries, q)
-		if n := q.Get("pageNumber"); n == "2147483648" || n == "-2147483649" {
-			w.Header().Set("x-acs-request-id", n)
+		if slices.Contains(refused, q.Get("pageNumber")) {
+			w.Header().Set("x-acs-request-id", "page-error")
 			w.WriteHeader(400)
 			fmt.Fprint(w, `{"Code":"InvalidPage"}`)
 			return
@@ -221,26 +223,25 @@ func TestRegionalNumberedListTokens(t *testing.T) {
 			if _, id, err = list(nil, Some(*next)); err != nil || id != "page-3" {
 				t.Fatal("scoped resume", err)
 			}
-			for _, token := range []string{"2147483648", "-2147483649"} {
+			for _, token := range refused {
 				_, _, err := list(nil, Some(token))
 				var api *APIError
-				if !errors.As(err, &api) || api.RequestID != token || api.StatusCode != 400 {
-					t.Fatal(err)
+				if !errors.As(err, &api) || api.RequestID != "page-error" || api.Code != "InvalidPage" || api.StatusCode != 400 {
+					t.Fatalf("expected service error for %q, got %v", token, err)
+				}
+				q := queries[len(queries)-1]
+				if !q.Has("pageNumber") || q.Get("pageNumber") != token || q.Has("nextToken") {
+					t.Fatalf("changed token %q: %v", token, q)
 				}
 			}
 			before := len(queries)
-			for _, bad := range []string{"02", "+2", " 2", "２", "word"} {
-				if _, _, err := list(nil, Some(bad)); err == nil {
-					t.Errorf("invalid token accepted: %q", bad)
-				}
-			}
 			for _, token := range []string{"2", *next} {
 				if _, _, err := list(Ptr(int32(2)), Some(token)); err == nil {
 					t.Fatal("combined explicit page and token accepted")
 				}
 			}
 			if before != len(queries) {
-				t.Fatal("invalid cursor reached HTTP")
+				t.Fatal("combined page number and token reached HTTP")
 			}
 		})
 	}

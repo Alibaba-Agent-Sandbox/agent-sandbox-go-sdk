@@ -85,12 +85,6 @@ func TestPreviewNumberedCursorsAndFailingAcknowledgements(t *testing.T) {
 	if !ok || next != "2" || page.Metadata.EnvelopeFields["total"] != int64(2) {
 		t.Fatalf("expected cursor and real counters: %v", page)
 	}
-	q.Set("nextToken", "invalid")
-	_, err = invokePreviewPOP(context.Background(), send, "ListApiKeys", scope, q, nil)
-	var unsupported *UnsupportedError
-	if !errors.As(err, &unsupported) || call != 1 {
-		t.Fatalf("invalid cursor reached the service: %v", err)
-	}
 	q.Set("nextToken", next)
 	first["pageSize"] = 0
 	_, err = invokePreviewPOP(context.Background(), send, "ListApiKeys", scope, q, nil)

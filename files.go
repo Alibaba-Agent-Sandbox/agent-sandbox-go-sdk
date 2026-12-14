@@ -473,11 +473,11 @@ func WriteInfoFromMap(payload map[string]any) (WriteInfo, error) {
 
 func parseWriteInfo(raw map[string]json.RawMessage, hosted bool) (WriteInfo, error) {
 	var row WriteInfo
-	if err := json.Unmarshal(raw["name"], &row.Name); err != nil || hosted && row.Name == "" {
-		return row, errors.New("envd file receipt is missing its name")
+	if err := json.Unmarshal(raw["name"], &row.Name); err != nil || hosted && string(raw["name"]) == "null" {
+		return row, errors.New("envd file receipt requires a string name")
 	}
-	if err := json.Unmarshal(raw["path"], &row.Path); err != nil || hosted && row.Path == "" {
-		return row, errors.New("envd file receipt is missing its path")
+	if err := json.Unmarshal(raw["path"], &row.Path); err != nil || hosted && string(raw["path"]) == "null" {
+		return row, errors.New("envd file receipt requires a string path")
 	}
 	if data := raw["metadata"]; data != nil {
 		if err := json.Unmarshal(data, &row.Metadata); err != nil {

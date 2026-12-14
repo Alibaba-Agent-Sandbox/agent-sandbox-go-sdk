@@ -685,7 +685,11 @@ fmt.Println(v)
 
 ### Template.Build
 
-提交模板配方并等待构建完成。回调按顺序收到提交消息和服务构建日志。服务报告 ready 且剩余日志读取完毕时，方法返回。使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因，`APIError.Details` 保留服务返回的步骤、日志和附加字段。
+使用当前地域和 Team 的 API Key 提交配方并等待构建。回调按顺序接收提交消息和构建日志。当服务报告 `ready` 或 `error` 时，SDK 读完剩余日志，再返回结果或错误。收到其他状态字符串时，SDK 继续轮询。
+
+可用 `ctx` 限制总等待时间。要自行控制轮询间隔，请用 [`BuildInBackground`](#templatebuildinbackground) 提交，再调用 [`GetBuildStatus`](#templategetbuildstatus) 查询。停止轮询不会取消云端构建。
+
+已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取。构建以 `error` 结束时，`buildErr.Error()` 提供服务返回的原因，`APIError.Details` 保留服务返回的步骤、日志和附加字段。
 
 **入参**
 
@@ -694,8 +698,8 @@ fmt.Println(v)
 | `ctx` | `context.Context` | 必填 | 在调用方设定整体截止时间或取消 |
 | `TeamID` | `string` | 必填 | 执行构建的 Team |
 | `Template` | `TemplateBuildConfig` | 必填 | 用 FromImage、FromTemplate 或其他配方构造方法准备镜像、步骤和启动命令 |
-| `Name` | `string` | 非必填 | 名称，可含 name:tag。与 Alias 至少填写一项 |
-| `Alias` | `string` | 非必填 | 兼容名称；与 Name 同传时按 Name 提交 |
+| `Name` | `string` | 非必填 | 模板名称，支持 `name:tag`。为空时改用 `Alias` |
+| `Alias` | `string` | 非必填 | 兼容名称。两项都为空时提交空字符串，由服务决定是否接受 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
 | `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，使用 `sandbox.Ptr(2.0)` 或 `sandbox.Ptr(0.5)`。服务决定可用规格 |
 | `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
@@ -745,7 +749,9 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 
 ### Template.BuildInBackground
 
-提交模板配方。服务受理启动请求后返回模板 ID 和构建 ID，可以用这两个 ID 调用 `Template.GetBuildStatus`。回调在这个方法里接收提交消息。使用当前地域和 Team 的 API Key。已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取，构建以 error 结束时，`buildErr.Error()` 提供服务返回的原因，`APIError.Details` 保留服务返回的步骤、日志和附加字段。
+使用当前地域和 Team 的 API Key 提交配方。服务接受启动请求后立即返回模板 ID 和构建 ID。后台模式的回调只接收提交阶段的消息。用这两个 ID 调用 [`GetBuildStatus`](#templategetbuildstatus) 查询状态和日志。
+
+已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取。
 
 **入参**
 
@@ -754,8 +760,8 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 | `ctx` | `context.Context` | 必填 | 在调用方设定整体截止时间或取消 |
 | `TeamID` | `string` | 必填 | 执行构建的 Team |
 | `Template` | `TemplateBuildConfig` | 必填 | 用 FromImage、FromTemplate 或其他配方构造方法准备镜像、步骤和启动命令 |
-| `Name` | `string` | 非必填 | 名称，可含 name:tag。与 Alias 至少填写一项 |
-| `Alias` | `string` | 非必填 | 兼容名称；与 Name 同传时按 Name 提交 |
+| `Name` | `string` | 非必填 | 模板名称，支持 `name:tag`。为空时改用 `Alias` |
+| `Alias` | `string` | 非必填 | 兼容名称。两项都为空时提交空字符串，由服务决定是否接受 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
 | `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，使用 `sandbox.Ptr(2.0)` 或 `sandbox.Ptr(0.5)`。服务决定可用规格 |
 | `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
@@ -805,7 +811,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 
 ### Template.GetBuildStatus
 
-按一个构建的真实 ID 查询状态及日志。可从物理模板列表取得 templateID 和 buildID。
+每次调用查询一次构建状态和日志，按原值返回状态字符串。可直接使用 `BuildInBackground` 返回的 `TemplateID` 和 `BuildID`，也可以从物理模板列表读取 `templateID` 和 `buildID`。
 
 **入参**
 
@@ -985,11 +991,13 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 
 可用 `cmd.GetCmd()` 查看命令。端口、进程、URL 检查分别需要镜像中提供 `ss`、`pgrep`、`curl` 和 `grep`。
 
-`sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 都须非空，原样传递。`RunCmd`、`SetUser`、`SetWorkdir` 和 `SetEnvs` 在当前配方变量上追加步骤，并返回更新后的配置。`SetStartCmd` 和 `SetReadyCmd` 返回可提交的最终配方。如要继续追加步骤，请使用调用这两个方法前的配方变量。
+`sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 成对提供。两项的空字符串均随配方提交。`RunCmd`、`SetUser`、`SetWorkdir` 和 `SetEnvs` 在当前配方变量上追加步骤，并返回更新后的配置。`SetStartCmd` 和 `SetReadyCmd` 返回可提交的最终配方。如要继续追加步骤，请使用调用这两个方法前的配方变量。
 
 #### 镜像、构建步骤与配方导出
 
 地域构建通过 `client.Template.Build` 或 `BuildInBackground` 接收配方。需要准备本机文件时，先用 `builder := sandbox.NewTemplateRecipe(&sandbox.RecipeOptions{FileContextPath: ".", FileIgnorePatterns: []string{"**/*.tmp"}})` 指定上下文。传 `nil` 时使用工作目录。省略忽略规则时仍会读取上下文的 `.dockerignore`。
+
+直接填写 `cfg.Steps` 时，每步用 `Type` 指定指令。除需要本机文件的 `COPY` 外，构建请求和 `cfg.ToJSON()` 原样保留指令名和参数顺序。省略 `Args` 时不发送该字段，传 `[]string{}` 时发送空数组。指令和参数是否可用由构建服务判断。导出 Dockerfile 时，`RUN` 接受一条命令和一个可选用户，`ENV` 的参数需按键和值成对提供。
 
 | 地域构建配方方法 | 输入与作用 |
 | --- | --- |
@@ -998,10 +1006,10 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 | `builder.FromAWSRegistry(image, accessKeyID, secretAccessKey, region)` | 使用指定镜像与 AWS ECR 的区域和身份。 |
 | `builder.FromGCPRegistry(image, serviceAccountJSON)` | 接受服务账号对象或本机 JSON 文件路径。镜像仓库凭据会出现在导出 JSON 中。 |
 | `builder.SkipCache()`、`cfg.SkipCache()` | 在选择来源前调用会同时跳过基础层缓存。在步骤之间调用只影响其后的步骤。 |
-| `cfg.CopyFiles(src, dest, options...)` | `src` 接受上下文中的相对路径、通配符或 `[]string`，`dest` 是模板内路径。`RecipeCopyOptions` 含 `ForceUpload`、`User`、`Mode`、`ResolveSymlinks`、`Gzip`。缺省保留符号链接并压缩上传。 |
-| `cfg.CopyItems(items)` | 按顺序追加 `[]sandbox.RecipeCopyItem`。每项含 `Src`、`Dest`，可设置嵌入的 `RecipeCopyOptions`。 |
-| `cfg.AddMCPServer(servers)` | 在 `FromTemplate("mcp-gateway")` 的配方中添加一个或多个服务器名。 |
-| `cfg.BetaDevContainerPrebuild(directory)`、`cfg.BetaSetDevContainerStart(directory)` | 在 `FromTemplate("devcontainer")` 的配方中预构建目录，或设置启动和就绪命令。 |
+| `cfg.CopyFiles(src, dest, options...)` | `src` 接受上下文中的相对路径、通配符或 `[]string`，`dest` 是模板内路径。`RecipeCopyOptions` 含 `ForceUpload`、`User`、`Mode`、`ResolveSymlinks`、`Gzip`。省略 `Mode` 或传 `nil` 时不指定权限，`Mode: sandbox.Ptr(0)` 提交 `0000`。缺省保留符号链接并压缩上传。 |
+| `cfg.CopyItems(items)` | 按顺序追加 `[]sandbox.RecipeCopyItem`。每项含 `Src`、`Dest`，可设置嵌入的 `RecipeCopyOptions`。`Mode` 与 `CopyFiles` 含义相同。 |
+| `cfg.AddMCPServer(servers)` | 添加一个或多个 MCP 服务器名。可使用装有 `mcp-gateway` 命令的自定义镜像或模板。 |
+| `cfg.BetaDevContainerPrebuild(directory)`、`cfg.BetaSetDevContainerStart(directory)` | 为装有 `devcontainer` 的镜像或模板预构建目录，或设置启动和就绪命令。启动需要 `sudo` 和 `/prepare-exec.sh`，并会写入 `/devcontainer.sh` 和 `/devcontainer.up`。 |
 
 复制符号链接时，`ResolveSymlinks: sandbox.Ptr(true)` 会读取目标内容，包括当前用户有权限读取的上下文外文件。省略或传 `sandbox.Ptr(false)` 会保留链接本身。选中指向目录的链接时，两种设置都会将目录子项加入归档。悬空链接可保留，要求读取其目标时会在准备上传归档时报文件不存在。
 
@@ -1022,6 +1030,8 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 | `sandbox.FromBaseImage()` | 无 | E2B 源镜像 `e2bdev/base` |
 
 先获取 `cfg` 再追加步骤。路径和包名列表可用 `string` 或 `[]string` 表示。每个方法最多接受一个可选配置对象。布尔选项默认 `false`，下表单独注明例外。
+
+配方的 `MakeDir` 省略为零的 `Mode`，`GitClone` 省略为零的 `Depth` 和空的分支或路径。选项中的空 `User` 沿用镜像用户。要明确指定目录权限 `0000`，可写 `cfg.RunCmd("mkdir -p -m 0000 /app")`。显式传递空用户可用 `cfg.RunCmd("id", "")`。
 
 | 方法 | 入参和默认值 | 生成结果 |
 | --- | --- | --- |
@@ -1064,6 +1074,8 @@ RUN pip install httpx
 **出参**　`cfg.Image == "registry.example.com/reports:1"`
 
 #### TemplateBuildConfig.RunCmd
+
+省略用户时只提交命令。显式调用 `cfg.RunCmd("id", "")` 时，空字符串作为 `RUN` 步骤的第二个参数提交。
 
 **调用**　`cfg, err = cfg.RunCmd("pip install pandas")`
 

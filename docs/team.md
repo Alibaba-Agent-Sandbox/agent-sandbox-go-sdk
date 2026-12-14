@@ -96,7 +96,7 @@ if result.Team.TeamID != nil && result.Team.Status != nil {
 | `ResourceGroupID` | `*string` | 非必填 | 资源组 ID |
 | `MaxResults` | `*int32` | 非必填 | 请求的每页条数。省略时使用服务默认值，当前为 10 |
 | `PageNumber` | `*int32` | 非必填 | 页码，从 1 开始。与 `NextToken` 选填一项 |
-| `NextToken` | `Optional[string]` | 非必填 | 下一页的十进制页码字符串，如 `sandbox.Some("2")`。分页器自动沿用本次筛选和请求的每页条数 |
+| `NextToken` | `Optional[string]` | 非必填 | 续页字符串，如 `sandbox.Some("2")`。原样作为 `pageNumber` 发送，由服务判断格式和范围。自动翻页时沿用原筛选条件和每页条数 |
 | `QoS` | `*string` | 非必填 | 团队订阅计划，如 `eco`、`std`、`pro`、`ent`。可用值由服务决定。连续翻页沿用相同值。 |
 
 **出参**

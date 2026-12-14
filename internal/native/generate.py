@@ -16,7 +16,7 @@ import urllib.request
 # Use the same preview operation selection for the exported API and its native adapter.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'scripts'))
-from generate_controls import SCHEMAS as public_defs, deref, ops as public_operations
+from generate_controls import SCHEMAS as public_defs, deref, normalized, ops as public_operations
 
 REVISION = 'eb8b91d83bb13b9bb338878b78d9bc262ab5349d'
 HASHES = {
@@ -67,6 +67,9 @@ native_ops, native_defs, input_overrides = read_tables('_native_schema.py')
 extra_ops, extra_defs, _ = read_tables('_native_template_schema.py')
 native_ops.update(extra_ops)
 native_defs.update(extra_defs)
+# The public nullable role moves under mountConfig on this route.
+mount = native_defs["UpdateVolumeInput"]["properties"]["mountConfig"]["properties"]
+mount["role"] = normalized(public_defs["UpdateVolumeInput"]["properties"]["role"], "in")
 # Both template write operations document null as a supported vpcBindings value.
 for name in ("CreateTemplateRuntimeConfig", "PublicUpdateTemplateRuntimeConfig"):
     properties = native_defs[name]["properties"]
@@ -118,11 +121,6 @@ for public_action, _, method, _, _, fields, _, _, responses in public_operations
           'locations': {name: loc for loc, name, schema, req in current['parameters'].values()},
           'statuses': sorted(current['responses']),
           'receiptCode': current.get('success_code', '')}
-    envelope = next(iter(current['responses'].values()))[1].get('properties', {})
-    # Deployed DeleteTemplate responses also carry these service acknowledgment fields.
-    for field in ['success', 'httpStatusCode']:
-        if field in envelope or action == 'DeleteTemplate':
-            op[field] = True
     response = next(iter(responses.values()))
     if method == 'List':
         op['items'], = (key for key, field in deref(response)['properties'].items()
@@ -205,10 +203,14 @@ for row in csv.DictReader(io.StringIO(read_source('tests/fixtures/control_routes
         continue
     example = results[row['response']]
     parts = row['resource_method'].split('.')
+    arguments = canonical(json.loads(row['arguments']))
+    # The pinned examples request page 1. Make that choice explicit in the public input.
+    if row['action'] in ('ListTeams', 'ListApiKeys'):
+        arguments['pageNumber'] = 1
     routes.append({
         'service': 'APIKey' if parts[0] == 'ApiKey' else parts[0],
         'method': ''.join(x.capitalize() for x in parts[1].split('_')),
-        'action': row['action'], 'args': canonical(json.loads(row['arguments'])),
+        'action': row['action'], 'args': arguments,
         'verb': row['verb'], 'path': '/pop/2026-08-20/' + row['path'],
         'query': json.loads(row['query']),
         'body': None if row['body'] == '-' else json.loads(row['body']),

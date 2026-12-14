@@ -48,7 +48,9 @@ func validTeamKey(k APIKeyInfo, team string) (bool, error) {
 }
 
 func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
-	page, err := c.APIKey.List(ctx, ListAPIKeysRequest{TeamID: Ptr(team), Status: Ptr("active"), MaxResults: Ptr(int32(100))})
+	page, err := c.APIKey.List(ctx, ListAPIKeysRequest{
+		TeamID: Ptr(team), Status: Ptr("active"), PageNumber: Ptr(int32(1)), MaxResults: Ptr(int32(100)),
+	})
 	if err != nil {
 		return "", err
 	}

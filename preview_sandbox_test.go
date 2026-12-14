@@ -61,8 +61,8 @@ func TestPreviewSandboxMethods(t *testing.T) {
 		case "POST /sandboxes/" + id + "/pause", "DELETE /sandboxes/" + id:
 			w.WriteHeader(204)
 		case "POST /sandboxes/" + id + "/fc-l4-ip":
-			if body["protocol"] != "tcp" {
-				t.Errorf("missing default protocol %v", body)
+			if _, supplied := body["protocol"]; supplied || body["internalPort"] != float64(80) {
+				t.Errorf("changed omitted protocol or port: %v", body)
 			}
 			fmt.Fprint(w, `{"host":"host.test","port":2048,"internalPort":80,"protocol":"tcp"}`)
 		default:

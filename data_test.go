@@ -440,6 +440,38 @@ func TestUploadDeadlinePerRequest(t *testing.T) {
 	}
 }
 
+func TestWriteReceiptStringFields(t *testing.T) {
+	for _, tc := range []struct {
+		receipt, name, path string
+		kind                FileType
+	}{
+		{`{"name":"","path":"/a","type":1}`, "", "/a", FileRegular},
+		{`{"name":"a","path":"","type":2}`, "a", "", FileDirectory},
+		{receipt: `{"path":"/a"}`},
+		{receipt: `{"name":"a"}`},
+		{receipt: `{"name":null,"path":"/a"}`},
+		{receipt: `{"name":"a","path":null}`},
+		{receipt: `{"name":1,"path":"/a"}`},
+		{receipt: `{"name":"a","path":false}`},
+	} {
+		rt := localRuntime(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || r.URL.Path != "/files" {
+				t.Error("unexpected upload request")
+			}
+			_, _ = io.Copy(io.Discard, r.Body)
+			_, _ = io.WriteString(w, "["+tc.receipt+"]")
+		}), "0.6.1")
+		row, err := rt.Files.Write(t.Context(), "/a", "content", nil)
+		if tc.kind == "" {
+			if err == nil {
+				t.Errorf("accepted malformed receipt %s", tc.receipt)
+			}
+		} else if err != nil || row.Name != tc.name || row.Path != tc.path || row.Type == nil || *row.Type != tc.kind {
+			t.Errorf("%s decoded as %+v, %v", tc.receipt, row, err)
+		}
+	}
+}
+
 func TestFileContentsEncodingsAndPartialWrite(t *testing.T) {
 	type upload struct {
 		path, encoding, meta string

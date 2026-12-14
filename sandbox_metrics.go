@@ -60,16 +60,10 @@ func (s SandboxService) GetMetrics(ctx context.Context, sandboxID string, option
 	return s.c.getMetrics(ctx, sandboxID, "", options)
 }
 
-// GetMetrics reads samples for this instance and checks the bound runtime's version.
+// GetMetrics reads samples from the Team gateway without connecting to envd.
 func (s *Sandbox) GetMetrics(ctx context.Context, options *GetMetricsOptions) ([]SandboxMetrics, error) {
-	if s.Runtime == nil {
+	if s == nil || s.client == nil {
 		return nil, ErrDataUnavailable
-	}
-	if !s.Runtime.supports("0.1.5") {
-		return nil, &EnvdVersionError{"instance metrics", "0.1.5", s.Runtime.version}
-	}
-	if !s.Runtime.supports("0.2.4") && s.client.connection.Logger != nil {
-		s.client.connection.Logger.Warn("This envd version does not provide disk metrics")
 	}
 	return s.client.getMetrics(ctx, s.SandboxID, s.TeamID, options)
 }
@@ -84,6 +78,9 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 	}
 	if opts.Debug != nil && *opts.Debug || opts.Debug == nil && strings.EqualFold(os.Getenv("E2B_DEBUG"), "true") {
 		return []SandboxMetrics{}, nil
+	}
+	if id == "" {
+		return nil, errors.New("sandbox: metrics path requires a sandbox ID")
 	}
 	base, boundKey, boundTeam := c.metricBinding()
 	envURL := metricEnvironmentURL()

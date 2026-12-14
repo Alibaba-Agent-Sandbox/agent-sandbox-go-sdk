@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -200,6 +201,31 @@ func (s popLive) releaseDomain(t *testing.T) {
 	verify(changed)
 }
 
+func releaseBuildReady(status string, background bool) (bool, error) {
+	if status == "error" {
+		return false, errors.New("template build failed")
+	}
+	if !background && status != "ready" {
+		return false, errors.New("foreground build returned before ready")
+	}
+	return status == "ready", nil
+}
+
+func TestReleaseBuildReadiness(t *testing.T) {
+	for _, tc := range []struct {
+		status                    string
+		background, ready, failed bool
+	}{
+		{"ready", false, true, false}, {"queued", false, false, true},
+		{"queued", true, false, false}, {"ready", true, true, false}, {"error", true, false, true},
+	} {
+		ready, err := releaseBuildReady(tc.status, tc.background)
+		if ready != tc.ready || (err != nil) != tc.failed {
+			t.Errorf("status=%q background=%t: ready=%t, err=%v", tc.status, tc.background, ready, err)
+		}
+	}
+}
+
 func (s popLive) releaseBuild(t *testing.T, background bool) {
 	name := "sdkv-" + s.marker[3:]
 	build := s.client.Template.Build
@@ -221,7 +247,9 @@ func (s popLive) releaseBuild(t *testing.T, background bool) {
 	}
 	recipe, e := FromImage(releaseEnv(t, "SDK_ACCEPTANCE_TEMPLATE_IMAGE"))
 	releaseCheck(t, "FromImage", e, true)
-	b, e := build(ctx, BuildTemplateRequest{TeamID: s.team, Template: recipe, Name: name})
+	buildCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	b, e := build(buildCtx, BuildTemplateRequest{TeamID: s.team, Template: recipe, Name: name})
 	id := ""
 	var buildErr *TemplateBuildError
 	if b != nil {
@@ -246,17 +274,14 @@ func (s popLive) releaseBuild(t *testing.T, background bool) {
 	popUntil(t, 4*time.Minute, func() (bool, error) {
 		row, e := tpl.GetBuildStatus(ctx, GetTemplateBuildStatusRequest{TeamID: s.team, TemplateID: id, BuildID: b.BuildID, LogsOffset: Ptr(0)})
 		releaseCheck(t, "Template.GetBuildStatus", e, row != nil && releaseReceipt(row.ResponseMetadata, 200) && row.TemplateID == id && row.BuildID == b.BuildID)
-		if row.Status == "ready" {
+		ready, err := releaseBuildReady(row.Status, background)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ready {
 			releaseCheck(t, "template build logs", nil, len(row.LogEntries) > 0)
-			return true, nil
 		}
-		if row.Status != "waiting" && row.Status != "building" {
-			t.Fatal("build ended in error or unexpected state")
-		}
-		if !background {
-			t.Fatal("foreground build returned before ready")
-		}
-		return false, nil
+		return ready, nil
 	})
 	if background {
 		return

@@ -85,6 +85,8 @@ for _, team := range page.Teams {
 
 ### 配置代理
 
+在 `NewAPIClient` 使用的 `APIParams` 中设置 `Proxy: sandbox.ProxyURL("")` 可忽略环境代理并直连，仍使用配置的证书验证服务端。省略代理设置时沿用默认网络配置。
+
 `APIParams.Proxy` 和 `VolumeAPIParams.Proxy` 使用 `*ProxyConfig`。普通地址可以写成 `sandbox.ProxyURL("http://proxy.example:8080")`。需要独立认证和请求头时可同时指定 `URL`、`Auth` 和 `Headers`。将 `Proxy` 填入 `GetMetricsOptions.APIParams` 可以为一次查询选择代理。
 
 ```go

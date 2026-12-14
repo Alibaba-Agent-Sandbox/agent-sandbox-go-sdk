@@ -70,6 +70,54 @@ func TestCopyRecipeBytesAndCacheIdentity(t *testing.T) {
 	}
 }
 
+func TestCopyRecipePreservesZeroMode(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("content"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := NewTemplateRecipe(&RecipeOptions{FileContextPath: dir}).FromImage("custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.CopyFiles("a", "/app"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.CopyFiles([]string{"a", "b"}, "/app", RecipeCopyOptions{Mode: Ptr(0)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.CopyItems([]RecipeCopyItem{
+		{Src: "a", Dest: "/app", RecipeCopyOptions: RecipeCopyOptions{Mode: Ptr(0640)}},
+		{Src: "a", Dest: "/app", RecipeCopyOptions: RecipeCopyOptions{Mode: Ptr(0), User: "app"}},
+		{Src: "a", Dest: "/app"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := b.ToJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recipe portableRecipe
+	if err := json.Unmarshal([]byte(raw), &recipe); err != nil {
+		t.Fatal(err)
+	}
+	var args [][]string
+	for _, step := range recipe.Steps {
+		args = append(args, step.Args)
+	}
+	want := [][]string{
+		{"a", "/app", "", ""}, {"a", "/app", "", "0000"}, {"b", "/app", "", "0000"},
+		{"a", "/app", "", "0640"}, {"a", "/app", "app", "0000"}, {"a", "/app", "", ""},
+	}
+	if !reflect.DeepEqual(args, want) {
+		t.Fatalf("COPY args = %#v, want %#v", args, want)
+	}
+	if hash := recipe.Steps[0].FilesHash; hash == "" || hash != recipe.Steps[1].FilesHash || hash != recipe.Steps[4].FilesHash {
+		t.Fatal("changing COPY permissions changed the source file hash")
+	}
+}
+
 func TestBuildRecipeFilesAndSources(t *testing.T) {
 	dir := t.TempDir()
 	for file, contents := range map[string]string{"src/a/data.txt": "payload", "src/a/hidden.skip": "ignore", "src/b.txt": "ignore", ".dockerignore": "src/b.txt\n", "account.json": "{\"project_id\":\"fixture\"}\n"} {
@@ -137,9 +185,6 @@ func TestBuildRecipeFilesAndSources(t *testing.T) {
 	mcp, _ := r.FromTemplate("mcp-gateway")
 	if _, err = mcp.AddMCPServer([]string{"a", "b"}); err != nil {
 		t.Fatal(err)
-	}
-	if _, err = mcp.BetaDevContainerPrebuild("/app"); err == nil {
-		t.Fatal("unexpected source template accepted")
 	}
 	j, err = mcp.portableRecipe()
 	if err != nil || !reflect.DeepEqual(j.Steps[0].Args, []string{"mcp-gateway pull a b", "root"}) || !j.Steps[0].Force {
@@ -263,6 +308,38 @@ func TestCopySymlinkTargetsAndArchive(t *testing.T) {
 	if _, err := os.ReadFile(logo); errors.Is(err, os.ErrPermission) {
 		if _, err := prepare("asset-link", Ptr(true)); !errors.Is(err, os.ErrPermission) {
 			t.Fatalf("expected the file read error, got %v", err)
+		}
+	}
+}
+
+func TestRecipeToolsKeepCustomSources(t *testing.T) {
+	image, err := FromImage("custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	template, err := NewTemplateRecipe(nil).FromTemplate("custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []TemplateBuildConfig{image, template} {
+		servers := []string{"first", "second server"}
+		if _, err := b.AddMCPServer(servers); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.BetaDevContainerPrebuild("/app x"); err != nil {
+			t.Fatal(err)
+		}
+		final, err := b.BetaSetDevContainerStart("/app x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		j, err := final.portableRecipe()
+		if err != nil || pointerValue(j.Image)+pointerValue(j.Template) != "custom" ||
+			len(j.Steps) != 2 || !reflect.DeepEqual(j.Steps[0].Args, []string{"mcp-gateway pull first 'second server'", "root"}) ||
+			!reflect.DeepEqual(j.Steps[1].Args, []string{"devcontainer build --workspace-folder '/app x'", "root"}) ||
+			!strings.Contains(pointerValue(j.Start), "sudo /prepare-exec.sh '/app x'") ||
+			pointerValue(j.Ready) != "[ -f /devcontainer.up ]" || servers[1] != "second server" {
+			t.Fatal(j, err)
 		}
 	}
 }

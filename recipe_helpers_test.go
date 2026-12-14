@@ -136,7 +136,7 @@ func TestRecipeHelpersAgainstFixedUpstreamAndRegionalRequest(t *testing.T) {
 
 func TestRecipeExportNativeOptionsAndMalformedSteps(t *testing.T) {
 	for _, config := range []TemplateBuildConfig{
-		{}, {Image: "image", Steps: []TemplateBuildStep{{Type: Ptr("ENV"), Args: []string{"key"}}}},
+		{}, {Image: "image", Steps: []TemplateBuildStep{{Args: []string{"missing type"}}}},
 		{Image: "image", InstallStorageClients: Ptr(false)},
 		{Image: "image", RegistryConfig: &CreateTemplateRegistryConfig{CertConfig: &CreateTemplateRegistryCertConfig{Insecure: Ptr(false)}}},
 		{Image: "image", Steps: []TemplateBuildStep{{Type: Ptr("COPY"), Args: []string{"a", "b"}}}},
@@ -146,6 +146,75 @@ func TestRecipeExportNativeOptionsAndMalformedSteps(t *testing.T) {
 		}
 		if _, err := config.ToDockerfile(); err == nil {
 			t.Error("unsupported recipe field silently lost in Dockerfile export")
+		}
+	}
+}
+
+func TestRecipeStepsReachBuildGatewayAndJSON(t *testing.T) {
+	cfg := TemplateBuildConfig{Image: "image", Steps: []TemplateBuildStep{
+		{Type: Ptr("FUTURE"), Args: []string{"new", "option"}},
+		{Type: Ptr("USER")},
+		{Type: Ptr(""), Args: []string{}},
+		{Type: Ptr("ENV"), Args: []string{"key"}},
+		{Type: Ptr("RUN"), Args: []string{"cmd", "user", "extra"}},
+	}}
+	check := func(r io.Reader) {
+		t.Helper()
+		var body map[string]any
+		want := []any{
+			map[string]any{"type": "FUTURE", "args": []any{"new", "option"}, "force": false},
+			map[string]any{"type": "USER", "force": false},
+			map[string]any{"type": "", "args": []any{}, "force": false},
+			map[string]any{"type": "ENV", "args": []any{"key"}, "force": false},
+			map[string]any{"type": "RUN", "args": []any{"cmd", "user", "extra"}, "force": false},
+		}
+		if err := json.NewDecoder(r).Decode(&body); err != nil || !reflect.DeepEqual(body["steps"], want) {
+			t.Errorf("unexpected steps: %v, %v", body["steps"], err)
+		}
+	}
+	text, err := cfg.ToJSON()
+	if err != nil {
+		t.Error(err)
+	} else {
+		check(strings.NewReader(text))
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v3/templates":
+			w.WriteHeader(http.StatusAccepted)
+			io.WriteString(w, `{"templateID":"t","buildID":"b","tags":[]}`)
+		case "POST /v2/templates/t/builds/b":
+			check(r.Body)
+			w.Header().Set("X-Request-ID", "trigger")
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			t.Error(r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, APIKey: "fixture", APIKeyTeamID: "team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := c.Template.BuildInBackground(t.Context(), BuildTemplateRequest{TeamID: "team", Name: "example", Template: cfg})
+	if err != nil || result.ResponseMetadata.RequestID != "trigger" {
+		t.Fatal(result, err)
+	}
+}
+
+func TestDockerfileStepConversion(t *testing.T) {
+	cfg := TemplateBuildConfig{Image: "image", Steps: []TemplateBuildStep{{Type: Ptr("FUTURE"), Args: []string{"a", "b"}}}}
+	if text, err := cfg.ToDockerfile(); err != nil || text != "FROM image\nFUTURE a b\n" {
+		t.Error(text, err)
+	}
+	for _, step := range []TemplateBuildStep{
+		{Type: Ptr("RUN")},
+		{Type: Ptr("RUN"), Args: []string{"cmd", "user", "extra"}},
+		{Type: Ptr("ENV"), Args: []string{"key"}},
+	} {
+		cfg.Steps[0] = step
+		if _, err := cfg.ToDockerfile(); err == nil {
+			t.Errorf("cannot render %s with %v", *step.Type, step.Args)
 		}
 	}
 }
