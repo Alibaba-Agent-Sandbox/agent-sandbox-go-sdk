@@ -41,7 +41,7 @@ func (c *Client) bindSandbox(ctx context.Context, r wireResponse, team, expected
 	traffic := stringField(raw, "trafficAccessToken")
 	verifiedDomain, envdURL := "", ""
 	sameDomain := false
-	if m := instanceDomain.FindStringSubmatch(domain); len(m) > 0 && strings.TrimSuffix(m[1], "-vpc") == c.region {
+	if m := instanceDomain.FindStringSubmatch(domain); len(m) > 0 && c.region != "" && strings.TrimSuffix(m[1], "-vpc") == c.region {
 		sameDomain = true
 	}
 	if u, err := origin(c.endpoint); err == nil && u.Scheme == "https" && u.Host == "api."+domain {

@@ -16,8 +16,10 @@ type Config struct {
 	Proxy      string
 	Logger     *slog.Logger
 	// Retries limits eligible 429 Retry-After responses for Connect and instance metrics.
-	Retries        int
-	Endpoint       string
+	Retries  int
+	Endpoint string
+	// APIURL is an alternative spelling of the regional POP endpoint.
+	APIURL         string
 	Credential     CredentialProvider
 	HTTPClient     *http.Client
 	RequestTimeout *time.Duration

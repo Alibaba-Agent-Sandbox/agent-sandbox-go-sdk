@@ -65,9 +65,15 @@ func origin(raw string) (*url.URL, error) {
 
 // NewClient creates a regional client and resolves RAM credentials for signed requests.
 func NewClient(config Config) (*Client, error) {
+	if config.Endpoint == "" {
+		config.Endpoint = config.APIURL
+	}
 	u, err := origin(config.Endpoint)
 	if err != nil {
 		return nil, err
+	}
+	if config.APIURL != "" && !sameMetricOrigin(config.APIURL, config.Endpoint) {
+		return nil, errors.New("sandbox: Endpoint and APIURL select different origins")
 	}
 	var hc http.Client
 	if config.HTTPClient != nil {
@@ -88,7 +94,7 @@ func NewClient(config Config) (*Client, error) {
 			return nil, fmt.Errorf("sandbox: configure RAM credentials: %w", err)
 		}
 	}
-	if m := regionalPOP.FindStringSubmatch(u.Host); u.Scheme == "https" && len(m) > 0 {
+	if m := regionalPOP.FindStringSubmatch(strings.ToLower(u.Hostname())); u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") && len(m) > 0 && !strings.HasSuffix(m[1], "-vpc") {
 		c.region = m[1]
 	}
 	metricsEndpoint, _, _ := c.metricBinding()

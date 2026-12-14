@@ -310,6 +310,7 @@ def render(root, models, ops, mode, schemas, go_name):
         "",
     ]
     lines.extend([
+        "Team、ApiKey、Template、Sandbox、Volume 和 Snapshot 列表都可以用 `MaxResults` 指定每页条数，用 `NextToken` 续读。手动续读时保留原来的地域、Team、筛选条件和每页条数，原样传回上一页的非空游标。不要解析游标或在不同接口之间复用。CustomDomain 另支持按页码和每页条数查询。", "",
         "### 读取请求 ID 和公共响应信息", "",
         "创建或连接实例后读 `sb.Result.ResponseMetadata`。其他成功响应读 `result.ResponseMetadata`，列表首页和续页读 `page.ResponseMetadata`。每次成功响应的 `StatusCode`、`RequestID` 都对应这次 HTTP 请求。", "",
         "```go",
@@ -475,8 +476,8 @@ def render(root, models, ops, mode, schemas, go_name):
                         required_text = "普通模板必返，Layer 模板省略"
                         desc = "套餐。取值为 economy、default、performance"
                     elif go == "TemplateType":
-                        required_text = "Layer 模板必返，普通模板可缺"
-                        desc = "模板类型。取值为 default、layer"
+                        required_text = "必返"
+                        desc = "模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer`"
                 desc = desc.strip("。").replace("|", r"\|") or "—"
                 lines.append(f"| `{pos}` | `{typ}` | {required_text} | {desc} |")
                 inner = unwrap(typ)

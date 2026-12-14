@@ -28,6 +28,8 @@
 
 调用失败时检查返回的 error。每个结果对象的 `ResponseMetadata` 包含 `StatusCode int`、`RequestID string`、`Headers http.Header` 和 `EnvelopeFields map[string]any`。服务返回的其他允许字段保存在 `ExtraFields map[string]any`。表中的嵌套字段以父对象有值为前提，`[]` 表示列表中的一项。
 
+Team、ApiKey、Template、Sandbox、Volume 和 Snapshot 列表都可以用 `MaxResults` 指定每页条数，用 `NextToken` 续读。手动续读时保留原来的地域、Team、筛选条件和每页条数，原样传回上一页的非空游标。不要解析游标或在不同接口之间复用。CustomDomain 另支持按页码和每页条数查询。
+
 ### 读取请求 ID 和公共响应信息
 
 创建或连接实例后读 `sb.Result.ResponseMetadata`。其他成功响应读 `result.ResponseMetadata`，列表首页和续页读 `page.ResponseMetadata`。每次成功响应的 `StatusCode`、`RequestID` 都对应这次 HTTP 请求。
@@ -169,8 +171,8 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `Sandbox.EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
 | `Sandbox.AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
 | `Sandbox.UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
-| `Sandbox.MemoryMB` | `Optional[int]` | 可缺 | 实例网关返回的内存容量（MiB） |
-| `Sandbox.DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关返回的磁盘容量（MiB） |
+| `Sandbox.MemoryMB` | `Optional[int]` | 可缺 | 实例网关的原始 `memoryMB` 值。分配的规格请读 `MemorySize` |
+| `Sandbox.DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关的原始 `diskSizeMB` 值。分配的规格请读 `DiskSize` |
 | `Sandbox.SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
 | `Sandbox.Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
 | `Sandbox.VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
@@ -205,7 +207,7 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 | `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null`，最少字符 `1` |
 | `TemplateID` | `*string` | 非必填 | 最少字符 `1` |
 | `MaxResults` | `*int` | 非必填 | 服务默认 `20`，≥ `1`，≤ `100` |
-| `State` | `[]string` | 非必填 | 按状态筛选，例如 `["terminated"]` |
+| `State` | `[]string` | 非必填 | 按状态筛选。省略时包括仍可见的 `terminated` 记录 |
 | `ResourceTags` | `[]ResourceTag` | 非必填 | 资源标签 |
 | `ResourceTags[].TagKey` | `string` | 必填 | 标签键 |
 | `ResourceTags[].TagValue` | `string` | 必填 | 标签值 |
@@ -258,8 +260,8 @@ SDK 在当前 Team 遍历模板列表，按完整名称匹配一个普通模板�
 | `Sandboxes[].EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
 | `Sandboxes[].AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
 | `Sandboxes[].UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
-| `Sandboxes[].MemoryMB` | `Optional[int]` | 可缺 | 实例网关返回的内存容量（MiB） |
-| `Sandboxes[].DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关返回的磁盘容量（MiB） |
+| `Sandboxes[].MemoryMB` | `Optional[int]` | 可缺 | 实例网关的原始 `memoryMB` 值。分配的规格请读 `MemorySize` |
+| `Sandboxes[].DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关的原始 `diskSizeMB` 值。分配的规格请读 `DiskSize` |
 | `Sandboxes[].SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
 | `Sandboxes[].Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
 | `Sandboxes[].VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
@@ -336,8 +338,8 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 | `EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
 | `AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
 | `UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
-| `MemoryMB` | `Optional[int]` | 可缺 | 实例网关返回的内存容量（MiB） |
-| `DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关返回的磁盘容量（MiB） |
+| `MemoryMB` | `Optional[int]` | 可缺 | 实例网关的原始 `memoryMB` 值。分配的规格请读 `MemorySize` |
+| `DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关的原始 `diskSizeMB` 值。分配的规格请读 `DiskSize` |
 | `SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
 | `Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
 | `VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
@@ -369,7 +371,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `SandboxID` | `string` | 必填 | 该团队使用本版接口创建且正在运行的实例 ID。最少字符 `1` |
+| `SandboxID` | `string` | 必填 | 该团队中正在运行、创建来源明确为 `pop` 的实例 ID。可见且非终态的实例若来源为 `e2b`、缺失或未知，服务返回 403。实例代际和 SDK 版本都不能确定创建来源。最少字符 `1` |
 | `Timeout` | `*int` | 非必填 | 总时长（秒）。1 至 59 按 60 秒计算。≥ `1`，≤ `604740` |
 | `IdleTimeout` | `Optional[int64]` | 非必填 | 空闲时长（秒），须小于实际总时长。null 取消空闲超时。≥ `1`，格式 `int64` |
 | `Network` | `*SandboxNetworkUpdate` | 非必填 | 完整的新网络规则 |
@@ -428,8 +430,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
 | `AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
 | `UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
-| `MemoryMB` | `Optional[int]` | 可缺 | 实例网关返回的内存容量（MiB） |
-| `DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关返回的磁盘容量（MiB） |
+| `MemoryMB` | `Optional[int]` | 可缺 | 实例网关的原始 `memoryMB` 值。分配的规格请读 `MemorySize` |
+| `DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关的原始 `diskSizeMB` 值。分配的规格请读 `DiskSize` |
 | `SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
 | `Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
 | `VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
@@ -555,8 +557,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Sandbox.EnvdVersion` | `Optional[string]` | 可缺 | 实例服务的 envd 版本 |
 | `Sandbox.AccountID` | `Optional[string]` | 可缺 | 云账号 ID |
 | `Sandbox.UserID` | `Optional[string]` | 可缺 | 团队所属用户 ID |
-| `Sandbox.MemoryMB` | `Optional[int]` | 可缺 | 实例网关返回的内存容量（MiB） |
-| `Sandbox.DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关返回的磁盘容量（MiB） |
+| `Sandbox.MemoryMB` | `Optional[int]` | 可缺 | 实例网关的原始 `memoryMB` 值。分配的规格请读 `MemorySize` |
+| `Sandbox.DiskSizeMB` | `Optional[int]` | 可缺 | 实例网关的原始 `diskSizeMB` 值。分配的规格请读 `DiskSize` |
 | `Sandbox.SandboxIdleTimeoutInSeconds` | `Optional[int]` | 可缺 | 实例空闲超时（秒） |
 | `Sandbox.Secure` | `Optional[bool]` | 可缺 | 实例是否启用安全模式 |
 | `Sandbox.VolumeMounts` | `[]SandboxVolumeMountInfo` | 可缺 | 服务返回的卷挂载列表 |
@@ -772,7 +774,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Template.TemplateType` | `*string` | Layer 模板必返，普通模板可缺 | 模板类型。取值为 default、layer |
+| `Template.TemplateType` | `*string` | 必返 | 模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer` |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
 | `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
@@ -799,7 +801,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
-| `TeamID` | `string` | 必填 | 最少字符 `1` |
+| `TeamID` | `string` | 必填 | 仅列出该 Team 中可见的二代普通模板和 Layer。最少字符 `1` |
 | `MaxResults` | `*int32` | 非必填 | 服务默认 `20`，≥ `1`，≤ `100`，格式 `int32` |
 | `NextToken` | `Optional[string]` | 非必填 | 服务默认 `null` |
 | `ResourceTags` | `[]ListTemplatesResourceTagsItem` | 非必填 | 资源标签 |
@@ -870,7 +872,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Templates[].ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Templates[].ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Templates[].ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Templates[].TemplateType` | `*string` | Layer 模板必返，普通模板可缺 | 模板类型。取值为 default、layer |
+| `Templates[].TemplateType` | `*string` | 必返 | 模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer` |
 | `NextToken` | `*string` | 可缺 | 下一页游标 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
@@ -898,7 +900,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `TemplateID` | `string` | 必填 | 模板 ID |
+| `TemplateID` | `string` | 必填 | 二代普通模板或 Layer 的 ID。一代或代际不明的普通模板返回 404 |
 
 **出参**
 
@@ -963,7 +965,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, page.ResponseMetadata.RequestID)
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Template.TemplateType` | `*string` | Layer 模板必返，普通模板可缺 | 模板类型。取值为 default、layer |
+| `Template.TemplateType` | `*string` | 必返 | 模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer` |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
 | `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
@@ -991,7 +993,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `TemplateID` | `string` | 必填 | 二代普通模板 ID |
+| `TemplateID` | `string` | 必填 | 支持更新的二代普通模板 ID。一代、代际不明的普通模板和 Layer 返回 400，仅修改套餐也受此限制 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeUpdateConfig]` | 非必填 | 省略的字段保留原值。允许为空的字段传 null 恢复默认值，列表须完整填写 |
 | `RuntimeConfig.CPU` | `Optional[float32]` | 非必填 | vCPU 核数 |
 | `RuntimeConfig.MemorySize` | `Optional[int32]` | 非必填 | 内存容量（MB） |
@@ -1089,7 +1091,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 必返 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `string` | 必返 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `string` | 必返 | 标签值 |
-| `Template.TemplateType` | `*string` | Layer 模板必返，普通模板可缺 | 模板类型。取值为 default、layer |
+| `Template.TemplateType` | `*string` | 必返 | 模板类型，服务省略时按 `default` 读取。取值为 `default`、`layer` |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 响应的状态码 |
 | `ResponseMetadata.RequestID` | `string` | 必返 | 此次响应的请求 ID。服务未提供时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 必返 | 可读的响应头 |
@@ -1116,7 +1118,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
-| `TemplateID` | `string` | 必填 | 模板 ID |
+| `TemplateID` | `string` | 必填 | 二代普通模板或 Layer 的 ID。一代或代际不明的普通模板返回 404 |
 
 **出参**
 
@@ -2371,7 +2373,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 最少字符 `1` |
 | `ClientToken` | `*string` | 非必填 | 最少字符 `1` |
-| `SandboxID` | `string` | 必填 | 该团队使用本版接口创建的实例 ID |
+| `SandboxID` | `string` | 必填 | 该团队中创建来源明确为 `pop` 的实例 ID。可见实例若来源为 `e2b`、缺失或未知，服务返回 403 |
 | `SnapshotRetention` | `*int64` | 非必填 | 快照保留秒数，省略时使用地域默认值。格式 `int64` |
 | `Name` | `*string` | 非必填 | 名称 |
 | `ResourceTags` | `[]CreateSnapshotResourceTagsItem` | 非必填 | 资源标签 |

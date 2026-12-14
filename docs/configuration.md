@@ -2,17 +2,45 @@
 
 ## 配置 RAM 凭据
 
-使用具有相应权限的 RAM 身份访问地域内的 Team 和资源。在 RAM 控制台把所需的权限策略授予实际运行程序的角色或用户。使用 ECS 实例角色时，将角色绑定到运行应用的实例。使用 STS 时，须同时配置临时 AccessKey ID、AccessKey Secret 和 Security Token。[阿里云 Go SDK 凭据配置](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-go-access-credentials)
+SDK 已依赖阿里云的 `credentials-go` 模块。使用默认凭据链时，应用只需导入 Sandbox SDK。自行构造 `cred` 时按下例导入 `credentials`，无需单独执行 `go get`。在项目中运行 `go mod tidy` 可同步直接依赖。
+
+应用已从密钥管理服务取得 RAM 用户的 AccessKey ID（`ak`）和 AccessKey Secret（`sk`）时，可直接构造 `cred` 传给 `Credential`，无需设置凭据环境变量。请勿把密钥写入源码或日志。
 
 ```go
-client, err := sandbox.NewClient(sandbox.Config{
-    Endpoint: "sandbox.cn-hangzhou.aliyuncs.com",
-})
+package app
+
+import (
+    "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
+    "github.com/aliyun/credentials-go/credentials"
+)
+
+func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
+    cred, err := credentials.NewCredential(&credentials.Config{
+        Type:            sandbox.Ptr("access_key"),
+        AccessKeyId:     &ak,
+        AccessKeySecret: &sk,
+    })
+    if err != nil {
+        return nil, err
+    }
+    return sandbox.NewClient(sandbox.Config{
+        Endpoint:   "sandbox.cn-hangzhou.aliyuncs.com",
+        Credential: cred,
+    })
+}
 ```
+
+使用 STS 临时凭据时，将函数参数改为 `ak, sk, token string`，传入同一次签发的三个值。将 `credentials.Config` 中的类型改为 `Type: sandbox.Ptr("sts")` 并加上 `SecurityToken: &token`。直接传入的临时凭据到期前需更新。
+
+省略 `Credential` 时，SDK 使用阿里云默认凭据链。已绑定 RAM 角色的 ECS 实例可使用实例角色。若通过环境变量提供凭据，设置 `ALIBABA_CLOUD_ACCESS_KEY_ID` 和 `ALIBABA_CLOUD_ACCESS_KEY_SECRET`，使用 STS 时还要设置 `ALIBABA_CLOUD_SECURITY_TOKEN`。[阿里云 Go 凭据配置](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-go-access-credentials)
+
+使用 [VPC 接入点](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-endpoint) 时，POP 地址只配置管理请求。如需私网访问实例，请单独核对[私网连接和实例地址](https://help.aliyun.com/zh/agent-sandbox/access-the-sandbox-instance-through-the-private-network)。
+
+创建客户端时，`Endpoint` 和 `APIURL` 都表示地域 POP 地址，任选一个即可。请勿填写 Team Key 网关地址。Sandbox 管控操作直接使用 RAM 签名，无需查找 Team API Key。[实例指标 `GetMetrics`](data-examples.md#sbgetmetrics) 单独使用所属 Team 的 API Key，可在调用时传 `GetMetricsOptions.APIParams.APIKey` 或为对应地址设置 `E2B_API_KEY`。
 
 | 配置 | 类型 | 用途 |
 | --- | --- | --- |
-| `Endpoint` | `string`，必填 | 资源所在地域的服务端点。 |
+| `Endpoint`、`APIURL` | `string`，至少填一项 | 资源所在地域的 POP 地址。同时提供时须指向同一协议、主机和端口。 |
 | `Credential` | `CredentialProvider`，选填 | 阿里云 RAM 凭据提供者。省略时使用官方 Go SDK 默认凭据链。 |
 | `RequestTimeout` | `*time.Duration` | 控制和实例请求的默认期限。指向 0 关闭设置的期限。可用 `sandbox.WithRequestTimeout(ctx, d)` 逐次覆盖。 |
 | `APIHeaders` | `http.Header` | 附加控制请求头，实例 HTTP 使用其中的 User-Agent。 |
@@ -35,6 +63,8 @@ client, err := sandbox.NewClient(sandbox.Config{
   }]
 }
 ```
+
+请管理员在 RAM 控制台的“权限管理 → 权限策略”中[创建自定义策略](https://help.aliyun.com/zh/ram/create-a-custom-policy)，用脚本编辑模式填入 JSON。再到“权限管理 → 授权”，选择应用实际使用的 RAM 用户或角色，[授予该策略](https://help.aliyun.com/zh/ram/user-guide/grant-permissions-to-a-ram-role)。
 
 表中的 `teams/…` 之前均为 `acs:sandbox:<region>:<account-id>:`。花括号表示实际资源 ID。`APIKey` 资源的 create、reset 和 delete 等权限只授予管理凭据的身份。实例内的 Commands、Files 和 PTY 使用对应实例的访问令牌。
 

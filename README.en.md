@@ -12,11 +12,13 @@ Add the SDK to your Go module by resolving the `0.0.1` branch to a commit.
 go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@0.0.1
 ```
 
+Go also resolves the Alibaba Cloud `credentials-go` dependency. No separate install is needed.
+
 ## Create a sandbox from a template and run a command
 
 Use Go 1.25 or later, a region that supports Sandbox/2026-12-15, a ready template with Python installed, and a RAM identity with permission to create and release a sandbox.
 
-Set `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and `SANDBOX_TEMPLATE_ID` to your regional endpoint, Team ID and actual template ID. Configure Alibaba Cloud's Go credential chain. [Configuration and permissions](docs/configuration.md)
+Set `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and `SANDBOX_TEMPLATE_ID` to the regional POP endpoint, team ID and template ID. The example uses Alibaba Cloud's default Go credential chain. If your app already has an AccessKey pair, [create a credential and pass `Credential: cred` (Chinese)](docs/configuration.md#配置-ram-凭据) without setting credential environment variables.
 
 ```sh
 go run github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/examples/quickstart

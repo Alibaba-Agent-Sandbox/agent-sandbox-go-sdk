@@ -12,11 +12,13 @@
 go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@0.0.1
 ```
 
+Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
+
 ## 从模板创建 Sandbox 并运行命令
 
 需要 Go 1.25 或更高版本、支持 Sandbox/2026-12-15 的地域、一份已就绪且安装 Python 的模板，以及具有实例创建和释放权限的 RAM 身份。
 
-将 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID` 和 `SANDBOX_TEMPLATE_ID` 设为地域端点、Team ID 和真实模板 ID，并配置阿里云 Go 默认凭据链。[客户端配置与权限](docs/configuration.md)
+将 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID` 和 `SANDBOX_TEMPLATE_ID` 分别设为地域 POP 地址、Team ID 和真实模板 ID。示例使用阿里云 Go 默认凭据链。如已在应用中取得 AK/SK，可[构造凭据并传入 `Credential: cred`](docs/configuration.md#配置-ram-凭据)，无需设置凭据环境变量。
 
 ```sh
 go run github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/examples/quickstart
