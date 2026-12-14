@@ -4,6 +4,8 @@
 
 ## 分页器
 
+Team、ApiKey、Template、Sandbox、Volume 和 Snapshot 列表都可以用 `MaxResults` 指定每页条数，用 `NextToken` 续读。手动续读时保留原来的地域、Team、筛选条件和每页条数，原样传回上一页的非空游标。不要解析游标或在不同接口之间复用。Team 和 ApiKey 也支持从指定页码开始，页码与游标二选一。CustomDomain 另支持按页码和每页条数查询。
+
 Go 的 `List(ctx, req)` 直接返回首页。用当前页的 `NextPage(ctx)` 读取后续页，读完会收到 `io.EOF`。
 
 <a id="pager"></a>

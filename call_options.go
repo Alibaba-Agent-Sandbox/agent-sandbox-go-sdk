@@ -40,9 +40,13 @@ func regionalOrigins(endpoint, apiURL, gateway, domain string) (pop, instance, r
 	if apiURL != "" && !sameMetricOrigin(apiURL, endpoint) {
 		return "", "", "", errors.New("sandbox: Endpoint and APIURL select different origins")
 	}
+	popRegion := ""
 	if m := regionalPOP.FindStringSubmatch(strings.ToLower(u.Hostname())); u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") && len(m) > 0 {
-		region = strings.TrimSuffix(m[1], "-vpc")
-		instance = "https://api." + m[1] + ".e2b.fc.aliyuncs.com"
+		popRegion = m[2]
+		if m[1] == "" && !strings.HasSuffix(popRegion, "-vpc") {
+			region = popRegion
+			instance = "https://api." + region + ".e2b.fc.aliyuncs.com"
+		}
 	}
 	if domain != "" {
 		if strings.ContainsAny(domain, "/?#@\\ \t\r\n") {
@@ -62,10 +66,10 @@ func regionalOrigins(endpoint, apiURL, gateway, domain string) (pop, instance, r
 		instance = gw.String()
 		if m := regionalGateway.FindStringSubmatch(strings.ToLower(gw.Hostname())); gw.Scheme == "https" && (gw.Port() == "" || gw.Port() == "443") && len(m) > 0 {
 			gr := strings.TrimSuffix(m[1], "-vpc")
-			if region != "" && region != gr {
+			if popRegion != "" && popRegion != gr {
 				return "", "", "", errors.New("sandbox: control endpoints are in different regions")
 			}
-			region = gr
+			region = m[1]
 		} else {
 			region = ""
 		}

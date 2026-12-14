@@ -53,7 +53,7 @@ type keyState struct {
 	attempted map[string]bool
 }
 
-var regionalPOP = regexp.MustCompile(`^sandbox\.([a-z0-9-]+)\.aliyuncs\.com$`)
+var regionalPOP = regexp.MustCompile(`^sandbox(-vpc)?\.([a-z0-9-]+)\.aliyuncs\.com$`)
 var regionalGateway = regexp.MustCompile(`^api\.([a-z0-9-]+)\.(?:e2b\.fc|sandbox)\.aliyuncs\.com$`)
 var instanceDomain = regexp.MustCompile(`^([a-z0-9-]+)\.(?:e2b\.fc|sandbox)\.aliyuncs\.com$`)
 var instanceID = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)

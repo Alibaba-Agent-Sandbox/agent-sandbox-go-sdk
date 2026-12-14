@@ -66,7 +66,8 @@ func (c *Client) automaticRoute(id, domain string) (string, string) {
 		return "", ""
 	}
 	m := instanceDomain.FindStringSubmatch(domain)
-	regional := len(m) > 0 && strings.TrimSuffix(m[1], "-vpc") == c.region
+	// A private gateway must never select a public data route automatically.
+	regional := len(m) > 0 && c.region != "" && (m[1] == c.region || strings.TrimSuffix(m[1], "-vpc") == c.region)
 	if regional || c.sandboxEndpoint == "https://api."+domain {
 		return domain, "https://49983-" + id + "." + domain
 	}

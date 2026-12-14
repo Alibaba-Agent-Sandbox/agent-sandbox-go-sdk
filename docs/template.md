@@ -119,7 +119,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Templates[].ResourceTags` | `[]TemplateInfoResourceTagsItem` | 可缺 | 资源标签 |
 | `Templates[].ResourceTags[].TagKey` | `*string` | 可缺 | 标签键 |
 | `Templates[].ResourceTags[].TagValue` | `*string` | 可缺 | 标签值 |
-| `Templates[].TemplateType` | `*string` | 可缺 | 模板类型 |
+| `Templates[].TemplateType` | `*string` | 必返 | 普通模板为 `default`，Layer 为 `layer`。服务省略类型时按 `default` 读取。 |
 | `NextToken` | `*string` | 可缺 | 下一页游标。`nil` 或指向空字符串表示已到末页 |
 | `MaxResults` | `*int32` | 可缺 | 服务返回的物理模板页上限，服务省略时为 `nil`。合并后的实际条数用 `len(page.Templates)` 读取。 |
 | `Templates[].Profiles` | `[]TemplateProfile` | 此接口省略，为 nil | 各档 ID 与状态用 Template.GetInfo 读取 |
@@ -205,7 +205,7 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 | `Template.ResourceTags` | `[]TemplateInfoResourceTagsItem` | 可缺 | 资源标签 |
 | `Template.ResourceTags[].TagKey` | `*string` | 可缺 | 标签键 |
 | `Template.ResourceTags[].TagValue` | `*string` | 可缺 | 标签值 |
-| `Template.TemplateType` | `*string` | 可缺 | 模板类型 |
+| `Template.TemplateType` | `*string` | 必返 | 普通模板为 `default`，Layer 为 `layer`。服务省略类型时按 `default` 读取。 |
 | `Template.Profiles` | `[]TemplateProfile` | 多规格模板 | 第一项为默认档 |
 | `Template.Profiles[].CloudName` | `string` | 多规格模板 | 该档在控制台显示的名称 |
 | `Template.Profiles[].CPU` | `float32` | 多规格模板 | vCPU 核数 |

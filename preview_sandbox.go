@@ -485,8 +485,9 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 			if !ok || n < 0 {
 				return nil, bad(old)
 			}
-			if n <= math.MaxInt32 && (n*1048576)%1000000 == 0 && n*1048576/1000000 <= math.MaxInt32 {
-				row[new] = n * 1048576 / 1000000
+			// The hosted gateway and POP report the same allocation in MB.
+			if n <= math.MaxInt32 {
+				row[new] = n
 			}
 		}
 	}

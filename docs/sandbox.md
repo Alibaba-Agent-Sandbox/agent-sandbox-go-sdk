@@ -139,8 +139,8 @@ fmt.Print(result.Stdout)
 | `Sandbox.UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
 | `Sandbox.Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
 | `Sandbox.CPU` | `*float64` | 可缺 | vCPU 核数 |
-| `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量。网关返回的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
-| `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量。网关返回的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
+| `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量，单位 MB |
+| `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
 | `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 网关返回的出站代理地址及用户名，密码不回显 |
 | `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
@@ -165,7 +165,7 @@ fmt.Print(result.Stdout)
 | `Sandbox.Domain` | `*string` | 必返 | 实例端口的基础域名 |
 | `Sandbox.AccessToken` | `*string` | 启用 envd 认证时必返 | 访问实例 envd 的令牌 |
 | `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
-| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实例网关实际返回的额外字段，原始 memoryMB、diskSizeMB 以 MiB 计 |
+| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实例网关实际返回的额外字段，包括 memoryMB、diskSizeMB |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -258,8 +258,8 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes[].VolumeMounts[].Name` | `string` | 每项必返 | 卷名称。 |
 | `Sandboxes[].VolumeMounts[].Path` | `string` | 每项必返 | 实例内的挂载目录。 |
 | `Sandboxes[].CPU` | `*float64` | 可缺 | vCPU 核数 |
-| `Sandboxes[].MemorySize` | `*int32` | 可缺 | POP 返回的内存容量以 MB 计。实例网关的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
-| `Sandboxes[].DiskSize` | `*int32` | 可缺 | POP 返回的磁盘容量以 MB 计。实例网关的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
+| `Sandboxes[].MemorySize` | `*int32` | 可缺 | 内存容量，单位 MB |
+| `Sandboxes[].DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandboxes[].Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
 | `Sandboxes[].Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 服务实际返回的出站代理资料 |
 | `Sandboxes[].Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
@@ -286,7 +286,7 @@ TemplateID 可筛选从固定模板或同一多规格模板直接启动的实例
 | `Sandboxes[].PausedRetention` | `*int64` | 可缺 | 原生 POP 返回时可读，表示暂停后的保留时长，单位为秒 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标。`nil` 或指向空字符串表示已到末页 |
-| `Sandboxes[].ExtraFields` | `map[string]any` | 可缺 | 生产 POP 实例项可含 teamName、resourceGroupID、autoPause，内存和磁盘以 MB 读取。实例网关可含 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion 和以 MiB 计的原始 memoryMB、diskSizeMB |
+| `Sandboxes[].ExtraFields` | `map[string]any` | 可缺 | 生产 POP 实例项可含 teamName、resourceGroupID、autoPause，内存和磁盘以 MB 读取。实例网关可含 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion 和原始 memoryMB、diskSizeMB |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -327,7 +327,7 @@ running 2
 
 **出参**
 
-返回 `*sandbox.SandboxInfo`。实例网关以 MiB 返回内存和磁盘容量。只有能精确换算为 32 位整数 MB 的容量才会填入 `MemorySize` 和 `DiskSize`。例如，网关返回 2048 MiB 时，`MemorySize` 为 `nil`，可用 `result.ExtraFields["memoryMB"]` 读取原值。
+返回 `*sandbox.SandboxInfo`。例如，实例网关返回 `memoryMB=2048` 时，`*result.MemorySize` 为 `2048`。服务未返回容量时，对应字段为 `nil`。
 
 | 出参字段 | Go 类型 | 返回情况 | 含义 |
 | --- | --- | --- | --- |
@@ -366,7 +366,7 @@ running 2
 | `AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
 | `IdleTimeout` | `*int64` | 始终为 nil | 空闲超时，单位秒。 |
 | `PausedRetention` | `*int64` | 始终为 nil | 暂停后的保留时长，单位秒。 |
-| `ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
+| `ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB |
 | `ExtraFields["envdAccessToken"]` | `any` | 可缺 | 本次详情实际返回的实例令牌 |
 | `Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 返回的目标主机和请求头规则 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
@@ -381,15 +381,16 @@ running 2
 ```go
 result, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
 if err != nil { return err }
-if result.State != nil && result.OnTimeout != nil && result.CPU != nil {
-    fmt.Println(*result.State, *result.OnTimeout, *result.CPU)
+if result.State != nil && result.OnTimeout != nil && result.CPU != nil &&
+    result.MemorySize != nil && result.DiskSize != nil {
+    fmt.Println(*result.State, *result.OnTimeout, *result.CPU, *result.MemorySize, *result.DiskSize)
 }
 ```
 
 **实际输出**
 
 ```text
-running kill 2
+running kill 2 2048 15360
 ```
 
 ### Sandbox.Update
@@ -625,8 +626,8 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.UpdatedAt` | `*string` | 始终为 nil | 最后更新时间。 |
 | `Sandbox.Metadata` | `map[string]string` | 可缺 | 自定义元数据，键和值均为字符串 |
 | `Sandbox.CPU` | `*float64` | 可缺 | vCPU 核数 |
-| `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量。网关返回的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
-| `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量。网关返回的 MiB 值能精确换算为 32 位整数 MB 时才有值 |
+| `Sandbox.MemorySize` | `*int32` | 可缺 | 内存容量，单位 MB |
+| `Sandbox.DiskSize` | `*int32` | 可缺 | 磁盘容量，单位 MB |
 | `Sandbox.Network` | `*SandboxNetworkInfo` | 可缺 | 实例网络设置 |
 | `Sandbox.Network.EgressProxy` | `Optional[SandboxNetworkInfoEgressProxy]` | 可缺 | 网关返回的出站代理地址及用户名，密码不回显 |
 | `Sandbox.Network.EgressProxy.Address` | `Optional[string]` | 可缺 | 代理地址 |
@@ -651,7 +652,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.Domain` | `*string` | 必返 | 实例端口的基础域名 |
 | `Sandbox.AccessToken` | `*string` | 启用 envd 认证时必返 | 访问实例 envd 的令牌 |
 | `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
-| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB。原始容量单位为 MiB |
+| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
