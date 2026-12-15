@@ -121,6 +121,12 @@ NULL_INPUT = {
     "CreateApiKeyInput": {"allowedVpcs"},
     "UpdateApiKeyInput": {"ipWhitelist", "ipBlacklist", "allowedVpcs"},
 }
+# These gateway response fields distinguish an omitted value from JSON null.
+NULL_OUTPUT = {
+    "Sandbox": {"templateName", "resourceTags"},
+    "SandboxConnection": {"templateName", "resourceTags"},
+    "Tag": {"tagKey", "tagValue"},
+}
 # Preview acknowledges template writes with the ID alone and updates a sandbox with an empty body.
 SPARSE = {
     "Sandbox": {"sandboxId", "teamId", "state", "onTimeout", "autoResume"},
@@ -326,6 +332,9 @@ class Writer:
         return {"string": "string", "boolean": "bool", "null": "any"}[k]
 
     def field(self, name, wire, shape, required, out):
+        if out and any(name == go_name(NAMES.get(schema, schema)) + "Info" and wire in fields
+                       for schema, fields in NULL_OUTPUT.items()):
+            shape = {**shape, "nullable": True}
         t = self.type(shape, name + go_name(wire), out)
         # Preserve the numeric JSON value for these regional CPU fields. The
         # service declares float range, but can return more than 24 significant bits.
@@ -428,6 +437,9 @@ def normalized(s, mode, parent=None):
                 x["properties"][k] = {}
     if mode == "in" and parent in NULL_INPUT:
         for k in NULL_INPUT[parent]:
+            x["properties"][k]["nullable"] = True
+    if mode != "in" and parent in NULL_OUTPUT:
+        for k in NULL_OUTPUT[parent]:
             x["properties"][k]["nullable"] = True
     for k in ("items", "not", "additionalProperties"):
         if isinstance(x.get(k), dict):
