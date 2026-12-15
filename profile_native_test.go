@@ -343,7 +343,8 @@ func TestNativeTemplatesFromCloud(t *testing.T) {
 				t.Fatal("lost physical template field", key, item)
 			}
 		}
-		if pointerValue(item.SandboxID) != id || pointerValue(item.TemplateID) != def || pointerValue(item.TemplateName) != "reports" || item.Metadata != nil {
+		name, _ := item.TemplateName.Get()
+		if pointerValue(item.SandboxID) != id || pointerValue(item.TemplateID) != def || name != "reports" || item.Metadata != nil {
 			t.Fatal("unexpected member", item)
 		}
 	}
@@ -963,7 +964,11 @@ func TestFixedTemplatePermissionsAndSinglePageFiltering(t *testing.T) {
 		t.Fatal(first, err)
 	}
 	next, err := first.NextPage(ctx)
-	if err != nil || len(next.Sandboxes) != 1 || pointerValue(next.Sandboxes[0].SandboxID) != sb.SandboxID || pointerValue(next.Sandboxes[0].TemplateID) != id || pointerValue(next.Sandboxes[0].TemplateName) != "base" || pointerValue(next.NextToken) != "" {
+	if err != nil || len(next.Sandboxes) != 1 {
+		t.Fatal(next, err)
+	}
+	name, _ := next.Sandboxes[0].TemplateName.Get()
+	if pointerValue(next.Sandboxes[0].SandboxID) != sb.SandboxID || pointerValue(next.Sandboxes[0].TemplateID) != id || name != "base" || pointerValue(next.NextToken) != "" {
 		t.Fatal(next, err)
 	}
 }

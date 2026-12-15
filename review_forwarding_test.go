@@ -58,14 +58,20 @@ func TestGatewayPreservesReturnedPublicFields(t *testing.T) {
 		}
 		for _, model := range []any{created.Result.Sandbox, connected.Result.Sandbox, *detail, page.Sandboxes[0]} {
 			value := reflect.ValueOf(model)
-			name := value.FieldByName("TemplateName").Interface().(*string)
-			tags := value.FieldByName("ResourceTags").Interface().([]ResourceTagInfo)
+			nameField := value.FieldByName("TemplateName").Interface().(Optional[string])
+			tagsField := value.FieldByName("ResourceTags").Interface().(Optional[[]ResourceTagInfo])
+			name, _ := nameField.Get()
+			tags, _ := tagsField.Get()
 			extras := value.FieldByName("ExtraFields").Interface().(map[string]any)
 			if pointerValue(value.FieldByName("CPU").Interface().(*float64)) != 1.5 || extras["cpuCount"] != json.Number("1.5") || extras["memoryMB"] != json.Number("2048") || extras["diskSizeMB"] != json.Number("10240") {
 				t.Fatal("lost returned allocation", model)
 			}
 			if present {
-				if name == nil || *name != "actual-name" || len(tags) != 1 || tags[0].TagKey == nil || *tags[0].TagKey != "stage" || tags[0].TagValue != nil || tags[0].ExtraFields["tagType"] != "custom" {
+				if len(tags) != 1 {
+					t.Fatal(tags)
+				}
+				key, _ := tags[0].TagKey.Get()
+				if name != "actual-name" || key != "stage" || tags[0].TagValue.IsSet() || tags[0].ExtraFields["tagType"] != "custom" {
 					t.Fatalf("lost returned fields: %#v", model)
 				}
 				if extras["serviceExtension"].(map[string]any)["revision"] != json.Number("7") {
@@ -74,7 +80,7 @@ func TestGatewayPreservesReturnedPublicFields(t *testing.T) {
 				if extras["timeout"] != "future" || !value.FieldByName("Timeout").IsNil() {
 					t.Fatal("unadapted service extension was treated as a typed field", model)
 				}
-			} else if name != nil || tags != nil {
+			} else if nameField.IsSet() || tagsField.IsSet() {
 				t.Fatal("invented absent values", name, tags)
 			}
 			for _, key := range []string{"apiKey", "accessKeySecret", "password", "accessToken", "trafficAccessToken", "network"} {

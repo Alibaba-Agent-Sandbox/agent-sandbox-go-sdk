@@ -980,8 +980,8 @@ type ResourceTag struct {
 
 type ResourceTagInfo struct {
 	controlResultFields `json:"-"`
-	TagKey              *string `json:"tagKey,omitzero"`
-	TagValue            *string `json:"tagValue,omitzero"`
+	TagKey              Optional[string] `json:"tagKey,omitzero"`
+	TagValue            Optional[string] `json:"tagValue,omitzero"`
 }
 
 type ResourceUsageGetResult struct {
@@ -996,31 +996,31 @@ type ResourceUsageGetResult struct {
 
 type SandboxConnectionInfo struct {
 	controlResultFields `json:"-"`
-	SandboxID           string              `json:"sandboxId"`
-	TeamID              *string             `json:"teamId,omitzero"`
-	State               *string             `json:"state,omitzero"`
-	PauseMode           *string             `json:"pauseMode,omitzero"`
-	CreatedAt           *string             `json:"createdAt,omitzero"`
-	UpdatedAt           *string             `json:"updatedAt,omitzero"`
-	StartedAt           *string             `json:"startedAt,omitzero"`
-	Metadata            map[string]string   `json:"metadata,omitzero"`
-	CPU                 *float64            `json:"cpu,omitzero"`
-	MemorySize          *int32              `json:"memorySize,omitzero"`
-	DiskSize            *int32              `json:"diskSize,omitzero"`
-	Network             *SandboxNetworkInfo `json:"network,omitzero"`
-	ResourceTags        []ResourceTagInfo   `json:"resourceTags,omitzero"`
-	TemplateID          *string             `json:"templateId,omitzero"`
-	TemplateName        *string             `json:"templateName,omitzero"`
-	SnapshotID          *string             `json:"snapshotId,omitzero"`
-	EndAt               *string             `json:"endAt,omitzero"`
-	Timeout             *int64              `json:"timeout,omitzero"`
-	OnTimeout           *string             `json:"onTimeout,omitzero"`
-	AutoResume          *bool               `json:"autoResume,omitzero"`
-	IdleTimeout         *int64              `json:"idleTimeout,omitzero"`
-	PausedRetention     *int64              `json:"pausedRetention,omitzero"`
-	Domain              *string             `json:"domain,omitzero"`
-	AccessToken         *string             `json:"accessToken,omitzero"`
-	TrafficAccessToken  *string             `json:"trafficAccessToken,omitzero"`
+	SandboxID           string                      `json:"sandboxId"`
+	TeamID              *string                     `json:"teamId,omitzero"`
+	State               *string                     `json:"state,omitzero"`
+	PauseMode           *string                     `json:"pauseMode,omitzero"`
+	CreatedAt           *string                     `json:"createdAt,omitzero"`
+	UpdatedAt           *string                     `json:"updatedAt,omitzero"`
+	StartedAt           *string                     `json:"startedAt,omitzero"`
+	Metadata            map[string]string           `json:"metadata,omitzero"`
+	CPU                 *float64                    `json:"cpu,omitzero"`
+	MemorySize          *int32                      `json:"memorySize,omitzero"`
+	DiskSize            *int32                      `json:"diskSize,omitzero"`
+	Network             *SandboxNetworkInfo         `json:"network,omitzero"`
+	ResourceTags        Optional[[]ResourceTagInfo] `json:"resourceTags,omitzero"`
+	TemplateID          *string                     `json:"templateId,omitzero"`
+	TemplateName        Optional[string]            `json:"templateName,omitzero"`
+	SnapshotID          *string                     `json:"snapshotId,omitzero"`
+	EndAt               *string                     `json:"endAt,omitzero"`
+	Timeout             *int64                      `json:"timeout,omitzero"`
+	OnTimeout           *string                     `json:"onTimeout,omitzero"`
+	AutoResume          *bool                       `json:"autoResume,omitzero"`
+	IdleTimeout         *int64                      `json:"idleTimeout,omitzero"`
+	PausedRetention     *int64                      `json:"pausedRetention,omitzero"`
+	Domain              *string                     `json:"domain,omitzero"`
+	AccessToken         *string                     `json:"accessToken,omitzero"`
+	TrafficAccessToken  *string                     `json:"trafficAccessToken,omitzero"`
 }
 
 type SandboxConnectionResult struct {
@@ -1049,30 +1049,30 @@ type SandboxIdentity struct {
 
 type SandboxInfo struct {
 	controlResultFields `json:"-"`
-	SandboxID           *string                  `json:"sandboxId,omitzero"`
-	TeamID              *string                  `json:"teamId,omitzero"`
-	State               *string                  `json:"state,omitzero"`
-	PauseMode           *string                  `json:"pauseMode,omitzero"`
-	CreatedAt           *string                  `json:"createdAt,omitzero"`
-	UpdatedAt           *string                  `json:"updatedAt,omitzero"`
-	StartedAt           *string                  `json:"startedAt,omitzero"`
-	Metadata            map[string]string        `json:"metadata,omitzero"`
-	CPU                 *float64                 `json:"cpu,omitzero"`
-	MemorySize          *int32                   `json:"memorySize,omitzero"`
-	DiskSize            *int32                   `json:"diskSize,omitzero"`
-	Network             *SandboxNetworkInfo      `json:"network,omitzero"`
-	ResourceTags        []ResourceTagInfo        `json:"resourceTags,omitzero"`
-	TemplateID          *string                  `json:"templateId,omitzero"`
-	TemplateName        *string                  `json:"templateName,omitzero"`
-	SnapshotID          *string                  `json:"snapshotId,omitzero"`
-	EndAt               *string                  `json:"endAt,omitzero"`
-	Timeout             *int64                   `json:"timeout,omitzero"`
-	OnTimeout           *string                  `json:"onTimeout,omitzero"`
-	AutoResume          *bool                    `json:"autoResume,omitzero"`
-	IdleTimeout         *int64                   `json:"idleTimeout,omitzero"`
-	PausedRetention     *int64                   `json:"pausedRetention,omitzero"`
-	VolumeMounts        []SandboxVolumeMountInfo `json:"volumeMounts,omitzero"`
-	SandboxDomain       Optional[string]         `json:"sandboxDomain,omitzero"`
+	SandboxID           *string                     `json:"sandboxId,omitzero"`
+	TeamID              *string                     `json:"teamId,omitzero"`
+	State               *string                     `json:"state,omitzero"`
+	PauseMode           *string                     `json:"pauseMode,omitzero"`
+	CreatedAt           *string                     `json:"createdAt,omitzero"`
+	UpdatedAt           *string                     `json:"updatedAt,omitzero"`
+	StartedAt           *string                     `json:"startedAt,omitzero"`
+	Metadata            map[string]string           `json:"metadata,omitzero"`
+	CPU                 *float64                    `json:"cpu,omitzero"`
+	MemorySize          *int32                      `json:"memorySize,omitzero"`
+	DiskSize            *int32                      `json:"diskSize,omitzero"`
+	Network             *SandboxNetworkInfo         `json:"network,omitzero"`
+	ResourceTags        Optional[[]ResourceTagInfo] `json:"resourceTags,omitzero"`
+	TemplateID          *string                     `json:"templateId,omitzero"`
+	TemplateName        Optional[string]            `json:"templateName,omitzero"`
+	SnapshotID          *string                     `json:"snapshotId,omitzero"`
+	EndAt               *string                     `json:"endAt,omitzero"`
+	Timeout             *int64                      `json:"timeout,omitzero"`
+	OnTimeout           *string                     `json:"onTimeout,omitzero"`
+	AutoResume          *bool                       `json:"autoResume,omitzero"`
+	IdleTimeout         *int64                      `json:"idleTimeout,omitzero"`
+	PausedRetention     *int64                      `json:"pausedRetention,omitzero"`
+	VolumeMounts        []SandboxVolumeMountInfo    `json:"volumeMounts,omitzero"`
+	SandboxDomain       Optional[string]            `json:"sandboxDomain,omitzero"`
 }
 
 type SandboxNetworkCreate struct {

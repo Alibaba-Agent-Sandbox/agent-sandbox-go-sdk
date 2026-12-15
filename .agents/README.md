@@ -2,6 +2,7 @@
 
 The Go SDK maintainers keep designs under `design/` and API decisions under `notes/`. Customer examples and their results belong in [the resource guides](../docs/README.md). Record executed checks in the pull request and keep detailed output outside the checkout or as CI artifacts.
 
+- [Nullable sandbox responses and domain pagination transitions](notes/implemented/2026-12-15-preview-nullable-cursors.md)
 - [Preview request and response forwarding](notes/implemented/2026-12-15-preview-forwarding-review.md)
 - [Multi-size template writes and service parameters](notes/implemented/2026-12-14-preview-sdk-parameters.md)
 - [Retry timing for injected API clients](notes/implemented/2026-12-14-preview-retry-timeout.md)

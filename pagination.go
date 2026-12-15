@@ -115,7 +115,7 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 					item.ExtraFields["templateName"] = name
 				}
 				item.TemplateID = Ptr(source.id)
-				item.TemplateName = Ptr(source.name)
+				item.TemplateName = Some(source.name)
 			}
 		}
 		if err := json.Unmarshal(p.request.listQueryJSON, &v.Query); err != nil {
@@ -189,6 +189,9 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 			q[k] = append([]string(nil), vs...)
 		}
 		q.Del("pageNumber")
+		if p.request.action == "ListCustomDomains" {
+			q.Del("pageSize")
+		}
 		q.Set("nextToken", next)
 		p.request.query = q
 	}

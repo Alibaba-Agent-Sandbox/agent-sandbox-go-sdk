@@ -173,11 +173,11 @@ fmt.Print(result.Stdout)
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
-| `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 可缺 | 本次响应实际返回的云资源标签。 |
-| `Sandbox.ResourceTags[].TagKey` | `*string` | 可缺 | 标签键。 |
-| `Sandbox.ResourceTags[].TagValue` | `*string` | 可缺 | 标签值。 |
+| `Sandbox.ResourceTags` | `Optional[[]ResourceTagInfo]` | 可缺、可为 null | 本次响应实际返回的云资源标签，用 `Get()` 读取数组。 |
+| `Sandbox.ResourceTags[].TagKey` | `Optional[string]` | 可缺、可为 null | 标签键，用 `Get()` 读取。 |
+| `Sandbox.ResourceTags[].TagValue` | `Optional[string]` | 可缺、可为 null | 标签值，用 `Get()` 读取。 |
 | `Sandbox.TemplateID` | `*string` | 可缺 | 已核实多规格模板时返回默认档的真实 ID。其他情况取服务回执，可能为云模板名、空字符串或缺省 |
-| `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
+| `Sandbox.TemplateName` | `Optional[string]` | 可缺、可为 null | 模板名称，用 `IsSet()`、`IsNull()` 和 `Get()` 区分未返回、null 和字符串。 |
 | `Sandbox.SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
 | `Sandbox.EndAt` | `*string` | 可缺 | 预计到期时间 |
 | `Sandbox.Timeout` | `*int64` | 始终为 nil | 实例总超时时长，单位秒。 |
@@ -318,11 +318,11 @@ if !errors.Is(err, io.EOF) {
 | `Sandboxes[].Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandboxes[].Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandboxes[].Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
-| `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 可缺 | 本次响应实际返回的资源标签 |
-| `Sandboxes[].ResourceTags[].TagKey` | `*string` | 可缺 | 标签键。省略时为 `nil` |
-| `Sandboxes[].ResourceTags[].TagValue` | `*string` | 可缺 | 标签值。省略时为 `nil` |
+| `Sandboxes[].ResourceTags` | `Optional[[]ResourceTagInfo]` | 可缺、可为 null | 本次响应实际返回的资源标签，用 `Get()` 读取数组。 |
+| `Sandboxes[].ResourceTags[].TagKey` | `Optional[string]` | 可缺、可为 null | 标签键，用 `Get()` 读取。 |
+| `Sandboxes[].ResourceTags[].TagValue` | `Optional[string]` | 可缺、可为 null | 标签值，用 `Get()` 读取。 |
 | `Sandboxes[].TemplateID` | `*string` | 可缺 | 服务返回的模板标识，实例网关有时只返回模板名称。汇总多规格模板时为默认档 ID。 |
-| `Sandboxes[].TemplateName` | `*string` | 可缺 | 模板名称 |
+| `Sandboxes[].TemplateName` | `Optional[string]` | 可缺、可为 null | 模板名称，用 `IsSet()`、`IsNull()` 和 `Get()` 区分未返回、null 和字符串。 |
 | `Sandboxes[].SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
 | `Sandboxes[].EndAt` | `*string` | 可缺 | 预计到期时间 |
 | `Sandboxes[].Timeout` | `*int64` | 可缺 | 原生 POP 返回时可读，表示实例总超时时长，单位为秒 |
@@ -402,11 +402,11 @@ running 2
 | `Network.AllowInternetAccess` | `Optional[bool]` | 可缺 | 用 `IsSet()` 判断有无该键、`IsNull()` 判断显式 null，用 `Get()` 读布尔值。 |
 | `Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
-| `ResourceTags` | `[]ResourceTagInfo` | 可缺 | 本次响应实际返回的云资源标签。 |
-| `ResourceTags[].TagKey` | `*string` | 可缺 | 标签键。 |
-| `ResourceTags[].TagValue` | `*string` | 可缺 | 标签值。 |
+| `ResourceTags` | `Optional[[]ResourceTagInfo]` | 可缺、可为 null | 本次响应实际返回的云资源标签，用 `Get()` 读取数组。 |
+| `ResourceTags[].TagKey` | `Optional[string]` | 可缺、可为 null | 标签键，用 `Get()` 读取。 |
+| `ResourceTags[].TagValue` | `Optional[string]` | 可缺、可为 null | 标签值，用 `Get()` 读取。 |
 | `TemplateID` | `*string` | 可缺 | 实例服务返回的模板标识，可能为云模板名或缺省 |
-| `TemplateName` | `*string` | 可缺 | 模板名称 |
+| `TemplateName` | `Optional[string]` | 可缺、可为 null | 模板名称，用 `IsSet()`、`IsNull()` 和 `Get()` 区分未返回、null 和字符串。 |
 | `SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
 | `EndAt` | `*string` | 可缺 | 预计到期时间 |
 | `Timeout` | `*int64` | 始终为 nil | 实例总超时时长，单位秒。 |
@@ -511,9 +511,9 @@ if net := detail.Network; net != nil {
 | `Network.EgressProxy.Username` | `Optional[string]` | 此入口不提供 | 代理用户名 |
 | `Network.HTTPSPorts` | `Optional[[]int]` | 此入口不提供 | 网关报告的 HTTPS 端口列表 |
 | `SandboxDomain` | `Optional[string]` | 此入口不提供 | 服务返回的实例域名 |
-| `ResourceTags` | `[]ResourceTagInfo` | HTTP 204 时为 nil | 云资源标签。 |
+| `ResourceTags` | `Optional[[]ResourceTagInfo]` | HTTP 204 时未返回 | 云资源标签。`IsSet()` 为 false。 |
 | `TemplateID` | `*string` | HTTP 204 时为 nil | 实例服务返回的模板标识，可能为云模板名或缺省 |
-| `TemplateName` | `*string` | HTTP 204 时为 nil | 模板名称 |
+| `TemplateName` | `Optional[string]` | HTTP 204 时未返回 | 模板名称。`IsSet()` 为 false。 |
 | `SnapshotID` | `*string` | HTTP 204 时为 nil | 服务返回的源快照 ID。 |
 | `EndAt` | `*string` | HTTP 204 时为 nil | 预计到期时间 |
 | `Timeout` | `*int64` | HTTP 204 时为 nil | 实例总超时时长，单位秒。 |
@@ -728,11 +728,11 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
-| `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 可缺 | 本次响应实际返回的云资源标签。 |
-| `Sandbox.ResourceTags[].TagKey` | `*string` | 可缺 | 标签键。 |
-| `Sandbox.ResourceTags[].TagValue` | `*string` | 可缺 | 标签值。 |
+| `Sandbox.ResourceTags` | `Optional[[]ResourceTagInfo]` | 可缺、可为 null | 本次响应实际返回的云资源标签，用 `Get()` 读取数组。 |
+| `Sandbox.ResourceTags[].TagKey` | `Optional[string]` | 可缺、可为 null | 标签键，用 `Get()` 读取。 |
+| `Sandbox.ResourceTags[].TagValue` | `Optional[string]` | 可缺、可为 null | 标签值，用 `Get()` 读取。 |
 | `Sandbox.TemplateID` | `*string` | 可缺 | 实例服务返回的模板标识，可能为云模板名或缺省 |
-| `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
+| `Sandbox.TemplateName` | `Optional[string]` | 可缺、可为 null | 模板名称，用 `IsSet()`、`IsNull()` 和 `Get()` 区分未返回、null 和字符串。 |
 | `Sandbox.SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
 | `Sandbox.EndAt` | `*string` | 可缺 | 预计到期时间 |
 | `Sandbox.Timeout` | `*int64` | 始终为 nil | 实例总超时时长，单位秒。 |

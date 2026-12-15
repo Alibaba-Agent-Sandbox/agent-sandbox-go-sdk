@@ -415,7 +415,8 @@ func TestHostedNativeTemplateProfiles(t *testing.T) {
 				t.Fatalf("Sandbox.List: %v", popLiveError(err))
 			}
 			for _, item := range page.Sandboxes {
-				if pointerValue(item.TemplateID) != defaultID || pointerValue(item.TemplateName) != name {
+				returnedName, _ := item.TemplateName.Get()
+				if pointerValue(item.TemplateID) != defaultID || returnedName != name {
 					t.Fatal("filtered list contained an unrelated template")
 				}
 				if pointerValue(item.SandboxID) == sb.SandboxID {

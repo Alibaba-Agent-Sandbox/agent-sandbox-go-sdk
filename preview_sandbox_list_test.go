@@ -109,7 +109,8 @@ func TestNamedSandboxUsesRegionalFiltersAndReceipts(t *testing.T) {
 		t.Fatal("wrong name lookup result")
 	}
 	item := page.Sandboxes[0]
-	if pointerValue(item.TemplateID) != "deleted-template" || pointerValue(item.CPU) != 2 || pointerValue(item.MemorySize) != 2048 || item.Metadata != nil || len(item.ResourceTags) != 1 || item.ExtraFields["autoPause"] != true {
+	tags, _ := item.ResourceTags.Get()
+	if pointerValue(item.TemplateID) != "deleted-template" || pointerValue(item.CPU) != 2 || pointerValue(item.MemorySize) != 2048 || item.Metadata != nil || len(tags) != 1 || item.ExtraFields["autoPause"] != true {
 		t.Fatal("incorrect production item fields")
 	}
 	resumed := req
@@ -174,7 +175,8 @@ func TestCombinedTemplateFiltersUseOnlyNativeSandboxPages(t *testing.T) {
 		t.Fatal("incorrect first page", err, calls)
 	}
 	row := page.Sandboxes[0]
-	if pointerValue(row.TemplateID) != "returned" || pointerValue(row.TemplateName) != "APP TEST" || pointerValue(row.SnapshotID) != "snap" {
+	returnedName, _ := row.TemplateName.Get()
+	if pointerValue(row.TemplateID) != "returned" || returnedName != "APP TEST" || pointerValue(row.SnapshotID) != "snap" {
 		t.Fatal("changed native response", row)
 	}
 	*page.Query.TemplateName = "changed"
@@ -385,7 +387,8 @@ func TestManagedNameUsesOnePOPStreamAndResumesByPhysicalID(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(next.Sandboxes) != 1 || pointerValue(next.Sandboxes[0].TemplateID) != def || pointerValue(next.Sandboxes[0].TemplateName) != "reports" {
+		name, _ := next.Sandboxes[0].TemplateName.Get()
+		if len(next.Sandboxes) != 1 || pointerValue(next.Sandboxes[0].TemplateID) != def || name != "reports" {
 			t.Error("wrong managed size")
 		}
 	}
@@ -429,9 +432,14 @@ func TestRegionalResponsesAcceptNewNestedFieldsAndSparseTags(t *testing.T) {
 		if !ok || !present || address != "proxy" || proxy.ExtraFields["password"] != nil {
 			t.Fatal("unexpected proxy response")
 		}
-		tags := item.ResourceTags
-		if len(tags) != 2 || pointerValue(tags[0].TagKey) != "owner" || tags[0].TagValue != nil || tags[0].ExtraFields["futureTag"] != "tag" ||
-			tags[1].TagKey != nil || tags[1].TagValue == nil || *tags[1].TagValue != "" {
+		tags, _ := item.ResourceTags.Get()
+		if len(tags) != 2 {
+			t.Fatal(tags)
+		}
+		key, _ := tags[0].TagKey.Get()
+		value, present := tags[1].TagValue.Get()
+		if key != "owner" || tags[0].TagValue.IsSet() || tags[0].ExtraFields["futureTag"] != "tag" ||
+			tags[1].TagKey.IsSet() || !present || value != "" {
 			t.Fatal(tags)
 		}
 	})
