@@ -2,6 +2,7 @@
 
 Keep API decisions under `notes/` and designs under `design/`. Report check summaries in the pull request. Save detailed output outside the checkout or as CI artifacts.
 
+- [Domain pagination follows service continuations](notes/implemented/2026-12-15-domain-pagination.md)
 - [Service-owned template combinations and pagination](notes/implemented/2026-12-15-target-forwarding-review.md)
 - [Service parameters and sandbox list filters](notes/implemented/2026-12-14-target-sdk-parameters.md)
 - [Target POP options, parameter forwarding and migration](notes/implemented/2026-12-14-pop-client-parity.md)
