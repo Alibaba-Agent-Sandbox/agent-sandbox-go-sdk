@@ -2,6 +2,8 @@
 
 Keep API decisions under `notes/` and designs under `design/`. Report check summaries in the pull request. Save detailed output outside the checkout or as CI artifacts.
 
+- [Review migration claims and remove repeated descriptions](notes/implemented/2026-12-15-migration-guide-review.md)
+
 - [Preserve explicit Sandbox size selection](notes/implemented/2026-12-15-sandbox-size-selection.md)
 
 - [Domain pagination follows service continuations](notes/implemented/2026-12-15-domain-pagination.md)
