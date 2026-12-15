@@ -8,7 +8,7 @@ Start with the [quickstart](#create-a-sandbox-from-a-template-and-run-python), o
 
 <a id="install"></a>
 
-[Build a template and run a sandbox (Chinese)](docs/template-to-sandbox.md)
+[Configure AccessKey, STS, or a Team API key (Chinese)](docs/configuration.md) · [Build a template and run a sandbox (Chinese)](docs/template-to-sandbox.md)
 
 ## Install from source
 
@@ -22,6 +22,8 @@ go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 The second command should show module version `v0.0.1-preview`. Go also resolves the Alibaba Cloud `credentials-go` dependency. No separate install is needed.
 
 ## Create a sandbox from a template and run Python
+
+For a first run, follow the [credential setup guide (Chinese)](docs/configuration.md) to obtain a Team ID, configure credentials, and make a read-only check. Creating a template from an image with `Template.Create` requires RAM credentials; starting an instance from an existing template can use that Team’s API key directly.
 
 Set `SANDBOX_TEAM_ID` to your Hangzhou team ID. Set `SANDBOX_TEMPLATE_ID` to the ID of a ready Linux template in that team that includes Python 3, or leave it unset to use `base`. You can also create your own template. [Create a template in Go (Chinese)](docs/template.md#templatecreate) · [Console instructions](https://help.aliyun.com/en/agent-sandbox/console-management-custom-templates)
 

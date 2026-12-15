@@ -7,6 +7,26 @@ git clone --branch v0.0.1-preview --single-branch https://github.com/Alibaba-Age
 cd agent-sandbox-go-sdk
 ```
 
+## 运行前准备
+
+先完成[凭据配置及只读验证](../docs/configuration.md)，再选择下表中的任务。
+
+| 输入 | 如何取得、在哪些示例中使用 |
+| --- | --- |
+| `SANDBOX_ENDPOINT` | 所用地域的 POP 主机名，例如 `sandbox.cn-hangzhou.aliyuncs.com` |
+| `SANDBOX_TEAM_ID` | 同地域控制台中的 Team ID，或用有权限的 RAM 身份查询 Team 列表 |
+| `SANDBOX_API_KEY` | 可选；由目标 Team 管理员提供的完整 Key。省略时，实例操作需要 RAM 身份有权读取该 Team 唯一有效的已有 Key |
+| `ALIBABA_CLOUD_ACCESS_KEY_ID`、`ALIBABA_CLOUD_ACCESS_KEY_SECRET` | 使用 RAM 用户 AccessKey 时，在启动程序前设置；使用默认角色凭据时按凭据指南配置 |
+| `ALIBABA_CLOUD_SECURITY_TOKEN` | 使用 STS 时与同次签发的临时 AK/SK 配套；长期 AK/SK 不设置此变量 |
+| `SANDBOX_TEMPLATE_ID` | 已就绪模板的真实 ID；从已有模板启动时使用 |
+| `SANDBOX_TEMPLATE_IMAGE` | 地域服务可以拉取的镜像地址和版本；只有新建模板的示例需要 |
+
+`SANDBOX_*` 由示例代码读取并传入 SDK。SDK 不会自动加载当前目录的 `.env` 文件。不要把凭据提交到仓库。
+
+创建模板的例子会产生模板和实例；从已有模板启动的例子只创建实例。程序的清理范围和异常后按 ID 清理步骤见[完整案例](../docs/template-to-sandbox.md)。读取列表的例子不会创建资源。管理 Key 的方法及其影响见 [API Key 指南](../docs/api-key.md)。
+
+## 选择示例
+
 在仓库根目录运行以下命令。
 
 | 任务 | 命令 | 结果 |

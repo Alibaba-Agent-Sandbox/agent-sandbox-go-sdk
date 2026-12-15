@@ -1,6 +1,26 @@
 # 访问阿里云 Agent Sandbox 极速版
 
-在 `Endpoint` 或 `APIURL` 填写资源所在地域的 POP 地址，例如 `sandbox.cn-hangzhou.aliyuncs.com`。同一个客户端可以供多个 goroutine 使用。
+先按[安装指南](../README.md#从源码安装)安装 `v0.0.1-preview`。配置好地域、Team 和凭据后，可以运行[从镜像创建模板并启动沙箱](template-to-sandbox.md)中的完整程序。同一个客户端可以供多个 goroutine 使用。
+
+## 先选择凭据
+
+在 [Agent Sandbox 控制台](https://console.aliyun.com/sandbox)进入极速版，选择资源所在地域和 Team。记录 **Team ID**；它是团队标识，不是 API Key。凭据由运行 Go 程序的本机或可信服务持有，不必放进沙箱。
+
+| 你要完成的任务 | 准备什么 | 如何配置 |
+| --- | --- | --- |
+| 用已就绪的真实模板 ID 创建实例、执行命令、读写文件并释放 | 该 Team 的 API Key 明文及 Team ID | `APIKey` + `APIKeyTeamID`；见[配置 Team API Key](#配置-team-api-key) |
+| 使用 `Template.Create/List/GetInfo/Update/Delete` 或管理 Team、配额、卷等云资源 | RAM 用户的 AK/SK，或角色签发的 STS 临时凭据，并授予相应操作权限 | 默认凭据链或 `Credential`；见[配置 RAM 凭据](#配置-ram-凭据) |
+| 同一个程序创建模板，再从该模板启动实例 | RAM 凭据和指定的 Team Key；也可授权 RAM 读取该 Team 的唯一有效已有 Key | 两种凭据可以同时配置；见[同时使用 RAM 和 Team Key](#同时使用-ram-和-team-key) |
+| 执行命令或访问实例文件 | 创建或重连返回的实例访问令牌 | `sb.Commands`、`sb.Files`、`sb.PTY` 自动使用，无需手动复制 |
+| 从外部 HTTP 客户端访问受保护的业务端口 | 实例的业务流量令牌 | `sb.TrafficAccessToken()`，放入 `e2b-traffic-access-token` 请求头 |
+
+AK/SK 用于阿里云 API 签名；Team API Key 用于 Team 的实例网关。持有 AK/SK 不等于具有所有 RAM 权限，持有 Team Key 也不能代替模板管理权限。镜像仓库密码、模型 API Key 与以上凭据各有用途，不能互换。
+
+以下 Bash 命令适用于 Linux、macOS 或 WSL。`ALIBABA_CLOUD_*` 由阿里云凭据库读取；`SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID`、`SANDBOX_API_KEY` 等是示例程序通过 `os.Getenv` 读取的变量，SDK 不会自动加载 `.env` 文件。部署时可由平台的密钥配置注入这些值。
+
+## 配置地域与客户端
+
+在 `Endpoint` 填写资源所在地域的 POP 主机名，例如 `sandbox.cn-hangzhou.aliyuncs.com`；或在 `APIURL` 填写完整地址 `https://sandbox.cn-hangzhou.aliyuncs.com`。通常只需选一个。公网地域的实例网关与数据连接会自动承接，先不要填写自定义数据地址。[服务接入点](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-endpoint)
 
 | 配置 | 类型 | 用途 |
 | --- | --- | --- |
@@ -27,15 +47,36 @@
 
 ## 配置 RAM 凭据
 
-SDK 已依赖阿里云的 `credentials-go` 模块。使用默认凭据链时，应用只需导入 Sandbox SDK。自行构造 `cred` 时按下例导入 `credentials`，无需单独执行 `go get`。在项目中运行 `go mod tidy` 可同步直接依赖。
+SDK 已依赖阿里云的 `credentials-go` 模块。使用默认凭据链时，应用只需导入 Sandbox SDK。自行构造凭据时导入 `credentials`，运行 `go mod tidy` 即可同步直接依赖。
 
-应用已从密钥管理服务取得 RAM 用户的 AccessKey ID（`ak`）和 AccessKey Secret（`sk`）时，可直接构造 `cred` 传给 `Credential`，无需设置凭据环境变量。请勿把密钥写入源码或日志。
+AK/SK 可由管理员为应用创建 RAM 用户后，在该用户的 AccessKey 管理页取得。AccessKey Secret 只在创建时显示，请通过密钥管理工具保存并注入程序。已有云上角色身份时可使用角色凭据，不必额外创建长期密钥。[创建 RAM 用户 AccessKey](https://help.aliyun.com/zh/ram/user-guide/create-an-accesskey-pair)
+
+### 通过环境变量使用 AK/SK
+
+在启动 Go 程序的同一个终端中设置以下变量。交互读取不会把密钥值写进示例源码或命令历史。
+
+```bash
+export SANDBOX_ENDPOINT='sandbox.cn-hangzhou.aliyuncs.com'
+export SANDBOX_TEAM_ID='替换为目标 Team ID'
+read -r -p 'AccessKey ID: ' ALIBABA_CLOUD_ACCESS_KEY_ID
+read -r -s -p 'AccessKey Secret: ' ALIBABA_CLOUD_ACCESS_KEY_SECRET
+printf '\n'
+export ALIBABA_CLOUD_ACCESS_KEY_ID ALIBABA_CLOUD_ACCESS_KEY_SECRET
+# 仅在使用长期 AK/SK 时，清除上一组 STS 凭据留下的 token。
+unset ALIBABA_CLOUD_SECURITY_TOKEN
+```
+
+客户端省略 `Credential`，默认凭据链会读取这些值。配置优先级和实例角色的详细用法见[阿里云 Go 凭据配置](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-go-access-credentials)。更换身份后重新构造客户端；应用不要在并发请求间修改进程环境。
+
+### 显式传入 AK/SK
+
+应用已经从密钥管理工具取得字符串时，可直接构造凭据，不必设置凭据环境变量。下面是完整的客户端工厂函数；`ak`、`sk` 由调用方提供，函数不会打印它们。
 
 ```go
 package app
 
 import (
-    "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
+    sandbox "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
     "github.com/aliyun/credentials-go/credentials"
 )
 
@@ -55,9 +96,84 @@ func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
 }
 ```
 
-使用 STS 临时凭据时，将函数参数改为 `ak, sk, token string`，传入同一次签发的三个值。将 `credentials.Config` 中的类型改为 `Type: sandbox.Ptr("sts")` 并加上 `SecurityToken: &token`。直接传入的临时凭据到期前需更新。
+### 使用 STS 临时凭据
 
-省略 `Credential` 时，SDK 使用阿里云默认凭据链。已绑定 RAM 角色的 ECS 实例可使用实例角色。若通过环境变量提供凭据，设置 `ALIBABA_CLOUD_ACCESS_KEY_ID` 和 `ALIBABA_CLOUD_ACCESS_KEY_SECRET`，使用 STS 时还要设置 `ALIBABA_CLOUD_SECURITY_TOKEN`。[阿里云 Go 凭据配置](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-go-access-credentials)
+STS 凭据包含临时 AccessKey ID、临时 AccessKey Secret 和 Security Token，三个值必须来自同一次签发。由管理员或应用的身份系统通过 RAM 角色取得，权限仍取决于该角色和会话策略。把三项注入环境变量后，可继续使用默认凭据链。
+
+```bash
+read -r -p 'STS AccessKey ID: ' ALIBABA_CLOUD_ACCESS_KEY_ID
+read -r -s -p 'STS AccessKey Secret: ' ALIBABA_CLOUD_ACCESS_KEY_SECRET
+printf '\n'
+read -r -s -p 'STS Security Token: ' ALIBABA_CLOUD_SECURITY_TOKEN
+printf '\n'
+export ALIBABA_CLOUD_ACCESS_KEY_ID ALIBABA_CLOUD_ACCESS_KEY_SECRET ALIBABA_CLOUD_SECURITY_TOKEN
+```
+
+也可以显式传入同一组临时凭据。
+
+```go
+package app
+
+import (
+    sandbox "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
+    "github.com/aliyun/credentials-go/credentials"
+)
+
+func newSTSClient(ak, sk, token string) (*sandbox.Client, error) {
+    cred, err := credentials.NewCredential(&credentials.Config{
+        Type:            sandbox.Ptr("sts"),
+        AccessKeyId:     &ak,
+        AccessKeySecret: &sk,
+        SecurityToken:   &token,
+    })
+    if err != nil {
+        return nil, err
+    }
+    return sandbox.NewClient(sandbox.Config{
+        Endpoint:   "sandbox.cn-hangzhou.aliyuncs.com",
+        Credential: cred,
+    })
+}
+```
+
+静态传入的 STS 三元组不会自动续期。到期前请从签发方取得新凭据并构造新客户端，或使用阿里云凭据库提供的可刷新的角色凭据提供者。省略 `Credential` 时，已配置实例角色的 ECS 应用也可以使用默认凭据链取得角色凭据。[凭据类型及刷新方式](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-go-access-credentials)
+
+### 检查 RAM 配置
+
+以下只读程序查询 Team 列表的第一页，验证 POP 地址、签名和 `sandbox:ListTeams` 权限。它不会创建资源或 Key；查询成功也不证明账号已具有创建模板等其他权限。
+
+将代码保存为 `check_ram.go`，在已安装 SDK 的 Go 模块中执行 `go run check_ram.go`。如身份只被授予指定 Team 的其他操作，请使用对应操作验证，不必为运行这个检查额外扩大授权。
+
+```go
+package main
+
+import (
+    "context"
+    "fmt"
+    "log"
+    "os"
+    "time"
+
+    sandbox "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
+)
+
+func main() {
+    client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_ENDPOINT")})
+    if err != nil { log.Fatal(err) }
+    ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+    defer cancel()
+    page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{MaxResults: sandbox.Ptr(int32(10))})
+    if err != nil { log.Fatal(err) }
+    fmt.Println("request", page.ResponseMetadata.RequestID)
+    for _, team := range page.Teams {
+        if team.TeamID != nil && team.Name != nil {
+            fmt.Println(*team.TeamID, *team.Name)
+        }
+    }
+}
+```
+
+程序打印本次请求 ID 和实际可见的 Team ID、名称。空列表不会打印 Team 行；继续读取下一页的方法见[Team 列表](team.md#teamlist)。
 
 ## 按方法授予权限
 
@@ -152,14 +268,52 @@ func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
 | 多规格模板的任一成员 ID 或公开名 | RAM 核对模板成员并读取区域实例列表 |
 | 非空 `Metadata` | Team Key 读取实例列表。不能与模板 ID、模板名或非空资源标签同时筛选 |
 
-将已有 Key 的明文和所属 Team ID 一起传给客户端。Team ID 可向管理员索取或通过 [Team 列表](team.md#查询云资源)取得。Key 由 Team 管理员提供，也可使用创建时安全保存的值。
+### 设置已有 Key 并做只读检查
+
+在极速版控制台的 **API Keys** 页面选择目标 Team，使用创建时保存的完整 Key 明文，或向 Team 管理员索取。`APIKeyID` 和显示掩码都不是可用的 Key 明文。没有 Key 时，由有授权的人显式创建并安全保存；SDK 不会因为找不到 Key 而自动创建。[官方 API Key 使用说明](https://help.aliyun.com/zh/agent-sandbox/getting-started/create-api-key)
+
+```bash
+export SANDBOX_ENDPOINT='sandbox.cn-hangzhou.aliyuncs.com'
+export SANDBOX_TEAM_ID='替换为该 Key 所属的 Team ID'
+read -r -s -p 'Team API Key: ' SANDBOX_API_KEY
+printf '\n'
+export SANDBOX_API_KEY
+```
+
+将以下完整程序保存为 `check_key.go`，在安装 SDK 的 Go 模块中运行 `go run check_key.go`。它仅查询当前 Team 的实例列表首页，没有模板或资源标签筛选，因此不需要 RAM 模板读取权限。列表为空也可以证明此次 Key 请求被受理。
 
 ```go
-client, err := sandbox.NewClient(sandbox.Config{
-    Endpoint: "sandbox.cn-hangzhou.aliyuncs.com",
-    APIKey: os.Getenv("SANDBOX_API_KEY"), APIKeyTeamID: os.Getenv("SANDBOX_TEAM_ID"),
-})
+package main
+
+import (
+    "context"
+    "fmt"
+    "log"
+    "os"
+    "time"
+
+    sandbox "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
+)
+
+func main() {
+    team, key := os.Getenv("SANDBOX_TEAM_ID"), os.Getenv("SANDBOX_API_KEY")
+    if team == "" || key == "" { log.Fatal("set SANDBOX_TEAM_ID and SANDBOX_API_KEY") }
+    client, err := sandbox.NewClient(sandbox.Config{
+        Endpoint: os.Getenv("SANDBOX_ENDPOINT"),
+        APIKey: key, APIKeyTeamID: team,
+    })
+    if err != nil { log.Fatal(err) }
+    ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+    defer cancel()
+    page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{TeamID: team})
+    if err != nil { log.Fatal(err) }
+    fmt.Println("request", page.ResponseMetadata.RequestID, "instances on this page", len(page.Sandboxes))
+}
 ```
+
+### 同时使用 RAM 和 Team Key
+
+已按前文设置 RAM 凭据环境变量时，继续把 `APIKey` 和 `APIKeyTeamID` 传入同一个客户端即可。POP 模板管理使用 RAM 签名，实例操作使用显式 Key。若不提供 `APIKey`，才会进入下面的已有 Key 查找流程。显式 Key 无效时，不会静默换另一把 Key 重试。
 
 只配置 RAM 凭据时，SDK 按需使用 `sandbox:ListApiKeys` 权限查找目标 Team 已启用且未过期的 Key。若只有一把，SDK 再使用 `sandbox:DescribeApiKey` 权限获取当前明文。没有有效 Key 时返回 `*TeamKeyError`。若有多把有效 Key，或详情只返回掩码，请显式配置要使用的 Key 明文和 Team ID。
 
@@ -172,6 +326,19 @@ client, err := sandbox.NewClient(sandbox.Config{
 配置私网 TCP 访问时，需要先开通相应服务，Team Key 还需要 `sandbox.runtime.vpc.configure` 权限。给端口分配地址还需要 `sandbox-endpoint:allocate` 权限。[四层端点](sandbox.md#sandboxallocatel4endpoint)
 
 实例内的命令、文件和 PTY 使用创建或重连回执中的实例令牌。通过受保护的业务端口发送 HTTP 请求时使用 `sb.TrafficAccessToken()`，请求头为 `e2b-traffic-access-token`。请将返回的令牌保存在需要访问实例的一方。
+
+## 按错误定位配置问题
+
+| 现象 | 检查顺序 |
+| --- | --- |
+| 本地找不到 RAM 凭据 | 检查启动进程是否继承了凭据环境变量，或是否传入 `Credential`。`.env` 文件不会被自动读取 |
+| POP 请求返回 403 | 保留错误中的请求 ID，核对当前 RAM 用户/角色、地域以及失败操作对应的 Action 和资源范围。Team Key 不会补足 RAM 权限 |
+| STS 认证失败或过期 | 确认 AK、SK、Security Token 属于同一组且未到期；更新凭据来源后重新构造客户端 |
+| `*sandbox.TeamKeyError` | 确认 Team ID，已有 Key 是否有效、是否唯一且详情可读明文；多把 Key 时显式选择一把 |
+| 网关返回 401/403 | 检查 Key 明文、Team 绑定、有效状态、过期时间及 IP/VPC 限制。不要填 APIKey ID、掩码或 RAM AccessKey ID |
+| 能创建实例但命令/文件访问失败 | 保留实例 ID，检查客户端到实例数据地址的网络、代理与证书。重连已有实例取得新句柄，不必再创建 |
+
+从 `*sandbox.APIError` 读取 `StatusCode`、`Code`、`RequestID`；本地配置错误可能没有服务请求 ID。[错误及请求 ID](control.md#读取请求-id-和公共响应信息)
 
 ## 配置多规格模板
 
