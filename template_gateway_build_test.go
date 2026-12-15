@@ -133,11 +133,11 @@ func TestRegionalTemplateBuildPollsAndDrainsLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var events []slog.Record
-	req := BuildTemplateRequest{TeamID: "t", Name: "my-name:version", Alias: "ignored", Tags: []string{}, Template: recipe, CPUCount: Ptr(0.5), MemoryMB: Ptr(2048), MinFreeDiskMB: Ptr(0), SkipCache: true, OnBuildLogs: func(r slog.Record) { events = append(events, r) }}
+	req := BuildTemplateRequest{TeamID: "t", Name: Ptr("my-name:version"), Alias: Ptr("ignored"), Tags: []string{}, Template: recipe, CPUCount: Ptr(0.5), MemoryMB: Ptr(2048), MinFreeDiskMB: Ptr(0), SkipCache: true, OnBuildLogs: func(r slog.Record) { events = append(events, r) }}
 	res, err := c.Template.BuildInBackground(t.Context(), req)
 	verify := func(r *TemplateBuildResult) {
 		t.Helper()
-		if r == nil || r.TemplateID != "tpl.dot" || r.BuildID != "build/one" || r.Name != req.Name || r.Alias != req.Name || !reflect.DeepEqual(r.Tags, []string{"returned"}) || r.RequestMetadata.RequestID != "reserve" || r.ResponseMetadata.RequestID != "start" || r.ExtraFields["future"] != json.Number("9007199254740993") {
+		if r == nil || r.TemplateID != "tpl.dot" || r.BuildID != "build/one" || r.Name != pointerValue(req.Name) || r.Alias != pointerValue(req.Name) || !reflect.DeepEqual(r.Tags, []string{"returned"}) || r.RequestMetadata.RequestID != "reserve" || r.ResponseMetadata.RequestID != "start" || r.ExtraFields["future"] != json.Number("9007199254740993") {
 			t.Fatalf("bad receipt %#v", r)
 		}
 	}
@@ -215,7 +215,7 @@ func TestTemplateBuildForwardsEmptyName(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, build := range []func(context.Context, BuildTemplateRequest) (*TemplateBuildResult, error){c.Template.Build, c.Template.BuildInBackground} {
-		_, err := build(t.Context(), BuildTemplateRequest{TeamID: "t", Template: recipe})
+		_, err := build(t.Context(), BuildTemplateRequest{TeamID: "t", Template: recipe, Name: Ptr("")})
 		var api *APIError
 		if !errors.As(err, &api) || api.StatusCode != 400 || api.Code != "InvalidName" || api.RequestID != "name-error" {
 			t.Fatal("expected the gateway name error", err)
@@ -277,7 +277,7 @@ func TestRegionalTemplateBuildKeepsStageFailuresAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := BuildTemplateRequest{TeamID: "t", Alias: "alias", Template: recipe}
+	req := BuildTemplateRequest{TeamID: "t", Alias: Ptr("alias"), Template: recipe}
 	_, err = c.Template.BuildInBackground(t.Context(), req)
 	var api *APIError
 	var build *TemplateBuildError
@@ -405,7 +405,7 @@ func TestRegionalTemplateCopyUploadAndCachedContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := BuildTemplateRequest{TeamID: "team", Name: "copy", Template: recipe}
+	req := BuildTemplateRequest{TeamID: "team", Name: Ptr("copy"), Template: recipe}
 	for _, m := range []string{"upload", "cached", "missing-address", "unavailable", "write-refused"} {
 		mode = m
 		_, err = client.Template.BuildInBackground(t.Context(), req)

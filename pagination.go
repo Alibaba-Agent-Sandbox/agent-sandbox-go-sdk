@@ -172,6 +172,7 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 				q.Set("pageNumber", strconv.Itoa(*number+1))
 				q.Set("pageSize", strconv.Itoa(*size))
 				q.Del("nextToken")
+				q.Del("maxResults")
 				p.request.query = q
 				return page, nil
 			}

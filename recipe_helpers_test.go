@@ -196,7 +196,7 @@ func TestRecipeStepsReachBuildGatewayAndJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := c.Template.BuildInBackground(t.Context(), BuildTemplateRequest{TeamID: "team", Name: "example", Template: cfg})
+	result, err := c.Template.BuildInBackground(t.Context(), BuildTemplateRequest{TeamID: "team", Name: Ptr("example"), Template: cfg})
 	if err != nil || result.ResponseMetadata.RequestID != "trigger" {
 		t.Fatal(result, err)
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"reflect"
 	"strings"
@@ -362,6 +363,9 @@ func (p controlRequest) physical(ctx context.Context, c *Client) (wireResponse, 
 	if err := parser.Decode(&canonical); err != nil {
 		return r, &ContractError{Action: p.action, Field: "$"}
 	}
+	if controlRoutes[p.action].items != "" && canonical["nextToken"] == nil {
+		delete(canonical, "nextToken")
+	}
 	if _, present := canonical["requestId"]; present && r.Metadata.RequestID != "" {
 		canonical["requestId"] = r.Metadata.RequestID
 	}
@@ -395,6 +399,18 @@ func decodeControl[T any](r wireResponse, field string) (*T, error) {
 		return nil, fmt.Errorf("invalid control result for %T", result)
 	}
 	annotateControl(reflect.ValueOf(&result), payload, r.Metadata, r.regionalSandboxItems)
+	if len(r.sandboxExtensions) > 0 {
+		switch value := any(&result).(type) {
+		case *SandboxInfo:
+			value.ExtraFields = maps.Clone(r.sandboxExtensions[0])
+		case *SandboxConnectionResult:
+			value.Sandbox.ExtraFields = maps.Clone(r.sandboxExtensions[0])
+		case *SandboxPage:
+			for i := range value.Sandboxes {
+				value.Sandboxes[i].ExtraFields = maps.Clone(r.sandboxExtensions[i])
+			}
+		}
+	}
 	if ack, ok := any(&result).(*OperationSuccessResult); ok {
 		_, hasID := r.Body["requestId"]
 		ack.headerOnlyID = !hasID && r.Metadata.RequestID != ""
@@ -483,23 +499,8 @@ func annotateControl(v reflect.Value, raw any, meta ResponseMetadata, regionalSa
 				annotateControl(v.Field(field), value, meta, regionalSandboxItems)
 			}
 		}
-		switch v.Addr().Interface().(type) {
-		case *SandboxInfo, *SandboxConnectionInfo:
-			if regionalSandboxItems {
-				break
-			}
-			// The gateway may supply these scalar fields in addition to the public model.
-			// Only GetSandbox includes the instance token under its native detail key.
-			for key, val := range extra {
-				switch key {
-				case "clientID", "alias", "envdVersion", "memoryMB", "diskSizeMB", "accountID", "userID", "sandboxIdleTimeoutInSeconds", "secure", "envdAccessToken":
-					switch val.(type) {
-					case nil, string, bool, json.Number:
-						continue
-					}
-				}
-				delete(extra, key)
-			}
+		if !regionalSandboxItems && (v.Type() == reflect.TypeFor[SandboxInfo]() || v.Type() == reflect.TypeFor[SandboxConnectionInfo]()) {
+			extra = gatewayExtraFields(extra)
 		}
 		info.ExtraFields = extra
 	}

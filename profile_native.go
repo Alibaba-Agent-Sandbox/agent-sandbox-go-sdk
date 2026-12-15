@@ -529,9 +529,19 @@ func (c *Client) nativeProfileControl(ctx context.Context, p controlRequest) (wi
 		}
 		row := obj(r.Body["template"])
 		var set *nativeTemplateSet
-		set, err = c.nativeTemplateSet(ctx, team, row)
+		set, _, err = nativeMember(row)
 		if err != nil {
+			if p.action == "GetTemplate" {
+				// A malformed SDK marker does not invalidate the physical service record.
+				err = nil
+			}
 			break
+		}
+		if set != nil {
+			err = set.discover(ctx, c, team, false, false)
+			if err != nil {
+				break
+			}
 		}
 		if set == nil {
 			if p.action != "GetTemplate" {

@@ -381,8 +381,8 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 	sb, err := c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: team, TemplateID: Ptr("ordinary"), Secure: Ptr(false), Metadata: raw,
 		Network: &SandboxNetworkCreate{Rules: map[string][]HTTPHeaderRule{"service.example:443": {{Transform: &HTTPHeaderTransform{Headers: map[string]string{"Authorization": ref}}}}}},
 		IAM: &SandboxIdentity{ManagedIdentity: &ManagedIdentity{Name: "identity", OAuth: &OAuthConfiguration{
-			M2m:            []OAuthProvider{{Provider: "agent", Scopes: []string{"read"}, CustomParameters: map[string]any{"audience": "business"}}},
-			UserFederation: []OAuthFederationProvider{{Provider: "delegate"}}, Jwt: Ptr("fixture-jwt"), AuthorizationState: Ptr("state"), CallbackURL: Ptr("https://example.test/return"),
+			M2m: []OAuthProvider{{Provider: "agent", Scopes: []string{"read"}, CustomParameters: map[string]any{"audience": "business"}}},
+			Jwt: Ptr("fixture-jwt"), AuthorizationState: Ptr("state"), CallbackURL: Ptr("https://example.test/return"),
 		}}}, LayerTemplateMounts: []LayerTemplateMount{{MountDir: "/opt/l", LayerTemplates: []LayerTemplateRef{{LayerTemplateID: "layer"}}}},
 	})
 	if err != nil {
@@ -608,13 +608,10 @@ func TestDelegatedProviderInReplacementsAndMetadataPriority(t *testing.T) {
 		})
 		return err
 	}
-	if err := create(OAuthConfiguration{UserFederation: []OAuthFederationProvider{{Provider: "missing"}}}); err == nil || !strings.Contains(err.Error(), "provider reference") || body != nil {
-		t.Fatal(err, body)
-	}
 	if err := create(OAuthConfiguration{M2m: []OAuthProvider{{Provider: "same"}, {Provider: "same"}}}); err == nil || !strings.Contains(err.Error(), "duplicate OAuth") || body != nil {
 		t.Fatal(err, body)
 	}
-	err = create(OAuthConfiguration{UserFederation: []OAuthFederationProvider{{Provider: "委托&external"}}, Jwt: Ptr("fixture")})
+	err = create(OAuthConfiguration{Jwt: Ptr("fixture")})
 	var api *APIError
 	if !errors.As(err, &api) || api.RequestID != "gateway" || api.Code != "Rejected" {
 		t.Fatal(err)

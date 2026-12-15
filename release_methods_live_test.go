@@ -249,7 +249,7 @@ func (s popLive) releaseBuild(t *testing.T, background bool) {
 	releaseCheck(t, "FromImage", e, true)
 	buildCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	b, e := build(buildCtx, BuildTemplateRequest{TeamID: s.team, Template: recipe, Name: name})
+	b, e := build(buildCtx, BuildTemplateRequest{TeamID: s.team, Template: recipe, Name: Ptr(name)})
 	id := ""
 	var buildErr *TemplateBuildError
 	if b != nil {

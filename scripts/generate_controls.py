@@ -24,7 +24,7 @@ for name, optional in EXTENSIONS["optionalProperties"].items():
 for name, fields in {
     "CreateSandboxRequest": ("clientToken", "idleTimeout", "pausedRetention", "resourceTags"),
     "UpdateSandboxRequest": ("idleTimeout", "volumeMounts"),
-    "OAuthConfiguration": ("userAssertionRef",),
+    "OAuthConfiguration": ("userAssertionRef", "userFederation"),
     "OAuthProvider": ("credentialRef",),
     "CreateDefaultTemplateInput": ("clientToken",),
     "CreateLayerTemplateInput": ("clientToken",),

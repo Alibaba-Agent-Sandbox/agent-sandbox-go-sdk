@@ -834,10 +834,24 @@ func TestTemplateListKeepsPhysicalRowsWithIncompleteProfileTags(t *testing.T) {
 	if item.TemplateID != "tagged" || pointerValue(item.Name) != "abx_owned_1_2048_d" || len(item.ResourceTags) != 1 {
 		t.Fatal(item)
 	}
-	_, err = c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "t", TemplateID: "tagged"})
-	var issue *ContractError
-	if !errors.As(err, &issue) || issue.Field != "$.template.resourceTags" || issue.RequestID != "bad-item" {
-		t.Fatal(err, issue)
+	detail, err := c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "t", TemplateID: "tagged"})
+	if err != nil || detail.Template.TemplateID != "tagged" || pointerValue(detail.Template.Name) != "abx_owned_1_2048_d" || len(detail.Template.ResourceTags) != 1 || detail.ResponseMetadata.RequestID != "bad-item" {
+		t.Fatal(detail, err)
+	}
+	for _, write := range []func() error{
+		func() error {
+			_, err := c.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "t", TemplateID: "tagged", QoS: Ptr("std")})
+			return err
+		},
+		func() error {
+			_, err := c.Template.Delete(t.Context(), DeleteTemplateRequest{TeamID: "t", TemplateID: "tagged"})
+			return err
+		},
+	} {
+		var issue *ContractError
+		if err := write(); !errors.As(err, &issue) || issue.Field != "$.template.resourceTags" || issue.RequestID != "bad-item" {
+			t.Fatal(err, issue)
+		}
 	}
 }
 

@@ -17,11 +17,12 @@ import (
 )
 
 // BuildTemplateRequest starts a build of an E2B template recipe for this Team.
-// A nonempty Name takes precedence over Alias. Optional numeric pointers preserve zero.
+// A nonempty Name takes precedence over Alias. Nil names are omitted; pointers
+// preserve explicit empty names and numeric zero values.
 type BuildTemplateRequest struct {
 	TeamID        string
 	Template      TemplateBuildConfig
-	Name, Alias   string
+	Name, Alias   *string
 	Tags          []string
 	CPUCount      *float64
 	MemoryMB      *int
@@ -72,14 +73,17 @@ func buildMessage(callback func(slog.Record), level slog.Level, message string) 
 // gateway accepts the build. It does not poll for completion.
 func (s TemplateService) BuildInBackground(ctx context.Context, req BuildTemplateRequest) (*TemplateBuildResult, error) {
 	name := req.Name
-	if name == "" {
+	if (name == nil || *name == "") && req.Alias != nil {
 		name = req.Alias
 	}
 	recipe, uploads, err := req.Template.prepareBuildRecipe()
 	if err != nil {
 		return nil, err
 	}
-	body := map[string]any{"name": name}
+	body := map[string]any{}
+	if name != nil {
+		body["name"] = *name
+	}
 	if req.Tags != nil {
 		body["tags"] = req.Tags
 	}
@@ -92,7 +96,7 @@ func (s TemplateService) BuildInBackground(ctx context.Context, req BuildTemplat
 	if req.MinFreeDiskMB != nil {
 		body["minFreeDiskMb"] = *req.MinFreeDiskMB
 	}
-	msg := "Requesting build for template: " + name
+	msg := "Requesting build for template: " + pointerValue(name)
 	if len(req.Tags) != 0 {
 		msg += " with tags: " + strings.Join(req.Tags, ", ")
 	}
@@ -103,7 +107,7 @@ func (s TemplateService) BuildInBackground(ctx context.Context, req BuildTemplat
 	}
 	fields := obj(data)
 	result := &TemplateBuildResult{
-		Name: name, Alias: name, TemplateID: stringField(fields, "templateID"), BuildID: stringField(fields, "buildID"),
+		Name: pointerValue(name), Alias: pointerValue(name), TemplateID: stringField(fields, "templateID"), BuildID: stringField(fields, "buildID"),
 		RequestMetadata: r.Metadata,
 	}
 	if r.Metadata.StatusCode != http.StatusAccepted || result.TemplateID == "" || result.BuildID == "" {

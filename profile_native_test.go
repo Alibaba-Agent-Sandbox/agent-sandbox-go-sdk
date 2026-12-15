@@ -158,7 +158,7 @@ func TestTemplateLookupErrorUsesFailingResponse(t *testing.T) {
 	check(err, "GetTemplate", "$.template.resourceTags", "detail")
 	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateID: Ptr("bad"), CPU: Ptr(float64(1)), MemorySize: Ptr(int32(2048))})
 	check(err, "GetTemplate", "$.template.resourceTags", "detail")
-	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("reports")})
+	_, err = c.Sandbox.Create(ctx, CreateSandboxRequest{TeamID: "scope", TemplateName: Ptr("reports"), CPU: Ptr(1.0), MemorySize: Ptr(int32(2048))})
 	check(err, "ListTemplates", "$.templates[0].resourceTags", "second")
 	_, err = c.Template.Create(ctx, nativeCreateRequest())
 	check(err, "ListTemplates", "nextToken", "repeat")
