@@ -279,6 +279,10 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireRes
 		return r, &ContractError{Action: p.action, Field: "$.status"}
 	}
 	canonical := r.Body
+	if controlRoutes[p.action].items != "" && canonical["nextToken"] == nil {
+		// A null cursor supplies no continuation; numeric page signals remain intact.
+		delete(canonical, "nextToken")
+	}
 	if canonical != nil && r.Metadata.RequestID != "" {
 		canonical["requestId"] = r.Metadata.RequestID
 	}

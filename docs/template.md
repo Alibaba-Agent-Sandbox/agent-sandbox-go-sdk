@@ -54,7 +54,7 @@
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
 | `TemplateType` | `*string` | 普通模板非必填，Layer 模板必填 | 普通模板可省略或传 default，创建 Layer 必须传 layer。Layer 的 BuildConfig 只接受 Image、VPCConfig 和 RegistryConfig |
-| `QoS` | `Optional[string]` | 仅适用于 Layer 模板，非必填 | 创建 Layer 时可显式传 sandbox.Null[string]()，普通模板应省略 |
+| `QoS` | `Optional[string]` | 仅适用于 Layer 模板，非必填 | 当前服务合同仅为 Layer 声明空值，普通模板应省略。SDK 保留字符串和显式 null，由服务端判断是否接受 |
 
 **出参**
 

@@ -353,8 +353,16 @@ def normalized(s, mode, parent=None):
     if parent in ("PublicUpdateTemplateInput", "UpdateSandboxRequest"):
         x.pop("anyOf", None)
     if parent == "CreateTemplateInput":
-        # Both request shapes can match once their templateType enums are open.
-        x["anyOf"] = x.pop("oneOf")
+        # Validate declared fields, leaving the template variant and its business
+        # combinations to the service. The public request already merges both shapes.
+        props, required = body_fields(SCHEMAS[parent])
+        props = copy.deepcopy(props)
+        props["qos"].pop("enum", None)
+        runtime = props["runtimeConfig"]
+        if runtime.pop("nullable", False):
+            props["runtimeConfig"] = {"anyOf": [runtime, {"type": "null"}]}
+        x = {"type": "object", "properties": props, "required": sorted(required),
+             "additionalProperties": False}
     if mode == "out" and x.get("additionalProperties") is False:
         x.pop("additionalProperties")
     if mode == "in" and parent in NULL_INPUT:
