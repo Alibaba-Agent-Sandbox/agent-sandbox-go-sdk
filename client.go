@@ -208,6 +208,7 @@ type ResponseMetadata struct {
 }
 type wireResponse struct {
 	regionalSandboxItems bool
+	sandboxExtensions    []map[string]any
 	sourceTemplateID     string
 	Body                 map[string]any
 	Metadata             ResponseMetadata

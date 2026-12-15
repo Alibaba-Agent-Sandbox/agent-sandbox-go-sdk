@@ -129,6 +129,9 @@ func (req previewPOPRequest) send(ctx context.Context, send nativePOPCall) (wire
 		schemaStatus = 200
 	}
 	name := "res_" + req.op.Action + "_" + strconv.Itoa(schemaStatus)
+	if req.op.Items != "" && r.Body["nextToken"] == nil {
+		delete(r.Body, "nextToken")
+	}
 	validation := r.Body
 	if id, present := r.Body["requestId"]; r.Metadata.RequestID != "" && id != r.Metadata.RequestID {
 		validation = maps.Clone(r.Body)

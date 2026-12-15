@@ -115,12 +115,10 @@ fmt.Print(result.Stdout)
 | `IAM.ManagedIdentity.SessionPolicy` | `map[string]any` | 非必填 | 会话权限策略 |
 | `IAM.ManagedIdentity.RoleDomains` | `[]string` | 非必填 | 允许使用的角色域名 |
 | `IAM.ManagedIdentity.OAuth` | `*OAuthConfiguration` | 非必填 | 委托身份可指定 UserID 或 Jwt，授权可传 AuthorizationState、CallbackURL |
-| `IAM.ManagedIdentity.OAuth.M2m` | `[]OAuthProvider` | 非必填 | 配置机器间授权。同一提供商名称只能出现一次 |
-| `IAM.ManagedIdentity.OAuth.M2m[].Provider` | `string` | 必填 | 身份提供商名称 |
+| `IAM.ManagedIdentity.OAuth.M2m` | `[]OAuthProvider` | 非必填 | 配置机器间授权。同一 OAuth 授权配置名只能出现一次 |
+| `IAM.ManagedIdentity.OAuth.M2m[].Provider` | `string` | 必填 | 阿里云 Agent Identity 中的 OAuth 授权配置名 |
 | `IAM.ManagedIdentity.OAuth.M2m[].Scopes` | `[]string` | 非必填 | 请求的授权范围 |
 | `IAM.ManagedIdentity.OAuth.M2m[].CustomParameters` | `map[string]any` | 非必填 | 传给提供商的自定义参数 |
-| `IAM.ManagedIdentity.OAuth.UserFederation` | `[]OAuthFederationProvider` | 非必填 | 用户委托授权使用的身份提供商列表 |
-| `IAM.ManagedIdentity.OAuth.UserFederation[].Provider` | `string` | 必填 | 目标网络规则中引用的身份提供商名称 |
 | `IAM.ManagedIdentity.OAuth.UserID` | `*string` | 非必填 | 委托用户的标识 |
 | `IAM.ManagedIdentity.OAuth.Jwt` | `*string` | 非必填 | 用户身份令牌 |
 | `IAM.ManagedIdentity.OAuth.AuthorizationState` | `*string` | 非必填 | 授权回调携带的状态值 |
@@ -141,7 +139,7 @@ fmt.Print(result.Stdout)
 | `CPU` | `*float64` | 非必填 | 要匹配的 vCPU 核数，可含小数。与 `MemorySize` 同时指定或同时省略，只填一项返回错误 |
 | `MemorySize` | `*int32` | 非必填 | 要匹配的内存容量（MB）。按快照创建时与 `CPU` 一起省略 |
 
-用户委托的提供商通过访问目标的 `Network.Rules` 请求头或 `HeaderValueReplacements` 的 `Value` 引用，例如 `${fc.sandbox.identity.oauth.userFederation:提供商名}`。UserID 与 Jwt 中选一项。授权回调同时填写 AuthorizationState、CallbackURL。
+用户委托的 OAuth 授权配置直接通过访问目标的 `Network.Rules` 请求头或 `HeaderValueReplacements` 的 `Value` 引用，例如 `${fc.sandbox.identity.oauth.userFederation:授权配置名}`。不再重复填写配置列表。UserID 与 Jwt 中选一项。授权回调同时填写 AuthorizationState、CallbackURL。
 
 **出参**
 
@@ -175,7 +173,9 @@ fmt.Print(result.Stdout)
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
-| `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
+| `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 可缺 | 本次响应实际返回的云资源标签。 |
+| `Sandbox.ResourceTags[].TagKey` | `*string` | 可缺 | 标签键。 |
+| `Sandbox.ResourceTags[].TagValue` | `*string` | 可缺 | 标签值。 |
 | `Sandbox.TemplateID` | `*string` | 可缺 | 已核实多规格模板时返回默认档的真实 ID。其他情况取服务回执，可能为云模板名、空字符串或缺省 |
 | `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
 | `Sandbox.SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
@@ -188,7 +188,7 @@ fmt.Print(result.Stdout)
 | `Sandbox.Domain` | `*string` | 必返 | 实例端口的基础域名 |
 | `Sandbox.AccessToken` | `*string` | 启用 envd 认证时必返 | 访问实例 envd 的令牌 |
 | `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
-| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实例网关实际返回的额外字段，包括 memoryMB、diskSizeMB |
+| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实例网关实际返回的额外字段，包括 cpuCount、memoryMB、diskSizeMB |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -318,7 +318,7 @@ if !errors.Is(err, io.EOF) {
 | `Sandboxes[].Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandboxes[].Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandboxes[].Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
-| `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 可缺 | 生产 POP 实例项实际返回的资源标签 |
+| `Sandboxes[].ResourceTags` | `[]ResourceTagInfo` | 可缺 | 本次响应实际返回的资源标签 |
 | `Sandboxes[].ResourceTags[].TagKey` | `*string` | 可缺 | 标签键。省略时为 `nil` |
 | `Sandboxes[].ResourceTags[].TagValue` | `*string` | 可缺 | 标签值。省略时为 `nil` |
 | `Sandboxes[].TemplateID` | `*string` | 可缺 | 服务返回的模板标识，实例网关有时只返回模板名称。汇总多规格模板时为默认档 ID。 |
@@ -332,7 +332,7 @@ if !errors.Is(err, io.EOF) {
 | `Sandboxes[].PausedRetention` | `*int64` | 可缺 | 原生 POP 返回时可读，表示暂停后的保留时长，单位为秒 |
 | `MaxResults` | `*int32` | 可缺 | 每页最多返回的记录数 |
 | `NextToken` | `*string` | 可缺 | 下一页游标。`nil` 或指向空字符串表示已到末页 |
-| `Sandboxes[].ExtraFields` | `map[string]any` | 可缺 | 生产 POP 实例项可含 teamName、resourceGroupID、autoPause，内存和磁盘以 MB 读取。实例网关可含 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion 和原始 memoryMB、diskSizeMB |
+| `Sandboxes[].ExtraFields` | `map[string]any` | 可缺 | 生产 POP 实例项可含 teamName、resourceGroupID、autoPause，内存和磁盘以 MB 读取。实例网关可含 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion 和原始 cpuCount、memoryMB、diskSizeMB；其他扩展字段按服务返回读取 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |
@@ -402,7 +402,9 @@ running 2
 | `Network.AllowInternetAccess` | `Optional[bool]` | 可缺 | 用 `IsSet()` 判断有无该键、`IsNull()` 判断显式 null，用 `Get()` 读布尔值。 |
 | `Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
-| `ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
+| `ResourceTags` | `[]ResourceTagInfo` | 可缺 | 本次响应实际返回的云资源标签。 |
+| `ResourceTags[].TagKey` | `*string` | 可缺 | 标签键。 |
+| `ResourceTags[].TagValue` | `*string` | 可缺 | 标签值。 |
 | `TemplateID` | `*string` | 可缺 | 实例服务返回的模板标识，可能为云模板名或缺省 |
 | `TemplateName` | `*string` | 可缺 | 模板名称 |
 | `SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
@@ -412,7 +414,7 @@ running 2
 | `AutoResume` | `*bool` | 可缺 | 是否允许访问流量自动恢复已完整暂停的实例 |
 | `IdleTimeout` | `*int64` | 始终为 nil | 空闲超时，单位秒。 |
 | `PausedRetention` | `*int64` | 始终为 nil | 暂停后的保留时长，单位秒。 |
-| `ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB |
+| `ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、cpuCount、memoryMB、diskSizeMB 及其他扩展字段 |
 | `ExtraFields["envdAccessToken"]` | `any` | 可缺 | 本次详情实际返回的实例令牌 |
 | `Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 返回的目标主机和请求头规则 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
@@ -726,7 +728,9 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.Network.AllowOut` | `[]string` | 可缺 | 允许出站访问的目标列表 |
 | `Sandbox.Network.DenyOut` | `[]string` | 可缺 | 禁止出站访问的目标列表 |
 | `Sandbox.Network.Rules` | `Optional[map[string][]map[string]any]` | 可缺 | 服务返回的目标主机及相应请求头规则。用 `Get()` 和 `IsNull()` 区分返回值、缺失和 null。 |
-| `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 始终为 nil | 云资源标签。 |
+| `Sandbox.ResourceTags` | `[]ResourceTagInfo` | 可缺 | 本次响应实际返回的云资源标签。 |
+| `Sandbox.ResourceTags[].TagKey` | `*string` | 可缺 | 标签键。 |
+| `Sandbox.ResourceTags[].TagValue` | `*string` | 可缺 | 标签值。 |
 | `Sandbox.TemplateID` | `*string` | 可缺 | 实例服务返回的模板标识，可能为云模板名或缺省 |
 | `Sandbox.TemplateName` | `*string` | 可缺 | 模板名称 |
 | `Sandbox.SnapshotID` | `*string` | 可缺 | 服务返回的源快照 ID。 |
@@ -739,7 +743,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Sandbox.Domain` | `*string` | 必返 | 实例端口的基础域名 |
 | `Sandbox.AccessToken` | `*string` | 启用 envd 认证时必返 | 访问实例 envd 的令牌 |
 | `Sandbox.TrafficAccessToken` | `*string` | 可缺 | 访问受保护业务端口的令牌 |
-| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、memoryMB、diskSizeMB |
+| `Sandbox.ExtraFields` | `map[string]any` | 可缺 | 可读取实际返回的 accountID、userID、sandboxIdleTimeoutInSeconds、secure、alias、clientID、envdVersion、cpuCount、memoryMB、diskSizeMB 及其他扩展字段 |
 | `ResponseMetadata.StatusCode` | `int` | 必返 | 本次 HTTP 状态码 |
 | `ResponseMetadata.RequestID` | `string` | 服务提供时 | 本次 HTTP 请求 ID。省略时为空字符串 |
 | `ResponseMetadata.Headers` | `http.Header` | 可为空 | 该次响应保留的响应头 |

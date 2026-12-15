@@ -438,27 +438,8 @@
         }
       }
     },
-    "OAuthFederationProvider": {
-      "type": "object",
-      "properties": {
-        "provider": {
-          "type": "string",
-          "minLength": 1
-        }
-      },
-      "required": [
-        "provider"
-      ],
-      "additionalProperties": false
-    },
     "OAuthConfiguration": {
       "properties": {
-        "userFederation": {
-          "type": "array",
-          "items": {
-            "$ref": "#/components/schemas/OAuthFederationProvider"
-          }
-        },
         "jwt": {
           "type": "string"
         }

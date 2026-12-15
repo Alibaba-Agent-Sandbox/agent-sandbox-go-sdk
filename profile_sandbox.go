@@ -68,7 +68,7 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 				}
 				set, i, err := page.listedMember(r, row, index)
 				if err != nil {
-					if managedOnly {
+					if managedOnly || !selectingSize {
 						continue
 					}
 					return nil, err

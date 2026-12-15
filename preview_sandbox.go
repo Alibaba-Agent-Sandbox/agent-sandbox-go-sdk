@@ -95,30 +95,6 @@ func legacyOAuth(oauth, network map[string]any) error {
 		headers["fc.sandbox.identity.oauth.m2m.options"] = encodeValue(providers)
 	}
 	rules := obj(network["rules"])
-	entries, _ := oauth["userFederation"].([]any)
-	for _, value := range entries {
-		entry := obj(value)
-		ref := "${fc.sandbox.identity.oauth.userFederation:" + stringField(entry, "provider") + "}"
-		quoted := encodeValue(ref)
-		found := false
-		for host, values := range rules {
-			if host == "@fc.sandbox.identity" {
-				continue
-			}
-			items, _ := values.([]any)
-			for _, item := range items {
-				for key, text := range obj(obj(obj(item)["transform"])["headers"]) {
-					v, _ := text.(string)
-					if strings.Contains(v, ref) || (key == replacementsHeader && strings.Contains(v, quoted[1:len(quoted)-1])) {
-						found = true
-					}
-				}
-			}
-		}
-		if !found {
-			return errors.New("sandbox: UserFederation requires the provider reference in a destination network rule")
-		}
-	}
 	for field, suffix := range map[string]string{"userId": "userId", "jwt": "jwt", "authorizationState": "state", "callbackUrl": "callbackUrl"} {
 		if v, ok := oauth[field]; ok {
 			headers["fc.sandbox.identity.oauth.userFederation."+suffix] = v
@@ -182,7 +158,9 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 	if v, ok := b["sandboxId"]; ok {
 		meta["fc.sandbox.id"] = v
 	}
-	network := legacyNetwork(obj(b["network"]))
+	rawNetwork := obj(b["network"])
+	explicitEmptyNetwork := rawNetwork != nil && len(rawNetwork) == 0
+	network := legacyNetwork(rawNetwork)
 	if allow, ok := network["allow_internet_access"]; ok {
 		out["allow_internet_access"] = allow
 		delete(network, "allow_internet_access")
@@ -214,7 +192,7 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 	if len(meta) != 0 || keyPresent(b, "metadata") {
 		out["metadata"] = meta
 	}
-	if network != nil {
+	if len(network) > 0 || explicitEmptyNetwork {
 		out["network"] = network
 	}
 	out["templateID"] = source
@@ -346,11 +324,6 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		}
 		r.envdAuthDisabled = (secure == false)
 		row, e := sandboxRecord(m, expected, team, conn, r.envdAuthDisabled)
-		if !conn && m != nil && e == nil {
-			if v, ok := m["envdAccessToken"]; ok {
-				row["envdAccessToken"] = v
-			}
-		}
 		if e != nil {
 			// A validated instance ID can still be returned with an invalid data
 			// connection. Keep the reported source to check whether it can be recorded.
@@ -361,6 +334,13 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			}
 			return r, e
 		}
+		extra := gatewayExtraFields(m)
+		if !conn {
+			if token, present := m["envdAccessToken"]; present {
+				extra["envdAccessToken"] = token
+			}
+		}
+		r.sandboxExtensions = []map[string]any{extra}
 		r.Body = map[string]any{"sandbox": row}
 		for _, k := range []string{"code", "message", "requestId"} {
 			if v, ok := m[k].(string); ok {
@@ -383,12 +363,14 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			return r, bad("list")
 		}
 		items := make([]any, 0, len(rows))
+		r.sandboxExtensions = make([]map[string]any, 0, len(rows))
 		for _, v := range rows {
 			item, e := sandboxRecord(obj(v), "", team, false, false)
 			if e != nil {
 				return r, e
 			}
 			items = append(items, item)
+			r.sandboxExtensions = append(r.sandboxExtensions, gatewayExtraFields(obj(v)))
 		}
 		r.Body = map[string]any{"sandboxes": items}
 		if r.nextTokenPresent {
@@ -427,6 +409,25 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	return r, nil
 }
 
+// gatewayExtraFields preserves extensions outside the fields adapted below.
+// Credentials and raw authentication/network containers have dedicated handling.
+func gatewayExtraFields(raw map[string]any) map[string]any {
+	out := maps.Clone(raw)
+	if out == nil {
+		out = map[string]any{}
+	}
+	for _, key := range []string{
+		"sandboxID", "teamID", "teamId", "templateID", "templateName", "resourceTags", "snapshotID", "snapshotId",
+		"state", "startedAt", "endAt", "metadata", "network", "lifecycle",
+		"domain", "allowInternetAccess", "volumeMounts",
+		"envdAccessToken", "accessToken", "trafficAccessToken", "apiKey", "accessKeyId", "accessKeySecret",
+		"securityToken", "token", "password", "iam", "oauth", "envVars",
+	} {
+		delete(out, key)
+	}
+	return out
+}
+
 func sandboxRecord(m map[string]any, expected, team string, connection, authDisabled bool) (map[string]any, error) {
 	id := stringField(m, "sandboxID")
 	if id == "" || expected != "" && expected != id {
@@ -459,6 +460,11 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 	if v, ok := m["templateID"].(string); ok {
 		row["templateId"] = v
 	}
+	for _, key := range []string{"templateName", "resourceTags"} {
+		if value, present := m[key]; present {
+			row[key] = value
+		}
+	}
 	if !connection && m["templateID"] != nil {
 		if _, ok := m["templateID"].(string); !ok {
 			return nil, bad("templateID")
@@ -484,14 +490,6 @@ func sandboxRecord(m map[string]any, expected, team string, connection, authDisa
 			// The hosted gateway and POP report the same allocation in MB.
 			if math.MinInt32 <= n && n <= math.MaxInt32 {
 				row[new] = n
-			}
-		}
-	}
-	for _, k := range []string{"clientID", "alias", "envdVersion", "memoryMB", "diskSizeMB", "accountID", "userID", "sandboxIdleTimeoutInSeconds", "secure"} {
-		if v, exists := m[k]; exists {
-			switch v.(type) {
-			case string, bool, json.Number, int, int32, int64, float64, nil:
-				row[k] = v
 			}
 		}
 	}

@@ -35,3 +35,5 @@
 | [`Volume.List`](volume.md#volumelist) | `*sandbox.VolumePage` |
 | [`Snapshot.List`](snapshot.md#snapshotlist) | `*sandbox.SnapshotPage` |
 | [`CustomDomain.List`](custom-domain.md#customdomainlist) | `*sandbox.CustomDomainPage` |
+
+自定义域名列表若返回 `PageNumber`、`PageSize` 和 `Total`，`NextPage` 按服务给出的页码和页长继续读取，不再携带首次请求的 `MaxResults` 和 `NextToken`。服务末页省略 `NextToken`、返回空字符串或 `null` 都表示没有游标；域名数字分页仍按服务回传的总数判断。

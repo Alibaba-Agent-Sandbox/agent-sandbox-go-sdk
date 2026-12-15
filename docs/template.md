@@ -142,6 +142,8 @@ fmt.Println(page.ResponseMetadata.StatusCode, len(page.Templates), page.Response
 
 单规格模板返回自己的详情。多规格模板可用任一档的真实 ID 查询。创建时声明的某一档暂时查不到时，整次查询返回 `*sandbox.TemplateOperationError`。各档均可查时，构建失败的档位会返回指向 `"error"` 的 `Status.State`。
 
+如果该物理模板的规格或标签不足以确认它所属的多规格模板，按 ID 查询会返回它在云端的原名、ID 和详情，不汇总其他档位。更新、删除及显式选规格仍须能确认多规格成员。
+
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
@@ -696,8 +698,8 @@ fmt.Println(v)
 | `ctx` | `context.Context` | 必填 | 在调用方设定整体截止时间或取消 |
 | `TeamID` | `string` | 必填 | 执行构建的 Team |
 | `Template` | `TemplateBuildConfig` | 必填 | 用 FromImage、FromTemplate 或其他配方构造方法准备镜像、步骤和启动命令 |
-| `Name` | `string` | 非必填 | 模板名称，支持 `name:tag`。为空时改用 `Alias` |
-| `Alias` | `string` | 非必填 | 兼容名称。两项都为空时提交空字符串，由服务决定是否接受 |
+| `Name` | `*string` | 非必填 | 模板名称，支持 `name:tag`。用 `sandbox.Ptr(name)` 提供；nil 省略。非空 Name 优先于 Alias |
+| `Alias` | `*string` | 非必填 | 兼容名称。Name 为 nil 或空字符串时使用已提供的 Alias；两项均为 nil 时不发送名称。`sandbox.Ptr("")` 保留显式空字符串 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
 | `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，使用 `sandbox.Ptr(2.0)` 或 `sandbox.Ptr(0.5)`。服务决定可用规格 |
 | `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
@@ -715,8 +717,8 @@ fmt.Println(v)
 | --- | --- | --- | --- |
 | `TemplateID` | `string` | 必返 | 申请构建返回的模板 ID |
 | `BuildID` | `string` | 必返 | 本次构建 ID |
-| `Name` | `string` | 必返 | 本次提交的模板名称 |
-| `Alias` | `string` | 必返 | 本次提交的名称，与 Name 相同 |
+| `Name` | `string` | 必返 | 本次提交的模板名称。省略名称时为空字符串 |
+| `Alias` | `string` | 必返 | 本次提交的名称，与 Name 相同。省略名称时为空字符串 |
 | `Tags` | `[]string` | 必返 | 申请构建回包中的标签 |
 | `ExtraFields` | `map[string]any` | 必返 | 申请回包中的其他字段，包括服务实际返回的 names、aliases 和 public |
 | `RequestMetadata` | `ResponseMetadata` | 必返 | 第一次申请构建的响应；通过 StatusCode、RequestID 和 Headers 读取 |
@@ -732,7 +734,7 @@ fmt.Println(v)
 recipe, err := sandbox.FromImage(image)
 if err != nil { return err }
 result, err := client.Template.Build(ctx, sandbox.BuildTemplateRequest{
-    TeamID: teamID, Template: recipe, Name: name,
+    TeamID: teamID, Template: recipe, Name: sandbox.Ptr(name),
 })
 if err != nil { return err }
 fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCode,
@@ -758,8 +760,8 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 | `ctx` | `context.Context` | 必填 | 在调用方设定整体截止时间或取消 |
 | `TeamID` | `string` | 必填 | 执行构建的 Team |
 | `Template` | `TemplateBuildConfig` | 必填 | 用 FromImage、FromTemplate 或其他配方构造方法准备镜像、步骤和启动命令 |
-| `Name` | `string` | 非必填 | 模板名称，支持 `name:tag`。为空时改用 `Alias` |
-| `Alias` | `string` | 非必填 | 兼容名称。两项都为空时提交空字符串，由服务决定是否接受 |
+| `Name` | `*string` | 非必填 | 模板名称，支持 `name:tag`。用 `sandbox.Ptr(name)` 提供；nil 省略。非空 Name 优先于 Alias |
+| `Alias` | `*string` | 非必填 | 兼容名称。Name 为 nil 或空字符串时使用已提供的 Alias；两项均为 nil 时不发送名称。`sandbox.Ptr("")` 保留显式空字符串 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
 | `CPUCount` | `*float64` | 非必填 | 构建模板的 vCPU 核数，使用 `sandbox.Ptr(2.0)` 或 `sandbox.Ptr(0.5)`。服务决定可用规格 |
 | `MemoryMB` | `*int` | 非必填 | 内存，单位 MiB |
@@ -777,8 +779,8 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 | --- | --- | --- | --- |
 | `TemplateID` | `string` | 必返 | 申请构建返回的模板 ID |
 | `BuildID` | `string` | 必返 | 本次构建 ID |
-| `Name` | `string` | 必返 | 本次提交的模板名称 |
-| `Alias` | `string` | 必返 | 本次提交的名称，与 Name 相同 |
+| `Name` | `string` | 必返 | 本次提交的模板名称。省略名称时为空字符串 |
+| `Alias` | `string` | 必返 | 本次提交的名称，与 Name 相同。省略名称时为空字符串 |
 | `Tags` | `[]string` | 必返 | 申请构建回包中的标签 |
 | `ExtraFields` | `map[string]any` | 必返 | 申请回包中的其他字段，包括服务实际返回的 names、aliases 和 public |
 | `RequestMetadata` | `ResponseMetadata` | 必返 | 第一次申请构建的响应；通过 StatusCode、RequestID 和 Headers 读取 |
@@ -794,7 +796,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 recipe, err := sandbox.FromImage(image)
 if err != nil { return err }
 result, err := client.Template.BuildInBackground(ctx, sandbox.BuildTemplateRequest{
-    TeamID: teamID, Template: recipe, Name: name,
+    TeamID: teamID, Template: recipe, Name: sandbox.Ptr(name),
 })
 if err != nil { return err }
 fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCode,
@@ -1217,6 +1219,8 @@ fmt.Println(out.Stdout)
 SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档暂时不可见时返回 `*sandbox.TemplateOperationError`。其他档暂时缺失、构建失败或规格发生变化时，仍可启动已核实的目标档。若同一真实 ID 出现在不同规格且涉及目标档，SDK 会在创建实例前报错。
 
 省略规格且使用 `TemplateName` 时，`名称:构建标签` 会直接交给实例服务。对于不带构建标签的名称，SDK 尝试在该 Team 查找受管模板。如果没有匹配项、没有可用的 RAM 凭据，或查询返回 HTTP 401、403，SDK 按原名向实例服务请求一次。其他查询错误直接返回。指定 CPU 和内存时必须能读到匹配的模板规格。
+
+无法确认多规格归属的模板项不会用于推导公开名称；省略规格时，调用者填写的物理名称仍交给实例服务处理。
 
 `sb.SandboxID` 是新实例 ID。已核实多规格模板时，`*sb.Result.Sandbox.TemplateID` 是默认档 ID，选择其他档仅影响本次启动。省略规格并按真实 ID 直接启动时，`sb.Result.Sandbox.TemplateID` 取自服务回执，可能是云模板名，也可能为 `nil`。可用 Team 内唯一的 `TemplateName` 代替 `TemplateID`。按实例 ID 查询或重连只需要 Team Key，返回实例服务提供的模板标识。
 
