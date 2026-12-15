@@ -58,7 +58,9 @@ NOTES = {
 | `*.sandbox.example.com` | 平台为本账号、本地域分配的数据链路 CNAME |
 
 创建时填写非空证书名，提供覆盖通配符域名的 PEM 证书链和匹配的未加密 RSA 私钥。下例省略 `TLSConfig`，使用服务默认配置。[阿里云自定义域名说明](https://help.aliyun.com/zh/agent-sandbox/custom-domain-name)""",
-        "CreateSandbox": "TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。",
+        "CreateSandbox": """TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
+
+`CPU` 和 `MemorySize` 可同时填写，按已有模板的实际规格选择物理模板 ID。普通模板须匹配指定规格；已有多规格模板按云端标签选择匹配档。按 ID 选档需要 `sandbox:GetTemplate`，跨档或按名称选档还需要 `sandbox:ListTemplates`；名称查询会读取模板分页，候选缺少规格时再读取详情。两项均省略时直接提交原始模板或快照来源，不增加选档查询。这两个选项不会作为 CPU、内存字段发送给创建实例接口，也不会新建模板。仅传一项、快照来源附带规格或无法唯一选档时不创建实例。回执保留服务返回的物理模板 ID。[选档调用示例](template-to-sandbox.md#按已有模板规格创建实例)""",
         "UpdateTemplate": "清除可空配置字段时，显式传 Null 对应类型。",
     },
 }
@@ -537,6 +539,11 @@ def render(root, models, ops, mode, schemas, go_name):
             lines += ["", "省略所有更新字段时不发请求体。要清空全部来源限制，将 `IPWhitelist` 和 `IPBlacklist` 都设为 `sandbox.Some([]sandbox.IPConfig{})`，将 `AllowedVPCs` 设为 `sandbox.Some([]string{})`。"]
         if mode == "target" and action == "ListTemplates":
             lines.append("| `Prefix` | `*string` | 非必填 | 按服务返回的模板名区分大小写筛选。省略或空字符串保留全部匹配项，空页仍可有下一页 |")
+        if mode == "target" and action == "CreateSandbox":
+            lines.extend([
+                "| `CPU` | `*float64` | 非必填 | 与 MemorySize 同传，按已有模板的 vCPU 核数选档，支持小数 |",
+                "| `MemorySize` | `*int32` | 非必填 | 与 CPU 同传，按已有模板的内存容量选档，单位 MB |",
+            ])
         if bound:
             lines += [
                 "| `Connection` | `*DataConnection` | 非必填 | 本次调用及返回的实例句柄使用的连接设置。省略时沿用客户端设置 |",

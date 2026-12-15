@@ -191,6 +191,10 @@ func (s SandboxService) Create(ctx context.Context, req CreateSandboxRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	p, err = p.selectTemplateSize(ctx, s.c, req.CPU, req.MemorySize)
+	if err != nil {
+		return nil, err
+	}
 	r, err := p.execute(ctx, s.c)
 	if err != nil {
 		return nil, err

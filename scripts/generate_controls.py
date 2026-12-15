@@ -414,6 +414,8 @@ def generate():
         ]
         if a == "ListTemplates":
             w.structs[req].append(("Prefix", "*string", "-", False))
+        if a == "CreateSandbox":
+            w.structs[req].extend([("CPU", "*float64", "-", False), ("MemorySize", "*int32", "-", False)])
         if a in ("CreateSandbox", "ConnectSandbox"):
             w.structs[req].append(("Connection", "*DataConnection", "-", False))
         if a == "ConnectSandbox":
@@ -524,6 +526,8 @@ def generate():
         if bind:
             retries = "req.Retries" if a == "ConnectSandbox" else "nil"
             lines.append(f"s.c,err=s.c.connectionForCall(ctx,req.Connection,{retries});if err!=nil{{return nil,err}}")
+        if a == "CreateSandbox":
+            lines.append("p,err=p.selectTemplateSize(ctx,s.c,req.CPU,req.MemorySize);if err!=nil{return nil,err}")
         if bind:
             expected = "&req.SandboxID" if a == "ConnectSandbox" else "req.SandboxID"
             lines.extend(
