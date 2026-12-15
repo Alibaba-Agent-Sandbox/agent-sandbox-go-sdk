@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"reflect"
 	"regexp"
@@ -52,7 +53,11 @@ type popLive struct {
 var safePOPErrorCode = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,80}$`)
 
 func popLiveError(err error) liveObject {
-	o := liveObject{"errorType": fmt.Sprintf("%T", err), "request_id_present": false}
+	o := liveObject{"errorType": fmt.Sprintf("%T", err), "request_id_present": false, "timeout": false, "deadline_exceeded": errors.Is(err, context.DeadlineExceeded)}
+	var network net.Error
+	if errors.As(err, &network) {
+		o["timeout"] = network.Timeout()
+	}
 	var api *APIError
 	if errors.As(err, &api) {
 		o["http"] = api.StatusCode
@@ -112,8 +117,23 @@ func scrubPOP(value any, k string) any {
 
 func (s popLive) call(t *testing.T, method string, input liveObject) (liveObject, error) {
 	t.Helper()
+	client := s.client
+	timeout := 25 * time.Second
 	names := strings.Split(method, ".")
-	pub := reflect.ValueOf(s.client.Resources).FieldByName(names[0]).MethodByName(names[1])
+	if names[0] == "Snapshot" {
+		// Ownership and recovery require the full POP snapshot fields.
+		options := CallOptions{Credential: client.credential, APIKey: client.apiKey, APIKeyTeamID: client.keyTeam}
+		if method == "Snapshot.Create" {
+			timeout = 90 * time.Second
+			options.RequestTimeout = &timeout
+		}
+		var err error
+		client, err = client.WithOptions(options)
+		if err != nil {
+			t.Fatal("could not configure snapshot test client")
+		}
+	}
+	pub := reflect.ValueOf(client.Resources).FieldByName(names[0]).MethodByName(names[1])
 	arg := reflect.New(pub.Type().In(1))
 	raw, err := json.Marshal(input)
 	if err != nil {
@@ -122,7 +142,7 @@ func (s popLive) call(t *testing.T, method string, input liveObject) (liveObject
 	if err = json.Unmarshal(raw, arg.Interface()); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	values := pub.Call([]reflect.Value{reflect.ValueOf(ctx), arg.Elem()})
 	event := liveObject{"method": method, "input": scrubPOP(input, "")}
