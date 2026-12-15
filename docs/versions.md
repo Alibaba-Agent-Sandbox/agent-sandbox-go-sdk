@@ -130,13 +130,15 @@
   - `sb.Result.Sandbox` 可新增
     - `PauseMode`（`*string`，暂停方式为 `full` 或 `filesystem`）
     - `CreatedAt`、`UpdatedAt`（`*string`，RFC 3339）
-    - `ResourceTags`（`[]ResourceTagInfo`，每项必含字符串 `TagKey`、`TagValue`）
     - `Timeout`、`IdleTimeout`、`PausedRetention`（`*int64`，秒）。
 - 调整
-  - **`sb.Result.Sandbox.Network.AllowInternetAccess`（可缺）从 `Optional[bool]` 改为 `*bool`。`sb.Result.Sandbox.ResourceTags` 每项的 `TagKey`、`TagValue` 从可缺 `*string` 改为必返 `string`。**
+  - **`sb.Result.Sandbox.Network.AllowInternetAccess`（可缺）从 `Optional[bool]` 改为 `*bool`。**
+  - **`sb.Result.Sandbox.ResourceTags`（可缺）从 `Optional[[]ResourceTagInfo]` 改为 `[]ResourceTagInfo`，目标合同未声明 null。**
+  - **`sb.Result.Sandbox.ResourceTags[].TagKey` 从可缺或空的 `Optional[string]` 改为每项必返 `string`。**
+  - **`sb.Result.Sandbox.ResourceTags[].TagValue` 从可缺或空的 `Optional[string]` 改为每项必返 `string`。**
+  - **`sb.Result.Sandbox.TemplateName`（可缺）从 `Optional[string]` 改为 `*string`，目标合同未声明 null。** 两版均可读取服务提供的名称，preview 已核实多规格来源时返回公开名称。
   - **实际回包的扩展字段从 `ExtraFields` 改为类型化字段。** 在 `sb.Result.Sandbox` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`（原 `memoryMB`）、`DiskSizeMB`（原 `diskSizeMB`）、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null。
   - **`sb.Result.Sandbox.TemplateID`（可缺，`*string`）preview 从已核实的多规格模板创建时返回默认档真实 ID，其他创建回执可能返回模板名。0.0.1 返回服务提供的模板 ID。**
-  - `sb.Result.Sandbox.TemplateName`（可缺，`*string`）在 preview 从已核实的多规格模板创建时返回公开名称。0.0.1 使用服务回执提供的名称。
   - 返回 `*Sandbox`。
   - 目标回执携带有效 EnvdVersion 时直接使用。版本缺失或无法识别时可提供实际版本，或由 SDK 用可信地址和实例令牌读取版本，最长 5 秒，同时受更短的请求超时与 context 期限约束。
   - **无法取得版本时 Create、Connect 仍能返回实例，调用 Commands、Files、PTY、IsRunning、DownloadURL、UploadURL 时才返回 `ErrDataUnavailable`。**
@@ -204,12 +206,15 @@
 - 新增
   - `sb.Result.Sandbox.VolumeMounts`（可缺，`[]SandboxVolumeMountInfo`）可读取回执给出的挂载。每项必含卷名 `Name` 和实例内路径 `Path`，均为 `string`。
   - `sb.Result.Sandbox` 可新增
-    - `TemplateName`、`PauseMode`（`*string`，暂停方式为 `full` 或 `filesystem`）
+    - `PauseMode`（`*string`，暂停方式为 `full` 或 `filesystem`）
     - `CreatedAt`、`UpdatedAt`（`*string`，RFC 3339）
-    - `ResourceTags`（`[]ResourceTagInfo`，每项必含字符串 `TagKey`、`TagValue`）
     - `Timeout`、`IdleTimeout`、`PausedRetention`（`*int64`，秒）。
 - 调整
-  - **`sb.Result.Sandbox.Network.AllowInternetAccess`（可缺）从 `Optional[bool]` 改为 `*bool`。`sb.Result.Sandbox.ResourceTags` 每项的 `TagKey`、`TagValue` 从可缺 `*string` 改为必返 `string`。**
+  - **`sb.Result.Sandbox.Network.AllowInternetAccess`（可缺）从 `Optional[bool]` 改为 `*bool`。**
+  - **`sb.Result.Sandbox.ResourceTags`（可缺）从 `Optional[[]ResourceTagInfo]` 改为 `[]ResourceTagInfo`，目标合同未声明 null。**
+  - **`sb.Result.Sandbox.ResourceTags[].TagKey` 从可缺或空的 `Optional[string]` 改为每项必返 `string`。**
+  - **`sb.Result.Sandbox.ResourceTags[].TagValue` 从可缺或空的 `Optional[string]` 改为每项必返 `string`。**
+  - **`sb.Result.Sandbox.TemplateName`（可缺）从 `Optional[string]` 改为 `*string`，目标合同未声明 null。** 两版均可读取服务提供的名称，preview 已核实多规格来源时返回公开名称。
   - **实际回包的扩展字段从 `ExtraFields` 改为类型化字段。** 在 `sb.Result.Sandbox` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`（原 `memoryMB`）、`DiskSizeMB`（原 `diskSizeMB`）、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null。
   - 返回 `*Sandbox`。
   - 目标回执携带有效 EnvdVersion 时直接使用。版本缺失或无法识别时可提供实际版本，或由 SDK 用可信地址和实例令牌读取版本，最长 5 秒，同时受更短的请求超时与 context 期限约束。
@@ -250,13 +255,16 @@
 
 - 新增
   - 可新增
-    - `TemplateName`、`PauseMode`（`*string`，暂停方式为 `full` 或 `filesystem`）
+    - `PauseMode`（`*string`，暂停方式为 `full` 或 `filesystem`）
     - `CreatedAt`、`UpdatedAt`（`*string`，RFC 3339）
-    - `ResourceTags`（`[]ResourceTagInfo`，每项必含字符串 `TagKey`、`TagValue`）
     - `Timeout`、`IdleTimeout`、`PausedRetention`（`*int64`，秒）。
   - 通过 `ResponseMetadata.EnvelopeFields` 可读必返字符串 `code`、`message`、`requestId`。
 - 调整
-  - **`result.Network.AllowInternetAccess`（可缺）从 `Optional[bool]` 改为 `*bool`。`result.ResourceTags` 每项的 `TagKey`、`TagValue` 从可缺 `*string` 改为必返 `string`。**
+  - **`result.Network.AllowInternetAccess`（可缺）从 `Optional[bool]` 改为 `*bool`。**
+  - **`result.ResourceTags`（可缺）从 `Optional[[]ResourceTagInfo]` 改为 `[]ResourceTagInfo`，目标合同未声明 null。**
+  - **`result.ResourceTags[].TagKey` 从可缺或空的 `Optional[string]` 改为每项必返 `string`。**
+  - **`result.ResourceTags[].TagValue` 从可缺或空的 `Optional[string]` 改为每项必返 `string`。**
+  - **`result.TemplateName`（可缺）从 `Optional[string]` 改为 `*string`，目标合同未声明 null。** 两版均可读取服务提供的名称，preview 已核实多规格来源时返回公开名称。
   - `result.EnvdAccessToken`（可缺，`Optional[string]`）读取该实例的 envd 令牌。可从 `result.Network.Rules` 读取实际规则。
   - `result.VolumeMounts`（可缺，`[]SandboxVolumeMountInfo`）读取本次返回的挂载，每项提供 `Name` 和 `Path`。
   - **实际回包的扩展字段从 `ExtraFields` 改为类型化字段。** 在 `result` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`（原 `memoryMB`）、`DiskSizeMB`（原 `diskSizeMB`）、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null。
@@ -295,12 +303,15 @@
     - `PauseMode`（`*string`，暂停方式为 `full` 或 `filesystem`）
     - `Timeout`、`IdleTimeout`、`PausedRetention`（`*int64`，秒）。
 - 调整
-  - **`item.Network.AllowInternetAccess`（可缺）从 `Optional[bool]` 改为 `*bool`。`item.ResourceTags` 每项的 `TagKey`、`TagValue` 从可缺 `*string` 改为必返 `string`。**
-  - `item.ResourceTags`（可缺，`[]ResourceTagInfo`）以及 `item.CreatedAt`、`item.UpdatedAt`（可缺，`*string`）在 preview 的区域 POP 返回这些字段时可读，0.0.1 直接读取目标 POP 的响应。
+  - **`item.Network.AllowInternetAccess`（可缺）从 `Optional[bool]` 改为 `*bool`。**
+  - **`item.ResourceTags`（可缺）从 `Optional[[]ResourceTagInfo]` 改为 `[]ResourceTagInfo`，目标合同未声明 null。**
+  - **`item.ResourceTags[].TagKey` 从可缺或空的 `Optional[string]` 改为每项必返 `string`。**
+  - **`item.ResourceTags[].TagValue` 从可缺或空的 `Optional[string]` 改为每项必返 `string`。**
+  - **`item.TemplateName`（可缺）从 `Optional[string]` 改为 `*string`，目标合同未声明 null。** 两版均可读取服务提供的名称，preview 已核实多规格来源时返回公开名称。
+  - `item.CreatedAt`、`item.UpdatedAt`（可缺，`*string`）在 preview 的区域 POP 返回这些字段时可读，0.0.1 直接读取目标 POP 的响应。
   - `item.VolumeMounts`（可缺，`[]SandboxVolumeMountInfo`）读取本次返回的挂载，每项提供 `Name` 和 `Path`。
   - **实际回包的扩展字段从 `ExtraFields` 改为类型化字段。** 在 `item` 上使用 `Alias`、`ClientID`、`EnvdVersion`、`AccountID`、`UserID`、`MemoryMB`（原 `memoryMB`）、`DiskSizeMB`（原 `diskSizeMB`）、`SandboxIdleTimeoutInSeconds`、`Secure`。这些可空字段通过 `Get()` 和 `IsNull()` 区分有值、缺失与 null。
   - `MaxResults`（必返，`*int32`） 在 0.0.1 由服务返回。preview 可能不提供。
-  - 列表项的 `TemplateName`（可缺，`*string`）在 preview 原生名称查询中可读到真实云模板名，多规格按成员核实后可返回公开名称。0.0.1 未指定模板 ID 时也可返回服务提供的名称。
   - 页的 `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
   - `State`（必返，`*string`）**与 preview 的实例网关相比，0.0.1 将恢复中从 `running` 细分为 `resuming`，将暂停中、暂停失败、恢复失败从 `paused` 细分为 `pausing`、`pause_fail`、`resume_fail`。** SDK 也可返回后续新增的状态字符串。
   - `TeamID`、`OnTimeout`（`*string`）与 `AutoResume`（`*bool`）均必返。
@@ -334,7 +345,11 @@
 出参
 
 - 调整
-  - **`result.Network.AllowInternetAccess`（可缺）从 `Optional[bool]` 改为 `*bool`。`result.ResourceTags` 每项的 `TagKey`、`TagValue` 从可缺 `*string` 改为必返 `string`。**
+  - **`result.Network.AllowInternetAccess`（可缺）从 `Optional[bool]` 改为 `*bool`。**
+  - **`result.ResourceTags`（可缺）从 `Optional[[]ResourceTagInfo]` 改为 `[]ResourceTagInfo`，目标合同未声明 null。**
+  - **`result.ResourceTags[].TagKey` 从可缺或空的 `Optional[string]` 改为每项必返 `string`。**
+  - **`result.ResourceTags[].TagValue` 从可缺或空的 `Optional[string]` 改为每项必返 `string`。**
+  - **`result.TemplateName`（可缺）从 `Optional[string]` 改为 `*string`，目标合同未声明 null。** 两版均可读取服务提供的名称，preview 已核实多规格来源时返回公开名称。
 - 删除
   - **`result.SandboxDomain`（可缺或空，`Optional[string]`）、`result.Network.HTTPSPorts`（可缺或空，`Optional[[]int]`）及 `result.Network.EgressProxy` 下的 `Address`、`Username`（各可缺或空，`Optional[string]`） 在 0.0.1 的响应模型中没有对应属性。**
 - 新增
@@ -343,9 +358,8 @@
   - 返回的 `SandboxInfo` 现含必返 `SandboxID`、`TeamID`、`State`、`OnTimeout`、`AutoResume`。
   - 可含 `TemplateID`、`CPU`、`MemorySize`、`DiskSize`、`StartedAt`、`EndAt`、`Metadata` 和 `Network`（`AllowPublicTraffic`、`MaskRequestHost`、`AllowInternetAccess`、`AllowOut`、`DenyOut`）。
   - 可新增
-    - `TemplateName`、`SnapshotID`、`PauseMode`（`*string`，暂停方式为 `full` 或 `filesystem`）
+    - `SnapshotID`、`PauseMode`（`*string`，暂停方式为 `full` 或 `filesystem`）
     - `CreatedAt`、`UpdatedAt`（`*string`，RFC 3339）
-    - `ResourceTags`（`[]ResourceTagInfo`，每项必含字符串 `TagKey`、`TagValue`）
     - `Timeout`、`IdleTimeout`、`PausedRetention`（`*int64`，秒）。
   - 通过 `ResponseMetadata.EnvelopeFields` 可读必返字符串 `code`、`message`、`requestId`。
 

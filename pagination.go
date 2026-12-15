@@ -45,13 +45,20 @@ func (p *pageContinuation[T]) attachPager(cursor *pager[T]) {
 type pager[T any] struct {
 	client  *Client
 	request controlRequest
-	seen    map[string]bool
+	seen    map[any]bool // string cursors and numeric domain pages are independent
 	done    bool
 	turn    chan struct{}
 }
 
 func newPager[T any](c *Client, req controlRequest) *pager[T] {
-	return &pager[T]{client: c, request: req, seen: map[string]bool{req.query.Get("nextToken"): true}, turn: make(chan struct{}, 1)}
+	seen := map[any]bool{}
+	if req.query.Has("nextToken") {
+		seen[req.query.Get("nextToken")] = true
+	} else if req.action == "ListCustomDomains" && req.query.Has("pageNumber") {
+		number, _ := strconv.Atoi(req.query.Get("pageNumber"))
+		seen[number] = true
+	}
+	return &pager[T]{client: c, request: req, seen: seen, turn: make(chan struct{}, 1)}
 }
 
 func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, error) {
@@ -127,13 +134,10 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 			number, size, total := domains.PageNumber, domains.PageSize, domains.Total
 			if number != nil && size != nil && total != nil && *number > 0 && *size > 0 &&
 				*total > 0 && int64(*number) <= (*total-1)/int64(*size) {
-				expected := p.request.query.Get("pageNumber")
-				if expected == "" {
-					expected = "1"
+				if p.seen[*number+1] {
+					return fail("repeated domain page")
 				}
-				if strconv.Itoa(*number) != expected {
-					return fail("unexpected domain page number")
-				}
+				p.seen[*number+1] = true
 				q := make(url.Values, len(p.request.query))
 				for name, values := range p.request.query {
 					q[name] = append([]string(nil), values...)
@@ -158,6 +162,10 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 			q[k] = append([]string(nil), vs...)
 		}
 		q.Set("nextToken", next)
+		if p.request.action == "ListCustomDomains" {
+			q.Del("pageNumber")
+			q.Del("pageSize")
+		}
 		p.request.query = q
 	}
 	return page, nil
