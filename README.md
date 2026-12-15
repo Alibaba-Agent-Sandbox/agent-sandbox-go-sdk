@@ -8,7 +8,7 @@
 
 <a id="安装"></a>
 
-[从镜像创建模板并启动沙箱](docs/template-to-sandbox.md)
+[配置 AK/SK、STS 或 API Key](docs/configuration.md) · [从镜像创建模板并启动沙箱](docs/template-to-sandbox.md)
 
 ## 从源码安装
 
@@ -22,6 +22,8 @@ go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 第二条命令应显示模块版本 `v0.0.1-preview`。Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
 
 ## 从模板创建沙箱并运行 Python
+
+首次使用，先按[凭据配置指南](docs/configuration.md)取得 Team ID、配置凭据并执行只读检查，再运行下方示例。用 `Template.Create` 从镜像创建模板需要 RAM 凭据；用已有模板启动实例可以直接使用该 Team 的 API Key。
 
 将杭州 Team 的 ID 设为 `SANDBOX_TEAM_ID`。将该 Team 已就绪且带有 Python 3 的 Linux 模板 ID 设为 `SANDBOX_TEMPLATE_ID`，省略时示例使用 `base`。也可以先创建自己的模板。[用 Go 创建模板](docs/template.md#templatecreate) · [控制台创建模板](https://help.aliyun.com/zh/agent-sandbox/console-management-custom-templates)
 
