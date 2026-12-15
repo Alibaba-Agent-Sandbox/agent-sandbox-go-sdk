@@ -136,6 +136,8 @@ func newSandboxClient(ak, sk string) (*sandbox.Client, error) {
 
 Sandbox 实例的八个控制方法均使用 RAM。为这些操作授权时，以目标地域在 RAM 中列出的 Action 和资源格式为准。[阿里云 Sandbox API](https://api.aliyun.com/product/Sandbox)
 
+`Sandbox.Create` 同时填写 `CPU` 和 `MemorySize` 时还会读取已有模板：按 ID 选档需要 `sandbox:GetTemplate`；跨档或按名称选档需要 `sandbox:ListTemplates`，候选缺少规格时需要 `sandbox:GetTemplate`。资源范围分别是本 Team 的模板 ID 和模板列表。省略这两个选项不增加这些读权限要求。[选档用法](sandbox.md#sandboxcreate)
+
 ## 从已有连接回执构造实例
 
 已有 `*sandbox.SandboxConnectionResult` 和服务方提供的实例地址时，可以在本地构造句柄。正常的 `Create` 或 `Connect` 已经返回实例，无需这一步。

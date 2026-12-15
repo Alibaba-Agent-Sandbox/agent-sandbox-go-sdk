@@ -12,6 +12,8 @@
 
 TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 
+`CPU` 和 `MemorySize` 可同时填写，按已有模板的实际规格选择物理模板 ID。普通模板须匹配指定规格；已有多规格模板按云端标签选择匹配档。按 ID 选档需要 `sandbox:GetTemplate`，跨档或按名称选档还需要 `sandbox:ListTemplates`；名称查询会读取模板分页，候选缺少规格时再读取详情。两项均省略时直接提交原始模板或快照来源，不增加选档查询。这两个选项不会作为 CPU、内存字段发送给创建实例接口，也不会新建模板。仅传一项、快照来源附带规格或无法唯一选档时不创建实例。回执保留服务返回的物理模板 ID。[选档调用示例](template-to-sandbox.md#按已有模板规格创建实例)
+
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | 所属 Team 的 ID。最少字符 `1` |
@@ -80,6 +82,8 @@ TemplateID、TemplateName、SnapshotID、SnapshotName 必须选一项。
 | `LayerTemplateMounts[].MountDir` | `string` | 必填 | 实例内的挂载目录 |
 | `LayerTemplateMounts[].LayerTemplates` | `[]LayerTemplateRef` | 必填 | 需要挂载的 Layer 列表 |
 | `LayerTemplateMounts[].LayerTemplates[].LayerTemplateID` | `string` | 必填 | Layer 模板 ID |
+| `CPU` | `*float64` | 非必填 | 与 MemorySize 同传，按已有模板的 vCPU 核数选档，支持小数 |
+| `MemorySize` | `*int32` | 非必填 | 与 CPU 同传，按已有模板的内存容量选档，单位 MB |
 | `Connection` | `*DataConnection` | 非必填 | 本次调用及返回的实例句柄使用的连接设置。省略时沿用客户端设置 |
 | `Connection.URL` | `string` | 非必填 | 实例的 envd 地址，供命令、文件和健康检查等请求使用 |
 | `Connection.DirectURL` | `string` | 非必填 | 生成文件上传和下载链接使用的直连地址，须能从使用链接的一端访问 |

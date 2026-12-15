@@ -6,7 +6,7 @@
 
 ## 逐方法入参和出参
 
-仅列有变化的调用。表中的新增和删除均以 preview 为起点。**【可能不兼容变更】** 标记需要检查调用或结果处理的项目。`item` 是当前页的一项。字段按 Go 公开类型列出。业务取值由服务判断，表中的接口约定不代表所有地域都已开放。[Python 方法和类型对照](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/0.0.1/docs/versions.md)
+仅列有变化的调用。表中的新增和删除均以 preview 为起点。**【可能不兼容变更】** 标记需要检查调用或结果处理的项目。`item` 是当前页的一项。字段按 Go 公开类型列出。业务取值由服务判断，表中的接口约定不代表所有地域都已开放。状态、套餐等列出的字符串是合同约定值；响应中的新字符串仍按原值返回。[Python 方法和类型对照](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-python-sdk/blob/0.0.1/docs/versions.md)
 
 <table>
 <thead><tr><th align="left">方法</th><th align="left">变化</th></tr></thead>
@@ -100,25 +100,26 @@
 入参
 
 - 删除
-  - **`CPU`（原非必填，`*float64`）与 `MemorySize`（原非必填，`*int32`，MB） 用于 preview 选档。** 0.0.1 请传所需规格的物理模板 ID。服务按所选模板创建实例。
   - **`Network.EgressProxy`（原非必填，`Optional[SandboxEgressProxyConfig]`）中的 `Address`、`Username`、`Password`（各为非必填 `*string`） 在 0.0.1 的实例网络输入中没有对应字段。**
   - **`MCP`（原非必填，`map[string]any`）原样提交 MCP 服务配置，包含显式空对象。0.0.1 创建请求未定义该参数。**
   - **`IAM.Tokens`（原非必填，按名称索引的 `SandboxIAMToken`）的每项包含字符串 `Audience` 和 `TokenType`。0.0.1 仅保留托管身份配置。**
   - **`Network.HTTPSPorts`（原非必填，`[]int`）在 preview 可提交端口列表。0.0.1 创建请求未定义该字段。**
   - **`AutoPauseMemory`（原非必填，`*bool`）可在 preview 区分省略、显式 true 和 false。0.0.1 使用 `OnTimeout` 选择到期动作。**
   - **`Secure`（原非必填，`*bool`）和 `IAM.ManagedIdentity.OAuth.Jwt`（原非必填，`*string`）。** 目标创建合同要求返回实例访问令牌，用户断言改用 `UserAssertionRef` 引用。
-  - **preview 专用的存储和角色 metadata** 使用对应的卷、网络或身份结构迁移。创建时两版均可用 `LayerTemplateMounts` 挂载 Layer。
 - 新增
-  - `IAM.ManagedIdentity.OAuth.UserAssertionRef`（非必填，`*string`）及提供商的 `CredentialRef`（非必填，`*string`）可传凭据引用。
+  - `IAM.ManagedIdentity.OAuth.UserAssertionRef`（非必填，`*string`）可传用户断言引用。
+  - `IAM.ManagedIdentity.OAuth.M2m[].CredentialRef`、`IAM.ManagedIdentity.OAuth.UserFederation[].CredentialRef`（非必填，`*string`）可传对应授权配置的凭据引用。这里的 `Provider` 是阿里云 Agent Identity 授权配置名称。
   - `IAM.ManagedIdentity.OAuth.UserFederation`（非必填，`[]OAuthProvider`）按目标合同独立提交授权配置。每项的 `Provider` 为必填 `string`，还可填 `Scopes` 和 `CustomParameters`。preview 仅通过网络规则引用用户委托授权，不另设该配置字段。
   - `ClientToken`（非必填，非空 `*string`）是创建请求的去重标识。服务支持时，同一账号和 Team 内有效期为首次受理后 24 小时。
   - `IdleTimeout`、`PausedRetention`（非必填，`*int64`，秒）分别为空闲时限和暂停保留时间。空闲时限至少为 1 且小于总时长，1–59 秒的总时长按 60 秒计算。
   - `ResourceTags`（非必填，`[]ResourceTag`），每项必填非空 `TagKey` 和可为空字符串的 `TagValue`。
 - 调整
+  - `CPU`（非必填，`*float64`）与 `MemorySize`（非必填，`*int32`，MB）两版均保留。0.0.1 同时填写时，从现有模板中选择匹配规格的物理模板 ID，再创建实例；不会创建或修改模板。两项均省略时，将原模板 ID 或名称直接提交 POP。按 ID 选档需 `sandbox:GetTemplate`；跨档或按名称选档需 `sandbox:ListTemplates`，名称查询结果缺少规格时再读取相关详情。
+  - `Metadata`（非必填，`map[string]string`）仍按原键值提交。preview 使用的私有存储、角色键不保证在目标接口有相同效果；相应配置使用目标接口的卷、网络和身份字段。两版均保留 `LayerTemplateMounts`。
   - **`Network.Rules[host][].Transform` 由非必填的 `*HTTPHeaderTransform` 改为每条规则必填的 `HTTPHeaderTransform`。**
   - 两版均从 `TemplateID`、`TemplateName`、`SnapshotID`、`SnapshotName` 中选择一项（非空 `*string`）。**preview 省略规格时可将模板别名传给 `TemplateID`。0.0.1 按模板 ID 定位，按名称创建请传 `TemplateName`。**
-  - `TemplateName`（非空 `*string`）preview 可传普通名称或带构建标签的名称，按受管模板公开名选档需要模板读取权限。0.0.1 按指定 Team 中的模板名称创建。
-  - `OnTimeout`（非必填，`*string`）两版均接受 `kill`、`pause`、`pause_filesystem`。preview 对 `pause_filesystem` 发送 `autoPause=true` 和 `autoPauseMemory=false`，与显式要求保存内存冲突。
+  - `TemplateName`（非空 `*string`）preview 可传普通名称或带构建标签的名称，按受管模板公开名选档需要模板读取权限。0.0.1 省略规格时按指定 Team 中的模板名称创建；填写规格时先选择匹配的现有物理模板。
+  - `OnTimeout`（非必填，`*string`）两版均接受 `kill`、`pause`、`pause_filesystem`。preview 对 `pause_filesystem` 发送 `autoPause=true` 和 `autoPauseMemory=false`，与显式要求保存内存冲突；0.0.1 原样提交到期动作字符串，由服务判定。
   - **`AutoResume`（非必填，`*bool`）两版均按显式值提交。0.0.1 接口约定选择 `pause_filesystem` 时省略或传 false。**
 
 出参
@@ -145,7 +146,7 @@
   - **目标回执须含 `AccessToken` 和 `Domain`（`*string`）；空字符串不能用于要求实例令牌或实例域名的数据调用。** preview 已确认关闭 envd 认证的实例允许省略令牌。
   - 已确认域名时仍可调用 `GetHost`。
   - `TeamID`、`State`、`OnTimeout`（`*string`）与 `AutoResume`（`*bool`）均必返。
-  - **`OnTimeout` 可返回 `pause_filesystem`。**
+  - `OnTimeout` 两版均保留服务返回的到期动作字符串；变化是 preview 可缺，0.0.1 必返。
   - `sb.Result` 的 `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
 
 </td>
@@ -223,7 +224,7 @@
   - 已确认域名时仍可调用 `GetHost`。
   - `TeamID`、`State`、`OnTimeout`（`*string`）与 `AutoResume`（`*bool`）均必返。
   - **`TemplateID`（可缺，`*string`）返回模板 ID，preview 有时返回名称。**
-  - **`OnTimeout` 可返回 `pause_filesystem`。**
+  - `OnTimeout` 两版均保留服务返回的到期动作字符串；变化是 preview 可缺，0.0.1 必返。
   - `sb.Result` 的 `Code`、`Message`、`RequestID`（各为 `*string`）由可缺改为必返。
 
 </td>
@@ -272,7 +273,7 @@
   - **preview 查询已终止实例时返回 `*APIError`（404）。0.0.1 对仍可见的终止记录返回 `*result.State == "terminated"`。** 已清除或不可见的实例仍返回 404。
   - `TeamID`、`OnTimeout`（`*string`）与 `AutoResume`（`*bool`）均必返。
   - **`TemplateID`（可缺，`*string`）返回模板 ID，preview 有时返回名称。**
-  - **`OnTimeout` 可返回 `pause_filesystem`。**
+  - `OnTimeout` 两版均保留服务返回的到期动作字符串；变化是 preview 可缺，0.0.1 必返。
 
 </td>
 </tr>
@@ -316,7 +317,7 @@
   - `State`（必返，`*string`）**与 preview 的实例网关相比，0.0.1 将恢复中从 `running` 细分为 `resuming`，将暂停中、暂停失败、恢复失败从 `paused` 细分为 `pausing`、`pause_fail`、`resume_fail`。** SDK 也可返回后续新增的状态字符串。
   - `TeamID`、`OnTimeout`（`*string`）与 `AutoResume`（`*bool`）均必返。
   - **`TemplateID`（可缺，`*string`）在 preview 按多规格模板 ID 筛选并核实来源后返回默认档真实 ID，其余查询可能返回模板名。0.0.1 返回服务提供的模板 ID。**
-  - **`OnTimeout` 可返回 `pause_filesystem`。**
+  - `OnTimeout` 两版均保留服务返回的到期动作字符串；变化是 preview 可缺，0.0.1 必返。
 
 </td>
 </tr>
@@ -572,7 +573,6 @@
   - **历史模板缺少 ID 时 `TemplateID` 可返回模板名称。**
   - `TemplateType`（`*string`）两版均原样保留非空类型。服务省略该字段或返回空字符串时，SDK 返回 `"default"`。
   - **`Status.State="error"` 也可能表示删除失败。**
-  - **`MaxResults`（`*int32`）由必返改为可能缺失。**
 
 </td>
 </tr>
@@ -736,8 +736,8 @@
 - 删除
   - `TeamID`（`string`，必填）。
   - `Template`（`TemplateBuildConfig`，必填）。
-  - `Name`（`string`，非必填）。
-  - `Alias`（`string`，非必填）。
+  - `Name`（`*string`，非必填）。
+  - `Alias`（`*string`，非必填）。
   - `Tags`（`[]string`，非必填）。
   - `CPUCount`（`*float64`，非必填）。
   - `MemoryMB`（`*int`，非必填）。
@@ -789,8 +789,8 @@
 - 删除
   - `TeamID`（`string`，必填）。
   - `Template`（`TemplateBuildConfig`，必填）。
-  - `Name`（`string`，非必填）。
-  - `Alias`（`string`，非必填）。
+  - `Name`（`*string`，非必填）。
+  - `Alias`（`*string`，非必填）。
   - `Tags`（`[]string`，非必填）。
   - `CPUCount`（`*float64`，非必填）。
   - `MemoryMB`（`*int`，非必填）。

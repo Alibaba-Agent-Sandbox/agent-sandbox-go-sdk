@@ -162,6 +162,8 @@ type CreateSandboxRequest struct {
 	VolumeMounts        []SandboxVolumeMount  `json:"volumeMounts,omitzero"`
 	SandboxID           *string               `json:"sandboxId,omitzero"`
 	LayerTemplateMounts []LayerTemplateMount  `json:"layerTemplateMounts,omitzero"`
+	CPU                 *float64              `json:"-"`
+	MemorySize          *int32                `json:"-"`
 	Connection          *DataConnection       `json:"-"`
 }
 

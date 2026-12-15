@@ -131,6 +131,32 @@ func main() {
 
 成功时，程序依次打印模板名、模板 ID 和创建请求 ID、实例 ID 和创建请求 ID。最后一行预期为 `42`。程序按先实例、后模板的顺序尝试清理。
 
+## 按已有模板规格创建实例
+
+已有模板时，可同时填写 `CPU` 和 `MemorySize`，选择已存在的规格。下例使用上文的 `client`、`ctx`、`team` 和 `id`，选择 2 核、4096 MB。对于多规格模板，`id` 可以是其中任一存活成员的真实 ID；只有同组中已存在且可唯一确认的匹配档会被使用。按 ID 选档需要模板详情权限，跨档或按名称选择还需要模板列表权限；候选缺少规格时会补读详情。需要按名称选档时将 `TemplateID: &id` 替换为 `TemplateName: sandbox.Ptr("你的模板名")`。
+
+```go
+sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
+	TeamID: team, TemplateID: &id,
+	CPU: sandbox.Ptr(2.0), MemorySize: sandbox.Ptr(int32(4096)),
+	Timeout: sandbox.Ptr(int32(120)),
+})
+if err != nil {
+	return err
+}
+fmt.Println("sandbox", sb.SandboxID)
+if sb.Result.Sandbox.TemplateID != nil {
+	fmt.Println("physical template", *sb.Result.Sandbox.TemplateID)
+}
+fmt.Println("request", sb.Result.ResponseMetadata.RequestID)
+_, err = sb.Kill(ctx)
+if err != nil {
+	return err
+}
+```
+
+SDK 只把选中的物理模板 ID 交给创建接口，CPU 和内存不作为实例创建字段发送；创建结果保留服务返回的物理 ID。此操作不创建新规格。省略两个选项时直接按原始来源创建。`Template.Create` 仍按本版 API 创建单个物理模板，不会因这个选档调用读取 `AGENT_SANDBOX_TEMPLATE_PROFILES` 或自动扩展模板。
+
 ## 处理失败和清理资源
 
 | 现象 | 下一步 |
