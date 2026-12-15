@@ -1,6 +1,6 @@
 # 创建、构建和管理模板
 
-先按团队查询可用模板。已有就绪模板时，用它的 ID 启动实例。需要自己的运行环境时，可提交镜像或构建配方，查询构建状态，等模板就绪后创建沙箱。[按 CPU 和内存选择规格](#用同一个模板启动不同规格的实例) · [用模板创建沙箱](sandbox.md)
+先按团队查询可用模板。已有就绪模板时，用它的 ID 启动实例。需要自己的运行环境时，可提交镜像或在代码中定义构建步骤，查询构建状态，等模板就绪后创建沙箱。[按 CPU 和内存选择规格](#用同一个模板启动不同规格的实例) · [用模板创建沙箱](sandbox.md)
 
 [配置凭据](configuration.md) · [读取请求 ID](control.md#读取请求-id-和公共响应信息)
 
@@ -18,7 +18,7 @@
 2. 查询模板详情，确认返回的 `Status.State` 指向 `"ready"` 后，使用同一个模板 ID 启动实例。[Template.GetInfo](#templategetinfo) · [Sandbox.Create](sandbox.md#sandboxcreate)
 3. 用完实例后释放它。模板可以继续用于创建其他实例。需要一起清理时，再用模板 ID [删除模板](#templatedelete)。
 
-如果你提交的是构建配方，可以同时保存模板 ID 和构建 ID，凭这两个 ID 逐次读取构建日志。[编写配方](#模板构建配方) · [查询构建状态](#templategetbuildstatus) · [打印构建日志](#打印模板构建日志)
+使用 `Template.Build` 或 `Template.BuildInBackground` 提交构建时，可以保存返回的模板 ID 和构建 ID，凭这两个 ID 逐次读取构建日志。[编写构建配置](#模板构建配方) · [查询构建状态](#templategetbuildstatus) · [打印构建日志](#打印模板构建日志)
 
 ## Template
 
@@ -286,7 +286,7 @@ for _, size := range result.Template.Profiles {
 | `RuntimeConfig.LogConfig` | `*CreateTemplateLogConfig` | 非必填 | 日志投递位置 |
 | `RuntimeConfig.LogConfig.Project` | `*string` | 非必填 | 日志服务 Project 名称 |
 | `RuntimeConfig.LogConfig.Logstore` | `*string` | 非必填 | 日志服务 Logstore 名称 |
-| `BuildConfig` | `TemplateBuildConfig` | 非必填 | 普通模板与 Layer 均可提交源镜像设置、构建动作或[镜像配方](#模板构建配方)。零值省略，`sandbox.EmptyTemplateBuildConfig()` 显式发送空构建对象 |
+| `BuildConfig` | `TemplateBuildConfig` | 非必填 | 普通模板与 Layer 均可提交源镜像设置、构建动作或[通过代码生成的构建配置](#模板构建配方)。零值省略，`sandbox.EmptyTemplateBuildConfig()` 显式发送空构建对象 |
 | `BuildConfig.Image` | `string` | 非必填 | 源镜像地址。需要显式发送空字符串时可用 `sandbox.TemplateBuildConfig{}.WithImage("")` |
 | `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
 | `BuildConfig.ACRInstanceID` | `*string` | 非必填 | 源 ACR 企业版实例 ID。创建时源类型为 `acree` 必填，字符串原值交由服务校验。 |
@@ -322,7 +322,7 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.ReadyCommand` | `*string` | 非必填 | 就绪检查命令 |
 | `BuildConfig.Steps` | `[]TemplateBuildStep` | 非必填 | 按执行顺序排列的构建步骤 |
 | `BuildConfig.Steps[].Type` | `*string` | 非必填 | 常见指令有 `USER`、`WORKDIR`、`ENV` 和 `RUN`。例如 `sandbox.Ptr("RUN")`。`nil` 省略字段，`sandbox.Ptr("")` 传空字符串。指令是否支持由服务判断。 |
-| `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配方示例](#templatebuildconfig) |
+| `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配置示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `*bool` | 非必填 | 是否安装存储客户端 |
 | `ResourceTags` | `[]CreateTemplateResourceTagsItem` | 非必填 | 自定义资源标签。多规格模板保留 `abx-profile-set`、`abx-profile-sizes` 两个标签键 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
@@ -462,7 +462,7 @@ for _, size := range result.Template.Profiles {
 | `BuildConfig.ReadyCommand` | `Optional[string]` | 非必填 | 就绪检查命令 |
 | `BuildConfig.Steps` | `Optional[[]TemplateBuildStep]` | 非必填 | 按执行顺序排列的构建步骤 |
 | `BuildConfig.Steps[].Type` | `*string` | 非必填 | 常见指令有 `USER`、`WORKDIR`、`ENV` 和 `RUN`。例如 `sandbox.Ptr("RUN")`。`nil` 省略字段，`sandbox.Ptr("")` 传空字符串。指令是否支持由服务判断。 |
-| `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配方示例](#templatebuildconfig) |
+| `BuildConfig.Steps[].Args` | `[]string` | 非必填 | 本步骤的有序参数，nil 省略，空切片发送空数组。[构建配置示例](#templatebuildconfig) |
 | `BuildConfig.InstallStorageClients` | `Optional[bool]` | 非必填 | 是否安装存储客户端 |
 | `QoS` | `*string` | 非必填 | 模板订阅计划，如 `eco`、`std`、`pro`。可用值由服务决定。 |
 
@@ -685,7 +685,7 @@ fmt.Println(v)
 
 ### Template.Build
 
-使用当前地域和 Team 的 API Key 提交配方并等待构建。回调按顺序接收提交消息和构建日志。当服务报告 `ready` 或 `error` 时，SDK 读完剩余日志，再返回结果或错误。收到其他状态字符串时，SDK 继续轮询。
+使用当前地域和 Team 的 API Key 提交构建配置并等待构建。回调按顺序接收提交消息和构建日志。当服务报告 `ready` 或 `error` 时，SDK 读完剩余日志，再返回结果或错误。收到其他状态字符串时，SDK 继续轮询。
 
 可用 `ctx` 限制总等待时间。要自行控制轮询间隔，请用 [`BuildInBackground`](#templatebuildinbackground) 提交，再调用 [`GetBuildStatus`](#templategetbuildstatus) 查询。停止轮询不会取消云端构建。
 
@@ -697,7 +697,7 @@ fmt.Println(v)
 | --- | --- | --- | --- |
 | `ctx` | `context.Context` | 必填 | 在调用方设定整体截止时间或取消 |
 | `TeamID` | `string` | 必填 | 执行构建的 Team |
-| `Template` | `TemplateBuildConfig` | 必填 | 用 FromImage、FromTemplate 或其他配方构造方法准备镜像、步骤和启动命令 |
+| `Template` | `TemplateBuildConfig` | 必填 | 用 FromImage、FromTemplate 或其他构建配置构造方法准备镜像、步骤和启动命令 |
 | `Name` | `*string` | 非必填 | 模板名称，支持 `name:tag`。用 `sandbox.Ptr(name)` 提供；nil 省略。非空 Name 优先于 Alias |
 | `Alias` | `*string` | 非必填 | 兼容名称。Name 为 nil 或空字符串时使用已提供的 Alias；两项均为 nil 时不发送名称。`sandbox.Ptr("")` 保留显式空字符串 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
@@ -741,7 +741,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
     result.TemplateID != "", result.BuildID != "", result.ResponseMetadata.RequestID != "")
 ```
 
-杭州的一次普通镜像配方调用输出如下。前台约 4.14 秒返回，按回执两个 ID 查询为 ready，有 6 条结构化日志。删除后按模板 ID 查询得到 404。
+杭州的一次从普通镜像构建的调用输出如下。前台约 4.14 秒返回，按回执两个 ID 查询为 ready，有 6 条结构化日志。删除后按模板 ID 查询得到 404。
 
 ```text
 202 202 true true true
@@ -749,7 +749,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 
 ### Template.BuildInBackground
 
-使用当前地域和 Team 的 API Key 提交配方。服务接受启动请求后立即返回模板 ID 和构建 ID。后台模式的回调只接收提交阶段的消息。用这两个 ID 调用 [`GetBuildStatus`](#templategetbuildstatus) 查询状态和日志。
+使用当前地域和 Team 的 API Key 提交构建配置。服务接受启动请求后立即返回模板 ID 和构建 ID。后台模式的回调只接收提交阶段的消息。用这两个 ID 调用 [`GetBuildStatus`](#templategetbuildstatus) 查询状态和日志。
 
 已经分配两个 ID 后遇到错误时，可通过 `errors.As(err, &buildErr)` 取得 `*sandbox.TemplateBuildError`，读取 `TemplateID`、`BuildID`、申请时的 `RequestMetadata.RequestID` 和失败请求的 `ResponseMetadata.RequestID`。云端拒绝的原因可从其包装的 `*sandbox.APIError` 读取。
 
@@ -759,7 +759,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 | --- | --- | --- | --- |
 | `ctx` | `context.Context` | 必填 | 在调用方设定整体截止时间或取消 |
 | `TeamID` | `string` | 必填 | 执行构建的 Team |
-| `Template` | `TemplateBuildConfig` | 必填 | 用 FromImage、FromTemplate 或其他配方构造方法准备镜像、步骤和启动命令 |
+| `Template` | `TemplateBuildConfig` | 必填 | 用 FromImage、FromTemplate 或其他构建配置构造方法准备镜像、步骤和启动命令 |
 | `Name` | `*string` | 非必填 | 模板名称，支持 `name:tag`。用 `sandbox.Ptr(name)` 提供；nil 省略。非空 Name 优先于 Alias |
 | `Alias` | `*string` | 非必填 | 兼容名称。Name 为 nil 或空字符串时使用已提供的 Alias；两项均为 nil 时不发送名称。`sandbox.Ptr("")` 保留显式空字符串 |
 | `Tags` | `[]string` | 非必填 | 构建标签，nil 省略，显式空切片发送空数组 |
@@ -803,7 +803,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
     result.TemplateID != "", result.BuildID != "", result.ResponseMetadata.RequestID != "")
 ```
 
-杭州的一次普通镜像配方调用输出如下。后台约 0.30 秒返回，按两个 ID 立即查询为 building，之后查询为 ready。删除后按模板 ID 查询得到 404。
+杭州的一次从普通镜像构建的调用输出如下。后台约 0.30 秒返回，按两个 ID 立即查询为 building，之后查询为 ready。删除后按模板 ID 查询得到 404。
 
 ```text
 202 202 true true true
@@ -977,7 +977,11 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 
 <a id="templatebuildconfig"></a>
 
-### 模板构建配方
+<a id="模板构建配方"></a>
+
+### 用代码定义模板构建步骤
+
+通过 `sandbox.FromImage(...)` 等方法选择基础镜像、添加构建步骤，并设置启动和就绪命令，生成可提交的模板构建配置。这些调用在本机准备配置；调用 `client.Template.Create(...)`、`Build` 或 `BuildInBackground` 时才向服务提交构建。后文的 `recipe` 或 `cfg` 是保存这些设置的变量，类型为 `TemplateBuildConfig`。
 
 就绪检查在模板的实例中运行。可以把下面任意一个 `sandbox.ReadyCmd` 直接传给 `cfg.SetReadyCmd(...)` 或 `cfg.SetStartCmd(start, ...)`。
 
@@ -991,15 +995,17 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 
 可用 `cmd.GetCmd()` 查看命令。端口、进程、URL 检查分别需要镜像中提供 `ss`、`pgrep`、`curl` 和 `grep`。
 
-`sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配方，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 成对提供。两项的空字符串均随配方提交。`RunCmd`、`SetUser`、`SetWorkdir` 和 `SetEnvs` 在当前配方变量上追加步骤，并返回更新后的配置。`SetStartCmd` 和 `SetReadyCmd` 返回可提交的最终配方。如要继续追加步骤，请使用调用这两个方法前的配方变量。
+`sandbox.FromImage(image, auth...)` 从镜像开始编写本地构建配置，返回 `(TemplateBuildConfig, error)`。私有仓库传入一个 `CreateTemplateRegistryAuthConfig`，`UserName` 和 `Password` 成对提供。两项的空字符串均随构建配置提交。`RunCmd`、`SetUser`、`SetWorkdir` 和 `SetEnvs` 在当前构建配置变量上追加步骤，并返回更新后的配置。`SetStartCmd` 和 `SetReadyCmd` 返回可提交的最终构建配置。如要继续追加步骤，请使用调用这两个方法前的构建配置变量。
 
-#### 镜像、构建步骤与配方导出
+<a id="镜像构建步骤与配方导出"></a>
 
-地域构建通过 `client.Template.Build` 或 `BuildInBackground` 接收配方。需要准备本机文件时，先用 `builder := sandbox.NewTemplateRecipe(&sandbox.RecipeOptions{FileContextPath: ".", FileIgnorePatterns: []string{"**/*.tmp"}})` 指定上下文。传 `nil` 时使用工作目录。省略忽略规则时仍会读取上下文的 `.dockerignore`。
+#### 基础镜像、构建步骤与配置导出
+
+地域构建通过 `client.Template.Build` 或 `BuildInBackground` 接收构建配置。需要准备本机文件时，先用 `builder := sandbox.NewTemplateRecipe(&sandbox.RecipeOptions{FileContextPath: ".", FileIgnorePatterns: []string{"**/*.tmp"}})` 指定上下文。传 `nil` 时使用工作目录。省略忽略规则时仍会读取上下文的 `.dockerignore`。
 
 直接填写 `cfg.Steps` 时，每步用 `Type` 指定指令。除需要本机文件的 `COPY` 外，构建请求和 `cfg.ToJSON()` 原样保留指令名和参数顺序。省略 `Args` 时不发送该字段，传 `[]string{}` 时发送空数组。指令和参数是否可用由构建服务判断。导出 Dockerfile 时，`RUN` 接受一条命令和一个可选用户，`ENV` 的参数需按键和值成对提供。
 
-| 地域构建配方方法 | 输入与作用 |
+| 构建配置方法 | 输入与作用 |
 | --- | --- |
 | `builder.FromTemplate(template)` | 从已有模板 ID 或别名开始。生成的 JSON 保留 `fromTemplate`，该来源无法导出为 Dockerfile。 |
 | `builder.FromDockerfile(contentOrPath)` | 读取本机 Dockerfile 路径或解析直接传入的文本，支持单一构建阶段，含 `FROM image AS name`。`ENV REPORT="a b=c"` 保留完整的值 `a b=c`。也可用 `SetEnvs` 直接指定键值。 |
@@ -1015,7 +1021,7 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 
 `cfg.ToJSON()` 会为 COPY 读取本机文件并计算哈希。SDK 在申请构建前读取本地文件并计算哈希。请在上传完成前保持文件不变。需要上传时，归档内容与缓存查询的哈希不一致会中止本次构建，不会上传变化后的内容。杭州一次 COPY 查询返回缓存已存在，随后服务拒绝了构建步骤并返回 400。已启用的构建步骤和可用基础模板由地域服务决定。
 
-以下方法在本机生成配方。传入镜像标签可以使用镜像仓库提供的其他版本，构建时由构建服务拉取镜像、执行步骤。
+以下方法在本机生成构建配置。传入镜像标签可以使用镜像仓库提供的其他版本，构建时由构建服务拉取镜像、执行步骤。
 
 | 方法 | 入参和默认值 | 生成结果 |
 | --- | --- | --- |
@@ -1031,7 +1037,7 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 
 先获取 `cfg` 再追加步骤。路径和包名列表可用 `string` 或 `[]string` 表示。每个方法最多接受一个可选配置对象。布尔选项默认 `false`，下表单独注明例外。
 
-配方的 `MakeDir` 省略为零的 `Mode`，`GitClone` 省略为零的 `Depth` 和空的分支或路径。选项中的空 `User` 沿用镜像用户。要明确指定目录权限 `0000`，可写 `cfg.RunCmd("mkdir -p -m 0000 /app")`。显式传递空用户可用 `cfg.RunCmd("id", "")`。
+构建配置的 `MakeDir` 省略为零的 `Mode`，`GitClone` 省略为零的 `Depth` 和空的分支或路径。选项中的空 `User` 沿用镜像用户。要明确指定目录权限 `0000`，可写 `cfg.RunCmd("mkdir -p -m 0000 /app")`。显式传递空用户可用 `cfg.RunCmd("id", "")`。
 
 | 方法 | 入参和默认值 | 生成结果 |
 | --- | --- | --- |
@@ -1065,7 +1071,7 @@ RUN mkdir -p -m 0750 /app
 RUN pip install httpx
 ```
 
-使用 POP 创建模板时，可以将只含适用镜像和步骤的配方赋给 `sandbox.CreateTemplateRequest{TeamID: &teamID, Name: "my-python", BuildConfig: cfg}`，再调用 `client.Template.Create(ctx, req)`。服务返回的模板 ID 用于查询构建状态。指定模板来源、云仓库身份、跳过缓存或本地文件复制时，使用地域 `Template.Build` 或 `BuildInBackground`。POP 的其他原生构建配置可直接填入 `BuildConfig`。
+使用 POP 创建模板时，可以将只含适用镜像和步骤的构建配置赋给 `sandbox.CreateTemplateRequest{TeamID: &teamID, Name: "my-python", BuildConfig: cfg}`，再调用 `client.Template.Create(ctx, req)`。服务返回的模板 ID 用于查询构建状态。指定模板来源、云仓库身份、跳过缓存或本地文件复制时，使用地域 `Template.Build` 或 `BuildInBackground`。POP 的其他原生构建配置可直接填入 `BuildConfig`。
 
 #### sandbox.FromImage
 
@@ -1115,9 +1121,9 @@ RUN pip install httpx
 
 **出参**　`*cfg.ReadyCommand == "curl -fsS localhost:8080/health"`
 
-`cfg.RunCmd("id", "app:staff")` 只设置本条命令的用户和组。用 `SetUser` 设置后续步骤的用户。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetEnvs` 接受环境变量名到值的映射，JSON 配方保留空字符串和多行值。导出 Dockerfile 时，键和值不能含换行或 NUL。键按字典序生成参数，空映射保留已有步骤。若需保留特定的 ENV 参数顺序，可按该顺序填写 `TemplateBuildStep.Args` 中的键值对。
+`cfg.RunCmd("id", "app:staff")` 只设置本条命令的用户和组。用 `SetUser` 设置后续步骤的用户。最近追加的步骤是 `cfg.Steps[len(cfg.Steps)-1]`。`SetEnvs` 接受环境变量名到值的映射，构建配置 JSON 保留空字符串和多行值。导出 Dockerfile 时，键和值不能含换行或 NUL。键按字典序生成参数，空映射保留已有步骤。若需保留特定的 ENV 参数顺序，可按该顺序填写 `TemplateBuildStep.Args` 中的键值对。
 
-JSON 配方会保留镜像名、`SetUser` 指定的用户、工作目录和命令中的空字符串、空白和 NUL。服务决定能否用于构建。创建普通模板或 Layer 时，将镜像配方赋给 `sandbox.CreateTemplateRequest.BuildConfig`。
+构建配置 JSON 会保留镜像名、`SetUser` 指定的用户、工作目录和命令中的空字符串、空白和 NUL。服务决定能否用于构建。创建普通模板或 Layer 时，将通过代码生成的构建配置赋给 `sandbox.CreateTemplateRequest.BuildConfig`。
 
 ## 打印模板构建日志
 

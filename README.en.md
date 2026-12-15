@@ -12,13 +12,14 @@ Start with the [quickstart](#create-a-sandbox-from-a-template-and-run-python), o
 
 ## Install from source
 
-Use Go 1.25 or later. In the directory containing your project's `go.mod`, install the SDK.
+Use Go 1.25 or later. In the directory containing your project's `go.mod`, install the fixed `v0.0.1-preview` tag. For a new project, first run `go mod init example.com/sandbox-app`.
 
 ```bash
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview
+go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 ```
 
-Go also resolves the Alibaba Cloud `credentials-go` dependency. No separate install is needed.
+The second command should show module version `v0.0.1-preview`. Go also resolves the Alibaba Cloud `credentials-go` dependency. No separate install is needed.
 
 ## Create a sandbox from a template and run Python
 

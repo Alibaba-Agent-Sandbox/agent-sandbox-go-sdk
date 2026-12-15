@@ -12,13 +12,14 @@
 
 ## 从源码安装
 
-需要 Go 1.25 或更高版本。在项目的 `go.mod` 所在目录安装 SDK。
+需要 Go 1.25 或更高版本。在项目的 `go.mod` 所在目录安装固定标签 `v0.0.1-preview`。新项目可先运行 `go mod init example.com/sandbox-app`。
 
 ```bash
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview
+go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 ```
 
-Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
+第二条命令应显示模块版本 `v0.0.1-preview`。Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
 
 ## 从模板创建沙箱并运行 Python
 
