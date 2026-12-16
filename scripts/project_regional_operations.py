@@ -1,4 +1,4 @@
-"""Project the eight regional POP operations used by the SDK from the official catalog."""
+"""Project the six regional POP operations used by the SDK from the official catalog."""
 import argparse
 import hashlib
 import json
@@ -7,8 +7,8 @@ from pathlib import Path
 OPERATIONS = {
     "ListCustomDomains": "CustomDomain", "CreateCustomDomain": "CustomDomain",
     "GetCustomDomain": "CustomDomain", "UpdateCustomDomain": "CustomDomain",
-    "DeleteCustomDomain": "CustomDomain", "ChangeResourceGroup": "ResourceGroup",
-    "GetMetricData": "Metrics", "GetResourceUsage": "ResourceUsage",
+    "DeleteCustomDomain": "CustomDomain",
+    "GetResourceUsage": "ResourceUsage",
 }
 
 
@@ -44,8 +44,6 @@ def project(data):
             where, schema = param["in"], shape(param["schema"])
             if where == "body":
                 op["requestBody"] = {"content": {"application/json": {"schema": schema}}}
-                if action == "ChangeResourceGroup":
-                    op["requestBody"]["required"] = True
             else:
                 field = {"name": param["name"], "in": where, "schema": schema}
                 if where == "path" or param.get("required") or param["schema"].get("required"):
@@ -62,10 +60,10 @@ def project(data):
             for key in ("pageNumber", "pageSize"):
                 op["parameters"].append({"name": key, "in": "query", "schema": {"type": "integer"}})
                 op["responses"]["200"]["content"]["application/json"]["schema"]["properties"][key] = {"type": "integer"}
-        if action in ("ListCustomDomains", "DeleteCustomDomain", "GetMetricData", "GetResourceUsage"):
+        if action in ("ListCustomDomains", "DeleteCustomDomain", "GetResourceUsage"):
             # The regional catalog documents a string business code of "200" on success.
             op["x-sdk-success-code"] = "200"
-        if action in ("ListCustomDomains", "GetMetricData", "GetResourceUsage"):
+        if action in ("ListCustomDomains", "GetResourceUsage"):
             properties = op["responses"]["200"]["content"]["application/json"]["schema"]["properties"]
             properties.update(success={"type": "boolean"}, httpStatusCode={"type": "integer"})
         verb, = original["methods"]

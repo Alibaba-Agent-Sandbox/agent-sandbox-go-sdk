@@ -4,7 +4,6 @@ package native
 import (
 	_ "embed"
 	"encoding/json"
-	"fmt"
 	"math"
 	"math/big"
 	"strconv"
@@ -52,8 +51,7 @@ var oldNames = map[string]string{
 	"snapshotId": "snapshotID", "volumeId": "volumeID", "sourceSandboxId": "sourceSandboxID",
 	"accessPointId": "accessPointID", "agenticSpaceId": "agenticSpaceID", "fileSystemId": "fileSystemID",
 	"agenticFsVolumeConfig": "agenticFSVolumeConfig", "juiceFsVolumeConfig": "juiceFSVolumeConfig",
-	"baseUrl": "baseURL", "allowedVpcs": "vpcBindings", "cpu": "cpuCores", "memorySize": "memoryGB",
-	"scalingCpuPerMinute": "scalingCpuCoresPerMinute", "createSandboxConcurrency": "createSandboxWithSnapshotConcurrency",
+	"baseUrl": "baseURL", "allowedVpcs": "vpcBindings",
 	"qos": "plan", "teamQos": "teamPlan",
 }
 
@@ -96,26 +94,6 @@ func Int(value any) (int64, bool) {
 		return 0, false
 	}
 	return v.Num().Int64(), true
-}
-
-// MemoryMB converts a legacy quota or usage value without rounding fractional GB.
-func MemoryMB(value any) (int64, error) {
-	s, ok := numeric(value)
-	if !ok {
-		return 0, fmt.Errorf("invalid memoryGB in quota")
-	}
-	ratio, ok := new(big.Rat).SetString(s)
-	if !ok {
-		return 0, fmt.Errorf("invalid memoryGB in quota")
-	}
-	if ratio.Cmp(big.NewRat(-1, 1)) == 0 {
-		return -1, nil
-	}
-	mb := ratio.Mul(ratio, big.NewRat(1024, 1))
-	if !mb.IsInt() || !mb.Num().IsInt64() {
-		return 0, fmt.Errorf("memoryGB cannot be represented as whole MB")
-	}
-	return mb.Num().Int64(), nil
 }
 
 var oldNameByEntity = map[string]string{"E2BTeam": "teamName", "ApiKey": "apiKeyName", "E2BVolume": "volumeName", "JuiceFSVolumeConfig": "volumeName"}
@@ -161,25 +139,6 @@ func (s shape) project(v any, path string) (any, error) {
 					return nil, FieldError(path + "." + k)
 				}
 				continue
-			}
-			if k == "memorySize" && entity == "QuotaUsage" {
-				value, ok := numeric(raw)
-				gb, err := strconv.ParseFloat(value, 64)
-				if !ok || err != nil || math.IsInf(gb*1024, 0) {
-					return nil, FieldError(path + ".memoryGB")
-				}
-				if gb == -1 {
-					raw = gb
-				} else {
-					raw = gb * 1024
-				}
-			}
-			if k == "memorySize" && entity == "Quota" {
-				mb, err := MemoryMB(raw)
-				if err != nil {
-					return nil, FieldError(path + ".memoryGB")
-				}
-				raw = mb
 			}
 			item, err := field.project(raw, path+"."+k)
 			if err != nil {
@@ -238,14 +197,6 @@ func (op Operation) Project(body map[string]any) (map[string]any, error) {
 	if op.Items != "" {
 		if _, ok := out[op.Items].([]any); !ok {
 			return nil, FieldError("$." + op.Items)
-		}
-	}
-	if op.Action == "DescribeQuota" || op.Action == "UpdateQuota" {
-		if out["quota"] == nil {
-			return nil, FieldError("$.quota")
-		}
-		if op.Action == "DescribeQuota" && out["usage"] == nil {
-			return nil, FieldError("$.usage")
 		}
 	}
 	return out, nil

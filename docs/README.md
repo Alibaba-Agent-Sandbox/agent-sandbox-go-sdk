@@ -1,6 +1,6 @@
 # Agent Sandbox Go SDK 使用指南
 
-本指南对应 `v0.0.1-preview`。[安装本版 SDK](../README.md#从源码安装)。
+本指南介绍 `main` 分支的 preview SDK。[安装 SDK](../README.md#从源码安装)。
 
 需要 Go 1.25 或更高版本。第一次使用时，跟随快速开始安装 SDK、配置 Team 凭据，从模板创建一个沙箱，运行程序后释放实例。[安装与快速开始](../README.md#从模板创建沙箱并运行-python) · [可运行示例](../examples/README.md)
 
@@ -33,15 +33,13 @@
 | 克隆仓库、切换分支、提交和推送 | [Git](git.md) |
 | 在新连接的实例上组合使用命令、终端和文件 | [实例操作示例](data.md) |
 
-## 管理团队和云资源
+## 自定义域名和资源用量
 
 | 想做什么 | 使用指南 |
 | --- | --- |
-| <a id="查询云资源"></a>查找 Team ID、管理团队、查看或调整配额 | [Team 团队](team.md) · [Quota 配额](quota.md) |
-| 创建、停用或轮换 Team API Key | [Team API Key](api-key.md) |
-| 给地域服务绑定自定义域名并配置证书 | [CustomDomain 自定义域名](custom-domain.md) |
-| 调整 Team 所属的资源组 | [ResourceGroup 资源组](resource-group.md) |
-| 查询监控指标或资源用量 | [Metrics 监控指标](metrics.md) · [ResourceUsage 资源用量](resource-usage.md) |
+| <a id="查询云资源"></a>给地域服务绑定自定义域名并配置证书 | [CustomDomain 自定义域名](custom-domain.md) |
+| 查看账号或 Team 的资源用量 | [ResourceUsage 资源用量](resource-usage.md) |
+| 查看单个沙箱的运行指标 | [实例指标](sandbox.md#sbgetmetrics) |
 
 ## 配置与排错
 

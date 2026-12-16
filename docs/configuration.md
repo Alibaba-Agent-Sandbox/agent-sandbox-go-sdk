@@ -9,7 +9,7 @@
 | 你要完成的任务 | 准备什么 | 如何配置 |
 | --- | --- | --- |
 | 用已就绪的真实模板 ID 创建实例、执行命令、读写文件并释放 | 该 Team 的 API Key 明文及 Team ID | `APIKey` + `APIKeyTeamID`；见[配置 Team API Key](#配置-team-api-key) |
-| 使用 `Template.Create/List/GetInfo/Update/Delete` 或管理 Team、配额、卷等云资源 | RAM 用户的 AK/SK，或角色签发的 STS 临时凭据，并授予相应操作权限 | 默认凭据链或 `Credential`；见[配置 RAM 凭据](#配置-ram-凭据) |
+| 使用 `Template.Create/List/GetInfo/Update/Delete` 或管理卷等云资源 | RAM 用户的 AK/SK，或角色签发的 STS 临时凭据，并授予相应操作权限 | 默认凭据链或 `Credential`；见[配置 RAM 凭据](#配置-ram-凭据) |
 | 同一个程序创建模板，再从该模板启动实例 | RAM 凭据和指定的 Team Key；也可授权 RAM 读取该 Team 的唯一有效已有 Key | 两种凭据可以同时配置；见[同时使用 RAM 和 Team Key](#同时使用-ram-和-team-key) |
 | 执行命令或访问实例文件 | 创建或重连返回的实例访问令牌 | `sb.Commands`、`sb.Files`、`sb.PTY` 自动使用，无需手动复制 |
 | 从外部 HTTP 客户端访问受保护的业务端口 | 实例的业务流量令牌 | `sb.TrafficAccessToken()`，放入 `e2b-traffic-access-token` 请求头 |
@@ -140,7 +140,7 @@ func newSTSClient(ak, sk, token string) (*sandbox.Client, error) {
 
 ### 检查 RAM 配置
 
-以下只读程序查询 Team 列表的第一页，验证 POP 地址、签名和 `sandbox:ListTeams` 权限。它不会创建资源或 Key；查询成功也不证明账号已具有创建模板等其他权限。
+以下只读程序按 `SANDBOX_TEAM_ID` 查询模板列表的第一页，验证 POP 地址、签名和 `sandbox:ListTemplates` 权限。它不会创建资源或 Key；查询成功也不证明账号已具有创建模板等其他权限。
 
 将代码保存为 `check_ram.go`，在已安装 SDK 的 Go 模块中执行 `go run check_ram.go`。如身份只被授予指定 Team 的其他操作，请使用对应操作验证，不必为运行这个检查额外扩大授权。
 
@@ -162,22 +162,22 @@ func main() {
     if err != nil { log.Fatal(err) }
     ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
     defer cancel()
-    page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{MaxResults: sandbox.Ptr(int32(10))})
+    page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{
+        TeamID: os.Getenv("SANDBOX_TEAM_ID"), MaxResults: sandbox.Ptr(int32(10)),
+    })
     if err != nil { log.Fatal(err) }
     fmt.Println("request", page.ResponseMetadata.RequestID)
-    for _, team := range page.Teams {
-        if team.TeamID != nil && team.Name != nil {
-            fmt.Println(*team.TeamID, *team.Name)
-        }
+    for _, template := range page.Templates {
+        fmt.Println(template.TemplateID)
     }
 }
 ```
 
-程序打印本次请求 ID 和实际可见的 Team ID、名称。空列表不会打印 Team 行；继续读取下一页的方法见[Team 列表](team.md#teamlist)。
+程序打印本次请求 ID 和本页可见的模板 ID。继续读取下一页的方法见[模板列表](template.md#templatelist)。
 
 ## 按方法授予权限
 
-下面的最小策略仅允许查找和读取已有的 Team API Key。SDK 按调用中指定的 Team ID 查找。两个 Action 的授权资源均为 `*`，该策略的授权范围不限于单个 Team。
+下面的最小策略仅允许查找和读取已有的 Team API Key。已提供 Team ID 时，SDK 直接在该 Team 中查找 Key，无需列出全部 Team。两个 Action 的授权资源均为 `*`，该策略的授权范围不限于单个 Team。
 
 ```json
 {
@@ -201,19 +201,9 @@ func main() {
 | `CustomDomain.GetInfo` | `sandbox:GetCustomDomain` | `*` |
 | `CustomDomain.Update` | `sandbox:UpdateCustomDomain` | `*` |
 | `CustomDomain.Delete` | `sandbox:DeleteCustomDomain` | `*` |
-| `ResourceGroup.Change` | `sandbox:ChangeResourceGroup` | `acs:sandbox:{regionId}:{accountId}:teams/{TeamID}` |
-| `Metrics.GetInfo` | `sandbox:GetMetricData` | `*` |
+| 按指定 Team ID 查找已有的 API Key | `sandbox:ListApiKeys` | `*` |
+| 读取该 Team 唯一有效 Key 的详情 | `sandbox:DescribeApiKey` | `*` |
 | `ResourceUsage.GetInfo` | `sandbox:GetResourceUsage` | `*` |
-| `APIKey.Create` | `sandbox:CreateApiKey` | `*` |
-| `APIKey.Delete` | `sandbox:DeleteApiKey`。提供 `TeamID` 时还需 `sandbox:DescribeApiKey` | `*` |
-| `APIKey.GetInfo` | `sandbox:DescribeApiKey` | `*` |
-| `APIKey.List` | `sandbox:ListApiKeys` | `*` |
-| `APIKey.Reset` | `sandbox:ResetApiKey`。提供 `TeamID` 时还需 `sandbox:DescribeApiKey` | `*` |
-| `APIKey.Update` | `sandbox:UpdateApiKey`。提供 `TeamID` 时还需 `sandbox:DescribeApiKey` | `*` |
-| `Quota.Delete` | `sandbox:DeleteQuota` | `*` |
-| `Quota.GetInfo` | `sandbox:DescribeQuota` | `*` |
-| `Quota.List` | `sandbox:ListQuota` | `*` |
-| `Quota.Update` | `sandbox:UpdateQuota` | `*` |
 | `Sandbox.List` 按模板名称、模板 ID 或资源标签查询 | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
 | `Sandbox.List` 单独按非空模板 ID 识别模板 | `sandbox:GetTemplate`。多规格模板有两档及以上时还需 `sandbox:ListTemplates` | `*` |
 | `Sandbox.List` 按公开名查找多规格模板成员 | `sandbox:ListTemplates`、`sandbox:GetTemplate` | `*` |
@@ -221,11 +211,6 @@ func main() {
 | `Snapshot.Delete` | `sandbox:DeleteSnapshot` | `*` |
 | `Snapshot.GetInfo` | `sandbox:GetSnapshot` | `*` |
 | `Snapshot.List` | `sandbox:ListSnapshots` | `*` |
-| `Team.Create` | `sandbox:CreateTeam` | `*` |
-| `Team.Delete` | `sandbox:DeleteTeam` | `*` |
-| `Team.GetInfo` | `sandbox:GetTeam` | `*` |
-| `Team.List` | `sandbox:ListTeams` | `acs:sandbox:{#regionId}:{#accountId}:teams/*` |
-| `Team.Update` | `sandbox:UpdateTeam` | `*` |
 | `Template.Create` | `sandbox:CreateTemplate`。创建多规格模板还需 `sandbox:ListTemplates`，创建部分失败后清理已创建的档需 `sandbox:DeleteTemplate` | `*` |
 | `Template.Delete` | `sandbox:GetTemplate`、`sandbox:DeleteTemplate`。两档及以上还需 `sandbox:ListTemplates` | `*` |
 | `Template.GetInfo` | `sandbox:GetTemplate`。两档及以上还需 `sandbox:ListTemplates` | `*` |
@@ -252,7 +237,7 @@ func main() {
 | 从运行实例创建快照 `Snapshot.Create`、按来源或名称列举 `Snapshot.List`、删除快照 `Snapshot.Delete` | 绑定当前 Team 的 Key，或有相应快照权限的 RAM 身份 |
 | 带资源标签创建快照、按标签筛选快照、查询快照完整详情 `Snapshot.GetInfo` | RAM，所需快照 Action 及资源范围见上表 |
 | 按标签列模板与卷、管理多规格模板 `Template.List`、查看卷配置 `Volume.List` | RAM，所需模板或卷 Action 及范围见上表 |
-| 调用 Team、Quota、API Key 管理、域名或资源组方法 | 有相应 Action 权限的 RAM 用户或角色，见上表 |
+| 管理自定义域名或查询资源用量 | 有相应 Action 权限的 RAM 用户或角色，见上表 |
 
 创建、查询详情、更新、暂停、重连、释放实例，以及分配 TCP 端点和追加挂载都使用所属 Team 的 API Key。按模板 ID 启动并省略规格时，无须读取模板。指定规格时还需[模板读取权限](template.md#ram-权限)。
 
@@ -311,15 +296,21 @@ func main() {
 }
 ```
 
+仅有 AK/SK 或 STS 凭据时，也可以验证自动查找。配置好 [RAM 凭据](#配置-ram-凭据)和[只读权限](#按方法授予权限)后，在上例中将 `func main()` 内从读取 `team, key` 到创建客户端的代码换成以下三行。保留后面的错误处理和实例查询。
+
+```go
+team := os.Getenv("SANDBOX_TEAM_ID")
+if team == "" { log.Fatal("set SANDBOX_TEAM_ID") }
+client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_ENDPOINT")})
+```
+
 ### 同时使用 RAM 和 Team Key
 
 已按前文设置 RAM 凭据环境变量时，继续把 `APIKey` 和 `APIKeyTeamID` 传入同一个客户端即可。POP 模板管理使用 RAM 签名，实例操作使用显式 Key。若不提供 `APIKey`，才会进入下面的已有 Key 查找流程。显式 Key 无效时，不会静默换另一把 Key 重试。
 
-只配置 RAM 凭据时，SDK 按需使用 `sandbox:ListApiKeys` 权限查找目标 Team 已启用且未过期的 Key。若只有一把，SDK 再使用 `sandbox:DescribeApiKey` 权限获取当前明文。没有有效 Key 时返回 `*TeamKeyError`。若有多把有效 Key，或详情只返回掩码，请显式配置要使用的 Key 明文和 Team ID。
+只配置 RAM 凭据时，SDK 按需使用 `sandbox:ListApiKeys` 权限查找目标 Team 已启用且未过期的 Key。若只有一把，SDK 再使用 `sandbox:DescribeApiKey` 权限获取当前明文。没有有效 Key 时返回 `*sandbox.TeamKeyError`。若有多把有效 Key，或详情只返回掩码，请显式配置要使用的 Key 明文和 Team ID。
 
-自动查找只读，不创建或重置 Key，也不缓存 Key ID 和明文。需要新 Key 时，请使用拥有 `sandbox:CreateApiKey` 权限的 RAM 身份显式调用 [`client.APIKey.Create`](api-key.md#apikeycreate)。
-
-更新、重置或删除 Key 时，只提供 `APIKeyID` 即可直接调用相应写操作。另传 `TeamID` 时，SDK 先调用 `DescribeApiKey` 核对归属，核对成功后再提交写请求。删除前先用 `client.APIKey.Update` 将状态改为 `inactive`，再调用 `client.APIKey.Delete`。直接删除活动 Key 会收到 `InvalidApiKeyStatus`。[Key 的调用与返回](api-key.md#apikey)
+自动查找只读，不会创建、重置或缓存 Key。需要新 Key 时，请联系 Team 管理员或在[控制台创建并保存 Key](https://help.aliyun.com/zh/agent-sandbox/getting-started/create-api-key)。
 
 传真实模板 ID 并省略 `CPU`、`MemorySize` 时，直接使用所属 Team 的 API Key 启动该档，无须读取模板。按 ID 选规格需要 `sandbox:GetTemplate`。如果要从其他档找到默认档，或从默认档找到另一档，还需 `sandbox:ListTemplates`。只按名称启动时，若没有模板读取权限，SDK 将该名称交给实例服务解析。按受管名称选择 CPU 和内存时需要 `sandbox:ListTemplates`，列表缺少目标规格时还需 `sandbox:GetTemplate`。[多规格模板与权限](template.md#用同一个模板启动不同规格的实例)
 
@@ -375,8 +366,6 @@ defer sb.Kill(context.Background())
 
 实例访问私网资源时仍需目标服务和 VPC 网络规则允许该连接。从 VPC 内连接沙箱的 TCP 服务时，另需在创建时指定 `IngressVPCConfig` 并申请端口。
 
-## 原生 POP 操作
+## 自定义域名、用量和标签
 
-自定义域名、移动团队资源组、查询监控和资源用量可通过本 SDK 调用。独立的资源组管理和资源标签管理使用相应产品的 API。[资源管理 API](https://api.aliyun.com/product/ResourceManager) · [标签 API](https://api.aliyun.com/product/Tag)
-
-SDK 也支持资源自身的相关字段。`Team.List` 传 `ResourceGroupID` 按资源组筛选团队，`Snapshot.Create` 传 `ResourceTags` 为新快照附上标签，`Quota.GetInfo` 返回该 Team 的配额和服务提供的当前用量。
+可以通过 SDK [绑定自定义域名](custom-domain.md)，或[查询账号与 Team 的资源用量](resource-usage.md)。在 `Snapshot.Create` 中传入 `ResourceTags` 可为新快照附上资源标签。独立的资源组和标签管理请使用[资源管理 API](https://api.aliyun.com/product/ResourceManager) 和[标签 API](https://api.aliyun.com/product/Tag)。

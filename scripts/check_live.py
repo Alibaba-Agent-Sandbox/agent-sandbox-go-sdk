@@ -22,11 +22,9 @@ CommandHandle/Disconnect CommandHandle/Kill PTY/Create PTY/Resize PTY/Connect
 PTY/SendStdin PTY/Kill
 """.split()
 CORE = "Create GetInfo List Update Pause Connect Kill".split()
-READ = "Team.List Team.GetInfo Quota.List APIKey.List APIKey.GetInfo Template.List Volume.List Snapshot.List".split()
-DETAIL = "Quota.GetInfo Template.GetInfo Volume.GetInfo Snapshot.GetInfo".split()
+READ = "Template.List Volume.List Snapshot.List".split()
+DETAIL = "Template.GetInfo Volume.GetInfo Snapshot.GetInfo".split()
 OWNED = {
-    "owned-team": """Team.Create Team.Update Team.GetInfo Team.Delete Team.verify-removal
-                      Quota.Update Quota.GetInfo Quota.Delete Quota.verify-removal""",
     "owned-template": """Template.Create Template.GetInfo Template.List Template.Update
                           Template.verify-update Template.Delete Template.verify-removal""",
     "owned-volume": """Volume.Create Volume.GetInfo Volume.List Volume.Update
@@ -55,9 +53,6 @@ SUITES = {
     "owned": ("TestLivePreviewPOP", pattern(OWNED), list(OWNED) + [
         group + "/" + m for group, cases in OWNED.items() for m in cases.split()
     ]),
-    "keys": ("TestLivePreviewPOP", "^owned-api-keys$", ["owned-api-keys"] + [
-        "owned-api-keys/" + m for m in ("Team.Create", "APIKey.Create", "APIKey.Update", "APIKey.Reset", "APIKey.Delete")
-    ]),
     "snapshot": ("TestLiveExtendedSandbox", "^SnapshotIDAndName$", ["SnapshotIDAndName"] + [
         "SnapshotIDAndName/" + m for m in ("Snapshot.Create", "snapshot_id", "snapshot_name",
                                           "Snapshot.Delete", "Snapshot.verify-removal")
@@ -66,13 +61,10 @@ SUITES = {
     "instance": ("TestLiveReleaseMethods", "^instance$", [
         "instance", "instance/git", "instance/mcp", "instance/sandbox-metrics"
     ]),
-    "metrics": ("TestLiveReleaseMethods", "^(metrics|usage)$", ["metrics", "usage"]),
+    "usage": ("TestLiveReleaseMethods", "^usage$", ["usage"]),
     "build": ("TestLiveReleaseMethods", "^(build|background)$", ["build", "background"]),
     "volume": ("TestLiveReleaseMethods", "^volume$", [
         "volume", "volume/Volume.Create", "volume/Volume.Delete", "volume/Volume.verify-removal"
-    ]),
-    "group": ("TestLiveReleaseMethods", "^resource-group$", [
-        "resource-group", "resource-group/Team.Create", "resource-group/Team.Delete", "resource-group/Team.verify-removal"
     ]),
     "domain": ("TestLiveReleaseMethods", "^custom-domain$", ["custom-domain"]),
 }

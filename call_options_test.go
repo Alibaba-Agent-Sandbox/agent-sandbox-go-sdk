@@ -87,7 +87,7 @@ func TestCallOptionsReadRetriesPaginationAndUnknownWrite(t *testing.T) {
 	if _, err = base.CustomDomain.List(t.Context(), req); err != nil {
 		t.Fatal(err)
 	}
-	_, err = base.Team.Create(t.Context(), CreateTeamRequest{Name: Ptr("local-only")})
+	_, err = base.Volume.Create(t.Context(), CreateVolumeRequest{TeamID: "team", Name: "local-only"})
 	if !errors.As(err, &api) || api.StatusCode != 429 || writes.Load() != 1 {
 		t.Fatalf("write sent %d times: %v", writes.Load(), err)
 	}
@@ -139,7 +139,7 @@ func TestCallOptionsOriginAndTeamIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = view.Team.List(t.Context(), ListTeamsRequest{}); err != nil || probes.Load() != 1 {
+	if _, err = view.listTeams(t.Context(), listTeamsRequest{}); err != nil || probes.Load() != 1 {
 		t.Fatalf("new signed origin: %v", err)
 	}
 	if view.apiKey != "" || view.keyTeam != "" || view.sandboxEndpoint != "" || view.apiClient != nil || view.useTeamKeyResources || !original.useTeamKeyResources {
@@ -169,7 +169,7 @@ func TestCallOptionsOriginAndTeamIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, restricted := range []*Client{keyOnly, inherited} {
-		if _, err := restricted.Team.List(t.Context(), ListTeamsRequest{}); !errors.Is(err, errRAMCredential) {
+		if _, err := restricted.listTeams(t.Context(), listTeamsRequest{}); !errors.Is(err, errRAMCredential) {
 			t.Fatal("the key-only view reused a RAM credential", err)
 		}
 	}
@@ -180,7 +180,7 @@ func TestCallOptionsOriginAndTeamIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = both.Team.List(t.Context(), ListTeamsRequest{}); err != nil || probes.Load() != 2 {
+	if _, err = both.listTeams(t.Context(), listTeamsRequest{}); err != nil || probes.Load() != 2 {
 		t.Fatal("explicitly providing both credentials should allow native signing", err)
 	}
 	regional, err := NewClient(Config{APIURL: "https://sandbox.cn-hangzhou.aliyuncs.com", Credential: exampleRAM{}})
@@ -199,7 +199,7 @@ func TestCallOptionsOriginAndTeamIsolation(t *testing.T) {
 	if err != nil || keyRegion.sandboxEndpoint != "https://api.ap-southeast-1.e2b.fc.aliyuncs.com" || !keyRegion.useTeamKeyResources || keyRegion.credential != nil || len(keyRegion.headers) != 0 {
 		t.Fatal("a new region and Team Key should select only the destination gateway", err)
 	}
-	if _, err = keyRegion.Team.List(t.Context(), ListTeamsRequest{}); !errors.Is(err, errRAMCredential) {
+	if _, err = keyRegion.listTeams(t.Context(), listTeamsRequest{}); !errors.Is(err, errRAMCredential) {
 		t.Error("key-only regional view attempted native signing")
 	}
 	if _, err = NewClient(Config{Endpoint: source.URL, APIURL: other.URL}); err == nil {
@@ -353,7 +353,7 @@ func TestScopedProxyUsesConfiguredResponseHeaderTimeout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = view.Team.List(t.Context(), ListTeamsRequest{})
+		_, err = view.listTeams(t.Context(), listTeamsRequest{})
 		var timeout interface{ Timeout() bool }
 		if !errors.As(err, &timeout) || !timeout.Timeout() {
 			t.Fatalf("scoped proxy ignored 10ms waiting for HTTP headers: %v", err)
@@ -407,7 +407,7 @@ func TestInjectedHTTPTimeoutCapsMatchingOriginRetries(t *testing.T) {
 			for _, status := range []int{429, 403} {
 				switch operation {
 				case "POP":
-					_, err = c.Team.GetInfo(t.Context(), GetTeamRequest{TeamID: "team"})
+					_, err = c.getTeam(t.Context(), getTeamRequest{TeamID: "team"})
 				case "TemplateDefault":
 					_, err = c.Template.GetInfo(t.Context(), GetTemplateRequest{TeamID: "team", TemplateID: "template"})
 				case "Connect":

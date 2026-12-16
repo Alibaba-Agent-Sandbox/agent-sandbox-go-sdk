@@ -130,7 +130,7 @@ func TestRequestTimeoutAcrossControlAndData(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = client.Team.List(ctx, ListTeamsRequest{})
+		_, _ = client.listTeams(ctx, listTeamsRequest{})
 		if _, err := sb.IsRunning(ctx); err != nil {
 			t.Fatal(err)
 		}

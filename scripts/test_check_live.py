@@ -36,17 +36,16 @@ class TestReleaseLive(unittest.TestCase):
     def test_missing_and_skipped_results(self):
         for suite, name in (
             ("core", "TestLiveSandboxControl/Create"),
-            ("read", "TestLivePreviewPOP/read/Quota.GetInfo"),
+            ("read", "TestLivePreviewPOP/read/Template.GetInfo"),
             ("owned", "TestLivePreviewPOP/owned-volume/Volume.GetInfo"),
             ("owned", "TestLivePreviewPOP/owned-snapshot/Snapshot.GetInfo"),
             ("regional", "TestLiveEnvdRegional/Regional/CommandHandle/Open"),
             ("data", "TestLiveEnvd/Files/Read/bytes"),
             ("snapshot", "TestLiveExtendedSandbox/SnapshotIDAndName/snapshot_name"),
             ("instance", "TestLiveReleaseMethods/instance/git"),
-            ("keys", "TestLivePreviewPOP/owned-api-keys/APIKey.Reset"),
             ("mount", "TestLiveExtendedSandbox/NamedVolumeRead"),
             ("volume", "TestLiveReleaseMethods/volume/Volume.Delete"),
-            ("group", "TestLiveReleaseMethods/resource-group/Team.verify-removal"),
+            ("usage", "TestLiveReleaseMethods/usage"),
             ("domain", "TestLiveReleaseMethods/custom-domain"),
             ("l4", "TestLivePrivateL4"),
             ("profiles", "package"),
@@ -95,7 +94,7 @@ class TestReleaseLive(unittest.TestCase):
 
     def test_cli_rejects_partial_pass_and_omits_service_text(self):
         fixture = events("read")
-        test = "TestLivePreviewPOP/read/Quota.GetInfo"
+        test = "TestLivePreviewPOP/read/Template.GetInfo"
         fixture[test] = "skip"
         raw = "   preview_pop_live_test.go:265: map[errorType:*sandbox.APIError http:404 request_id_present:true] secret"
         sample = [json.dumps({"Action": "output", "Test": test, "Output": raw}), *lines(fixture)]

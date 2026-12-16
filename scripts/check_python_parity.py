@@ -220,7 +220,7 @@ def check(checkout):
         if "Retries" in local:
             assert local["Retries"] == "*int"
         for prefix in ("", "Async"):
-            c = pyclasses[prefix + ("ApiKey" if resource == "APIKey" else resource)]
+            c = pyclasses[prefix + resource]
             f = next(
                 n
                 for n in c.body

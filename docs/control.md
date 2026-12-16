@@ -1,6 +1,6 @@
 # 0.0.1-preview 方法手册与返回示例
 
-Go 模块 `v0.0.1-preview` 的云资源方法通过 `client.Sandbox`、`client.Template` 等对象调用。传入 Go 结构体，先检查 `err`，再从返回对象读取字段。创建或连接实例后，用 `sb.Commands`、`sb.Files` 和 `sb.PTY` 操作该实例。示例输出中，尖括号代替资源标识等私有值。
+本手册介绍 `main` 分支的 preview SDK。通过 `client.Sandbox`、`client.Template` 等对象调用云资源方法。传入 Go 结构体，先检查 `err`，再从返回对象读取字段。创建或连接实例后，用 `sb.Commands`、`sb.Files` 和 `sb.PTY` 操作该实例。示例输出中，尖括号代替资源标识等私有值。
 
 [SDK 使用指南](README.md) · [配置客户端](client-options.md) · [在实例内使用 Git](git.md)
 
@@ -20,18 +20,11 @@ Go 模块 `v0.0.1-preview` 的云资源方法通过 `client.Sandbox`、`client.T
 |  | <a id="templatecreate"></a>[Template.Create](template.md#templatecreate) · <a id="templatelist"></a>[Template.List](template.md#templatelist) · <a id="templategetinfo"></a>[Template.GetInfo](template.md#templategetinfo) · <a id="templateupdate"></a>[Template.Update](template.md#templateupdate) · <a id="templatedelete"></a>[Template.Delete](template.md#templatedelete) |
 |  | <a id="templatebuildconfig"></a><a id="模板构建配方"></a>[用代码定义模板构建步骤](template.md#模板构建配方) · <a id="镜像构建步骤与配方导出"></a>[基础镜像、构建步骤与配置导出](template.md#镜像构建步骤与配方导出) · <a id="sandboxfromimage"></a>[sandbox.FromImage](template.md#sandboxfromimage) · <a id="templatebuildconfigruncmd"></a>[TemplateBuildConfig.RunCmd](template.md#templatebuildconfigruncmd) · <a id="templatebuildconfigsetuser"></a>[TemplateBuildConfig.SetUser](template.md#templatebuildconfigsetuser) |
 |  | <a id="templatebuildconfigsetworkdir"></a>[TemplateBuildConfig.SetWorkdir](template.md#templatebuildconfigsetworkdir) · <a id="templatebuildconfigsetenvs"></a>[TemplateBuildConfig.SetEnvs](template.md#templatebuildconfigsetenvs) · <a id="templatebuildconfigsetstartcmd"></a>[TemplateBuildConfig.SetStartCmd](template.md#templatebuildconfigsetstartcmd) · <a id="templatebuildconfigsetreadycmd"></a>[TemplateBuildConfig.SetReadyCmd](template.md#templatebuildconfigsetreadycmd) |
-| [查询和管理团队](team.md) | <a id="team"></a>[Team](team.md#team) · <a id="teamcreate"></a>[Team.Create](team.md#teamcreate) · <a id="teamlist"></a>[Team.List](team.md#teamlist) · <a id="teamgetinfo"></a>[Team.GetInfo](team.md#teamgetinfo) · <a id="teamupdate"></a>[Team.Update](team.md#teamupdate) |
-|  | <a id="teamdelete"></a>[Team.Delete](team.md#teamdelete) |
-| [管理 Team API Key](api-key.md) | <a id="apikey"></a>[APIKey](api-key.md#apikey) · <a id="apikeycreate"></a>[APIKey.Create](api-key.md#apikeycreate) · <a id="apikeylist"></a>[APIKey.List](api-key.md#apikeylist) · <a id="apikeygetinfo"></a>[APIKey.GetInfo](api-key.md#apikeygetinfo) · <a id="apikeyupdate"></a>[APIKey.Update](api-key.md#apikeyupdate) |
-|  | <a id="apikeyreset"></a>[APIKey.Reset](api-key.md#apikeyreset) · <a id="apikeydelete"></a>[APIKey.Delete](api-key.md#apikeydelete) |
-| [查看和调整团队配额](quota.md) | <a id="quota"></a>[Quota](quota.md#quota) · <a id="quotalist"></a>[Quota.List](quota.md#quotalist) · <a id="quotagetinfo"></a>[Quota.GetInfo](quota.md#quotagetinfo) · <a id="quotaupdate"></a>[Quota.Update](quota.md#quotaupdate) · <a id="quotadelete"></a>[Quota.Delete](quota.md#quotadelete) |
 | [创建和管理存储卷](volume.md) | <a id="volume"></a>[Volume](volume.md#volume) · <a id="volumelistavailable"></a>[Volume.ListAvailable](volume.md#volumelistavailable) · <a id="volumecreate"></a>[Volume.Create](volume.md#volumecreate) · <a id="volumelist"></a>[Volume.List](volume.md#volumelist) · <a id="volumegetinfo"></a>[Volume.GetInfo](volume.md#volumegetinfo) |
 |  | <a id="volumeupdate"></a>[Volume.Update](volume.md#volumeupdate) · <a id="volumedelete"></a>[Volume.Delete](volume.md#volumedelete) |
 | [保存快照和恢复实例](snapshot.md) | <a id="snapshot"></a>[Snapshot](snapshot.md#snapshot) · <a id="snapshotcreate"></a>[Snapshot.Create](snapshot.md#snapshotcreate) · <a id="snapshotlist"></a>[Snapshot.List](snapshot.md#snapshotlist) · <a id="snapshotgetinfo"></a>[Snapshot.GetInfo](snapshot.md#snapshotgetinfo) · <a id="snapshotdelete"></a>[Snapshot.Delete](snapshot.md#snapshotdelete) |
 | [绑定和管理自定义域名](custom-domain.md) | <a id="customdomain"></a>[CustomDomain](custom-domain.md#customdomain) · <a id="customdomaincreate"></a>[CustomDomain.Create](custom-domain.md#customdomaincreate) · <a id="customdomainlist"></a>[CustomDomain.List](custom-domain.md#customdomainlist) · <a id="customdomaingetinfo"></a>[CustomDomain.GetInfo](custom-domain.md#customdomaingetinfo) · <a id="customdomainupdate"></a>[CustomDomain.Update](custom-domain.md#customdomainupdate) |
 |  | <a id="customdomaindelete"></a>[CustomDomain.Delete](custom-domain.md#customdomaindelete) |
-| [变更团队所属的资源组](resource-group.md) | <a id="resourcegroup"></a>[ResourceGroup](resource-group.md#resourcegroup) · <a id="resourcegroupchange"></a>[ResourceGroup.Change](resource-group.md#resourcegroupchange) |
-| [查询云监控指标](metrics.md) | <a id="metrics"></a>[Metrics](metrics.md#metrics) · <a id="metricsgetinfo"></a>[Metrics.GetInfo](metrics.md#metricsgetinfo) |
 | [查询团队资源用量](resource-usage.md) | <a id="resourceusage"></a>[ResourceUsage](resource-usage.md#resourceusage) · <a id="resourceusagegetinfo"></a>[ResourceUsage.GetInfo](resource-usage.md#resourceusagegetinfo) |
 
 ### 在实例中执行任务
@@ -56,7 +49,7 @@ Go 模块 `v0.0.1-preview` 的云资源方法通过 `client.Sandbox`、`client.T
 
 ## 控制参数与错误
 
-Go 请求结构字段使用大驼峰。创建 Team 使用 `Name`，按模板 ID 创建 Sandbox 使用 `TemplateID`，每页条数使用 `MaxResults`。用户自定义的环境变量、请求头和元数据键保留原样。各项方法的可用参数见[资源目录](README.md)。
+Go 请求结构字段使用大驼峰。创建模板使用 `Name`，按模板 ID 创建 Sandbox 使用 `TemplateID`，每页条数使用 `MaxResults`。用户自定义的环境变量、请求头和元数据键保留原样。各项方法的可用参数见[资源目录](README.md)。
 
 参数表标明每个入参是否必填。可选标量用 `sandbox.Ptr(value)`；`sandbox.Optional[T]` 的零值表示省略，`sandbox.Some(value)` 设置值，`sandbox.Null[T]()` 发送 JSON null。
 
@@ -77,7 +70,7 @@ client, err := sandbox.NewClient(sandbox.Config{
 if err != nil { return err }
 ```
 
-创建和连接实例使用所属 Team 的 API Key。你可以直接配置已有 Key，也可以让获授权的 RAM 身份查询该 Team 唯一有效且能读到完整值的 Key。管理 Team、创建云模板等操作使用 RAM 凭据签名。按模板筛选实例、用 Team Key 提交构建时，请查看对应方法的权限要求。[各操作需要的凭据与权限](configuration.md)
+创建和连接实例使用所属 Team 的 API Key。你可以直接配置已有 Key，也可以让获授权的 RAM 身份查询该 Team 唯一有效且能读到完整值的 Key。创建云模板、查询卷配置等操作使用 RAM 凭据签名。按模板筛选实例、用 Team Key 提交构建时，请查看对应方法的权限要求。[各操作需要的凭据与权限](configuration.md)
 
 以下片段放在返回 `error` 的 Go 函数中，`ctx` 是调用者传入的 `context.Context`。资源 ID、名称、标签和镜像地址使用自己的值。自定义控制请求头可用 `client.WithAPIHeaders(headers)`。
 
@@ -89,9 +82,9 @@ if err != nil { return err }
 
 | 调用返回值 | 请求 ID | 同次响应的其他信息 |
 | --- | --- | --- |
-| `client.Team.GetInfo` 等方法的结果 `result` | `result.ResponseMetadata.RequestID` | `result.ResponseMetadata.StatusCode` 是 HTTP 状态码，`result.ResponseMetadata.Headers` 是 SDK 保留的响应头。业务字段在 `result.Team` 等具体对象上 |
+| `client.Template.GetInfo` 等方法的结果 `result` | `result.ResponseMetadata.RequestID` | `result.ResponseMetadata.StatusCode` 是 HTTP 状态码，`result.ResponseMetadata.Headers` 是 SDK 保留的响应头。业务字段在 `result.Template` 等具体对象上 |
 | `client.Sandbox.Create`、`Connect` 返回的实例 `sb` | `sb.Result.ResponseMetadata.RequestID` | `sb.Result` 保存创建或连接的回执，`sb.SandboxID` 是实例 ID。后续 `sb.GetInfo(ctx)` 等调用各自返回本次结果 |
-| `List`、`NextPage` 返回的页 `page` | `page.ResponseMetadata.RequestID` | `page.ResponseMetadata.StatusCode` 属于该页，条目在 `page.Teams`、`page.Templates` 等字段中 |
+| `List`、`NextPage` 返回的页 `page` | `page.ResponseMetadata.RequestID` | `page.ResponseMetadata.StatusCode` 属于该页，条目在 `page.Volumes`、`page.Templates` 等字段中 |
 | 云服务错误 `apiErr`（`*sandbox.APIError`） | `apiErr.RequestID` | 可读 `apiErr.StatusCode`、`apiErr.Code`、`apiErr.Message` 和 `apiErr.Headers` |
 
 服务返回的业务码可从 `apiErr.Code` 读取字符串形式。从 `apiErr.RawCode` 可区分 JSON 字符串（`string`）和数字（`json.Number`）。服务省略业务码时这两个字段分别为 `""` 和 `nil`。HTTP 状态码单独从 `apiErr.StatusCode` 读取。
@@ -99,7 +92,7 @@ if err != nil { return err }
 `ResponseMetadata.RequestID` 是字符串。SDK 优先取正文中的 `requestId` 或 `RequestId`，也能从 `x-acs-request-id`、`x-request-id` 响应头读取。服务未给出时得到空字符串。出参表中另列有 `RequestID *string` 的结果，也可以直接读 `result.RequestID`，先判断指针是否为 `nil`。业务结果码 `Code`、说明 `Message` 可能缺省。空正文的成功响应仍携带 HTTP 状态码和服务提供的请求 ID。
 
 ```go
-result, err := client.Team.GetInfo(ctx, sandbox.GetTeamRequest{TeamID: teamID})
+result, err := client.Template.GetInfo(ctx, sandbox.GetTemplateRequest{TeamID: teamID, TemplateID: templateID})
 if err != nil {
     var apiErr *sandbox.APIError
     if errors.As(err, &apiErr) {
@@ -108,17 +101,12 @@ if err != nil {
     return err
 }
 fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestID)
-if result.Team.Name != nil {
-    fmt.Println(*result.Team.Name)
+if result.Template.Name != nil {
+    fmt.Println(*result.Template.Name)
 }
 ```
 
-本例输出
-
-```text
-200 <请求 ID>
-<Team 名称>
-```
+[模板详情的调用和实际输出](template.md#templategetinfo)
 
 响应头类型为 `http.Header`，可用 `result.ResponseMetadata.Headers.Get("Content-Type")` 取值。`ResponseMetadata.EnvelopeFields` 保存额外的响应外层字段，例如部分服务列表的计数。`ExtraFields` 保存结果对象中额外的服务字段，例如连接回执 `sb.Result.Sandbox.ExtraFields["envdVersion"]`。各数据方法按各自的返回类型取值，例如 `sb.Commands.Run` 返回 `RunResult`，前台可直接读 `Stdout` 和 `ExitCode`，后台从 `Handle` 获取命令句柄。
 
@@ -126,7 +114,7 @@ if result.Team.Name != nil {
 
 从 `client.WithAPIHeaders(headers)` 返回的客户端调用 `List`，设置的请求头适用于每一页。用 `page.NextPage(ctx, overrides)` 覆盖本页的同名请求头，其他请求头继续发送。再调用 `NextPage(ctx)` 时沿用该客户端的设置。
 
-用 `List(ctx, req)` 读取首页，从该页调用 `NextPage(ctx)` 继续读取。读完后返回 `io.EOF`。空页也可能带下一页游标。Team 和 API Key 的续页标记按服务返回的页码、每页条数和总数计算。
+用 `List(ctx, req)` 读取首页，从该页调用 `NextPage(ctx)` 继续读取。读完后返回 `io.EOF`。空页也可能带下一页游标。
 
 本例用同一前缀读完模板列表。第一列是每一页的 HTTP 状态码，第二列是该页匹配的模板数。
 
@@ -165,7 +153,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 
 未显式设置 `Retries` 时，模板详情和模板列表，遇到 429、502、503、504 或临时网络故障时，每个读请求最多尝试三次。通过区域 POP 读取实例列表时不采用这项默认重试。显式设置后，仅在服务返回 429 且给出有效 `Retry-After` 时，按指定次数重试。权限或参数错误、证书错误和取消会直接返回。SDK 只提交一次模板写请求。写入结果未知时，先按资源 ID 核实，再决定是否重试。
 
-从本次结果的 `ResponseMetadata.EnvelopeFields` 读取服务实际返回的 `success`、`httpStatusCode`，以及 API Key 回包顶层的 `ipWhitelist` 和 `ipBlacklist`。实际 HTTP 状态在 `ResponseMetadata.StatusCode`。
+从本次结果的 `ResponseMetadata.EnvelopeFields` 读取服务实际返回的 `success`、`httpStatusCode`。实际 HTTP 状态在 `ResponseMetadata.StatusCode`。
 
 ## 嵌套输入字段
 
@@ -173,7 +161,6 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | --- | --- |
 | 实例的网络、身份、VPC 和卷挂载 | [Sandbox.Create](sandbox.md#sandboxcreate)、[Sandbox.Update](sandbox.md#sandboxupdate) |
 | 模板的 CPU、内存、镜像、镜像仓库凭据和构建步骤 | [Template.Create](template.md#templatecreate)、[Template.Update](template.md#templateupdate) |
-| API Key 的 IP 白名单、黑名单与来源 VPC | [APIKey.Create](api-key.md#apikeycreate)、[APIKey.Update](api-key.md#apikeyupdate) |
 | OSS、Agentic Bucket、JuiceFS、Agentic FS 与挂载网络 | [Volume.Create](volume.md#volumecreate)、[Volume.Update](volume.md#volumeupdate) |
 | 模板和快照的资源标签 | [Template.Create](template.md#templatecreate)、[Template.List](template.md#templatelist)、[Snapshot.Create](snapshot.md#snapshotcreate)、[Snapshot.List](snapshot.md#snapshotlist) |
 | 命令和终端的输入、输出、超时和窗口大小 | [Commands.Run](commands.md#commandsrun)、[Commands.Connect](commands.md#commandsconnect)、[PTY.Create](pty.md#ptycreate)、[PTY.Connect](pty.md#ptyconnect) |

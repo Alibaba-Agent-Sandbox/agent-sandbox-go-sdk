@@ -12,7 +12,8 @@ import (
 	"strings"
 )
 
-// PaginationError reports a pagination error. LastResult is the page the service returned.
+// PaginationError reports a pagination error. LastResult contains the returned
+// page for public lists and is nil for private credential lookups.
 type PaginationError struct {
 	RequestID  string
 	Action     string
@@ -132,7 +133,15 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 	any(page).(interface{ attachPager(*pager[T]) }).attachPager(p)
 	fail := func(reason string) (*T, error) {
 		p.done = true
-		return page, &PaginationError{Action: p.request.action, Reason: reason, LastResult: page, RequestID: r.Metadata.RequestID}
+		failure := &PaginationError{Action: p.request.action, Reason: reason, RequestID: r.Metadata.RequestID}
+		// A sandbox operation can fail while looking up credentials. Only
+		// the caller's own resource page belongs on the exported error.
+		switch any(page).(type) {
+		case *apiKeyPage, *teamPage:
+		default:
+			failure.LastResult = page
+		}
+		return page, failure
 	}
 	if _, ok := r.Body[controlRoutes[p.request.action].items].([]any); !ok {
 		return fail("missing item list")

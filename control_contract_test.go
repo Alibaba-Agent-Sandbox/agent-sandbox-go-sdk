@@ -36,10 +36,16 @@ func examplesByOperation(t *testing.T) []controlExample {
 	if err := json.Unmarshal(controlExamples, &examples); err != nil {
 		t.Fatal(err)
 	}
-	if len(examples) != len(controlRoutes) {
+	// Signed credential lookups have native fixtures but no public methods.
+	visited := map[string]bool{"ListTeams": true, "GetTeam": true, "ListApiKeys": true, "DescribeApiKey": true}
+	for action := range visited {
+		if _, ok := controlRoutes[action]; !ok {
+			t.Fatalf("missing private credential read %s", action)
+		}
+	}
+	if len(examples)+len(visited) != len(controlRoutes) {
 		t.Fatalf("unexpected coverage: %d", len(examples))
 	}
-	visited := make(map[string]bool)
 	for _, e := range examples {
 		if _, ok := controlRoutes[e.Action]; !ok || visited[e.Action] {
 			t.Fatalf("unmapped or repeated %s", e.Action)
@@ -82,7 +88,7 @@ func TestExportedResourceMethods(t *testing.T) {
 }
 
 func TestPreviewResourceScope(t *testing.T) {
-	for _, name := range []string{"TemplateCache", "WarmPool"} {
+	for _, name := range []string{"TemplateCache", "WarmPool", "Team", "APIKey", "Quota", "ResourceGroup", "ResourceTag", "Metrics"} {
 		if _, ok := reflect.TypeFor[Client]().FieldByName(name); ok {
 			t.Errorf("unexpected preview client resource %s", name)
 		}
@@ -194,28 +200,7 @@ func TestPublicControlExamples(t *testing.T) {
 }
 
 func TestControlInputPresence(t *testing.T) {
-	id := UpdateAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "key"}
-	p, err := prepareControl("UpdateApiKey", id)
-	if err != nil || p.body != nil {
-		t.Fatalf("omitted body = %#v, %v", p.body, err)
-	}
-	id.AllowedVPCs = Null[[]string]()
-	p, err = prepareControl("UpdateApiKey", id)
-	v, ok := p.body["allowedVpcs"]
-	if err != nil || !ok || v != nil {
-		t.Fatalf("null field = %#v, %v", p.body, err)
-	}
-	id.AllowedVPCs = Some([]string{})
-	p, err = prepareControl("UpdateApiKey", id)
-	if err != nil || !reflect.DeepEqual(p.body["allowedVpcs"], []any{}) {
-		t.Fatalf("empty slice = %#v, %v", p.body, err)
-	}
-	id.IPWhitelist, id.IPBlacklist = Some([]IPConfig{}), Some([]IPConfig{})
-	p, err = prepareControl("UpdateApiKey", id)
-	if err != nil || !reflect.DeepEqual(p.body, map[string]any{"ipWhitelist": []any{}, "ipBlacklist": []any{}, "allowedVpcs": []any{}}) {
-		t.Fatalf("source limits: %#v, %v", p.body, err)
-	}
-	p, err = prepareControl("CreateSandbox", CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tpl"), AutoResume: Ptr(false), Timeout: Ptr(int32(0)), Metadata: map[string]string{}})
+	p, err := prepareControl("CreateSandbox", CreateSandboxRequest{TeamID: "t", TemplateID: Ptr("tpl"), AutoResume: Ptr(false), Timeout: Ptr(int32(0)), Metadata: map[string]string{}})
 	if err != nil || p.body["autoResume"] != false || p.body["timeout"] != json.Number("0") || !reflect.DeepEqual(p.body["metadata"], map[string]any{}) {
 		t.Fatalf("zero values lost: %#v, %v", p.body, err)
 	}
@@ -396,7 +381,7 @@ func TestScopedIDsAndResponseMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := c.Team.GetInfo(context.Background(), GetTeamRequest{TeamID: team})
+	out, err := c.getTeam(context.Background(), getTeamRequest{TeamID: team})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +419,7 @@ func TestMalformedPreviewConnectionRetainsOnlyScopedID(t *testing.T) {
 }
 
 func TestMissingListAndEnvelopeIdentities(t *testing.T) {
-	for _, action := range []string{"GetTeam", "GetVolume", "DescribeApiKey", "GetSnapshot"} {
+	for _, action := range []string{"GetVolume", "GetSnapshot"} {
 		for _, example := range examplesByOperation(t) {
 			if example.Action != action {
 				continue
@@ -457,7 +442,7 @@ func TestMissingListAndEnvelopeIdentities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := c.Team.List(context.Background(), ListTeamsRequest{})
+	page, err := c.listTeams(context.Background(), listTeamsRequest{})
 	var invalid *ContractError
 	if !errors.As(err, &invalid) || page != nil {
 		t.Fatalf("missing list: %v", err)
@@ -502,17 +487,15 @@ func TestPythonControlSignatures(t *testing.T) {
 	}
 }
 
-// A response can disappear after the service receives a Team Key reset. Replaying
-// the bodyless POST could rotate the key twice even when a caller supplied a trace key.
+// A response can disappear after a delete. Replaying the bodyless request
+// could affect a replacement resource even when the caller supplied a trace key.
 func TestLostBodylessMutationWithIdempotencyHeader(t *testing.T) {
 	for _, header := range []string{"Idempotency-Key", "X-Idempotency-Key"} {
 		t.Run(header, func(t *testing.T) {
 			var count atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.Header.Get("x-acs-action") {
-				case "DescribeApiKey":
-					_, _ = io.WriteString(w, `{"code":"200","requestId":"rid","message":"ok","apiKey":{"teamID":"t","apiKeyID":"key"}}`)
-				case "ResetApiKey":
+				case "DeleteVolume":
 					count.Add(1)
 					if r.Header.Get(header) != "operation-1" {
 						t.Error("application header was lost")
@@ -540,7 +523,7 @@ func TestLostBodylessMutationWithIdempotencyHeader(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = c.APIKey.Reset(context.Background(), ResetAPIKeyRequest{TeamID: Ptr("t"), APIKeyID: "key"})
+			_, err = c.Volume.Delete(context.Background(), DeleteVolumeRequest{TeamID: "t", VolumeID: "v"})
 			if writes := count.Load(); err == nil || writes != 1 {
 				t.Fatalf("received %d writes after response loss, error present=%t", writes, err != nil)
 			}
@@ -593,7 +576,7 @@ func TestControlExplicitGzip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := c.Team.List(context.Background(), ListTeamsRequest{})
+	page, err := c.listTeams(context.Background(), listTeamsRequest{})
 	if err != nil || page.ResponseMetadata.RequestID != "compressed-page" || len(page.Teams) != 0 {
 		t.Fatalf("explicit gzip page: %v", err)
 	}

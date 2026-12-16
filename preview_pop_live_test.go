@@ -19,7 +19,6 @@ import (
 type liveObject = map[string]any
 
 // TestLivePreviewPOP only changes private resources created by this run.
-// Long-lived key writes use a separate opt-in and an independently verified new Team.
 // A readable key value is always removed before emitting a result.
 func TestLivePreviewPOP(t *testing.T) {
 	if os.Getenv("AGENT_SANDBOX_GO_LIVE_POP") != "1" {
@@ -38,11 +37,9 @@ func TestLivePreviewPOP(t *testing.T) {
 	}
 	s := popLive{client: c, team: team, marker: "gop" + hex.EncodeToString(nonce[:])}
 	t.Run("read", s.read)
-	t.Run("owned-team", s.teamLifecycle)
 	t.Run("owned-volume", s.volume)
 	t.Run("owned-template", s.templates)
 	t.Run("owned-snapshot", s.snapshot)
-	t.Run("owned-api-keys", s.keyLifecycle)
 }
 
 type popLive struct {
@@ -206,10 +203,6 @@ func popNotFound(group string, err error) bool {
 	switch group {
 	case "Sandbox":
 		return api.Code == "" || api.Code == "404" || api.Code == "SandboxNotFound"
-	case "Team":
-		return api.Code == "TeamNotFound" || api.Code == "ResourceNotFound.Team"
-	case "APIKey":
-		return api.Code == "ApiKeyNotFound"
 	case "Template":
 		return api.Code == "TemplateNotFound" || api.Code == "ResourceNotFound.Template"
 	case "Volume":
@@ -301,33 +294,12 @@ func (s popLive) listMatch(t *testing.T, method, rows string, input liveObject, 
 }
 
 func (s popLive) read(t *testing.T) {
-	s.step(t, "Team.GetInfo", "Team.GetInfo", liveObject{"teamId": s.team}, func(o liveObject) bool { return popStr(popChild(o, "team"), "teamId") == s.team })
-	s.step(t, "Quota.List", "Quota.List", liveObject{"maxResults": 1}, nil)
-	t.Run("Quota.GetInfo", func(t *testing.T) {
-		out, err := s.call(t, "Quota.GetInfo", liveObject{"teamId": s.team})
-		var api *APIError
-		if errors.As(err, &api) && api.StatusCode == 404 && api.Code == "ResourceQuotaNotFound" {
-			t.Skip("no configured quota for the selected Team")
-		}
-		if err != nil {
-			t.Fatalf("service call: %v", popLiveError(err))
-		}
-		if popStr(popChild(out, "quota"), "tagValue") != s.team {
-			t.Fatal("returned quota belongs to a different Team")
-		}
-	})
 	for _, p := range []struct{ resource, array, id string }{
-		{"Team", "teams", "teamId"}, {"APIKey", "apiKeys", "apiKeyId"}, {"Template", "templates", "templateId"},
+		{"Template", "templates", "templateId"},
 		{"Volume", "volumes", "volumeId"}, {"Snapshot", "snapshots", "snapshotId"},
 	} {
 		query := liveObject{"teamId": s.team, "maxResults": 1}
-		if p.resource == "Team" {
-			delete(query, "teamId")
-		}
 		page := s.step(t, p.resource+".List", p.resource+".List", query, nil)
-		if p.resource == "Team" {
-			continue
-		}
 		id := popStr(popFirst(page, p.array), p.id)
 		if id == "" {
 			popSkip(t, p.resource+".GetInfo", "list returned no usable entry")
@@ -335,53 +307,6 @@ func (s popLive) read(t *testing.T) {
 		}
 		s.step(t, p.resource+".GetInfo", p.resource+".GetInfo", liveObject{"teamId": s.team, p.id: id}, nil)
 	}
-}
-
-func (s popLive) teamLifecycle(t *testing.T) {
-	// The Team itself is the authorization boundary for all quota mutations here.
-	name := s.marker + "team"
-	id := s.createOwned(t, "Team", "team", "teamId", liveObject{"name": name, "description": s.marker}, liveObject{"name": name}, func(o liveObject) bool { return o["name"] == name && o["description"] == s.marker })
-	if id == "" {
-		return
-	}
-	req := liveObject{"teamId": id}
-	defer s.erase(t, "Team", req)
-	desc := s.marker + "updated"
-	s.step(t, "Team.Update", "Team.Update", liveObject{"teamId": id, "description": desc}, func(o liveObject) bool { return popStr(popChild(o, "team"), "teamId") == id })
-	s.step(t, "Team.GetInfo", "Team.GetInfo", req, func(o liveObject) bool { return popChild(o, "team")["description"] == desc })
-	o := s.step(t, "Quota.Update", "Quota.Update", liveObject{"teamId": id, "instanceCount": 1}, func(o liveObject) bool {
-		r := popChild(o, "quota")
-		return r["tagValue"] == id && r["instanceCount"] == float64(1)
-	})
-	if o == nil {
-		// The response may have been lost after the service applied the quota.
-		// Only adopt an exact tag from the Team this run just created.
-		row, e := s.listMatch(t, "Quota.List", "quotas", liveObject{"maxResults": 100}, func(r liveObject) bool { return r["tagValue"] == id })
-		if e != nil {
-			t.Errorf("cannot verify submitted quota: %v", popLiveError(e))
-			return
-		}
-		if row == nil {
-			return
-		}
-	}
-	defer func() {
-		s.step(t, "Quota.Delete", "Quota.Delete", req, nil)
-		t.Run("Quota.verify-removal", func(t *testing.T) {
-			popUntil(t, time.Minute, func() (bool, error) {
-				row, e := s.listMatch(t, "Quota.List", "quotas", liveObject{"maxResults": 100}, func(v liveObject) bool { return v["tagValue"] == id })
-				return row == nil, e
-			})
-		})
-	}()
-	if o == nil {
-		return
-	}
-
-	s.step(t, "Quota.GetInfo", "Quota.GetInfo", req, func(o liveObject) bool {
-		quota := popChild(o, "quota")
-		return quota["tagValue"] == id && quota["instanceCount"] == float64(1)
-	})
 }
 
 func (s popLive) createOwned(t *testing.T, group, entity, idField string, body, filters liveObject, match func(liveObject) bool) string {
@@ -395,10 +320,7 @@ func (s popLive) createOwned(t *testing.T, group, entity, idField string, body, 
 			if id != "" {
 				receiptID = id
 				id = ""
-				key := liveObject{idField: receiptID}
-				if group != "Team" {
-					key["teamId"] = s.team
-				}
+				key := liveObject{idField: receiptID, "teamId": s.team}
 				detail, verifyErr := s.call(t, group+".GetInfo", key)
 				if verifyErr == nil && match(popChild(detail, entity)) {
 					id = receiptID

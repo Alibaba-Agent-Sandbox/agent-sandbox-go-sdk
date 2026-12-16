@@ -27,7 +27,6 @@ The optional live cases have distinct prerequisites:
 
 | Test | Inputs |
 | --- | --- |
-| `TestLivePreviewPOP/owned-api-keys` | Requires explicit permission to issue a long-lived key. Set `SANDBOX_GO_LIVE=1`, `AGENT_SANDBOX_GO_LIVE_POP=1` and `SANDBOX_GO_LIVE_KEY_WRITES=1` for this invocation. Use a RAM identity that can create and remove the test Team and manage its key. The test verifies that a RAM lookup leaves the new Team’s key list empty, then explicitly creates, resets, disables and deletes one key. |
 | `TestLivePreviewPOP/owned-volume` | Supply `SANDBOX_GO_OSS_BUCKET` and `SANDBOX_GO_OSS_ENDPOINT`, or `SANDBOX_GO_FIXTURE_VOLUME_ID` for a designated source configuration. The test manages a new volume configuration. |
 | `TestLivePrivateL4` | Set `SANDBOX_GO_LIVE=1`, `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID`, `SANDBOX_TEMPLATE_ID`, `SANDBOX_GO_L4_VPC_ID`, `SANDBOX_GO_L4_VSWITCH_ID` and `SANDBOX_GO_L4_SECURITY_GROUP_ID`. Use an ingress-enabled Team, a template with Python 3, and a runner that can reach the returned private endpoint. |
 
@@ -49,20 +48,18 @@ Run [the live test runner](scripts/check_live.py) from the module root with Pyth
 | --- | --- |
 | `core` | Create, inspect, list, change timeout, pause, reconnect and delete. After updating from 1200 to 600 seconds, check the expiry in a separate detail request. |
 | `data`, `regional` | Run the envd and handle checks locally. The regional suite runs them from both locations. Set `SANDBOX_GO_LIVE_REGION=1` and `SANDBOX_GO_LINUX_TEST_BINARY` to the executable from the same checkout built with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o "$SANDBOX_GO_LINUX_TEST_BINARY" .`. |
-| `pop` | Set `AGENT_SANDBOX_GO_LIVE_POP=1`, `SANDBOX_GO_TEMPLATE_IMAGE` and the OSS volume fixture. Runs `lists` and `owned`. Checks quota, template, snapshot and volume details on resources created by this run. The POP test uses RAM for snapshots and looks up the Team’s only readable active key for the source sandbox, even when `SANDBOX_API_KEY` is set. |
-| `read` | Separate read-only check with `AGENT_SANDBOX_GO_LIVE_POP=1`. Requires existing quota, key, template, snapshot and volume entries. Missing entries block this check. |
-| `keys` | Only with separate long-lived key authorization and both key switches above. Exercises a key in a new Team. |
+| `pop` | Set `AGENT_SANDBOX_GO_LIVE_POP=1`, `SANDBOX_GO_TEMPLATE_IMAGE` and the OSS volume fixture. Runs `lists` and `owned`. Checks template, snapshot and volume details on resources created by this run. The POP test uses RAM for snapshots and looks up the Team’s only readable active key for the source sandbox, even when `SANDBOX_API_KEY` is set. |
+| `read` | Separate read-only check with `AGENT_SANDBOX_GO_LIVE_POP=1`. Requires existing template, snapshot and volume entries. Missing entries block this check. |
 | `profiles`, `snapshot`, `mount`, `l4` | Use the multi-size, snapshot restore, read-only OSS mount and private network fixtures described above. Run `l4` from a host that can reach the private address. |
-| `instance`, `metrics`, `build`, `volume`, `group`, `domain` | Set `SANDBOX_GO_LIVE_RELEASE=1` and prepare [the additional fixtures](scripts/release-methods.md). These groups cover Git, MCP helpers, instance metrics, monitoring, usage, template builds, the volume catalog, resource group moves and custom domains. |
+| `instance`, `usage`, `build`, `volume`, `domain` | Set `SANDBOX_GO_LIVE_RELEASE=1` and prepare [the additional fixtures](scripts/release-methods.md). These groups cover Git, MCP helpers, instance metrics, usage, template builds, the volume catalog and custom domains. |
 
-For a full run, configure all required fixtures first. Run the key command only after obtaining explicit approval for that run.
+For a full run, configure all required fixtures first.
 
 ```sh
 reports=$(mktemp -d)
 python3 scripts/check_live.py --output "$reports/main.json" core data pop profiles snapshot mount regional
-python3 scripts/check_live.py --output "$reports/additional.json" instance metrics build volume group domain
+python3 scripts/check_live.py --output "$reports/additional.json" instance usage build volume domain
 python3 scripts/check_live.py --output "$reports/private.json" l4
-python3 scripts/check_live.py --output "$reports/keys.json" keys
 ```
 
 Require success from each command. A nonzero exit, failed package, missing result, duplicate terminal event, skipped or failed subtest blocks that selection. A subset can only certify the named suites. Each JSON summary records the selected suites, process status and individual outcomes without raw service logs. The default offline test command does not run these cloud checks.

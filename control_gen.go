@@ -5,180 +5,62 @@ package sandbox
 import "context"
 
 type Resources struct {
-	APIKey        APIKeyService
 	CustomDomain  CustomDomainService
-	Metrics       MetricsService
-	Quota         QuotaService
-	ResourceGroup ResourceGroupService
 	ResourceUsage ResourceUsageService
 	Sandbox       SandboxService
 	Snapshot      SnapshotService
-	Team          TeamService
 	Template      TemplateService
 	Volume        VolumeService
 }
 
 func newResources(c *Client) Resources {
 	return Resources{
-		APIKey:        APIKeyService{c},
 		CustomDomain:  CustomDomainService{c},
-		Metrics:       MetricsService{c},
-		Quota:         QuotaService{c},
-		ResourceGroup: ResourceGroupService{c},
 		ResourceUsage: ResourceUsageService{c},
 		Sandbox:       SandboxService{c},
 		Snapshot:      SnapshotService{c},
-		Team:          TeamService{c},
 		Template:      TemplateService{c},
 		Volume:        VolumeService{c},
 	}
 }
 
-type APIKeyService struct{ c *Client }
 type CustomDomainService struct{ c *Client }
-type MetricsService struct{ c *Client }
-type QuotaService struct{ c *Client }
-type ResourceGroupService struct{ c *Client }
 type ResourceUsageService struct{ c *Client }
 type SandboxService struct{ c *Client }
 type SnapshotService struct{ c *Client }
-type TeamService struct{ c *Client }
 type TemplateService struct{ c *Client }
 type VolumeService struct{ c *Client }
 
-// List calls ListQuota for the selected resource.
-func (s QuotaService) List(ctx context.Context, req ListQuotaRequest) (*QuotaPage, error) {
-	p, err := prepareControl("ListQuota", req)
-	if err != nil {
-		return nil, err
-	}
-	return newPager[QuotaPage](s.c, p).nextPage(ctx)
-}
-
-// Delete calls DeleteTeamQuota for the selected resource.
-func (s QuotaService) Delete(ctx context.Context, req DeleteTeamQuotaRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteTeamQuota", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[OperationSuccessResult](ctx, s.c, p, "")
-}
-
-// GetInfo calls GetTeamQuota for the selected resource.
-func (s QuotaService) GetInfo(ctx context.Context, req GetTeamQuotaRequest) (*QuotaGetResult, error) {
-	p, err := prepareControl("GetTeamQuota", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[QuotaGetResult](ctx, s.c, p, "")
-}
-
-// Update calls UpdateTeamQuota for the selected resource.
-func (s QuotaService) Update(ctx context.Context, req UpdateTeamQuotaRequest) (*QuotaUpdateResult, error) {
-	p, err := prepareControl("UpdateTeamQuota", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[QuotaUpdateResult](ctx, s.c, p, "")
-}
-
-// Create calls CreateApiKey for the selected resource.
-func (s APIKeyService) Create(ctx context.Context, req CreateAPIKeyRequest) (*APIKeyCreateResult, error) {
-	p, err := prepareControl("CreateApiKey", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[APIKeyCreateResult](ctx, s.c, p, "")
-}
-
-// List calls ListApiKeys for the selected resource.
-func (s APIKeyService) List(ctx context.Context, req ListAPIKeysRequest) (*APIKeyPage, error) {
+func (c *Client) listAPIKeys(ctx context.Context, req listAPIKeysRequest) (*apiKeyPage, error) {
 	p, err := prepareControl("ListApiKeys", req)
 	if err != nil {
 		return nil, err
 	}
-	return newPager[APIKeyPage](s.c, p).nextPage(ctx)
+	return newPager[apiKeyPage](c, p).nextPage(ctx)
 }
 
-// Create calls CreateTeam for the selected resource.
-func (s TeamService) Create(ctx context.Context, req CreateTeamRequest) (*TeamCreateResult, error) {
-	p, err := prepareControl("CreateTeam", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[TeamCreateResult](ctx, s.c, p, "")
-}
-
-// List calls ListTeams for the selected resource.
-func (s TeamService) List(ctx context.Context, req ListTeamsRequest) (*TeamPage, error) {
+func (c *Client) listTeams(ctx context.Context, req listTeamsRequest) (*teamPage, error) {
 	p, err := prepareControl("ListTeams", req)
 	if err != nil {
 		return nil, err
 	}
-	return newPager[TeamPage](s.c, p).nextPage(ctx)
+	return newPager[teamPage](c, p).nextPage(ctx)
 }
 
-// Delete calls DeleteApiKey for the selected resource.
-func (s APIKeyService) Delete(ctx context.Context, req DeleteAPIKeyRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteApiKey", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[OperationSuccessResult](ctx, s.c, p, "")
-}
-
-// GetInfo calls DescribeApiKey for the selected resource.
-func (s APIKeyService) GetInfo(ctx context.Context, req DescribeAPIKeyRequest) (*APIKeyGetResult, error) {
+func (c *Client) describeAPIKey(ctx context.Context, req describeAPIKeyRequest) (*apiKeyGetResult, error) {
 	p, err := prepareControl("DescribeApiKey", req)
 	if err != nil {
 		return nil, err
 	}
-	return fetchControlPage[APIKeyGetResult](ctx, s.c, p, "")
+	return fetchControlPage[apiKeyGetResult](ctx, c, p, "")
 }
 
-// Update calls UpdateApiKey for the selected resource.
-func (s APIKeyService) Update(ctx context.Context, req UpdateAPIKeyRequest) (*APIKeyUpdateResult, error) {
-	p, err := prepareControl("UpdateApiKey", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[APIKeyUpdateResult](ctx, s.c, p, "")
-}
-
-// Delete calls DeleteTeam for the selected resource.
-func (s TeamService) Delete(ctx context.Context, req DeleteTeamRequest) (*OperationSuccessResult, error) {
-	p, err := prepareControl("DeleteTeam", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[OperationSuccessResult](ctx, s.c, p, "")
-}
-
-// GetInfo calls GetTeam for the selected resource.
-func (s TeamService) GetInfo(ctx context.Context, req GetTeamRequest) (*TeamGetResult, error) {
+func (c *Client) getTeam(ctx context.Context, req getTeamRequest) (*teamGetResult, error) {
 	p, err := prepareControl("GetTeam", req)
 	if err != nil {
 		return nil, err
 	}
-	return fetchControlPage[TeamGetResult](ctx, s.c, p, "")
-}
-
-// Update calls UpdateTeam for the selected resource.
-func (s TeamService) Update(ctx context.Context, req UpdateTeamRequest) (*TeamUpdateResult, error) {
-	p, err := prepareControl("UpdateTeam", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[TeamUpdateResult](ctx, s.c, p, "")
-}
-
-// Reset calls ResetApiKey for the selected resource.
-func (s APIKeyService) Reset(ctx context.Context, req ResetAPIKeyRequest) (*APIKeyResetResult, error) {
-	p, err := prepareControl("ResetApiKey", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[APIKeyResetResult](ctx, s.c, p, "")
+	return fetchControlPage[teamGetResult](ctx, c, p, "")
 }
 
 // Create calls CreateSandbox for the selected resource.
@@ -452,24 +334,6 @@ func (s CustomDomainService) Delete(ctx context.Context, req DeleteCustomDomainR
 	return fetchControlPage[CustomDomainDeleteResult](ctx, s.c, p, "")
 }
 
-// Change calls ChangeResourceGroup for the selected resource.
-func (s ResourceGroupService) Change(ctx context.Context, req ChangeResourceGroupRequest) (*ResourceGroupChangeResult, error) {
-	p, err := prepareControl("ChangeResourceGroup", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[ResourceGroupChangeResult](ctx, s.c, p, "")
-}
-
-// GetInfo calls GetMetricData for the selected resource.
-func (s MetricsService) GetInfo(ctx context.Context, req GetMetricDataRequest) (*MetricsGetResult, error) {
-	p, err := prepareControl("GetMetricData", req)
-	if err != nil {
-		return nil, err
-	}
-	return fetchControlPage[MetricsGetResult](ctx, s.c, p, "")
-}
-
 // GetInfo calls GetResourceUsage for the selected resource.
 func (s ResourceUsageService) GetInfo(ctx context.Context, req GetResourceUsageRequest) (*ResourceUsageGetResult, error) {
 	p, err := prepareControl("GetResourceUsage", req)
@@ -480,21 +344,10 @@ func (s ResourceUsageService) GetInfo(ctx context.Context, req GetResourceUsageR
 }
 
 var controlRoutes = map[string]controlOperation{
-	"ListQuota":                 {query: map[string]string{"maxResults": "", "nextToken": ""}, items: "quotas"},
-	"DeleteTeamQuota":           {path: []string{"teamId"}},
-	"GetTeamQuota":              {path: []string{"teamId"}},
-	"UpdateTeamQuota":           {path: []string{"teamId"}, bodyRequired: true},
-	"CreateApiKey":              {path: []string{"teamId"}, optionalTeam: true},
 	"ListApiKeys":               {path: []string{"teamId"}, optionalTeam: true, query: map[string]string{"name": "", "status": "", "maxResults": "", "nextToken": "", "resourceGroupId": "", "userId": "", "pageNumber": ""}, items: "apiKeys"},
-	"CreateTeam":                {},
 	"ListTeams":                 {query: map[string]string{"name": "", "resourceGroupId": "", "maxResults": "", "nextToken": "", "qos": "", "pageNumber": ""}, items: "teams"},
-	"DeleteApiKey":              {path: []string{"teamId", "apiKeyId"}, optionalTeam: true},
 	"DescribeApiKey":            {path: []string{"teamId", "apiKeyId"}, optionalTeam: true},
-	"UpdateApiKey":              {path: []string{"teamId", "apiKeyId"}, optionalTeam: true},
-	"DeleteTeam":                {path: []string{"teamId"}},
 	"GetTeam":                   {path: []string{"teamId"}},
-	"UpdateTeam":                {path: []string{"teamId"}},
-	"ResetApiKey":               {path: []string{"teamId", "apiKeyId"}, optionalTeam: true},
 	"CreateSandbox":             {path: []string{"teamId"}, bodyRequired: true},
 	"ListSandboxes":             {path: []string{"teamId"}, query: map[string]string{"nextToken": "", "templateId": "", "maxResults": "", "state": "repeat", "resourceTags": "json", "metadata": "form-map", "order": "", "startedAfter": ""}, items: "sandboxes"},
 	"GetSandbox":                {path: []string{"teamId", "sandboxId"}},
@@ -523,8 +376,6 @@ var controlRoutes = map[string]controlOperation{
 	"GetCustomDomain":           {regionalMethod: "GET", regionalPath: "/pop/2026-08-20/custom-domains/{domainName}", path: []string{"domainName"}},
 	"UpdateCustomDomain":        {regionalMethod: "PUT", regionalPath: "/pop/2026-08-20/custom-domains/{domainName}", path: []string{"domainName"}},
 	"DeleteCustomDomain":        {regionalMethod: "DELETE", regionalPath: "/pop/2026-08-20/custom-domains/{domainName}", path: []string{"domainName"}},
-	"ChangeResourceGroup":       {regionalMethod: "PUT", regionalPath: "/pop/2026-08-20/resource-groups", bodyRequired: true},
-	"GetMetricData":             {regionalMethod: "GET", regionalPath: "/pop/2026-08-20/metrics", query: map[string]string{"teamID": "", "templateID": "", "sandboxPlan": "", "groupBy": "json", "metricNames": "json", "sandboxID": "", "period": "", "time": "", "startTime": "", "endTime": ""}},
 	"GetResourceUsage":          {regionalMethod: "GET", regionalPath: "/pop/2026-08-20/resource-usage", query: map[string]string{"teamID": "", "templateID": "", "snapshotID": "", "sandboxPlan": "", "groupBy": "json", "usageNames": "json", "startTime": "", "endTime": "", "granularity": ""}},
 }
 
@@ -534,40 +385,9 @@ var regionalReceipts = map[string]struct {
 }{
 	"ListCustomDomains":  {"200", true},
 	"DeleteCustomDomain": {"200", false},
-	"GetMetricData":      {"200", true},
 	"GetResourceUsage":   {"200", true},
 }
 
-func (v *APIKeyCreateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *APIKeyGetResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *APIKeyPage) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *APIKeyResetResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *APIKeyUpdateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
 func (v *CustomDomainCreateResult) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 }
@@ -596,37 +416,7 @@ func (v *L4EndpointResult) attachControlMetadata(meta ResponseMetadata) {
 		v.RequestID = Ptr(meta.RequestID)
 	}
 }
-func (v *MetricsGetResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
 func (v *OperationSuccessResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *QuotaGetResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *QuotaPage) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *QuotaUpdateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *ResourceGroupChangeResult) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {
 		v.RequestID = Ptr(meta.RequestID)
@@ -675,30 +465,6 @@ func (v *SnapshotPage) attachControlMetadata(meta ResponseMetadata) {
 		v.RequestID = Ptr(meta.RequestID)
 	}
 }
-func (v *TeamCreateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *TeamGetResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *TeamPage) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
-func (v *TeamUpdateResult) attachControlMetadata(meta ResponseMetadata) {
-	v.ResponseMetadata = meta
-	if v.RequestID == nil && meta.RequestID != "" {
-		v.RequestID = Ptr(meta.RequestID)
-	}
-}
 func (v *TemplateCreateResult) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {
@@ -742,6 +508,30 @@ func (v *VolumePage) attachControlMetadata(meta ResponseMetadata) {
 	}
 }
 func (v *VolumeUpdateResult) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
+func (v *apiKeyGetResult) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
+func (v *apiKeyPage) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
+func (v *teamGetResult) attachControlMetadata(meta ResponseMetadata) {
+	v.ResponseMetadata = meta
+	if v.RequestID == nil && meta.RequestID != "" {
+		v.RequestID = Ptr(meta.RequestID)
+	}
+}
+func (v *teamPage) attachControlMetadata(meta ResponseMetadata) {
 	v.ResponseMetadata = meta
 	if v.RequestID == nil && meta.RequestID != "" {
 		v.RequestID = Ptr(meta.RequestID)

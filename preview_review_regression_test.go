@@ -355,8 +355,8 @@ func TestNewClientZeroRetriesAndSandboxPlanFilter(t *testing.T) {
 	if !errors.As(e, &api) || hits != 1 {
 		t.Fatal(hits, e)
 	}
-	p := GetMetricDataRequest{MetricNames: []string{"sandboxCount"}, StartTime: Ptr("2026-12-10T00:00:00Z"), EndTime: Ptr("2026-12-10T00:01:00Z"), Period: 60, SandboxPlan: Ptr("pro")}
-	_, e = c.Metrics.GetInfo(t.Context(), p)
+	p := GetResourceUsageRequest{UsageNames: []string{"activeVCPU"}, StartTime: "2026-12-10T00:00:00Z", EndTime: "2026-12-10T01:00:00Z", Granularity: "Hour", SandboxPlan: Ptr("pro")}
+	_, e = c.ResourceUsage.GetInfo(t.Context(), p)
 	if !errors.As(e, &api) || api.RequestID != "call" || hits != 2 {
 		t.Fatal("sandboxPlan", e, hits)
 	}

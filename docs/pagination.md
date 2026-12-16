@@ -4,10 +4,9 @@
 
 ## 分页器
 
-用 `client.Team.List(ctx, req)` 等方法读取首页，用 `page.NextPage(ctx)` 继续读取，收到 `io.EOF` 时结束。每一页的[请求 ID](control.md#读取请求-id-和公共响应信息)可从 `page.ResponseMetadata.RequestID` 获取。
+用 `client.Template.List(ctx, req)` 等方法读取首页，用 `page.NextPage(ctx)` 继续读取，收到 `io.EOF` 时结束。每一页的[请求 ID](control.md#读取请求-id-和公共响应信息)可从 `page.ResponseMetadata.RequestID` 获取。
 
-- Team 和 API Key 列表使用页码。首次查询可指定 `PageNumber` 或 `NextToken`，两者只能选一项。都省略时，请求不带 `pageNumber`，由服务决定起始页。传入 `NextToken` 字符串时，SDK 将原值作为 `pageNumber` 发送，由服务判断格式和范围。SDK 根据服务返回的页码、每页条数和总数判断是否有下一页。有下一页时，`*page.NextToken` 是下一页的页码字符串，例如 `"2"`。末页的 `page.NextToken` 为 `nil`。
-- 自定义域名列表支持游标和数字分页。服务只返回数字分页信息时，`page.NextToken` 可能为 `nil`，此时仍用 `page.NextPage(ctx)` 读取后续页。
+自定义域名列表支持游标和数字分页。服务只返回数字分页信息时，`page.NextToken` 可能为 `nil`，此时仍用 `page.NextPage(ctx)` 读取后续页。
 
 <a id="pager"></a>
 
@@ -29,9 +28,6 @@
 | --- | --- |
 | [`Sandbox.List`](sandbox.md#sandboxlist) | `*sandbox.SandboxPage` |
 | [`Template.List`](template.md#templatelist) | `*sandbox.TemplatePage` |
-| [`Team.List`](team.md#teamlist) | `*sandbox.TeamPage` |
-| [`APIKey.List`](api-key.md#apikeylist) | `*sandbox.APIKeyPage` |
-| [`Quota.List`](quota.md#quotalist) | `*sandbox.QuotaPage` |
 | [`Volume.List`](volume.md#volumelist) | `*sandbox.VolumePage` |
 | [`Snapshot.List`](snapshot.md#snapshotlist) | `*sandbox.SnapshotPage` |
 | [`CustomDomain.List`](custom-domain.md#customdomainlist) | `*sandbox.CustomDomainPage` |

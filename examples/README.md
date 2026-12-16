@@ -14,7 +14,7 @@ cd agent-sandbox-go-sdk
 | 输入 | 如何取得、在哪些示例中使用 |
 | --- | --- |
 | `SANDBOX_ENDPOINT` | 所用地域的 POP 主机名，例如 `sandbox.cn-hangzhou.aliyuncs.com` |
-| `SANDBOX_TEAM_ID` | 同地域控制台中的 Team ID，或用有权限的 RAM 身份查询 Team 列表 |
+| `SANDBOX_TEAM_ID` | 在极速版控制台选择相应地域和 Team，复制 Team ID，或向管理员索取 |
 | `SANDBOX_API_KEY` | 可选；由目标 Team 管理员提供的完整 Key。省略时，实例操作需要 RAM 身份有权读取该 Team 唯一有效的已有 Key |
 | `ALIBABA_CLOUD_ACCESS_KEY_ID`、`ALIBABA_CLOUD_ACCESS_KEY_SECRET` | 使用 RAM 用户 AccessKey 时，在启动程序前设置；使用默认角色凭据时按凭据指南配置 |
 | `ALIBABA_CLOUD_SECURITY_TOKEN` | 使用 STS 时与同次签发的临时 AK/SK 配套；长期 AK/SK 不设置此变量 |
@@ -23,7 +23,7 @@ cd agent-sandbox-go-sdk
 
 `SANDBOX_*` 由示例代码读取并传入 SDK。SDK 不会自动加载当前目录的 `.env` 文件。不要把凭据提交到仓库。
 
-创建模板的例子会产生模板和实例；从已有模板启动的例子只创建实例。程序的清理范围和异常后按 ID 清理步骤见[完整案例](../docs/template-to-sandbox.md)。读取列表的例子不会创建资源。管理 Key 的方法及其影响见 [API Key 指南](../docs/api-key.md)。
+创建模板的例子会产生模板和实例；从已有模板启动的例子只创建实例。程序的清理范围和异常后按 ID 清理步骤见[完整案例](../docs/template-to-sandbox.md)。读取列表的例子不会创建资源。
 
 ## 选择示例
 
@@ -41,8 +41,8 @@ cd agent-sandbox-go-sdk
 
 以下任务的 Go 调用代码可在使用指南和方法手册中查看。
 
-- [查询 Team、逐页读取结果](../docs/team.md#查询云资源) · [查询模板](../docs/template.md#templatelist) · [查看 Team 配额](../docs/quota.md#quotagetinfo)
+- [查询模板](../docs/template.md#templatelist) · [逐页读取结果](../docs/pagination.md)
 - [创建多规格模板、选择规格并创建实例](../docs/template.md#创建模板)
 - [上传本地文件并读回内容](../docs/data.md#将本地二进制文件上传并读回) · [批量写入文件](../docs/files.md#fileswritefiles)
 - [操作终端](../docs/pty.md#交互终端) · [监听目录变化](../docs/files.md#fileswatchdir)
-- [创建和管理 Team API Key](../docs/api-key.md#apikey) · [从快照恢复文件](../docs/snapshot.md#从快照恢复文件)
+- [从快照恢复文件](../docs/snapshot.md#从快照恢复文件)

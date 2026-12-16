@@ -63,17 +63,15 @@ func TestSignedListsForwardPaginationLimitsToService(t *testing.T) {
 				t.Fatalf("unexpected page query for %v: %v", pair, q)
 			}
 		}
-		_, err := client.Team.List(ctx, ListTeamsRequest{MaxResults: &size, PageNumber: &number})
+		_, err := client.listTeams(ctx, listTeamsRequest{MaxResults: &size, PageNumber: &number})
 		check(err, "pageSize", true)
-		_, err = client.APIKey.List(ctx, ListAPIKeysRequest{MaxResults: &size, NextToken: Some(page)})
+		_, err = client.listAPIKeys(ctx, listAPIKeysRequest{MaxResults: &size, NextToken: Some(page)})
 		check(err, "pageSize", true)
 		_, err = client.Template.List(ctx, ListTemplatesRequest{TeamID: "t", MaxResults: &size})
 		check(err, "maxResults", false)
 		_, err = client.Volume.List(ctx, ListVolumesRequest{MaxResults: &size})
 		check(err, "maxResults", false)
 		_, err = client.Snapshot.List(ctx, ListSnapshotsRequest{MaxResults: &size})
-		check(err, "maxResults", false)
-		_, err = client.Quota.List(ctx, ListQuotaRequest{MaxResults: &size})
 		check(err, "maxResults", false)
 		_, err = client.Sandbox.List(ctx, ListSandboxesRequest{TeamID: "t", ResourceTags: []ResourceTag{{TagKey: Ptr("a"), TagValue: Ptr("b")}}, MaxResults: Ptr(int(size))})
 		check(err, "maxResults", false)
@@ -152,7 +150,7 @@ func TestNumberedPagesUseServicePageSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := client.Team.List(t.Context(), ListTeamsRequest{MaxResults: Ptr(int32(0)), PageNumber: Ptr(int32(0))})
+	page, err := client.listTeams(t.Context(), listTeamsRequest{MaxResults: Ptr(int32(0)), PageNumber: Ptr(int32(0))})
 	if err != nil || val(page.NextToken) != "2" || pointerValue(page.MaxResults) != 1 {
 		t.Fatalf("first page: %v, %v", page, err)
 	}
@@ -195,13 +193,13 @@ func TestRegionalNumberedListTokens(t *testing.T) {
 		t.Run(resource, func(t *testing.T) {
 			list := func(number *int32, token Optional[string]) (*string, string, error) {
 				if resource == "team" {
-					p, err := client.Team.List(t.Context(), ListTeamsRequest{QoS: Ptr("pro"), PageNumber: number, NextToken: token, MaxResults: Ptr(int32(1))})
+					p, err := client.listTeams(t.Context(), listTeamsRequest{QoS: Ptr("pro"), PageNumber: number, NextToken: token, MaxResults: Ptr(int32(1))})
 					if err != nil {
 						return nil, "", err
 					}
 					return p.NextToken, p.ResponseMetadata.RequestID, nil
 				}
-				p, err := client.APIKey.List(t.Context(), ListAPIKeysRequest{PageNumber: number, NextToken: token, MaxResults: Ptr(int32(1))})
+				p, err := client.listAPIKeys(t.Context(), listAPIKeysRequest{PageNumber: number, NextToken: token, MaxResults: Ptr(int32(1))})
 				if err != nil {
 					return nil, "", err
 				}
@@ -245,7 +243,7 @@ func TestRegionalNumberedListTokens(t *testing.T) {
 			}
 		})
 	}
-	p, err := client.Team.List(t.Context(), ListTeamsRequest{PageNumber: Ptr(int32(2)), QoS: Ptr("pro"), MaxResults: Ptr(int32(1))})
+	p, err := client.listTeams(t.Context(), listTeamsRequest{PageNumber: Ptr(int32(2)), QoS: Ptr("pro"), MaxResults: Ptr(int32(1))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +277,7 @@ func TestServiceEvaluatesNewPlanValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, listErr := client.Team.List(t.Context(), ListTeamsRequest{QoS: Ptr("future")})
+	_, listErr := client.listTeams(t.Context(), listTeamsRequest{QoS: Ptr("future")})
 	_, updateErr := client.Template.Update(t.Context(), UpdateTemplateRequest{TeamID: "team", TemplateID: "template", QoS: Ptr("future")})
 	for _, e := range []error{listErr, updateErr} {
 		var api *APIError

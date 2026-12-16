@@ -177,7 +177,7 @@ func TestNumberedPagesPreserveRowsAndUseReturnedPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	teams, err := c.Team.List(ctx, ListTeamsRequest{PageNumber: Ptr(int32(8))})
+	teams, err := c.listTeams(ctx, listTeamsRequest{PageNumber: Ptr(int32(8))})
 	if err != nil || len(teams.Teams) != 2 || val(teams.NextToken) != "2" || teams.ResponseMetadata.EnvelopeFields["pageNumber"] != int64(1) {
 		t.Fatal(teams, err)
 	}
@@ -185,13 +185,13 @@ func TestNumberedPagesPreserveRowsAndUseReturnedPage(t *testing.T) {
 	if _, err = teams.NextPage(ctx); !errors.As(err, &repeated) || repeated.Reason != "repeated cursor" {
 		t.Fatal(err)
 	}
-	for _, start := range []ListTeamsRequest{{PageNumber: Ptr(int32(2))}, {NextToken: Some("2")}} {
-		page, err := c.Team.List(ctx, start)
-		if !errors.As(err, &repeated) || repeated.LastResult != page || len(page.Teams) != 2 {
-			t.Fatal("expected repeated starting page with both rows preserved", err)
+	for _, start := range []listTeamsRequest{{PageNumber: Ptr(int32(2))}, {NextToken: Some("2")}} {
+		page, err := c.listTeams(ctx, start)
+		if !errors.As(err, &repeated) || repeated.LastResult != nil || len(page.Teams) != 2 {
+			t.Fatal("expected both private rows but no page on the exported error", err)
 		}
 	}
-	keys, err := c.APIKey.List(ctx, ListAPIKeysRequest{TeamID: Ptr("t")})
+	keys, err := c.listAPIKeys(ctx, listAPIKeysRequest{TeamID: Ptr("t")})
 	if err != nil || len(keys.APIKeys) != 1 || keys.NextToken != nil || keys.ResponseMetadata.EnvelopeFields["total"] != int64(0) {
 		t.Fatal(keys, err)
 	}
@@ -230,13 +230,13 @@ func TestPreviewNumberedPagesUseServiceTotalsPastPage10000(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			q := ListTeamsRequest{MaxResults: Ptr(int32(1))}
-			first, err := c.Team.List(t.Context(), q)
+			q := listTeamsRequest{MaxResults: Ptr(int32(1))}
+			first, err := c.listTeams(t.Context(), q)
 			if err != nil || val(first.NextToken) != "2" {
 				t.Fatal(err)
 			}
 			q.NextToken = Some("9999")
-			before, err := c.Team.List(t.Context(), q)
+			before, err := c.listTeams(t.Context(), q)
 			if err != nil || val(before.NextToken) != "10000" {
 				t.Fatalf("page 9999: %v, %v", before, err)
 			}
@@ -253,13 +253,13 @@ func TestPreviewNumberedPagesUseServiceTotalsPastPage10000(t *testing.T) {
 			if _, err := last.NextPage(t.Context()); !errors.Is(err, io.EOF) {
 				t.Fatal(err)
 			}
-			keys := ListAPIKeysRequest{TeamID: Ptr("team"), MaxResults: Ptr(int32(1))}
-			k, err := c.APIKey.List(t.Context(), keys)
+			keys := listAPIKeysRequest{TeamID: Ptr("team"), MaxResults: Ptr(int32(1))}
+			k, err := c.listAPIKeys(t.Context(), keys)
 			if err != nil || val(k.NextToken) != "2" {
 				t.Fatal(err)
 			}
 			keys.NextToken = Some("10000")
-			got, err := c.APIKey.List(t.Context(), keys)
+			got, err := c.listAPIKeys(t.Context(), keys)
 			want := int32(5)
 			if total > 10_000 {
 				if err != nil || val(got.NextToken) != "10001" {
@@ -278,3 +278,65 @@ func TestPreviewNumberedPagesUseServiceTotalsPastPage10000(t *testing.T) {
 type credentialFunc func() (*credentials.CredentialModel, error)
 
 func (f credentialFunc) GetCredential() (*credentials.CredentialModel, error) { return f() }
+
+// Start at a public sandbox operation. A caller who supplies the Team ID only
+// needs the two Key actions, even when the active key is on a later page.
+func TestSandboxUsesPrivatePagedKeyLookup(t *testing.T) {
+	for _, repeated := range []bool{false, true} {
+		t.Run(fmt.Sprintf("repeated=%t", repeated), func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := calls.Add(1)
+				if r.Method != http.MethodGet {
+					t.Error("credential lookup made a write")
+				}
+				action := r.Header.Get("X-Acs-Action")
+				signed := strings.HasPrefix(r.Header.Get("Authorization"), "ACS3-HMAC-SHA256 ")
+				if n <= 3 && (!signed || r.Header.Get("X-API-Key") != "") {
+					t.Error("credential lookup must use RAM signing only")
+				}
+				switch n {
+				case 1, 2:
+					q := r.URL.Query()
+					if action != "ListApiKeys" || q.Get("teamID") != "team" || q.Get("status") != "active" || q.Get("pageNumber") != fmt.Sprint(n) {
+						t.Error("wrong Team or page in signed key query")
+					}
+					if n == 1 || repeated {
+						w.Header().Set("x-acs-request-id", "lookup")
+						io.WriteString(w, `{"apiKeys":[{"teamID":"team","apiKeyID":"old","status":"active","expireTime":"2000-01-01T00:00:00Z"}],"pageNumber":1,"pageSize":1,"total":2}`)
+					} else {
+						io.WriteString(w, `{"apiKeys":[{"teamID":"team","apiKeyID":"issued","status":"active"}],"pageNumber":2,"pageSize":1,"total":2}`)
+					}
+				case 3:
+					if action != "DescribeApiKey" || !strings.HasSuffix(r.URL.Path, "/issued") {
+						t.Error("did not describe the only active key")
+					}
+					io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":"fixture"}}`)
+				case 4:
+					if action != "" || r.Header.Get("Authorization") != "" || r.Header.Get("X-API-Key") != "fixture" || r.URL.Path != "/sandboxes/instance" {
+						t.Error("incorrect gateway authentication")
+					}
+					w.Header().Set("x-request-id", "instance-read")
+					io.WriteString(w, `{"sandboxID":"instance","state":"running"}`)
+				default:
+					t.Error("unexpected extra request")
+					w.WriteHeader(400)
+				}
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL, Credential: exampleRAM{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := c.Sandbox.GetInfo(t.Context(), GetSandboxRequest{TeamID: "team", SandboxID: "instance"})
+			if repeated {
+				var pagination *PaginationError
+				if !errors.As(err, &pagination) || pagination.Action != "ListApiKeys" || pagination.RequestID != "lookup" || pagination.LastResult != nil || calls.Load() != 2 {
+					t.Fatal("credential pagination must stop without publishing the key page", err)
+				}
+			} else if err != nil || calls.Load() != 4 || result.ResponseMetadata.RequestID != "instance-read" {
+				t.Fatal("expected the gateway result after the two signed pages and detail", err)
+			}
+		})
+	}
+}
