@@ -12,16 +12,16 @@
 
 ## 从源码安装
 
-需要 Go 1.25 或更高版本。在项目的 `go.mod` 所在目录安装固定标签 `v0.0.1-preview`。新项目可先运行 `go mod init example.com/sandbox-app`。
+需要 Go 1.25 或更高版本。在项目的 `go.mod` 所在目录安装固定标签 `v0.0.1-preview.1`。新项目可先运行 `go mod init example.com/sandbox-app`。
 
 ```bash
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview.1
 go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 ```
 
-第二条命令应显示模块版本 `v0.0.1-preview`。Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
+第二条命令应显示模块版本 `v0.0.1-preview.1`。Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
 
-当前 `main` 分支提供 `Sandbox`、`Template`、`Snapshot`、`Volume`、`CustomDomain` 和 `ResourceUsage` 六个资源入口。按上面的命令安装后，请查看 [`v0.0.1-preview` 使用指南](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/blob/v0.0.1-preview/docs/README.md)。
+本版提供 `Sandbox`、`Template`、`Snapshot`、`Volume`、`CustomDomain` 和 `ResourceUsage` 六个资源入口。按上面的命令安装后，请查看 [`v0.0.1-preview.1` 使用指南](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/blob/v0.0.1-preview.1/docs/README.md)。
 
 ## 从模板创建沙箱并运行 Python
 

@@ -1,9 +1,9 @@
 # 运行 Go 示例
 
-先按[安装指南](../README.md#从源码安装)安装 `v0.0.1-preview`，再获取同一标签的示例源码：
+先按[安装指南](../README.md#从源码安装)安装 `v0.0.1-preview.1`，再获取同一标签的示例源码：
 
 ```bash
-git clone --branch v0.0.1-preview --single-branch https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk.git
+git clone --branch v0.0.1-preview.1 --single-branch https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk.git
 cd agent-sandbox-go-sdk
 ```
 

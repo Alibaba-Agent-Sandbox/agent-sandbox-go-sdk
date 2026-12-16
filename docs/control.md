@@ -1,6 +1,6 @@
-# 0.0.1-preview 方法手册与返回示例
+# 0.0.1-preview.1 方法手册与返回示例
 
-本手册介绍 `main` 分支的 preview SDK。通过 `client.Sandbox`、`client.Template` 等对象调用云资源方法。传入 Go 结构体，先检查 `err`，再从返回对象读取字段。创建或连接实例后，用 `sb.Commands`、`sb.Files` 和 `sb.PTY` 操作该实例。示例输出中，尖括号代替资源标识等私有值。
+通过 `client.Sandbox`、`client.Template` 等对象调用云资源方法。传入 Go 结构体，先检查 `err`，再从返回对象读取字段。创建或连接实例后，用 `sb.Commands`、`sb.Files` 和 `sb.PTY` 操作该实例。示例输出中，尖括号代替资源标识等私有值。
 
 [SDK 使用指南](README.md) · [配置客户端](client-options.md) · [在实例内使用 Git](git.md)
 

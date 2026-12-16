@@ -1,6 +1,6 @@
 # 访问阿里云 Agent Sandbox 极速版
 
-先按[安装指南](../README.md#从源码安装)安装 `v0.0.1-preview`。配置好地域、Team 和凭据后，可以运行[从镜像创建模板并启动沙箱](template-to-sandbox.md)中的完整程序。同一个客户端可以供多个 goroutine 使用。
+先按[安装指南](../README.md#从源码安装)安装 `v0.0.1-preview.1`。配置好地域、Team 和凭据后，可以运行[从镜像创建模板并启动沙箱](template-to-sandbox.md)中的完整程序。同一个客户端可以供多个 goroutine 使用。
 
 ## 先选择凭据
 

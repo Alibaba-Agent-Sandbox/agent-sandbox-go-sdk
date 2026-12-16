@@ -4,13 +4,13 @@
 
 ## 安装并选择运行方式
 
-使用 Go 1.25 或更新版本。在新目录中创建模块并固定使用已发布的 Preview 标签；已有模块只执行 `go get`。
+使用 Go 1.25 或更新版本。在新目录中创建模块并安装指定的 Preview 标签。已有模块只执行 `go get`。
 
 ```bash
 mkdir sandbox-demo
 cd sandbox-demo
 go mod init example.com/sandbox-demo
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview.1
 ```
 
 下面两段程序都可单独保存为一个 `.go` 文件执行。一个目录中有多个 `main` 时，按文中用 `go run existing.go` 或 `go run demo.go` 选择单个文件，不要用 `go run .`。也可从[示例目录](../examples/README.md)直接运行同一程序。

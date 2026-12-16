@@ -1,6 +1,6 @@
 # Agent Sandbox Go SDK 使用指南
 
-本指南介绍 `main` 分支的 preview SDK。[安装 SDK](../README.md#从源码安装)。
+本指南适用于 `v0.0.1-preview.1`。[安装 SDK](../README.md#从源码安装)。
 
 需要 Go 1.25 或更高版本。第一次使用时，跟随快速开始安装 SDK、配置 Team 凭据，从模板创建一个沙箱，运行程序后释放实例。[安装与快速开始](../README.md#从模板创建沙箱并运行-python) · [可运行示例](../examples/README.md)
 
