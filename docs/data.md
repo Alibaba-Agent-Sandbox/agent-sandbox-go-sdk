@@ -91,7 +91,7 @@ if err != nil {
 | `sb.Files.Write(ctx, path, data, opts)` | 向实例内的 `path` 写入文本、字节或已打开的 `io.Reader`，返回 `WriteInfo`。普通字符串会原样写入文件。 |
 | `sb.Files.WriteFiles(ctx, files, opts)` | 接受每项有 `Path`、`Data` 的 `[]WriteEntry`，返回 `[]WriteInfo`。multipart 通常整批提交。路径含回车或换行时，整批逐文件上传。逐文件上传时，SDK 依次发送，遇错返回此前成功的回执和这次错误。[分批和错误处理](files.md#fileswritefiles) |
 | `sb.Files.List(ctx, path, opts)`、`sb.Files.GetInfo(ctx, path, opts)` | 返回目录条目的 `[]EntryInfo`，或指定路径的单个 `EntryInfo`。深度默认为 1。`Depth: sandbox.Some(uint32(0))` 和 `Depth: sandbox.Null[uint32]()` 均使用协议默认值 0，目录遍历行为由 envd 决定。 |
-| `sb.Files.Exists(ctx, path, opts)`、`sb.Files.MakeDir(ctx, path, opts)` | `Exists` 查询路径是否存在。`MakeDir` 递归创建目录。在杭州的 envd 0.6.1 实例上，首次创建返回 `true`、重复创建同一目录返回 `false`。 |
+| `sb.Files.Exists(ctx, path, opts)`、`sb.Files.MakeDir(ctx, path, opts)` | `Exists` 查询路径是否存在。`MakeDir` 递归创建目录。在杭州的 envd 0.6.1 实例上，首次创建返回 `true`、重复创建同一目录返回 `false`。envd 0.5.2 对已有目录也可能返回 `true`。 |
 | `sb.Files.Rename(ctx, old, new, opts)`、`sb.Files.Remove(ctx, path, opts)` | 重命名或移动路径，删除文件或目录。 |
 | `sb.Files.WatchDir(ctx, path, opts)` | 返回 `*sandbox.WatchHandle`，用 `GetNewEvents(ctx)` 读取事件、`Stop(ctx)` 停止监听。提供 `OnEvent` 时，SDK 按顺序推送事件，`OnExit` 可接收回调错误或正常结束。 |
 | `sb.UploadURL(path, opts)`、`sb.DownloadURL(path, opts)` | 返回文件传输 URL。`opts.SignatureExpirationSeconds` 是签名有效秒数。访问受保护实例时，外部程序还要在请求头 `X-Access-Token` 中传实例令牌。使用 `sb.Files` 时 SDK 会自动填写。 |
