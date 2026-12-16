@@ -14,7 +14,7 @@
 
 ## 创建实例、运行命令与清理
 
-运行前，设置目标 Team 的 ID（`SANDBOX_TEAM_ID`）和该 Team 中已就绪的 Linux 模板 ID（`SANDBOX_TEMPLATE_ID`）。Team ID 可以向管理员获取，或用 [Team 列表](team.md#查询云资源) 查询。已有这个 Team 的 API Key 时，通过运行环境设置 `SANDBOX_API_KEY`。
+运行前，设置目标 Team 的 ID（`SANDBOX_TEAM_ID`）和该 Team 中已就绪的 Linux 模板 ID（`SANDBOX_TEMPLATE_ID`）。在 [Agent Sandbox 控制台](https://console.aliyun.com/sandbox)选择对应地域和 Team，复制 Team ID，也可以向管理员索取。已有这个 Team 的 API Key 时，通过运行环境设置 `SANDBOX_API_KEY`。
 
 本例按模板 ID 启动并省略 CPU 和内存，不需要模板读取权限。仅配置 RAM 时，在 Team 中查找已有 Key 需要 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。SDK 会尝试使用唯一有效且能读取完整值的 Key。找不到、找到多个或只能读到掩码时，请配置所选的 Key。[配置 Team API Key](configuration.md)
 

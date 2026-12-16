@@ -162,7 +162,7 @@ func (s popLive) checkSnapshotRestores(t *testing.T, sb *Sandbox) {
 		}
 		return val(res.Snapshot.Name) == s.marker && val(res.Snapshot.SourceSandboxID) == sb.SandboxID && strings.EqualFold(val(res.Snapshot.Status), "Available"), nil
 	})
-	team, err := s.client.Team.GetInfo(ctx, GetTeamRequest{TeamID: s.team})
+	team, err := s.client.getTeam(ctx, getTeamRequest{TeamID: s.team})
 	if err != nil || val(team.Team.Name) == "" {
 		t.Fatal("could not resolve the Team name for this snapshot")
 	}

@@ -2,72 +2,6 @@
 
 package sandbox
 
-type APIKeyCreateResult struct {
-	controlResultFields `json:"-"`
-	Code                *string    `json:"code,omitzero"`
-	Message             *string    `json:"message,omitzero"`
-	RequestID           *string    `json:"requestId,omitzero"`
-	APIKey              APIKeyInfo `json:"apiKey"`
-}
-
-type APIKeyGetResult struct {
-	controlResultFields `json:"-"`
-	Code                *string    `json:"code,omitzero"`
-	Message             *string    `json:"message,omitzero"`
-	RequestID           *string    `json:"requestId,omitzero"`
-	APIKey              APIKeyInfo `json:"apiKey"`
-}
-
-type APIKeyInfo struct {
-	controlResultFields `json:"-"`
-	APIKeyID            *string        `json:"apiKeyId,omitzero"`
-	APIKeyValue         *string        `json:"apiKeyValue,omitzero"`
-	APIKeyMask          *string        `json:"apiKeyMask,omitzero"`
-	Name                *string        `json:"name,omitzero"`
-	UserID              *string        `json:"userId,omitzero"`
-	Username            *string        `json:"username,omitzero"`
-	CreatedTime         *string        `json:"createdTime,omitzero"`
-	ExpireTime          *string        `json:"expireTime,omitzero"`
-	LastUsedTime        *string        `json:"lastUsedTime,omitzero"`
-	TeamID              *string        `json:"teamId,omitzero"`
-	TeamName            *string        `json:"teamName,omitzero"`
-	ResourceGroupID     *string        `json:"resourceGroupId,omitzero"`
-	Status              *string        `json:"status,omitzero"`
-	TeamQoS             *string        `json:"teamQos,omitzero"`
-	Source              *string        `json:"source,omitzero"`
-	IPWhitelist         []IPConfigInfo `json:"ipWhitelist,omitzero"`
-	IPBlacklist         []IPConfigInfo `json:"ipBlacklist,omitzero"`
-	AllowedVPCs         []string       `json:"allowedVpcs,omitzero"`
-	LastModifiedTime    *string        `json:"lastModifiedTime,omitzero"`
-}
-
-type APIKeyPage struct {
-	controlResultFields          `json:"-"`
-	pageContinuation[APIKeyPage] `json:"-"`
-	RequestID                    *string      `json:"requestId,omitzero"`
-	Code                         *string      `json:"code,omitzero"`
-	Message                      *string      `json:"message,omitzero"`
-	APIKeys                      []APIKeyInfo `json:"apiKeys,omitzero"`
-	MaxResults                   *int32       `json:"maxResults,omitzero"`
-	NextToken                    *string      `json:"nextToken,omitzero"`
-}
-
-type APIKeyResetResult struct {
-	controlResultFields `json:"-"`
-	Code                *string    `json:"code,omitzero"`
-	Message             *string    `json:"message,omitzero"`
-	RequestID           *string    `json:"requestId,omitzero"`
-	APIKey              APIKeyInfo `json:"apiKey"`
-}
-
-type APIKeyUpdateResult struct {
-	controlResultFields `json:"-"`
-	Code                *string    `json:"code,omitzero"`
-	Message             *string    `json:"message,omitzero"`
-	RequestID           *string    `json:"requestId,omitzero"`
-	APIKey              APIKeyInfo `json:"apiKey"`
-}
-
 type AgenticBucketVolumeConfig struct {
 	AgenticBucket *string `json:"agenticBucket,omitzero"`
 	BucketName    *string `json:"bucketName,omitzero"`
@@ -111,13 +45,6 @@ type AppendSandboxMountsRequest struct {
 	InlineVolumeMounts *InlineVolumeMounts  `json:"inlineVolumeMounts,omitzero"`
 }
 
-// ChangeResourceGroupRequest supplies the parameters to ChangeResourceGroup.
-type ChangeResourceGroupRequest struct {
-	ResourceType       string `json:"resourceType"`
-	ResourceID         string `json:"resourceId"`
-	NewResourceGroupID string `json:"newResourceGroupId"`
-}
-
 // ConnectSandboxRequest supplies the parameters to ConnectSandbox.
 type ConnectSandboxRequest struct {
 	TeamID     string          `json:"teamId"`
@@ -126,16 +53,6 @@ type ConnectSandboxRequest struct {
 	Memory     *bool           `json:"memory,omitzero"`
 	Connection *DataConnection `json:"-"`
 	Retries    *int            `json:"-"`
-}
-
-// CreateAPIKeyRequest supplies the parameters to CreateAPIKey.
-type CreateAPIKeyRequest struct {
-	TeamID      *string            `json:"teamId,omitzero"`
-	Name        *string            `json:"name,omitzero"`
-	ExpireTime  *string            `json:"expireTime,omitzero"`
-	IPWhitelist []IPConfig         `json:"ipWhitelist,omitzero"`
-	IPBlacklist []IPConfig         `json:"ipBlacklist,omitzero"`
-	AllowedVPCs Optional[[]string] `json:"allowedVpcs,omitzero"`
 }
 
 // CreateCustomDomainRequest supplies the parameters to CreateCustomDomain.
@@ -184,14 +101,6 @@ type CreateSnapshotRequest struct {
 type CreateSnapshotResourceTagsItem struct {
 	TagKey   *string `json:"tagKey,omitzero"`
 	TagValue *string `json:"tagValue,omitzero"`
-}
-
-// CreateTeamRequest supplies the parameters to CreateTeam.
-type CreateTeamRequest struct {
-	Name            *string `json:"name,omitzero"`
-	Description     *string `json:"description,omitzero"`
-	ResourceGroupID *string `json:"resourceGroupId,omitzero"`
-	QoS             *string `json:"qos,omitzero"`
 }
 
 type CreateTemplateBuildNetworkConfig struct {
@@ -320,12 +229,6 @@ type CustomDomainUpdateResult struct {
 	TLSConfig           *RegionalTLSConfigInfo  `json:"tlsConfig,omitzero"`
 }
 
-// DeleteAPIKeyRequest supplies the parameters to DeleteAPIKey.
-type DeleteAPIKeyRequest struct {
-	TeamID   *string `json:"teamId,omitzero"`
-	APIKeyID string  `json:"apiKeyId"`
-}
-
 // DeleteCustomDomainRequest supplies the parameters to DeleteCustomDomain.
 type DeleteCustomDomainRequest struct {
 	DomainName string `json:"domainName"`
@@ -343,16 +246,6 @@ type DeleteSnapshotRequest struct {
 	SnapshotID string `json:"snapshotId"`
 }
 
-// DeleteTeamQuotaRequest supplies the parameters to DeleteTeamQuota.
-type DeleteTeamQuotaRequest struct {
-	TeamID string `json:"teamId"`
-}
-
-// DeleteTeamRequest supplies the parameters to DeleteTeam.
-type DeleteTeamRequest struct {
-	TeamID string `json:"teamId"`
-}
-
 // DeleteTemplateRequest supplies the parameters to DeleteTemplate.
 type DeleteTemplateRequest struct {
 	TeamID     string `json:"teamId"`
@@ -365,29 +258,9 @@ type DeleteVolumeRequest struct {
 	VolumeID string `json:"volumeId"`
 }
 
-// DescribeAPIKeyRequest supplies the parameters to DescribeAPIKey.
-type DescribeAPIKeyRequest struct {
-	TeamID   *string `json:"teamId,omitzero"`
-	APIKeyID string  `json:"apiKeyId"`
-}
-
 // GetCustomDomainRequest supplies the parameters to GetCustomDomain.
 type GetCustomDomainRequest struct {
 	DomainName string `json:"domainName"`
-}
-
-// GetMetricDataRequest supplies the parameters to GetMetricData.
-type GetMetricDataRequest struct {
-	TeamID      *string  `json:"teamID,omitzero"`
-	TemplateID  *string  `json:"templateID,omitzero"`
-	SandboxPlan *string  `json:"sandboxPlan,omitzero"`
-	GroupBy     []string `json:"groupBy,omitzero"`
-	MetricNames []string `json:"metricNames"`
-	SandboxID   *string  `json:"sandboxID,omitzero"`
-	Period      int32    `json:"period"`
-	Time        *string  `json:"time,omitzero"`
-	StartTime   *string  `json:"startTime,omitzero"`
-	EndTime     *string  `json:"endTime,omitzero"`
 }
 
 // GetResourceUsageRequest supplies the parameters to GetResourceUsage.
@@ -415,16 +288,6 @@ type GetSnapshotRequest struct {
 	SnapshotID string `json:"snapshotId"`
 }
 
-// GetTeamQuotaRequest supplies the parameters to GetTeamQuota.
-type GetTeamQuotaRequest struct {
-	TeamID string `json:"teamId"`
-}
-
-// GetTeamRequest supplies the parameters to GetTeam.
-type GetTeamRequest struct {
-	TeamID string `json:"teamId"`
-}
-
 // GetTemplateRequest supplies the parameters to GetTemplate.
 type GetTemplateRequest struct {
 	TeamID     string `json:"teamId"`
@@ -450,17 +313,6 @@ type HTTPHeaderTransform struct {
 type HeaderValueReplacement struct {
 	Placeholder string `json:"placeholder"`
 	Value       string `json:"value"`
-}
-
-type IPConfig struct {
-	IPAddress   *string `json:"ipAddress,omitzero"`
-	Description *string `json:"description,omitzero"`
-}
-
-type IPConfigInfo struct {
-	controlResultFields `json:"-"`
-	IPAddress           *string `json:"ipAddress,omitzero"`
-	Description         *string `json:"description,omitzero"`
 }
 
 type InlineAgenticBucketMounts struct {
@@ -561,30 +413,12 @@ type LayerTemplateRef struct {
 	LayerTemplateID string `json:"layerTemplateId"`
 }
 
-// ListAPIKeysRequest supplies the parameters to ListAPIKeys.
-type ListAPIKeysRequest struct {
-	TeamID          *string          `json:"teamId,omitzero"`
-	Name            *string          `json:"name,omitzero"`
-	Status          *string          `json:"status,omitzero"`
-	MaxResults      *int32           `json:"maxResults,omitzero"`
-	NextToken       Optional[string] `json:"nextToken,omitzero"`
-	ResourceGroupID *string          `json:"resourceGroupId,omitzero"`
-	UserID          *string          `json:"userId,omitzero"`
-	PageNumber      *int32           `json:"pageNumber,omitzero"`
-}
-
 // ListCustomDomainsRequest supplies the parameters to ListCustomDomains.
 type ListCustomDomainsRequest struct {
 	MaxResults *int32  `json:"maxResults,omitzero"`
 	NextToken  *string `json:"nextToken,omitzero"`
 	PageNumber *int    `json:"pageNumber,omitzero"`
 	PageSize   *int    `json:"pageSize,omitzero"`
-}
-
-// ListQuotaRequest supplies the parameters to ListQuota.
-type ListQuotaRequest struct {
-	MaxResults *int32           `json:"maxResults,omitzero"`
-	NextToken  Optional[string] `json:"nextToken,omitzero"`
 }
 
 // ListSandboxesRequest supplies the parameters to ListSandboxes.
@@ -615,16 +449,6 @@ type ListSnapshotsRequest struct {
 type ListSnapshotsResourceTagsItem struct {
 	TagKey   *string `json:"tagKey,omitzero"`
 	TagValue *string `json:"tagValue,omitzero"`
-}
-
-// ListTeamsRequest supplies the parameters to ListTeams.
-type ListTeamsRequest struct {
-	Name            *string          `json:"name,omitzero"`
-	ResourceGroupID *string          `json:"resourceGroupId,omitzero"`
-	MaxResults      *int32           `json:"maxResults,omitzero"`
-	NextToken       Optional[string] `json:"nextToken,omitzero"`
-	QoS             *string          `json:"qos,omitzero"`
-	PageNumber      *int32           `json:"pageNumber,omitzero"`
 }
 
 // ListTemplatesRequest supplies the parameters to ListTemplates.
@@ -659,16 +483,6 @@ type ManagedIdentity struct {
 	RoleDomains   []string            `json:"roleDomains,omitzero"`
 	FailStrategy  *string             `json:"failStrategy,omitzero"`
 	OAuth         *OAuthConfiguration `json:"oauth,omitzero"`
-}
-
-type MetricsGetResult struct {
-	controlResultFields `json:"-"`
-	RequestID           *string                 `json:"requestId,omitzero"`
-	Code                *string                 `json:"code,omitzero"`
-	Message             *string                 `json:"message,omitzero"`
-	MetricData          *RegionalMetricDataInfo `json:"metricData,omitzero"`
-	Success             *bool                   `json:"success,omitzero"`
-	HTTPStatusCode      *int                    `json:"httpStatusCode,omitzero"`
 }
 
 type OAuthConfiguration struct {
@@ -813,60 +627,6 @@ type PublicUpdateTemplateVPCConfig struct {
 	Role            Optional[string]   `json:"role,omitzero"`
 }
 
-type QuotaGetResult struct {
-	controlResultFields `json:"-"`
-	Quota               QuotaInfo      `json:"quota"`
-	Usage               QuotaUsageInfo `json:"usage"`
-	RequestID           *string        `json:"requestId,omitzero"`
-	Code                *string        `json:"code,omitzero"`
-	Message             *string        `json:"message,omitzero"`
-}
-
-type QuotaInfo struct {
-	controlResultFields       `json:"-"`
-	TagValue                  *string `json:"tagValue,omitzero"`
-	CPU                       *int32  `json:"cpu,omitzero"`
-	MemorySize                *int64  `json:"memorySize,omitzero"`
-	InstanceCount             *int32  `json:"instanceCount,omitzero"`
-	ScalingCPUPerMinute       *int64  `json:"scalingCpuPerMinute,omitzero"`
-	CreateSnapshotConcurrency *int32  `json:"createSnapshotConcurrency,omitzero"`
-	PauseConcurrency          *int32  `json:"pauseConcurrency,omitzero"`
-	ResumeConcurrency         *int32  `json:"resumeConcurrency,omitzero"`
-	CreateSandboxConcurrency  *int32  `json:"createSandboxConcurrency,omitzero"`
-}
-
-type QuotaPage struct {
-	controlResultFields         `json:"-"`
-	pageContinuation[QuotaPage] `json:"-"`
-	Quotas                      []QuotaInfo `json:"quotas,omitzero"`
-	NextToken                   *string     `json:"nextToken,omitzero"`
-	RequestID                   *string     `json:"requestId,omitzero"`
-	Code                        *string     `json:"code,omitzero"`
-	Message                     *string     `json:"message,omitzero"`
-	MaxResults                  *int32      `json:"maxResults,omitzero"`
-}
-
-type QuotaUpdateResult struct {
-	controlResultFields `json:"-"`
-	Quota               QuotaInfo       `json:"quota"`
-	Usage               *QuotaUsageInfo `json:"usage,omitzero"`
-	RequestID           *string         `json:"requestId,omitzero"`
-	Code                *string         `json:"code,omitzero"`
-	Message             *string         `json:"message,omitzero"`
-}
-
-type QuotaUsageInfo struct {
-	controlResultFields       `json:"-"`
-	CPU                       *float64 `json:"cpu,omitzero"`
-	MemorySize                *float64 `json:"memorySize,omitzero"`
-	InstanceCount             *int64   `json:"instanceCount,omitzero"`
-	ScalingCPUPerMinute       *float64 `json:"scalingCpuPerMinute,omitzero"`
-	CreateSnapshotConcurrency *int32   `json:"createSnapshotConcurrency,omitzero"`
-	PauseConcurrency          *int32   `json:"pauseConcurrency,omitzero"`
-	ResumeConcurrency         *int32   `json:"resumeConcurrency,omitzero"`
-	CreateSandboxConcurrency  *int32   `json:"createSandboxConcurrency,omitzero"`
-}
-
 type RegionalCertConfig struct {
 	CertName    *string `json:"certName,omitzero"`
 	Certificate *string `json:"certificate,omitzero"`
@@ -888,35 +648,6 @@ type RegionalCustomDomainRespInfo struct {
 	UpdatedAt           *int64                  `json:"updatedAt,omitzero"`
 	CertConfig          *RegionalCertConfigInfo `json:"certConfig,omitzero"`
 	TLSConfig           *RegionalTLSConfigInfo  `json:"tlsConfig,omitzero"`
-}
-
-type RegionalMetricDataInfo struct {
-	controlResultFields `json:"-"`
-	Period              int32                               `json:"period"`
-	Time                *string                             `json:"time,omitzero"`
-	StartTime           *string                             `json:"startTime,omitzero"`
-	EndTime             *string                             `json:"endTime,omitzero"`
-	GroupBy             []string                            `json:"groupBy"`
-	Results             []RegionalMetricDataInfoResultsItem `json:"results"`
-}
-
-type RegionalMetricDataInfoResultsItem struct {
-	controlResultFields `json:"-"`
-	MetricName          string                                        `json:"metricName"`
-	Unit                string                                        `json:"unit"`
-	Series              []RegionalMetricDataInfoResultsItemSeriesItem `json:"series"`
-}
-
-type RegionalMetricDataInfoResultsItemSeriesItem struct {
-	controlResultFields `json:"-"`
-	Dimensions          map[string]string                                       `json:"dimensions"`
-	Points              []RegionalMetricDataInfoResultsItemSeriesItemPointsItem `json:"points"`
-}
-
-type RegionalMetricDataInfoResultsItemSeriesItemPointsItem struct {
-	controlResultFields `json:"-"`
-	Timestamp           string  `json:"timestamp"`
-	Value               float64 `json:"value"`
 }
 
 type RegionalResourceUsageInfo struct {
@@ -960,17 +691,6 @@ type RegionalTLSConfigInfo struct {
 	MaxVersion          *string  `json:"maxVersion,omitzero"`
 	MinVersion          *string  `json:"minVersion,omitzero"`
 	CipherSuites        []string `json:"cipherSuites,omitzero"`
-}
-
-// ResetAPIKeyRequest supplies the parameters to ResetAPIKey.
-type ResetAPIKeyRequest struct {
-	TeamID   *string `json:"teamId,omitzero"`
-	APIKeyID string  `json:"apiKeyId"`
-}
-
-type ResourceGroupChangeResult struct {
-	controlResultFields `json:"-"`
-	RequestID           *string `json:"requestId,omitzero"`
 }
 
 type ResourceTag struct {
@@ -1200,57 +920,6 @@ type SnapshotPage struct {
 	TotalCount *int64               `json:"totalCount,omitzero"`
 }
 
-type TeamCreateResult struct {
-	controlResultFields `json:"-"`
-	Code                *string  `json:"code,omitzero"`
-	Message             *string  `json:"message,omitzero"`
-	RequestID           *string  `json:"requestId,omitzero"`
-	Team                TeamInfo `json:"team"`
-}
-
-type TeamGetResult struct {
-	controlResultFields `json:"-"`
-	Code                *string  `json:"code,omitzero"`
-	Message             *string  `json:"message,omitzero"`
-	RequestID           *string  `json:"requestId,omitzero"`
-	Team                TeamInfo `json:"team"`
-}
-
-type TeamInfo struct {
-	controlResultFields `json:"-"`
-	TeamID              *string `json:"teamId,omitzero"`
-	Name                *string `json:"name,omitzero"`
-	UserID              *string `json:"userId,omitzero"`
-	Description         *string `json:"description,omitzero"`
-	CreatedTime         *string `json:"createdTime,omitzero"`
-	ResourceGroupID     *string `json:"resourceGroupId,omitzero"`
-	AllowUpdateTeamName *bool   `json:"allowUpdateTeamName,omitzero"`
-	Status              *string `json:"status,omitzero"`
-	QoS                 *string `json:"qos,omitzero"`
-	ReadOnly            *bool   `json:"readOnly,omitzero"`
-	LastModifiedTime    *string `json:"lastModifiedTime,omitzero"`
-}
-
-type TeamPage struct {
-	controlResultFields        `json:"-"`
-	pageContinuation[TeamPage] `json:"-"`
-	RequestID                  *string    `json:"requestId,omitzero"`
-	Code                       *string    `json:"code,omitzero"`
-	Message                    *string    `json:"message,omitzero"`
-	Teams                      []TeamInfo `json:"teams,omitzero"`
-	MaxResults                 *int32     `json:"maxResults,omitzero"`
-	NextToken                  *string    `json:"nextToken,omitzero"`
-	Total                      *int32     `json:"total,omitzero"`
-}
-
-type TeamUpdateResult struct {
-	controlResultFields `json:"-"`
-	Code                *string  `json:"code,omitzero"`
-	Message             *string  `json:"message,omitzero"`
-	RequestID           *string  `json:"requestId,omitzero"`
-	Team                TeamInfo `json:"team"`
-}
-
 type TemplateBuildConfig struct {
 	explicitEmpty         bool
 	imagePresent          bool
@@ -1421,18 +1090,6 @@ type TemplateUpdateResult struct {
 	Template            TemplateInfo `json:"template"`
 }
 
-// UpdateAPIKeyRequest supplies the parameters to UpdateAPIKey.
-type UpdateAPIKeyRequest struct {
-	TeamID      *string              `json:"teamId,omitzero"`
-	APIKeyID    string               `json:"apiKeyId"`
-	Name        *string              `json:"name,omitzero"`
-	Status      *string              `json:"status,omitzero"`
-	ExpireTime  *string              `json:"expireTime,omitzero"`
-	IPWhitelist Optional[[]IPConfig] `json:"ipWhitelist,omitzero"`
-	IPBlacklist Optional[[]IPConfig] `json:"ipBlacklist,omitzero"`
-	AllowedVPCs Optional[[]string]   `json:"allowedVpcs,omitzero"`
-}
-
 // UpdateCustomDomainRequest supplies the parameters to UpdateCustomDomain.
 type UpdateCustomDomainRequest struct {
 	DomainName  string              `json:"domainName"`
@@ -1447,28 +1104,6 @@ type UpdateSandboxRequest struct {
 	SandboxID string                `json:"sandboxId"`
 	Timeout   *int                  `json:"timeout,omitzero"`
 	Network   *SandboxNetworkUpdate `json:"network,omitzero"`
-}
-
-// UpdateTeamQuotaRequest supplies the parameters to UpdateTeamQuota.
-type UpdateTeamQuotaRequest struct {
-	TeamID                    string          `json:"teamId"`
-	CPU                       *int32          `json:"cpu,omitzero"`
-	MemorySize                *int64          `json:"memorySize,omitzero"`
-	InstanceCount             *int32          `json:"instanceCount,omitzero"`
-	ScalingCPUPerMinute       Optional[int64] `json:"scalingCpuPerMinute,omitzero"`
-	CreateSnapshotConcurrency Optional[int32] `json:"createSnapshotConcurrency,omitzero"`
-	PauseConcurrency          Optional[int32] `json:"pauseConcurrency,omitzero"`
-	ResumeConcurrency         Optional[int32] `json:"resumeConcurrency,omitzero"`
-	CreateSandboxConcurrency  Optional[int32] `json:"createSandboxConcurrency,omitzero"`
-}
-
-// UpdateTeamRequest supplies the parameters to UpdateTeam.
-type UpdateTeamRequest struct {
-	TeamID          string  `json:"teamId"`
-	Description     *string `json:"description,omitzero"`
-	Name            *string `json:"name,omitzero"`
-	ResourceGroupID *string `json:"resourceGroupId,omitzero"`
-	QoS             *string `json:"qos,omitzero"`
 }
 
 // UpdateTemplateRequest supplies the parameters to UpdateTemplate.
@@ -1572,4 +1207,120 @@ type VolumeUpdateResult struct {
 	Message             *string    `json:"message,omitzero"`
 	RequestID           *string    `json:"requestId,omitzero"`
 	Volume              VolumeInfo `json:"volume"`
+}
+
+type apiKeyGetResult struct {
+	controlResultFields `json:"-"`
+	Code                *string    `json:"code,omitzero"`
+	Message             *string    `json:"message,omitzero"`
+	RequestID           *string    `json:"requestId,omitzero"`
+	APIKey              apiKeyInfo `json:"apiKey"`
+}
+
+type apiKeyInfo struct {
+	controlResultFields `json:"-"`
+	APIKeyID            *string        `json:"apiKeyId,omitzero"`
+	APIKeyValue         *string        `json:"apiKeyValue,omitzero"`
+	APIKeyMask          *string        `json:"apiKeyMask,omitzero"`
+	Name                *string        `json:"name,omitzero"`
+	UserID              *string        `json:"userId,omitzero"`
+	Username            *string        `json:"username,omitzero"`
+	CreatedTime         *string        `json:"createdTime,omitzero"`
+	ExpireTime          *string        `json:"expireTime,omitzero"`
+	LastUsedTime        *string        `json:"lastUsedTime,omitzero"`
+	TeamID              *string        `json:"teamId,omitzero"`
+	TeamName            *string        `json:"teamName,omitzero"`
+	ResourceGroupID     *string        `json:"resourceGroupId,omitzero"`
+	Status              *string        `json:"status,omitzero"`
+	TeamQoS             *string        `json:"teamQos,omitzero"`
+	Source              *string        `json:"source,omitzero"`
+	IPWhitelist         []ipConfigInfo `json:"ipWhitelist,omitzero"`
+	IPBlacklist         []ipConfigInfo `json:"ipBlacklist,omitzero"`
+	AllowedVPCs         []string       `json:"allowedVpcs,omitzero"`
+	LastModifiedTime    *string        `json:"lastModifiedTime,omitzero"`
+}
+
+type apiKeyPage struct {
+	controlResultFields          `json:"-"`
+	pageContinuation[apiKeyPage] `json:"-"`
+	RequestID                    *string      `json:"requestId,omitzero"`
+	Code                         *string      `json:"code,omitzero"`
+	Message                      *string      `json:"message,omitzero"`
+	APIKeys                      []apiKeyInfo `json:"apiKeys,omitzero"`
+	MaxResults                   *int32       `json:"maxResults,omitzero"`
+	NextToken                    *string      `json:"nextToken,omitzero"`
+}
+
+// describeAPIKeyRequest supplies the parameters to describeAPIKey.
+type describeAPIKeyRequest struct {
+	TeamID   *string `json:"teamId,omitzero"`
+	APIKeyID string  `json:"apiKeyId"`
+}
+
+// getTeamRequest supplies the parameters to getTeam.
+type getTeamRequest struct {
+	TeamID string `json:"teamId"`
+}
+
+type ipConfigInfo struct {
+	controlResultFields `json:"-"`
+	IPAddress           *string `json:"ipAddress,omitzero"`
+	Description         *string `json:"description,omitzero"`
+}
+
+// listAPIKeysRequest supplies the parameters to listAPIKeys.
+type listAPIKeysRequest struct {
+	TeamID          *string          `json:"teamId,omitzero"`
+	Name            *string          `json:"name,omitzero"`
+	Status          *string          `json:"status,omitzero"`
+	MaxResults      *int32           `json:"maxResults,omitzero"`
+	NextToken       Optional[string] `json:"nextToken,omitzero"`
+	ResourceGroupID *string          `json:"resourceGroupId,omitzero"`
+	UserID          *string          `json:"userId,omitzero"`
+	PageNumber      *int32           `json:"pageNumber,omitzero"`
+}
+
+// listTeamsRequest supplies the parameters to listTeams.
+type listTeamsRequest struct {
+	Name            *string          `json:"name,omitzero"`
+	ResourceGroupID *string          `json:"resourceGroupId,omitzero"`
+	MaxResults      *int32           `json:"maxResults,omitzero"`
+	NextToken       Optional[string] `json:"nextToken,omitzero"`
+	QoS             *string          `json:"qos,omitzero"`
+	PageNumber      *int32           `json:"pageNumber,omitzero"`
+}
+
+type teamGetResult struct {
+	controlResultFields `json:"-"`
+	Code                *string  `json:"code,omitzero"`
+	Message             *string  `json:"message,omitzero"`
+	RequestID           *string  `json:"requestId,omitzero"`
+	Team                teamInfo `json:"team"`
+}
+
+type teamInfo struct {
+	controlResultFields `json:"-"`
+	TeamID              *string `json:"teamId,omitzero"`
+	Name                *string `json:"name,omitzero"`
+	UserID              *string `json:"userId,omitzero"`
+	Description         *string `json:"description,omitzero"`
+	CreatedTime         *string `json:"createdTime,omitzero"`
+	ResourceGroupID     *string `json:"resourceGroupId,omitzero"`
+	AllowUpdateTeamName *bool   `json:"allowUpdateTeamName,omitzero"`
+	Status              *string `json:"status,omitzero"`
+	QoS                 *string `json:"qos,omitzero"`
+	ReadOnly            *bool   `json:"readOnly,omitzero"`
+	LastModifiedTime    *string `json:"lastModifiedTime,omitzero"`
+}
+
+type teamPage struct {
+	controlResultFields        `json:"-"`
+	pageContinuation[teamPage] `json:"-"`
+	RequestID                  *string    `json:"requestId,omitzero"`
+	Code                       *string    `json:"code,omitzero"`
+	Message                    *string    `json:"message,omitzero"`
+	Teams                      []teamInfo `json:"teams,omitzero"`
+	MaxResults                 *int32     `json:"maxResults,omitzero"`
+	NextToken                  *string    `json:"nextToken,omitzero"`
+	Total                      *int32     `json:"total,omitzero"`
 }

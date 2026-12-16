@@ -40,19 +40,11 @@ func unsignedCredentialFailure(err error) bool {
 	return ok && errors.Is(e, errRAMCredential)
 }
 
-func beforeSendCancellation(ctx context.Context, action string) error {
-	err := ctx.Err()
-	if err != nil && action == "CreateApiKey" {
-		return &unsentControlError{err}
-	}
-	return err
-}
-
 type signingCredential struct {
 	accessKeyID, accessKeySecret, securityToken, providerName string
 }
 
-func (c *Client) credentialForSigning(ctx context.Context, action string) (signingCredential, error) {
+func (c *Client) credentialForSigning(ctx context.Context) (signingCredential, error) {
 	if c.credential == nil {
 		return signingCredential{}, &unsentControlError{errRAMCredential}
 	}
@@ -62,13 +54,13 @@ func (c *Client) credentialForSigning(ctx context.Context, action string) (signi
 	case c.credentialGate <- struct{}{}:
 		defer func() { <-c.credentialGate }()
 	case <-ctx.Done():
-		return signingCredential{}, beforeSendCancellation(ctx, action)
+		return signingCredential{}, ctx.Err()
 	}
-	if err := beforeSendCancellation(ctx, action); err != nil {
+	if err := ctx.Err(); err != nil {
 		return signingCredential{}, err
 	}
 	cm, err := c.credential.GetCredential()
-	if cancelled := beforeSendCancellation(ctx, action); cancelled != nil {
+	if cancelled := ctx.Err(); cancelled != nil {
 		return signingCredential{}, cancelled
 	}
 	if err != nil {
@@ -97,7 +89,7 @@ func (c *Client) popOnce(ctx context.Context, action, version, method, path stri
 	if err != nil {
 		return wireResponse{}, err
 	}
-	cred, err := c.credentialForSigning(ctx, action)
+	cred, err := c.credentialForSigning(ctx)
 	if err != nil {
 		return wireResponse{}, err
 	}
@@ -120,7 +112,7 @@ func (c *Client) popOnce(ctx context.Context, action, version, method, path stri
 		req.Header.Set("x-acs-accesskey-id", cred.accessKeyID)
 	}
 	req.Header.Set("Authorization", authorization(req, payload, cred.accessKeyID, cred.accessKeySecret))
-	if err := beforeSendCancellation(ctx, action); err != nil {
+	if err := ctx.Err(); err != nil {
 		return wireResponse{}, err
 	}
 	r, data, err := c.do(req)

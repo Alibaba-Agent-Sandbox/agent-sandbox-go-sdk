@@ -23,7 +23,7 @@ func val(p *string) string {
 
 var keyExpiry = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$`)
 
-func validTeamKey(k APIKeyInfo, team string) (bool, error) {
+func validTeamKey(k apiKeyInfo, team string) (bool, error) {
 	if val(k.TeamID) != team || val(k.APIKeyID) == "" {
 		return false, &TeamKeyError{"key identity or Team was not confirmed"}
 	}
@@ -48,7 +48,7 @@ func validTeamKey(k APIKeyInfo, team string) (bool, error) {
 }
 
 func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
-	page, err := c.APIKey.List(ctx, ListAPIKeysRequest{
+	page, err := c.listAPIKeys(ctx, listAPIKeysRequest{
 		TeamID: Ptr(team), Status: Ptr("active"), PageNumber: Ptr(int32(1)), MaxResults: Ptr(int32(100)),
 	})
 	if err != nil {
@@ -91,9 +91,9 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 		return "", &TeamKeyError{"incomplete Team key listing"}
 	}
 	if selected == "" {
-		return "", &TeamKeyError{"no active key; configure a Team key or call APIKey.Create explicitly"}
+		return "", &TeamKeyError{"no active key; configure APIKey and APIKeyTeamID"}
 	}
-	r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr(team), APIKeyID: selected})
+	r, err := c.describeAPIKey(ctx, describeAPIKeyRequest{TeamID: Ptr(team), APIKeyID: selected})
 	if err != nil {
 		return "", err
 	}

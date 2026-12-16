@@ -13,10 +13,10 @@ import pathlib
 import sys
 import urllib.request
 
-# Use the same preview operation selection for the exported API and its native adapter.
+# Include the private read-only credential operations in the native adapter.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'scripts'))
-from generate_controls import SCHEMAS as public_defs, deref, normalized, ops as public_operations
+from generate_controls import SCHEMAS as public_defs, deref, normalized, ops as preview_operations
 
 REVISION = 'eb8b91d83bb13b9bb338878b78d9bc262ab5349d'
 HASHES = {
@@ -111,9 +111,7 @@ def flatten(shape):
 
 used = {}
 ops = {}
-for public_action, _, method, _, _, fields, _, _, responses in public_operations():
-    action = {'GetTeamQuota': 'DescribeQuota', 'UpdateTeamQuota': 'UpdateQuota',
-              'DeleteTeamQuota': 'DeleteQuota'}.get(public_action, public_action)
+for action, _, method, _, _, fields, _, _, responses in preview_operations():
     if action not in native_ops:
         continue
     current = native_ops[action]
@@ -127,7 +125,7 @@ for public_action, _, method, _, _, fields, _, _, responses in public_operations
                         if field.get('type') == 'array')
     if action not in extra_ops:
         op['response'] = flatten(response)
-    ops[public_action] = op
+    ops[action] = op
 
 while any(s is None for s in used.values()):
     for key in list(used):

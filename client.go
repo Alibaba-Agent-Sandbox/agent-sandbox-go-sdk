@@ -258,7 +258,7 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
 	}
-	if err := beforeSendCancellation(ctx, action); err != nil {
+	if err := ctx.Err(); err != nil {
 		return wireResponse{}, err
 	}
 	if c.useTeamKeyResources && (action == "CreateSnapshot" || action == "ListSnapshots" || action == "DeleteSnapshot") {

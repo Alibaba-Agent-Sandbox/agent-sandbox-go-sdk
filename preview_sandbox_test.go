@@ -152,7 +152,7 @@ func TestPreviewSandboxMethods(t *testing.T) {
 }
 
 func TestPreviewKeyExpiry(t *testing.T) {
-	k := APIKeyInfo{TeamID: Ptr("t"), APIKeyID: Ptr("k"), Status: Ptr("active")}
+	k := apiKeyInfo{TeamID: Ptr("t"), APIKeyID: Ptr("k"), Status: Ptr("active")}
 	for _, tt := range []struct {
 		expire string
 		valid  bool

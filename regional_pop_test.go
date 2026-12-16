@@ -79,10 +79,6 @@ func TestRegionalDocumentedReceiptFields(t *testing.T) {
 			for _, fn := range []func() error{
 				func() error { _, err := c.CustomDomain.List(ctx, ListCustomDomainsRequest{}); return err },
 				func() error {
-					_, err := c.Metrics.GetInfo(ctx, GetMetricDataRequest{MetricNames: []string{"cpuUsedCores"}, Period: 60})
-					return err
-				},
-				func() error {
 					_, err := c.ResourceUsage.GetInfo(ctx, GetResourceUsageRequest{
 						UsageNames: []string{"activeVCPU"}, Granularity: "Hour", StartTime: "2026-12-11T00:00:00Z", EndTime: "2026-12-11T01:00:00Z",
 					})

@@ -59,10 +59,6 @@ func TestLiveReleaseMethods(t *testing.T) {
 		t.Run("mcp", func(t *testing.T) { releaseMCP(t, sb, run.marker) })
 		t.Run("sandbox-metrics", func(t *testing.T) { releaseInstanceMetrics(t, client, sb, start) })
 	})
-	t.Run("metrics", func(t *testing.T) {
-		m, e := c.Metrics.GetInfo(t.Context(), GetMetricDataRequest{TeamID: &team, MetricNames: []string{"cpuUsedCores"}, Period: 60})
-		releaseCheck(t, "Metrics.GetInfo", e, m != nil && releaseReceipt(m.ResponseMetadata, 200) && m.MetricData != nil && m.MetricData.Period == 60 && len(m.MetricData.Results) == 1 && m.MetricData.Results[0].MetricName == "cpuUsedCores")
-	})
 	t.Run("usage", func(t *testing.T) {
 		end := time.Now().UTC().Truncate(time.Hour)
 		req := GetResourceUsageRequest{TeamID: &team, UsageNames: []string{"activeVCPU"}, StartTime: end.Add(-24 * time.Hour).Format(time.RFC3339), EndTime: end.Format(time.RFC3339), Granularity: "Hour"}
@@ -73,7 +69,6 @@ func TestLiveReleaseMethods(t *testing.T) {
 		}
 	})
 	t.Run("volume", run.releaseVolume)
-	t.Run("resource-group", run.releaseGroup)
 	t.Run("custom-domain", run.releaseDomain)
 	t.Run("build", func(t *testing.T) { run.releaseBuild(t, false) })
 	t.Run("background", func(t *testing.T) { run.releaseBuild(t, true) })
@@ -95,30 +90,6 @@ func (s popLive) releaseVolume(t *testing.T) {
 		releaseCheck(t, "Volume.ListAvailable", e, page != nil && releaseReceipt(page.ResponseMetadata, 200))
 		return slices.ContainsFunc(page.Items, func(v map[string]any) bool { return v["name"] == name && v["volumeID"] == id }), nil
 	})
-}
-
-func (s popLive) releaseGroup(t *testing.T) {
-	group := releaseEnv(t, "SDK_TEST_RESOURCE_GROUP_ID")
-	name := s.marker + "rg"
-	id := s.createOwned(t, "Team", "team", "teamId", liveObject{"name": name, "description": s.marker}, liveObject{"name": name}, func(v liveObject) bool {
-		return v["name"] == name && v["description"] == s.marker
-	})
-	if id == "" || id == s.team {
-		t.Fatal("no confirmed disposable Team")
-	}
-	defer s.erase(t, "Team", liveObject{"teamId": id})
-	match := func() (bool, error) {
-		info, e := s.client.Team.GetInfo(t.Context(), GetTeamRequest{TeamID: id})
-		releaseCheck(t, "verify test Team", e, info != nil && val(info.Team.Name) == name && val(info.Team.TeamID) == id)
-		return val(info.Team.ResourceGroupID) == group, nil
-	}
-	before, _ := match()
-	if before {
-		t.Fatal("a different target resource group is required")
-	}
-	r, e := s.client.ResourceGroup.Change(t.Context(), ChangeResourceGroupRequest{ResourceType: "Team", ResourceID: id, NewResourceGroupID: group})
-	releaseCheck(t, "ResourceGroup.Change", e, r != nil && releaseReceipt(r.ResponseMetadata, 200))
-	popUntil(t, time.Minute, match)
 }
 
 func releaseAbsent(err error, code string) bool {

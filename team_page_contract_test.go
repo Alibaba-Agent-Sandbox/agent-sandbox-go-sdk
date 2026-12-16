@@ -24,7 +24,7 @@ func TestTeamListInvalidItemReportsArrayIndexAndField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := client.Team.List(t.Context(), ListTeamsRequest{})
+	page, err := client.listTeams(t.Context(), listTeamsRequest{})
 	var contract *ContractError
 	if calls != 1 || page != nil || !errors.As(err, &contract) || contract.Action != "ListTeams" || contract.Field != "$.teams[0].teamName" || contract.RequestID != "teams-receipt" || contract.StatusCode != 200 || strings.Contains(err.Error(), "private-test-value") {
 		t.Fatalf("invalid team list item: calls=%d, error=%v", calls, err)

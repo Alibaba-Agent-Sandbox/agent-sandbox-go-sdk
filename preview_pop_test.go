@@ -65,7 +65,7 @@ func readPOPExamples(t *testing.T) []nativeExample {
 	return examples
 }
 
-func TestPreviewNativePublicMethods(t *testing.T) {
+func TestPreviewNativeRequests(t *testing.T) {
 	examples := readPOPExamples(t)
 	byAction := map[string]nativeExample{}
 	for _, ex := range examples {
@@ -75,8 +75,6 @@ func TestPreviewNativePublicMethods(t *testing.T) {
 		t.Run(ex.Service+"."+ex.Method, func(t *testing.T) {
 			calls := []nativeExample{}
 			switch ex.Action {
-			case "UpdateApiKey", "ResetApiKey", "DeleteApiKey":
-				calls = append(calls, byAction["DescribeApiKey"])
 			case "UpdateTemplate", "DeleteTemplate":
 				calls = append(calls, byAction["GetTemplate"])
 			}
@@ -136,11 +134,23 @@ func TestPreviewNativePublicMethods(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					service := reflect.ValueOf(c.Resources).FieldByName(ex.Service)
-					if !service.IsValid() {
-						t.Fatal("missing resource", ex.Service)
+					var method reflect.Value
+					switch ex.Action {
+					case "ListTeams":
+						method = reflect.ValueOf(c.listTeams)
+					case "GetTeam":
+						method = reflect.ValueOf(c.getTeam)
+					case "ListApiKeys":
+						method = reflect.ValueOf(c.listAPIKeys)
+					case "DescribeApiKey":
+						method = reflect.ValueOf(c.describeAPIKey)
+					default:
+						service := reflect.ValueOf(c.Resources).FieldByName(ex.Service)
+						if !service.IsValid() {
+							t.Fatal("missing resource", ex.Service)
+						}
+						method = service.MethodByName(ex.Method)
 					}
-					method := service.MethodByName(ex.Method)
 					if !method.IsValid() {
 						t.Fatal("missing method", ex.Method)
 					}
@@ -204,30 +214,20 @@ func TestPreviewNativePublicMethods(t *testing.T) {
 	}
 }
 
-// The native key mutation only takes the key ID. A mismatched Team must not
-// cause the follow-up write, including when the user explicitly requests one.
+// A mismatched Team must not cause a follow-up write.
 func TestPreviewStopsBeforeForeignMutation(t *testing.T) {
-	for _, action := range []string{"UpdateApiKey", "ResetApiKey", "DeleteApiKey", "UpdateTemplate", "DeleteTemplate"} {
+	for _, action := range []string{"UpdateTemplate", "DeleteTemplate"} {
 		t.Run(action, func(t *testing.T) {
 			calls := 0
 			path := map[string]string{"teamId": "requested"}
 			write := map[string]any(nil)
-			if strings.Contains(action, "ApiKey") {
-				path["apiKeyId"] = "protected"
-			} else {
-				path["templateId"] = "protected"
-			}
+			path["templateId"] = "protected"
 			send := func(ctx context.Context, remote, version, method, path string, query url.Values, b map[string]any) (wireResponse, error) {
 				calls++
 				if method != "GET" {
 					t.Fatal("mutation reached the wire")
 				}
-				var data map[string]any
-				if remote == "DescribeApiKey" {
-					data = map[string]any{"apiKey": map[string]any{"apiKeyID": "protected", "teamID": "foreign"}}
-				} else {
-					data = map[string]any{"templateID": "protected", "teamID": "foreign", "runtimeConfig": map[string]any{"sandboxConfig": map[string]any{"generation": 2}}}
-				}
+				data := map[string]any{"templateID": "protected", "teamID": "foreign", "runtimeConfig": map[string]any{"sandboxConfig": map[string]any{"generation": 2}}}
 				return wireResponse{Body: data, Metadata: ResponseMetadata{StatusCode: 200}}, nil
 			}
 			_, err := invokePreviewPOP(context.Background(), send, action, path, nil, write)
@@ -243,8 +243,6 @@ func TestPreviewRefusesLossyInputBeforeHTTP(t *testing.T) {
 		action string
 		body   map[string]any
 	}{
-		{"UpdateTeamQuota", map[string]any{"memorySize": 1536}},
-		{"UpdateTeamQuota", map[string]any{"cpu": 1.5}},
 		{"UpdateTemplate", map[string]any{"runtimeConfig": nil, "buildConfig": map[string]any{"image": "image"}}},
 	} {
 		t.Run(ex.action, func(t *testing.T) {
@@ -279,8 +277,6 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 		queries = append(queries, r.URL.Query())
 		w.Header().Set("Content-Type", "application/json")
 		switch action {
-		case "CreateTeam", "UpdateTeam":
-			io.WriteString(w, `{"team":{"teamID":"team","plan":"ent"}}`)
 		case "ListTeams":
 			fmt.Fprintf(w, `{"teams":[{"teamID":"team","plan":"pro"}],"total":2,"pageSize":1,"pageNumber":%s}`, r.URL.Query().Get("pageNumber"))
 		case "CreateTemplate", "UpdateTemplate":
@@ -301,14 +297,7 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := c.Team.Create(ctx, CreateTeamRequest{Name: Ptr("demo"), QoS: Ptr("ent")})
-	if err != nil || created.Team.QoS == nil || *created.Team.QoS != "ent" {
-		t.Fatal("create plan missing", err)
-	}
-	if _, err := c.Team.Update(ctx, UpdateTeamRequest{TeamID: "team", QoS: Ptr("std")}); err != nil {
-		t.Fatal(err)
-	}
-	page, err := c.Team.List(ctx, ListTeamsRequest{QoS: Ptr("pro"), MaxResults: Ptr(int32(1)), PageNumber: Ptr(int32(1))})
+	page, err := c.listTeams(ctx, listTeamsRequest{QoS: Ptr("pro"), MaxResults: Ptr(int32(1)), PageNumber: Ptr(int32(1))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,12 +308,9 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 		if err != nil || len(page.Teams) != 1 || page.Teams[0].QoS == nil || *page.Teams[0].QoS != "pro" {
 			t.Fatal("list plan missing", err)
 		}
-		if queries[2+i].Get("plan") != "pro" || queries[2+i].Get("pageNumber") != strconv.Itoa(i+1) {
+		if queries[i].Get("plan") != "pro" || queries[i].Get("pageNumber") != strconv.Itoa(i+1) {
 			t.Fatal("filter changed while paging")
 		}
-	}
-	if bodies[0]["plan"] != "ent" || bodies[1]["plan"] != "std" {
-		t.Fatal("missing plan in signed Team request")
 	}
 	dest := &TemplateCopyRegistryConfig{
 		AuthConfig:    &CreateTemplateRegistryAuthConfig{Password: Ptr("target-secret")},
@@ -356,7 +342,7 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 	if err != nil || strings.Contains(string(encoded), "secret") || !strings.Contains(string(encoded), `"copy"`) {
 		t.Fatal("unexpected write configuration in receipt", err)
 	}
-	createBody, updateBody := bodies[4], bodies[6]
+	createBody, updateBody := bodies[2], bodies[4]
 	for _, body := range []map[string]any{createBody, updateBody} {
 		s := obj(obj(body["runtimeConfig"])["sandboxConfig"])
 		d := obj(obj(body["buildConfig"])["copy"])
@@ -372,7 +358,7 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 		updateBody["plan"] != "std" || obj(obj(updateBody["runtimeConfig"])["sandboxConfig"])["osType"] != "linux-amd64" {
 		t.Fatal("wrong source configuration or template plan")
 	}
-	key, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "k"})
+	key, err := c.describeAPIKey(ctx, describeAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "k"})
 	if err != nil || key.APIKey.TeamQoS == nil || *key.APIKey.TeamQoS != "pro" {
 		t.Fatal("key TeamQoS missing", err)
 	}
@@ -390,8 +376,8 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 		t.Fatal(err, src)
 	}
 	before := len(actions)
-	var invalidQuota UpdateTeamQuotaRequest
-	err = json.Unmarshal([]byte(`{"teamId":"team","cpu":4294967296}`), &invalidQuota)
+	var invalidTimeout CreateSandboxRequest
+	err = json.Unmarshal([]byte(`{"teamId":"team","timeout":4294967296}`), &invalidTimeout)
 	if err == nil || len(actions) != before {
 		t.Fatal("invalid input reached the service", err)
 	}
@@ -529,47 +515,7 @@ func TestOrdinaryTemplateWritesAndFirstGenerationReceipts(t *testing.T) {
 	}
 }
 
-func TestServiceEvaluatesQuotaAndKeyCombinations(t *testing.T) {
-	var bodies []map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Error(err)
-		}
-		bodies = append(bodies, body)
-		w.Header().Set("X-Acs-Request-Id", "decision")
-		w.WriteHeader(400)
-		io.WriteString(w, `{"code":"InvalidParameter"}`)
-	}))
-	defer server.Close()
-	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = c.Quota.Update(t.Context(), UpdateTeamQuotaRequest{TeamID: "t", CPU: Ptr(int32(-1)), ScalingCPUPerMinute: Some(int64(-2))})
-	var api *APIError
-	if !errors.As(err, &api) || api.RequestID != "decision" || len(bodies) != 1 || bodies[0]["cpuCores"] != float64(-1) || bodies[0]["scalingCpuCoresPerMinute"] != float64(-2) || keyPresent(bodies[0], "memoryGB") {
-		t.Fatal(err, bodies)
-	}
-	rules := Some([]IPConfig{{IPAddress: Ptr("192.0.2.1")}})
-	_, err = c.APIKey.Update(t.Context(), UpdateAPIKeyRequest{APIKeyID: "k", IPWhitelist: rules, IPBlacklist: rules})
-	if !errors.As(err, &api) || api.RequestID != "decision" || len(bodies) != 2 || !reflect.DeepEqual(bodies[1]["ipWhitelist"], bodies[1]["ipBlacklist"]) || bodies[1]["ipBlacklist"] == nil {
-		t.Fatal(err, bodies)
-	}
-	_, err = c.Quota.Update(t.Context(), UpdateTeamQuotaRequest{TeamID: "t", MemorySize: Ptr(int64(-1024))})
-	var unsupported *UnsupportedError
-	if !errors.As(err, &unsupported) || len(bodies) != 2 {
-		t.Fatal(err, bodies)
-	}
-	for mb, gb := range map[int64]float64{-1: -1, -2048: -2, 1 << 41: 1 << 31} {
-		_, err = c.Quota.Update(t.Context(), UpdateTeamQuotaRequest{TeamID: "t", MemorySize: &mb})
-		if !errors.As(err, &api) || bodies[len(bodies)-1]["memoryGB"] != gb {
-			t.Fatal(err, bodies)
-		}
-	}
-}
-
-func TestAccountPagesAndNativeQuotaValues(t *testing.T) {
+func TestCredentialPagesAndScope(t *testing.T) {
 	var actions []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		action := r.Header.Get("x-acs-action")
@@ -582,19 +528,6 @@ func TestAccountPagesAndNativeQuotaValues(t *testing.T) {
 				t.Errorf("query=%q", got)
 			}
 			io.WriteString(w, `{"pageNumber":2,"pageSize":10,"total":16,"apiKeys":[{"apiKeyID":"key","lastModifiedTime":"time"}],"success":true,"httpStatusCode":200}`)
-		case "UpdateApiKey":
-			io.WriteString(w, `{"apiKey":{"apiKeyID":"key","ipBlacklist":[]},"ipBlacklist":[{"ipAddress":"192.0.2.1"}]}`)
-		case "UpdateQuota":
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Error(err)
-			}
-			if value, present := body["pauseConcurrency"]; !present || value != nil || body["memoryGB"] != float64(2097152) || body["cpuCores"] != float64(16777217) {
-				t.Error("quota conversion lost the explicit null or whole GB")
-			}
-			io.WriteString(w, `{"quota":{"tagValue":"t","memoryGB":2097152,"cpuCores":16777217}}`)
-		case "DescribeQuota":
-			io.WriteString(w, `{"quota":{"tagValue":"t"},"usage":{"memoryGB":0.1,"cpuCores":100000.1}}`)
 		default:
 			w.WriteHeader(403)
 			io.WriteString(w, `{"requestId":"","code":"Denied"}`)
@@ -606,30 +539,18 @@ func TestAccountPagesAndNativeQuotaValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	page, err := c.APIKey.List(ctx, ListAPIKeysRequest{PageNumber: Ptr(int32(2))})
+	page, err := c.listAPIKeys(ctx, listAPIKeysRequest{PageNumber: Ptr(int32(2))})
 	if err != nil || len(page.APIKeys) != 1 || pointerValue(page.APIKeys[0].LastModifiedTime) != "time" ||
 		page.APIKeys[0].TeamID != nil || page.ResponseMetadata.EnvelopeFields["success"] != true {
 		t.Fatalf("account-scoped page: %v", err)
 	}
-	receipt, err := c.APIKey.Update(ctx, UpdateAPIKeyRequest{APIKeyID: "key", Name: Ptr("example")})
-	if err != nil || len(actions) != 2 || len(receipt.APIKey.IPBlacklist) != 0 || receipt.ResponseMetadata.EnvelopeFields["ipBlacklist"] == nil {
-		t.Fatalf("ID-only update or envelope projection: %v", err)
-	}
-	result, err := c.Quota.Update(ctx, UpdateTeamQuotaRequest{TeamID: "t", CPU: Ptr(int32(16777217)), MemorySize: Ptr(int64(2147483648)), PauseConcurrency: Null[int32]()})
-	if err != nil || pointerValue(result.Quota.MemorySize) != 2147483648 || pointerValue(result.Quota.CPU) != 16777217 {
-		t.Fatalf("quota range: %v", err)
-	}
-	usage, err := c.Quota.GetInfo(ctx, GetTeamQuotaRequest{TeamID: "t"})
-	if err != nil || pointerValue(usage.Usage.MemorySize) != 102.4 || pointerValue(usage.Usage.CPU) != 100000.1 {
-		t.Fatalf("fractional usage: %v", err)
-	}
-	_, err = c.Team.GetInfo(ctx, GetTeamRequest{TeamID: "t"})
+	_, err = c.getTeam(ctx, getTeamRequest{TeamID: "t"})
 	var refused *APIError
 	if !errors.As(err, &refused) || refused.RequestID != "wire-id" {
 		t.Fatal("missing server error request ID", err)
 	}
 	before := len(actions)
-	if _, err = c.APIKey.List(ctx, ListAPIKeysRequest{TeamID: Ptr("")}); err == nil || len(actions) != before {
+	if _, err = c.listAPIKeys(ctx, listAPIKeysRequest{TeamID: Ptr("")}); err == nil || len(actions) != before {
 		t.Fatal("empty explicit scope became an account-level request")
 	}
 }
@@ -852,48 +773,6 @@ func TestTemplateListKeepsPhysicalRowsWithIncompleteProfileTags(t *testing.T) {
 		if err := write(); !errors.As(err, &issue) || issue.Field != "$.template.resourceTags" || issue.RequestID != "bad-item" {
 			t.Fatal(err, issue)
 		}
-	}
-}
-
-func TestScopedKeyWritesNeedOwningTeamFromRead(t *testing.T) {
-	var actions []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		actions = append(actions, r.Header.Get("x-acs-action"))
-		w.Header().Set("x-acs-request-id", "lookup-only")
-		fmt.Fprint(w, `{"requestId":"  ","apiKey":{"apiKeyID":"key"}}`)
-	}))
-	defer server.Close()
-	c, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := t.Context()
-	info, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "key"})
-	if err != nil || info.APIKey.TeamID != nil {
-		t.Fatal(info, err)
-	}
-	for _, op := range []func() error{
-		func() error {
-			_, err := c.APIKey.Update(ctx, UpdateAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "key", Name: Ptr("next")})
-			return err
-		},
-		func() error {
-			_, err := c.APIKey.Reset(ctx, ResetAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "key"})
-			return err
-		},
-		func() error {
-			_, err := c.APIKey.Delete(ctx, DeleteAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "key"})
-			return err
-		},
-	} {
-		err := op()
-		var failure *ContractError
-		if !errors.As(err, &failure) || failure.Field != "$.apiKey.teamID" || failure.RequestID != "lookup-only" {
-			t.Fatal(err)
-		}
-	}
-	if !reflect.DeepEqual(actions, []string{"DescribeApiKey", "DescribeApiKey", "DescribeApiKey", "DescribeApiKey"}) {
-		t.Fatal(actions)
 	}
 }
 

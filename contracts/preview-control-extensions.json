@@ -137,20 +137,6 @@
       },
       "additionalProperties": false
     },
-    "CreateTeamInput": {
-      "properties": {
-        "qos": {
-          "type": "string"
-        }
-      }
-    },
-    "UpdateTeamInput": {
-      "properties": {
-        "qos": {
-          "type": "string"
-        }
-      }
-    },
     "PublicUpdateTemplateInput": {
       "properties": {
         "qos": {
@@ -342,61 +328,6 @@
         }
       },
       "additionalProperties": false
-    },
-    "Quota": {
-      "properties": {
-        "memorySize": {
-          "type": "integer",
-          "format": "int64"
-        },
-        "cpu": {
-          "type": "integer",
-          "format": "int32"
-        }
-      }
-    },
-    "QuotaUsage": {
-      "properties": {
-        "memorySize": {
-          "type": "number"
-        },
-        "cpu": {
-          "type": "number",
-          "format": "double"
-        }
-      }
-    },
-    "TeamQuotaInput": {
-      "properties": {
-        "memorySize": {
-          "type": "integer",
-          "format": "int64"
-        },
-        "createSnapshotConcurrency": {
-          "type": "integer",
-          "format": "int32",
-          "nullable": true
-        },
-        "pauseConcurrency": {
-          "type": "integer",
-          "format": "int32",
-          "nullable": true
-        },
-        "createSandboxConcurrency": {
-          "type": "integer",
-          "format": "int32",
-          "nullable": true
-        },
-        "resumeConcurrency": {
-          "type": "integer",
-          "format": "int32",
-          "nullable": true
-        },
-        "cpu": {
-          "type": "integer",
-          "format": "int32"
-        }
-      }
     },
     "CreateSandboxRequest": {
       "properties": {
@@ -920,12 +851,8 @@
   },
   "optionalTeamActions": [
     "CreateTemplate",
-    "CreateApiKey",
     "ListApiKeys",
     "DescribeApiKey",
-    "UpdateApiKey",
-    "ResetApiKey",
-    "DeleteApiKey",
     "ListVolumes",
     "ListSnapshots"
   ]

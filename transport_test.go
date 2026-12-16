@@ -29,7 +29,7 @@ func TestServiceErrorKeepsRetryHeadersAndRedactsMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Team.List(context.Background(), ListTeamsRequest{})
+	_, err = c.listTeams(context.Background(), listTeamsRequest{})
 	var api *APIError
 	if !errors.As(err, &api) || api.Error() != "sandbox: cloud request failed (HTTP 429)" || api.Message != "potential credential echo" || api.RequestID != "from-body" || api.Headers.Get("Retry-After") != "3" || api.Headers.Get("Should-Retry") != "true" || api.Headers.Get("Set-Cookie") != "" || api.AccessDeniedDetail == nil {
 		t.Fatalf("wrong error shape/type: %T", err)
@@ -48,7 +48,7 @@ func TestEmbeddedServiceErrorRetainsResponseMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Team.GetInfo(t.Context(), GetTeamRequest{TeamID: "scope"})
+	_, err = c.getTeam(t.Context(), getTeamRequest{TeamID: "scope"})
 	var api *APIError
 	if !errors.As(err, &api) || api.StatusCode != 200 || api.Code != "Denied" ||
 		api.RequestID != "from-body" || api.Message != "service detail" || api.Error() != "sandbox: cloud request failed (HTTP 200)" {
@@ -166,7 +166,7 @@ func TestCancelledCredentialWaiterLeavesSharedGate(t *testing.T) {
 	}
 	first := make(chan error, 1)
 	go func() {
-		_, err := client.Team.List(t.Context(), ListTeamsRequest{})
+		_, err := client.listTeams(t.Context(), listTeamsRequest{})
 		first <- err
 	}()
 	<-entered
@@ -174,7 +174,7 @@ func TestCancelledCredentialWaiterLeavesSharedGate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
 	defer cancel()
 	go func() {
-		_, err := view.Team.List(ctx, ListTeamsRequest{})
+		_, err := view.listTeams(ctx, listTeamsRequest{})
 		second <- err
 	}()
 	select {

@@ -31,7 +31,7 @@ func TestCloudErrorPreservesBusinessCode(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			_, err := client.Team.List(t.Context(), ListTeamsRequest{})
+			_, err := client.listTeams(t.Context(), listTeamsRequest{})
 			var api *APIError
 			if !errors.As(err, &api) || api.StatusCode != 403 || api.Code != tc.code || api.RawCode != tc.raw || api.RequestID != "failure-id" {
 				t.Fatalf("unexpected service error: %#v", api)

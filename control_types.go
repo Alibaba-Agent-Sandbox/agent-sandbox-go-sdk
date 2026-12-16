@@ -308,7 +308,7 @@ func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireRes
 	defer func() {
 		failure = p.receiptError(receipt, failure)
 	}()
-	if err := beforeSendCancellation(ctx, p.action); err != nil {
+	if err := ctx.Err(); err != nil {
 		return wireResponse{}, err
 	}
 	if r, handled, err := c.nativeProfileControl(ctx, p); handled {

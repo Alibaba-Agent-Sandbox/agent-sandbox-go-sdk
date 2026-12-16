@@ -119,7 +119,7 @@ func TestAPIClientControlViewsAndOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []*Client{view, base} {
-		_, err = c.Team.GetInfo(context.Background(), GetTeamRequest{TeamID: "fixture"})
+		_, err = c.getTeam(context.Background(), getTeamRequest{TeamID: "fixture"})
 		var cloud *APIError
 		if !errors.As(err, &cloud) || cloud.StatusCode != 403 || cloud.RequestID != "controlled-request" {
 			t.Fatalf("unexpected error %T", err)
@@ -139,7 +139,7 @@ func TestAPIClientControlViewsAndOrigin(t *testing.T) {
 	bounded, _ := slow.WithTimeout(HTTPTimeout{Read: &short})
 	c, _ := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}, APIClient: bounded})
 	before := time.Now()
-	_, err = c.Team.GetInfo(context.Background(), GetTeamRequest{TeamID: "fixture"})
+	_, err = c.getTeam(context.Background(), getTeamRequest{TeamID: "fixture"})
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(before) >= 900*time.Millisecond {
 		t.Fatalf("read timeout did not interrupt the call: %v", err)
 	}
@@ -239,7 +239,7 @@ func TestAPIClientGatewayOptionsStayWithBoundPreviewOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = c.Team.GetInfo(t.Context(), GetTeamRequest{TeamID: "team"})
+	_, _ = c.getTeam(t.Context(), getTeamRequest{TeamID: "team"})
 	_, _ = c.Sandbox.GetInfo(t.Context(), GetSandboxRequest{SandboxID: "id", TeamID: "team"})
 	if popHeaders.Get("Authorization") == "" || popHeaders.Get("Cookie") != "" || popHeaders.Get("X-API-Key") != "" ||
 		gatewayHeaders.Get("Authorization") != "" || gatewayHeaders.Get("Cookie") != "scope=gateway" || gatewayHeaders.Get("X-API-Key") != "selected-team-key" {
@@ -320,7 +320,7 @@ func TestAPIClientContentTypeOnlyAppliesToDirectCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = client.Team.Create(t.Context(), CreateTeamRequest{Name: Ptr("content-type-fixture")})
+	_, err = client.Volume.Create(t.Context(), CreateVolumeRequest{TeamID: "team", Name: "content-type-fixture"})
 	if err == nil {
 		t.Fatal("expected service refusal")
 	}

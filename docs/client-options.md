@@ -2,7 +2,7 @@
 
 ## 设置客户端默认值和单次覆盖
 
-为整个客户端设置默认值时，传入 `sandbox.Config`。需要临时更改时，用 `client.WithOptions` 取得独立客户端，再调用同样的方法。多个 goroutine 可以共用原客户端和派生客户端。下面的列表及后续各页使用同一个跟踪头和 8 秒超时，原客户端继续使用 20 秒。
+为整个客户端设置默认值时，传入 `sandbox.Config`。需要临时更改时，用 `client.WithOptions` 取得独立客户端，再调用同样的方法。多个 goroutine 可以共用原客户端和派生客户端。下例用 `teamID` 指定 Team，查询模板需要 `sandbox:ListTemplates` 权限。列表及后续各页使用同一个跟踪头和 8 秒超时，原客户端继续使用 20 秒。
 
 ```go
 client, err := sandbox.NewClient(sandbox.Config{
@@ -16,9 +16,9 @@ query, err := client.WithOptions(sandbox.CallOptions{
     RequestTimeout: sandbox.Ptr(8*time.Second),
 })
 if err != nil { return err }
-page, err := query.Team.List(ctx, sandbox.ListTeamsRequest{MaxResults: sandbox.Ptr(int32(10))})
+page, err := query.Template.List(ctx, sandbox.ListTemplatesRequest{TeamID: teamID, MaxResults: sandbox.Ptr(int32(10))})
 for err == nil {
-    fmt.Println(page.ResponseMetadata.RequestID, len(page.Teams))
+    fmt.Println(page.ResponseMetadata.RequestID, len(page.Templates))
     page, err = page.NextPage(ctx)
 }
 if !errors.Is(err, io.EOF) { return err }
@@ -58,10 +58,10 @@ api, err := sandbox.NewAPIClient(cfg, sandbox.APIClientOptions{
 if err != nil { return err }
 client, err := sandbox.NewClient(sandbox.Config{Endpoint: endpoint, APIClient: api})
 if err != nil { return err }
-page, err := client.Team.List(ctx, sandbox.ListTeamsRequest{})
+page, err := client.Template.List(ctx, sandbox.ListTemplatesRequest{TeamID: teamID})
 if err != nil { return err }
-for _, team := range page.Teams {
-    if team.Name != nil { fmt.Println(*team.Name) }
+for _, template := range page.Templates {
+    if template.Name != nil { fmt.Println(*template.Name) }
 }
 ```
 
