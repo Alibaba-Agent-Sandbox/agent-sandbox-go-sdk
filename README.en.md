@@ -21,7 +21,7 @@ go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 
 The second command should show module version `v0.0.1-preview.1`. Go also resolves the Alibaba Cloud `credentials-go` dependency. No separate install is needed.
 
-This version exposes `Sandbox`, `Template`, `Snapshot`, `Volume`, `CustomDomain`, and `ResourceUsage`. For the version installed above, see the [`v0.0.1-preview.1` guide (Chinese)](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/blob/v0.0.1-preview.1/docs/README.md).
+The [user guide (Chinese)](docs/README.md) covers templates, sandboxes, snapshots, and storage volumes.
 
 ## Create a sandbox from a template and run Python
 

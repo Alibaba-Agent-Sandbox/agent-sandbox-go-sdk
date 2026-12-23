@@ -21,7 +21,7 @@ go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 
 第二条命令应显示模块版本 `v0.0.1-preview.1`。Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
 
-本版提供 `Sandbox`、`Template`、`Snapshot`、`Volume`、`CustomDomain` 和 `ResourceUsage` 六个资源入口。按上面的命令安装后，请查看 [`v0.0.1-preview.1` 使用指南](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/blob/v0.0.1-preview.1/docs/README.md)。
+在[使用指南](docs/README.md)中查看模板、沙箱、快照和存储卷的操作步骤与示例。
 
 ## 从模板创建沙箱并运行 Python
 

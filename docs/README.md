@@ -32,13 +32,6 @@
 | 打开交互终端、输入字节或调整窗口大小 | [PTY 交互终端](pty.md) |
 | 克隆仓库、切换分支、提交和推送 | [Git](git.md) |
 | 在新连接的实例上组合使用命令、终端和文件 | [实例操作示例](data.md) |
-
-## 自定义域名和资源用量
-
-| 想做什么 | 使用指南 |
-| --- | --- |
-| <a id="查询云资源"></a>给地域服务绑定自定义域名并配置证书 | [CustomDomain 自定义域名](custom-domain.md) |
-| 查看账号或 Team 的资源用量 | [ResourceUsage 资源用量](resource-usage.md) |
 | 查看单个沙箱的运行指标 | [实例指标](sandbox.md#sbgetmetrics) |
 
 ## 配置与排错

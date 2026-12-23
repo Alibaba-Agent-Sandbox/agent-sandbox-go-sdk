@@ -4,9 +4,7 @@
 
 ## 分页器
 
-用 `client.Template.List(ctx, req)` 等方法读取首页，用 `page.NextPage(ctx)` 继续读取，收到 `io.EOF` 时结束。每一页的[请求 ID](control.md#读取请求-id-和公共响应信息)可从 `page.ResponseMetadata.RequestID` 获取。
-
-自定义域名列表支持游标和数字分页。服务只返回数字分页信息时，`page.NextToken` 可能为 `nil`，此时仍用 `page.NextPage(ctx)` 读取后续页。
+用 `client.Template.List(ctx, req)` 等方法读取首页，用 `page.NextPage(ctx)` 继续读取，收到 `io.EOF` 时结束。每一页的[请求 ID](control.md#读取请求-id-和公共响应信息)可从 `page.ResponseMetadata.RequestID` 获取。服务未返回 `NextToken`，或其值为空字符串或 `null` 时，表示没有后续游标。
 
 <a id="pager"></a>
 
@@ -30,8 +28,3 @@
 | [`Template.List`](template.md#templatelist) | `*sandbox.TemplatePage` |
 | [`Volume.List`](volume.md#volumelist) | `*sandbox.VolumePage` |
 | [`Snapshot.List`](snapshot.md#snapshotlist) | `*sandbox.SnapshotPage` |
-| [`CustomDomain.List`](custom-domain.md#customdomainlist) | `*sandbox.CustomDomainPage` |
-
-自定义域名列表若返回 `PageNumber`、`PageSize` 和 `Total`，`NextPage` 按服务给出的页码和页长继续读取，不再携带首次请求的 `MaxResults` 和 `NextToken`。服务末页省略 `NextToken`、返回空字符串或 `null` 都表示没有游标；域名数字分页仍按服务回传的总数判断。
-
-若后续域名响应给出非空 `NextToken`，下一次请求使用该游标，不再发送旧的 `PageNumber` 和 `PageSize`。首次请求仍按你显式填写的参数发送。

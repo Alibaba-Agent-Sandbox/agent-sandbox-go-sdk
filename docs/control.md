@@ -23,9 +23,6 @@
 | [创建和管理存储卷](volume.md) | <a id="volume"></a>[Volume](volume.md#volume) · <a id="volumelistavailable"></a>[Volume.ListAvailable](volume.md#volumelistavailable) · <a id="volumecreate"></a>[Volume.Create](volume.md#volumecreate) · <a id="volumelist"></a>[Volume.List](volume.md#volumelist) · <a id="volumegetinfo"></a>[Volume.GetInfo](volume.md#volumegetinfo) |
 |  | <a id="volumeupdate"></a>[Volume.Update](volume.md#volumeupdate) · <a id="volumedelete"></a>[Volume.Delete](volume.md#volumedelete) |
 | [保存快照和恢复实例](snapshot.md) | <a id="snapshot"></a>[Snapshot](snapshot.md#snapshot) · <a id="snapshotcreate"></a>[Snapshot.Create](snapshot.md#snapshotcreate) · <a id="snapshotlist"></a>[Snapshot.List](snapshot.md#snapshotlist) · <a id="snapshotgetinfo"></a>[Snapshot.GetInfo](snapshot.md#snapshotgetinfo) · <a id="snapshotdelete"></a>[Snapshot.Delete](snapshot.md#snapshotdelete) |
-| [绑定和管理自定义域名](custom-domain.md) | <a id="customdomain"></a>[CustomDomain](custom-domain.md#customdomain) · <a id="customdomaincreate"></a>[CustomDomain.Create](custom-domain.md#customdomaincreate) · <a id="customdomainlist"></a>[CustomDomain.List](custom-domain.md#customdomainlist) · <a id="customdomaingetinfo"></a>[CustomDomain.GetInfo](custom-domain.md#customdomaingetinfo) · <a id="customdomainupdate"></a>[CustomDomain.Update](custom-domain.md#customdomainupdate) |
-|  | <a id="customdomaindelete"></a>[CustomDomain.Delete](custom-domain.md#customdomaindelete) |
-| [查询团队资源用量](resource-usage.md) | <a id="resourceusage"></a>[ResourceUsage](resource-usage.md#resourceusage) · <a id="resourceusagegetinfo"></a>[ResourceUsage.GetInfo](resource-usage.md#resourceusagegetinfo) |
 
 ### 在实例中执行任务
 
@@ -147,7 +144,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 | `*sandbox.TemplateOperationError` | 多规格模板操作未完成 | 普通错误表示整次操作失败。需要核对云资源时读取 `TemplateID`（已知默认档）、`RemainingTemplateIDs`、`FailedTemplateID`、`MissingSizes`、`CreationMarker` 和 `RequestIDs`。可用 `errors.As` 检查 `Cause` 中保留的服务错误 |
 | `*sandbox.TeamKeyError` | 无法为 Team 选取可用的 API Key | `Reason` |
 | `*sandbox.ContractError` | 服务响应不符合约定 | `Action`、`Field`、`StatusCode`、`RequestID`、`SandboxID` 和 `TemplateID`。创建回执无法完整解码时，用已确认的 `SandboxID` 核对实例。`TemplateID` 可能是别名或空字符串 |
-| `*sandbox.PaginationError` | 分页契约错误 | `Action`、`Reason`、`RequestID`、`LastResult`（服务返回的该页）。原因包括缺少条目列表、游标不是字符串、游标重复、域名列表的页码不符或服务提示有下一页却没有可用的续页信息 |
+| `*sandbox.PaginationError` | 分页契约错误 | `Action`、`Reason`、`RequestID`、`LastResult`（服务返回的该页）。原因包括缺少条目列表、游标不是字符串、游标重复或服务提示有下一页却没有可用的续页信息 |
 | `*sandbox.CommandExitError` | 命令以非零状态退出 | `Result`（同一份输出和退出码） |
 | `*sandbox.EnvdVersionError` | 实例 envd 不支持所请求功能 | `Option`、`Required`、`Actual` |
 
