@@ -64,6 +64,8 @@ fmt.Println(result.Template.TemplateID, result.ResponseMetadata.RequestID)
 2. 确认测试记录尚未出现，保存实例 ID，再调用 `sb.Kill(ctx)`。给删除请求留出钩子执行时间。删除返回超时时，可以[查询原实例](sandbox.md#sandboxgetinfo)核对状态。
 3. 在实例之外读回测试记录。测试结束后清理本次创建的模板和记录。
 
+验证模板更新时，让新旧脚本写入不同的标记。等模板就绪后，用新建实例核实新标记，再依赖新钩子处理生产任务。
+
 [创建钩子字段](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-createtemplatelifecyclehookconfig) · [更新钩子字段](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-publicupdatetemplatelifecyclehookconfig)
 
 ## Template
