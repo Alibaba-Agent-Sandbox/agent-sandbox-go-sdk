@@ -233,7 +233,7 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 
 ### 使用幂等键安全重试创建
 
-`Sandbox.Create` 支持为单次创建设置 `IdempotencyKey`。先向目标地域和入口确认已启用创建幂等能力，再使用同键重试。请求成功仅说明该次创建成功。同一键能否去重由网关决定。即使 SDK 发出了头部，尚未启用的入口也可能创建多个实例。
+`Sandbox.Create` 支持为单次创建设置 `IdempotencyKey`。极速版公开网关目前不支持按键去重，超时或断连后重复提交可能新建并计费多台实例。确认目标地域和入口已启用创建幂等后，再按下文使用同键重试。[极速版兼容说明](https://help.aliyun.com/zh/agent-sandbox/e2b-compatibility-explanation)
 
 在首次发送前生成并保存一个小写 UUID，随业务任务一并保存首次发送时间、地域、Team、网关入口和创建参数。下面的 `creationKey` 是读取到的已保存键。`templateID` 使用控制台提供的实际模板 ID，避免模板名对应的构建或规格变化。
 

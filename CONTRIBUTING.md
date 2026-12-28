@@ -16,6 +16,7 @@ Use [the pinned API catalog](contracts/sandbox-api.json) to review changes to th
 go mod verify
 python3 scripts/project_regional_operations.py --check contracts/sandbox-api.json contracts/regional-operations-2026-08-20.json
 python3 scripts/generate_controls.py
+python3 internal/native/generate.py --check /path/to/matching-python-sdk
 git diff --exit-code
 python3 scripts/check_docs.py
 go test ./...

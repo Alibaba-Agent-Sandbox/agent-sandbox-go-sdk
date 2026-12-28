@@ -104,6 +104,59 @@ func TestCreateSandboxSendsOnlyItsOwnIdempotencyKey(t *testing.T) {
 	}
 }
 
+func TestCreateSandboxExposesGatewayOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		status     int
+		code       string
+		hint       string
+		team       string
+		returnedID string
+		wantID     string
+	}{
+		{409, "idempotency_request_mismatch", "false", "team", "expected", "expected"},
+		{409, "idempotency_in_progress", "true", "team", "expected", "expected"},
+		{422, "idempotency_outcome_unknown", "false", "other-team", "expected", ""},
+		{503, "idempotency_storage_unavailable", "true", "team", "", ""},
+		{504, "create_outcome_unknown", "", "team", "expected", "expected"},
+		{499, "request_cancelled", "false", "team", "other-sandbox", ""},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("X-Request-ID", "gateway-outcome")
+				if tc.hint != "" {
+					w.Header().Set("Should-Retry", tc.hint)
+				}
+				w.WriteHeader(tc.status)
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"teamID": tc.team, "sandboxID": tc.returnedID, "error_code": tc.code,
+				})
+			}))
+			defer server.Close()
+			c, err := NewClient(Config{Endpoint: server.URL, SandboxEndpoint: server.URL,
+				APIKey: "fixture-key", APIKeyTeamID: "team", Retries: Ptr(2)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{
+				TeamID: "team", TemplateID: Ptr("template"), SandboxID: Ptr("expected"), IdempotencyKey: Ptr("key"),
+			})
+			var outcome *APIError
+			if !errors.As(err, &outcome) || outcome.StatusCode != tc.status || outcome.ErrorCode != tc.code ||
+				outcome.RequestID != "gateway-outcome" || outcome.SandboxID != tc.wantID {
+				t.Fatalf("unexpected gateway outcome: %#v", outcome)
+			}
+			if retry, known := outcome.ShouldRetry(); retry != (tc.hint == "true") || known != (tc.hint != "") {
+				t.Fatalf("unexpected retry hint (%t, %t) for %q", retry, known, tc.hint)
+			}
+			if got := calls.Load(); got != 1 {
+				t.Fatalf("sent %d creation requests, want one", got)
+			}
+		})
+	}
+}
+
 func TestCreateSandboxDoesNotReplayAfterLosingResponse(t *testing.T) {
 	for _, injected := range []bool{false, true} {
 		t.Run(fmt.Sprint("api-client-", injected), func(t *testing.T) {
