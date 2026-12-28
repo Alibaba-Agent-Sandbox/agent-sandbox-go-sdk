@@ -2,7 +2,7 @@
 
 用就绪模板的 ID 创建沙箱后，保存返回的实例 ID，其他进程可以用它连接同一个沙箱。用完后调用实例的终止方法释放计算资源。[选择模板](template.md) · [暂停、恢复与终止状态](#sandbox-状态)
 
-[配置凭据](configuration.md) · [读取请求 ID](control.md#读取请求-id-和公共响应信息)
+[配置凭据](configuration.md) · [处理创建超时](#使用幂等键安全重试创建) · [读取请求 ID](control.md#读取请求-id-和公共响应信息)
 
 **创建、重连、结束实例**　[`Create`](#sandboxcreate)、[`Connect`](#sandboxconnect)、[`Pause`](#sandboxpause)、[`Kill`](#sandboxkill)
 
@@ -76,19 +76,20 @@ fmt.Print(result.Stdout)
 | `TemplateName` | `*string` | 非必填 | 模板名称或 `名称:构建标签`。按受管公开名称选规格时需要模板列表权限。列表缺少规格时还需读取详情 |
 | `SnapshotID` | `*string` | 非必填 | 快照 ID，按原值提交，由实例服务解析 |
 | `SnapshotName` | `*string` | 非必填 | 快照限定名，使用 `TeamName/name[:tag]` |
-| `Timeout` | `*int32` | 非必填 | 实例运行时限，0 至 604800 秒。显式的 0 和小于 60 的秒数均按原值提交 |
+| `IdempotencyKey` | `*string` | 非必填 | 本次创建的 `Idempotency-Key` 请求头。省略时不发送。见[重试创建](#使用幂等键安全重试创建) |
+| `Timeout` | `*int32` | 非必填 | 实例运行时限，单位秒。服务决定有效范围和省略时的行为 |
 | `OnTimeout` | `*string` | 非必填 | 到期动作。`"kill"` 终止，`"pause"` 请求完整暂停，`"pause_filesystem"` 请求只保留文件系统。省略时由服务采用默认值 |
 | `AutoPauseMemory` | `*bool` | 非必填 | 本次超时暂停是否保留内存。true、false 按原值提交，省略交由服务。`OnTimeout="pause_filesystem"` 自带 false，与显式 true 冲突 |
 | `AutoResume` | `*bool` | 非必填 | 显式传值会作为网关的 `autoResume.enabled` 提交。杭州创建时设为 true 并省略 OnTimeout，或配合 OnTimeout="kill"，均收到带请求 ID 的 400。需要自动恢复时可搭配 OnTimeout="pause" |
-| `Metadata` | `map[string]string` | 非必填 | 字符串键值对。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 等值。选档不会向元数据添加字段。结构化参数和元数据写入同一键时，以结构化参数为准，例如 `SandboxID` 优先于 `Metadata["fc.sandbox.id"]`。其他键按原值提交 |
+| `Metadata` | `map[string]string` | 非必填 | 字符串键值对。仅当需要发送 JSON null 时，省略映射并设置 `NullFields.Metadata`。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 等值。选档不会向元数据添加字段。结构化参数和元数据写入同一键时，以结构化参数为准，例如 `SandboxID` 优先于 `Metadata["fc.sandbox.id"]`。其他键按原值提交 |
 | `Secure` | `*bool` | 非必填 | 是否要求 envd 实例令牌。默认 true，业务端口的访问由网络策略控制 |
 | `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 要挂载的 Layer 模板。同时传入 `Metadata["layerTemplateMounts"]` 时，以该结构化配置为准 |
 | `LayerTemplateMounts[].MountDir` | `string` | 必填 | 实例内的挂载目录 |
 | `LayerTemplateMounts[].LayerTemplates` | `[]LayerTemplateRef` | 必填 | 挂载到该目录的 Layer 模板列表 |
 | `LayerTemplateMounts[].LayerTemplates[].LayerTemplateID` | `string` | 必填 | Layer 模板的 ID |
 | `MCP` | `map[string]any` | 非必填 | 发给实例创建接口的 MCP JSON 对象。保留嵌套键、值和显式空对象；配置服务的运行由所选模板承接 |
-| `EnvVars` | `map[string]string` | 非必填 | 实例环境变量 |
-| `Network` | `*SandboxNetworkCreate` | 非必填 | 网络策略。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌 |
+| `EnvVars` | `map[string]string` | 非必填 | 实例环境变量。仅当需要发送 JSON null 时，省略映射并设置 `NullFields.EnvVars` |
+| `Network` | `*SandboxNetworkCreate` | 非必填 | 网络策略。仅当需要发送 JSON null 时，省略配置并设置 `NullFields.Network`。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
 | `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州创建时只传该网络字段返回 400，同时显式设置 AllowInternetAccess 和 AllowPublicTraffic 后返回 201。SDK 按传入值提交，该次网关到实例仍使用 HTTP |
 | `Network.AllowPublicTraffic` | `*bool` | 非必填 | 是否允许匿名访问实例的公网业务端口 |
@@ -229,6 +230,46 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 | `connected, err := sb.Connect(ctx, sandbox.ConnectSandboxRequest{})` | `*sandbox.Sandbox`，就地刷新同一个句柄，从 `connected.Result` 读取本次回执。在并发任务结束后刷新。[连接实例](#sandboxconnect) |
 | `endpoint, err := sb.AllocateL4Endpoint(ctx, 8080, nil)` | `*sandbox.L4EndpointInfo`，从 `endpoint.Host` 和 `endpoint.Port` 读取私网地址。[分配 TCP 端点](#sandboxallocatel4endpoint) |
 | `result, err := sb.Kill(ctx)` | `*sandbox.OperationSuccessResult`，从 `result.ResponseMetadata` 读取释放请求的响应信息。[释放实例](#sandboxkill) |
+
+### 使用幂等键安全重试创建
+
+`Sandbox.Create` 支持为单次创建设置 `IdempotencyKey`。极速版公开网关目前不支持按键去重，超时或断连后重复提交可能新建并计费多台实例。确认目标地域和入口已启用创建幂等后，再按下文使用同键重试。[极速版兼容说明](https://help.aliyun.com/zh/agent-sandbox/e2b-compatibility-explanation)
+
+在首次发送前生成并保存一个小写 UUID，随业务任务一并保存首次发送时间、地域、Team、网关入口和创建参数。下面的 `creationKey` 是读取到的已保存键。`templateID` 使用控制台提供的实际模板 ID，避免模板名对应的构建或规格变化。
+
+```go
+req := sandbox.CreateSandboxRequest{
+    TeamID: teamID,
+    TemplateID: sandbox.Ptr(templateID),
+    Timeout: sandbox.Ptr(int32(180)),
+    IdempotencyKey: sandbox.Ptr(creationKey),
+}
+sb, err := client.Sandbox.Create(ctx, req)
+if err != nil {
+    var apiErr *sandbox.APIError
+    if errors.As(err, &apiErr) {
+        retry, known := apiErr.ShouldRetry()
+        fmt.Println(apiErr.StatusCode, apiErr.ErrorCode, apiErr.RequestID, apiErr.SandboxID, retry, known)
+    }
+    return err
+}
+fmt.Println(sb.SandboxID)
+```
+
+SDK 不会生成键或自动重发创建请求。全局和附加请求头留给各次调用共用的设置，创建键通过 `CreateSandboxRequest.IdempotencyKey` 单独传入。网关要求键含 1 到 255 个小写 ASCII 字母、数字或连字符。有效期由支持幂等的网关从首次认领起计，通常为 24 小时。请在有效期内保持原入口、Team、地域、资源组和参数。Go SDK 使用 `POST /sandboxes` 创建。跨客户端重试时也应沿用最初的 HTTP 路径。
+
+| 收到的结果 | 如何处理 |
+| --- | --- |
+| 创建成功并取得实例 ID | 保存实例 ID，停止重试 |
+| 连接中断、客户端超时，或 `504` 表示创建结果未知 | 如果响应明确要求停止重试，先核对资源。已确认当前入口支持幂等时，可用原键和原参数退避重试 |
+| `409 idempotency_in_progress`，且 `Should-Retry: true` | 等待后用原键和原参数重试。若有 `Retry-After`，按服务给出的时间等待 |
+| `409 idempotency_request_mismatch` 或 `409` 且明确要求停止重试 | 核对首次请求的入口和参数，以及原实例是否已创建 |
+| `422 idempotency_outcome_unknown`、携带 `Should-Retry: false` 的 `499` 或其他明确要求停止重试的响应 | 停止自动重试，核对原实例 |
+| `503` 或其他错误给出 `Should-Retry: true` | 在有效期内按原键退避重试，同时限制重试次数与总时长 |
+
+网关按首次请求比较重试参数。对象字段顺序可以变化，数组顺序和原始查询串应保持一致。对于 `Metadata`、`EnvVars` 和 `Network`，省略及 JSON null 等价，显式空对象会改变匹配结果。Go 用 `nil` 省略，用空映射或空的网络配置传空对象；需要显式 JSON null 时，在对应字段为 `nil` 的同时将 `NullFields` 中对应的标记设为 true。
+
+没有收到完整回执、键已到期或网关无法确认结果时，先用收到的实例 ID [查询详情](#sandboxgetinfo)。没有实例 ID 时，通过[实例列表](#sandboxlist)按 Team 和业务上下文核对，必要时向支持提供请求 ID。换键会发起新的创建操作。回执可能包含访问令牌，保存需要的实例和请求 ID 即可。
 
 ### Sandbox.List
 
@@ -451,7 +492,7 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | --- | --- | --- | --- |
 | `TeamID` | `string` | 必填 | Team ID |
 | `SandboxID` | `string` | 必填 | 实例 ID |
-| `Timeout` | `*int` | 非必填 | 实例运行时限，1 至 604740 秒，按原值提交 |
+| `Timeout` | `*int` | 非必填 | 实例运行时限，单位秒。服务决定有效范围 |
 | `Network` | `*SandboxNetworkUpdate` | 非必填 | 完整的网络策略，包含本次要保留的所有规则 |
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
@@ -693,7 +734,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.Code == nil)
 | `Retries` | `*int` | 非必填 | 同一实例连接的 429 重试次数，要求有效 Retry-After 且在截止时间内。默认 0 |
 | `TeamID` | `string` | 必填 | Team ID |
 | `SandboxID` | `string` | 必填 | 实例 ID。连接已暂停的实例会恢复运行 |
-| `Timeout` | `*int` | 非必填 | 重新连接后的时限，1 至 604740 秒，省略时由网关决定默认值 |
+| `Timeout` | `*int` | 非必填 | 重新连接后的时限，单位秒。有效范围和默认值由网关决定 |
 | `Memory` | `*bool` | 非必填 | 显式布尔值按原值发送。服务返回错误时可读取请求 ID |
 
 **出参**

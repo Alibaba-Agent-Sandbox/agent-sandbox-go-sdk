@@ -16,6 +16,7 @@ import (
 	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/contract"
 	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/net/http/httpguts"
 )
 
 //go:generate python3 scripts/generate_controls.py
@@ -85,6 +86,14 @@ type controlOperation struct {
 	items                        string
 }
 
+// CreateSandboxNullFields sends explicit JSON null for the selected optional
+// fields. Leave the corresponding request fields unset.
+type CreateSandboxNullFields struct {
+	Metadata bool
+	EnvVars  bool
+	Network  bool
+}
+
 type controlRequest struct {
 	listQueryJSON  []byte
 	templateAnchor string // Physical ID used only to resolve multi-size membership.
@@ -95,6 +104,7 @@ type controlRequest struct {
 	body           map[string]any
 	profileCPU     *float64
 	profileMemory  *int32
+	idempotencyKey *string
 }
 
 //go:embed internal/contract/schemas.json
@@ -196,6 +206,23 @@ func prepareControl(action string, request any) (controlRequest, error) {
 	decoder.UseNumber()
 	if err := decoder.Decode(&fields); err != nil {
 		return p, err
+	}
+	if req, ok := request.(CreateSandboxRequest); ok {
+		for _, field := range []struct {
+			name string
+			null bool
+		}{
+			{"metadata", req.NullFields.Metadata},
+			{"envVars", req.NullFields.EnvVars},
+			{"network", req.NullFields.Network},
+		} {
+			if field.null {
+				if _, present := fields[field.name]; present {
+					return p, &ControlValidationError{action, "request", "$.body." + field.name}
+				}
+				fields[field.name] = nil
+			}
+		}
 	}
 	pathValues, queryValues := map[string]any{}, map[string]any{}
 	if op.teamContext {
@@ -300,6 +327,14 @@ func (c *Client) controlContext(ctx context.Context) (*Client, context.Context, 
 }
 
 func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireResponse, failure error) {
+	if p.idempotencyKey != nil {
+		key := *p.idempotencyKey
+		// net/http trims outer optional whitespace. Reject values the transport
+		// cannot send intact so a different key is never sent.
+		if strings.Trim(key, " \t") != key || !httpguts.ValidHeaderFieldValue(key) {
+			return wireResponse{}, &ControlValidationError{p.action, "request", "$.header.Idempotency-Key"}
+		}
+	}
 	c, ctx, cancel, err := c.controlContext(ctx)
 	if err != nil {
 		return wireResponse{}, err
@@ -347,7 +382,7 @@ func (p controlRequest) receiptError(r wireResponse, err error) error {
 }
 
 func (p controlRequest) physical(ctx context.Context, c *Client) (wireResponse, error) {
-	r, err := c.call(ctx, p.action, p.path, p.query, p.body)
+	r, err := c.call(ctx, p)
 	if err != nil {
 		return r, err
 	}

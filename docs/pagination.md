@@ -28,3 +28,6 @@
 | [`Template.List`](template.md#templatelist) | `*sandbox.TemplatePage` |
 | [`Volume.List`](volume.md#volumelist) | `*sandbox.VolumePage` |
 | [`Snapshot.List`](snapshot.md#snapshotlist) | `*sandbox.SnapshotPage` |
+| [`Team.List`](team.md#teamlist) | `*sandbox.TeamPage` |
+| [`APIKey.List`](api-key.md#apikeylist) | `*sandbox.APIKeyPage` |
+| [`Quota.List`](quota.md#quotalist) | `*sandbox.QuotaPage` |

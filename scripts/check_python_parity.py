@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import json
 from collections import Counter
 from pathlib import Path
 import re
@@ -94,21 +95,27 @@ def check(checkout):
     binding_file = ROOT / "connection_options.go"
     if binding_file.exists():
         config_sources += binding_file.read_text()
+    go_schemas = json.loads((ROOT / "internal/contract/schemas.json").read_text())["$defs"]
+    sandbox_body = go_schemas["in_CreateSandboxRequest"]["properties"]
+    null_fields = {"metadata", "envVars", "network"}
     counters = Counter()
     visited = set()
 
     def check_input_field(shape, typ, required, path):
         # Python publishes normalized OpenAPI shapes. Optional[T] has three
         # states; *T has two. Slices and maps use nil to represent omission.
-        def permits_null(node):
+        def permits_null(node, schemas=input_schemas):
             if node.get("type") == "null" or None in node.get("enum", []):
                 return True
             if "$ref" in node:
-                return permits_null(input_schemas[node["$ref"].rsplit("/", 1)[1]])
-            return any(permits_null(part) for part in node.get("anyOf", []) + node.get("allOf", []))
+                return permits_null(schemas[node["$ref"].rsplit("/", 1)[1]], schemas)
+            return any(permits_null(part, schemas) for part in node.get("anyOf", []) + node.get("allOf", []))
 
         if permits_null(shape):
-            if not typ.startswith("Optional["):
+            name = path.removeprefix("CreateSandbox.")
+            sandbox_null_field = (name != path and name in null_fields
+                                  and permits_null(sandbox_body[name], go_schemas))
+            if not (sandbox_null_field or typ.startswith("Optional[")):
                 raise ValueError(f"{path}: {typ} cannot distinguish omitted, null and a value")
         elif typ.startswith("Optional[") or (required and typ.startswith("*")):
             raise ValueError(f"{path}: {typ} differs from the required/nullable contract")
@@ -201,9 +208,11 @@ def check(checkout):
         record = operations[action]
         signature = {snake(k) for k in models[request]}
         local = local_fields[request]
-        signature.update(snake(name) for name in local if name != "Connection")
+        signature.update(snake(name) for name in local if name not in {"Connection", "NullFields"})
         if action == "CreateSandbox" and (local.get("CPU"), local.get("MemorySize")) != ("*float64", "*int32"):
             raise ValueError(f"{action}: expected the two typed, SDK-only size selectors")
+        if action == "CreateSandbox" and local.get("NullFields") != "CreateSandboxNullFields":
+            raise ValueError("CreateSandbox: missing explicit null for metadata, envVars and network")
         if action == "ListSandboxes" and local.get("TemplateName") != "*string":
             raise ValueError("ListSandboxes: expected the optional regional template name filter")
         if "Prefix" in local:
@@ -220,7 +229,7 @@ def check(checkout):
         if "Retries" in local:
             assert local["Retries"] == "*int"
         for prefix in ("", "Async"):
-            c = pyclasses[prefix + resource]
+            c = pyclasses[prefix + ("ApiKey" if resource == "APIKey" else resource)]
             f = next(
                 n
                 for n in c.body
@@ -244,12 +253,17 @@ def check(checkout):
         context_names = {"teamId"} if re.search(r"teamContext:\s*true", route) else set()
         locations.update((key, "context") for key in context_names)
         locations.update((key, "body") for key in models[request].keys() - path_names - query_names - context_names)
+        headers = {}
+        if action == "CreateSandbox" and "p.idempotencyKey = req.IdempotencyKey" in generated:
+            headers["Idempotency-Key"] = local.get("IdempotencyKey", "")
+        locations.update((key, "header") for key in headers)
         expected = {(key, loc) for loc, key, _, _ in business.values()}
         if locations != expected:
             raise ValueError(f"{action}: field names or positions differ: {sorted(locations ^ expected)}")
         for py, (loc, k, shape, required) in business.items():
             counters[loc] += 1
-            check_input_field(shape, models[request][k], required, action + "." + k)
+            typ = headers[k] if loc == "header" else models[request][k]
+            check_input_field(shape, typ, required, action + "." + k)
         result, shape = next(iter(record["responses"].values()))
         result = {"Self": "SandboxConnectionResult"}.get(result, result)
         if action in ("CreateSandbox", "ConnectSandbox"):

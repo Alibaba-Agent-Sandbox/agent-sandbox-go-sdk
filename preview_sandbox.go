@@ -189,17 +189,21 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 			}
 		}
 	}
-	if len(meta) != 0 || keyPresent(b, "metadata") {
+	if len(meta) != 0 || b["metadata"] != nil {
 		out["metadata"] = meta
+	} else if keyPresent(b, "metadata") {
+		out["metadata"] = nil
 	}
 	if len(network) > 0 || explicitEmptyNetwork {
 		out["network"] = network
+	} else if keyPresent(b, "network") && b["network"] == nil {
+		out["network"] = nil
 	}
 	out["templateID"] = source
 	return out, nil
 }
 
-func (c *Client) previewSandbox(ctx context.Context, action string, p map[string]string, q url.Values, b map[string]any) (wireResponse, error) {
+func (c *Client) previewSandbox(ctx context.Context, action string, p map[string]string, q url.Values, b map[string]any, idempotencyKey *string) (wireResponse, error) {
 	var r wireResponse
 	team, id := p["teamId"], p["sandboxId"]
 	if strings.TrimSpace(team) == "" || c.apiKey != "" && c.keyTeam != team {
@@ -284,6 +288,9 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		}
 	}
 	req.Header.Set("X-API-Key", key)
+	if action == "CreateSandbox" && idempotencyKey != nil {
+		req.Header.Set("Idempotency-Key", *idempotencyKey)
+	}
 
 	var data any
 	if (method == http.MethodGet || action == "ConnectSandbox") && c.retries > 0 {
@@ -301,6 +308,10 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		r, data, err = c.do(req)
 	}
 	if err != nil {
+		var api *APIError
+		if action == "CreateSandbox" && errors.As(err, &api) {
+			api.SandboxID = createErrorSandboxID(obj(data), b, team)
+		}
 		return r, err
 	}
 	status, m := r.Metadata.StatusCode, obj(data)
@@ -407,6 +418,23 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		r.Body = map[string]any{"sandbox": map[string]any{}}
 	}
 	return r, nil
+}
+
+func createErrorSandboxID(reply, request map[string]any, team string) string {
+	for _, field := range []string{"teamID", "teamId"} {
+		if value := reply[field]; value != nil && value != team {
+			return ""
+		}
+	}
+	rawID, present := reply["sandboxID"]
+	if !present {
+		rawID = reply["sandboxId"]
+	}
+	id, _ := rawID.(string)
+	if requested, supplied := request["sandboxId"]; supplied && id != requested {
+		return ""
+	}
+	return id
 }
 
 // gatewayExtraFields preserves extensions outside the fields adapted below.

@@ -1,6 +1,6 @@
 # 访问阿里云 Agent Sandbox 极速版
 
-先按[安装指南](../README.md#从源码安装)安装 `v0.0.1-preview.1`。配置好地域、Team 和凭据后，可以运行[从镜像创建模板并启动沙箱](template-to-sandbox.md)中的完整程序。同一个客户端可以供多个 goroutine 使用。
+先按[安装指南](../README.md#从源码安装)安装 SDK。配置好地域、Team 和凭据后，可以运行[从镜像创建模板并启动沙箱](template-to-sandbox.md)中的完整程序。同一个客户端可以供多个 goroutine 使用。
 
 ## 先选择凭据
 
@@ -9,7 +9,7 @@
 | 你要完成的任务 | 准备什么 | 如何配置 |
 | --- | --- | --- |
 | 用已就绪的真实模板 ID 创建实例、执行命令、读写文件并释放 | 该 Team 的 API Key 明文及 Team ID | `APIKey` + `APIKeyTeamID`；见[配置 Team API Key](#配置-team-api-key) |
-| 使用 `Template.Create/List/GetInfo/Update/Delete` 或管理卷等云资源 | RAM 用户的 AK/SK，或角色签发的 STS 临时凭据，并授予相应操作权限 | 默认凭据链或 `Credential`；见[配置 RAM 凭据](#配置-ram-凭据) |
+| 使用 `Template.Create/List/GetInfo/Update/Delete` 或管理团队、API Key、配额、卷等云资源 | RAM 用户的 AK/SK，或角色签发的 STS 临时凭据，并授予相应操作权限 | 默认凭据链或 `Credential`；见[配置 RAM 凭据](#配置-ram-凭据) |
 | 同一个程序创建模板，再从该模板启动实例 | RAM 凭据和指定的 Team Key；也可授权 RAM 读取该 Team 的唯一有效已有 Key | 两种凭据可以同时配置；见[同时使用 RAM 和 Team Key](#同时使用-ram-和-team-key) |
 | 执行命令或访问实例文件 | 创建或重连返回的实例访问令牌 | `sb.Commands`、`sb.Files`、`sb.PTY` 自动使用，无需手动复制 |
 | 从外部 HTTP 客户端访问受保护的业务端口 | 实例的业务流量令牌 | `sb.TrafficAccessToken()`，放入 `e2b-traffic-access-token` 请求头 |
@@ -196,6 +196,23 @@ func main() {
 
 | 用户操作 | RAM Action | 服务声明的资源范围 |
 | --- | --- | --- |
+| `Team.List` | `sandbox:ListTeams` | `acs:sandbox:{#regionId}:{#accountId}:teams/*` |
+| `Team.GetInfo` | `sandbox:GetTeam` | `*` |
+| `Team.Create` | `sandbox:CreateTeam` | `*` |
+| `Team.Update` | `sandbox:UpdateTeam` | `*` |
+| `Team.Delete` | `sandbox:DeleteTeam` | `*` |
+| `APIKey.List` | `sandbox:ListApiKeys` | `*` |
+| `APIKey.GetInfo` | `sandbox:DescribeApiKey` | `*` |
+| `APIKey.Create` | `sandbox:CreateApiKey` | `*` |
+| `APIKey.Update` | `sandbox:UpdateApiKey`。提供 `TeamID` 时还需 `sandbox:DescribeApiKey` | `*` |
+| `APIKey.Reset` | `sandbox:ResetApiKey`。提供 `TeamID` 时还需 `sandbox:DescribeApiKey` | `*` |
+| `APIKey.Delete` | `sandbox:DeleteApiKey`。提供 `TeamID` 时还需 `sandbox:DescribeApiKey` | `*` |
+| `Quota.List` | `sandbox:ListQuota` | `*` |
+| `Quota.GetInfo` | `sandbox:DescribeQuota` | `*` |
+| `Quota.Update` | `sandbox:UpdateQuota` | `*` |
+| `Quota.Delete` | `sandbox:DeleteQuota` | `*` |
+| `ResourceGroup.Change` | `sandbox:ChangeResourceGroup` | `acs:sandbox:{regionId}:{accountId}:teams/{TeamID}` |
+| `Metrics.GetInfo` | `sandbox:GetMetricData` | `*` |
 | 按指定 Team ID 查找已有的 API Key | `sandbox:ListApiKeys` | `*` |
 | 读取该 Team 唯一有效 Key 的详情 | `sandbox:DescribeApiKey` | `*` |
 | `Sandbox.List` 按模板名称、模板 ID 或资源标签查询 | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
@@ -299,7 +316,7 @@ client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_END
 
 ### 同时使用 RAM 和 Team Key
 
-已按前文设置 RAM 凭据环境变量时，继续把 `APIKey` 和 `APIKeyTeamID` 传入同一个客户端即可。POP 模板管理使用 RAM 签名，实例操作使用显式 Key。若不提供 `APIKey`，才会进入下面的已有 Key 查找流程。显式 Key 无效时，不会静默换另一把 Key 重试。
+已按前文设置 RAM 凭据环境变量时，继续把 `APIKey` 和 `APIKeyTeamID` 传入同一个客户端即可。POP 模板管理使用 RAM 签名，实例操作使用显式 Key。若不提供 `APIKey`，才会进入下面的已有 Key 查找流程。团队、配额、监控和 API Key 管理按各自的 RAM Action 授权。显式 Key 无效时，不会静默换另一把 Key 重试。
 
 只配置 RAM 凭据时，SDK 按需使用 `sandbox:ListApiKeys` 权限查找目标 Team 已启用且未过期的 Key。若只有一把，SDK 再使用 `sandbox:DescribeApiKey` 权限获取当前明文。没有有效 Key 时返回 `*sandbox.TeamKeyError`。若有多把有效 Key，或详情只返回掩码，请显式配置要使用的 Key 明文和 Team ID。
 
@@ -330,8 +347,6 @@ client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_END
 
 ## 连接实例
 
-使用 [VPC 接入点](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-endpoint) 时，POP 地址只配置管理请求。需要 Team Key 的操作请另设 `SandboxEndpoint`。指定官方私网网关时，请选择同地域的 POP 地址。若回执仅提供公网域名，SDK 保留实例回执，不自动连接该公网地址。如需私网访问实例，请单独核对[私网连接和实例地址](https://help.aliyun.com/zh/agent-sandbox/access-the-sandbox-instance-through-the-private-network)。
-
 将标准公网地域 POP 地址填入 `Endpoint` 或 `APIURL`，SDK 会自动选用同地域的 Team Key 网关。自定义网关地址单独填入 `SandboxEndpoint`，不要将网关地址填入 POP 地址字段。杭州的标准网关地址为 `https://api.cn-hangzhou.e2b.fc.aliyuncs.com`。
 
 通过标准公网地域地址创建或连接实例后，可直接使用 `sb.Commands`、`sb.Files` 和 `sb.PTY`。访问实例内受保护的 Web 服务时，把 `sb.TrafficAccessToken()` 放到请求头 `e2b-traffic-access-token` 中。
@@ -339,6 +354,100 @@ client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_END
 对已有实例调用 `client.Sandbox.Connect` 后，从返回的实例重新获取 `Commands`、`Files` 或 `PTY`。之前保存的子对象仍使用旧连接。也可以用已有的 `sb.Result` 和 `DataConnection.Version` [手动指定实例地址](data.md#手动指定实例地址)。只需在本地生成文件签名链接时，指定 `DirectURL` 即可，无需填写 `URL`。
 
 更新实例的 `Network` 会替换整组网络规则，请同时传入需要保留的配置。[Sandbox 参数与返回](sandbox.md#sandbox)
+
+## 通过 PrivateLink 从 VPC 访问实例
+
+从运行 Go 程序的专有网络（VPC）接入沙箱所在地域。实例管控入口负责创建、查询、连接和释放，数据入口负责命令、文件和应用端口。以下以杭州为例。其他地域请替换 `cn-hangzhou`，并在控制台核对可用地域和可用区。
+
+1. **实例管控。** 在客户端 VPC 中为 `com.aliyuncs.privatelink.cn-hangzhou.sandbox` 创建接口终端节点。
+2. **实例数据。** 同地域默认可以通过平台提供的 `100.x.x.x` 内网地址访问。需要通过 PrivateLink 访问数据入口时，为 `com.aliyuncs.privatelink.cn-hangzhou.sandbox.data` 另建接口终端节点。跨地域接入时，开启跨地域端点，在客户端 VPC 为沙箱所在地域的两项服务分别创建节点。
+3. **DNS 和安全组。** 为已配置的终端节点启用自定义服务域名，允许客户端向节点发起 TCP 443 并允许节点安全组接收该来源。使用下例中的沙箱服务域名建立 HTTPS 连接，终端节点生成的 `*.privatelink.aliyuncs.com` 域名与沙箱服务 TLS 证书不匹配。[阿里云私网接入指南](https://help.aliyun.com/zh/agent-sandbox/access-the-sandbox-instance-through-the-private-network)
+
+需要限制实例的公网入站时，在模板上绑定入站 VPC，再从该模板创建实例。需要限制某个 Team Key 的管控访问时，也给该 Key 绑定来源 VPC。[按绑定的 VPC 限制访问](https://help.aliyun.com/zh/agent-sandbox/restrict-sandbox-access-to-bound-vpcs)
+
+### 用 Go 连接已有实例
+
+[安装当前源码](../README.md#安装当前源码)，从客户端 VPC 运行。把沙箱所在地域的 Team ID、该 Team 已有的 API Key 明文和实例 ID 分别设为 `SANDBOX_TEAM_ID`、`SANDBOX_API_KEY`、`SANDBOX_ID`。已有实例应允许从此 VPC 访问。[获取 Team ID 和 Key](#配置-team-api-key)
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"time"
+
+	sandbox "github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	if err := connect(ctx); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func connect(ctx context.Context) error {
+	teamID := os.Getenv("SANDBOX_TEAM_ID")
+	key := os.Getenv("SANDBOX_API_KEY")
+	sandboxID := os.Getenv("SANDBOX_ID")
+	if teamID == "" || key == "" || sandboxID == "" {
+		return fmt.Errorf("set SANDBOX_TEAM_ID, SANDBOX_API_KEY, and SANDBOX_ID")
+	}
+	client, err := sandbox.NewClient(sandbox.Config{
+		Endpoint:        "sandbox-vpc.cn-hangzhou.aliyuncs.com",
+		SandboxEndpoint: "https://api.cn-hangzhou-vpc.sandbox.aliyuncs.com",
+		APIKey:          key,
+		APIKeyTeamID:    teamID,
+		RequestTimeout:  sandbox.Ptr(15 * time.Second),
+	})
+	if err != nil {
+		return err
+	}
+	sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
+		TeamID: teamID, SandboxID: sandboxID,
+	})
+	if err != nil {
+		return err
+	}
+	result, err := sb.Commands.Run(ctx, "printf 'private-link-ready\n'", nil)
+	if err != nil {
+		return err
+	}
+	fmt.Print(result.Stdout)
+	return nil
+}
+```
+
+将代码保存到项目的 `main.go`，在客户端 VPC 中运行 `go run .`。预期输出是 `private-link-ready`。如需新建测试实例，在同一个客户端上用已就绪模板 ID 和 Team ID [创建沙箱](sandbox.md#创建实例运行命令与清理)，写入并读回一个文件，完成后释放本次创建的实例。
+
+`Endpoint` 用于模板等 RAM 管理 API，`SandboxEndpoint` 用于实例管控。选择官方私网网关时，同地域的官方公网回执也可用于生成私网的 envd、文件直连和业务端口地址。`sb.SandboxDomain()` 保留服务回执原值。通过 `sb.EnvdAPIURL()`、`sb.EnvdDirectURL()` 和 `sb.GetHost(port)` 查看生效地址。若回执域名无法核对，检查地域和服务配置，或显式提供可信的 [实例数据地址](data.md#手动指定实例地址)。实例私网请求没有自动公网回退。使用私网管控入口时，数据请求也走私网。
+
+在同一台客户端排错时，先检查管控域名是否解析到终端节点，以及 Team Key 的归属、地域和来源 VPC。实例创建或连接成功后，再检查数据域名是否解析到预期内网地址，并用真实命令或文件操作核对。如果程序通过代理访问外网，给私网服务域名配置直连。访问受保护的业务端口时，用 `sb.GetHost(port)` 得到地址，并通过 HTTP 头 `e2b-traffic-access-token` 发送 `sb.TrafficAccessToken()`。受保护实例的[文件签名链接](sandbox.md#downloadurl)仍需实例令牌，日志中请避免保留令牌或已签名的链接。仅用于测试的终端节点确认无其他客户端依赖后可删除，避免继续计费。
+
+### 公网管控配合私网实例数据
+
+客户端运行在模板绑定的 VPC 中，且 Team Key 允许通过公网入口访问时，可以单独选择私网数据地址。用公网 POP `sandbox.cn-hangzhou.aliyuncs.com` 初始化客户端，取得实例句柄后按以下方式给 envd 请求和文件直连使用同一个私网地址。把 `region` 设为实例所在地域。
+
+```go
+region := "cn-hangzhou"
+domain := region + "-vpc.sandbox.aliyuncs.com"
+dataURL := fmt.Sprintf("https://49983-%s.%s", sb.SandboxID, domain)
+privateSB, err := sb.WithOptions(sandbox.CallOptions{SandboxURL: sandbox.Ptr(dataURL)})
+if err != nil {
+    return err
+}
+result, err := privateSB.Commands.Run(ctx, "printf 'private-link-ready\n'", nil)
+if err != nil {
+    return err
+}
+fmt.Print(result.Stdout)
+```
+
+也可以在连接已有实例时，将上述该实例的官方 HTTPS 49983 地址填入 `DataConnection.URL`。匹配这一路由时，SDK 会将自动生成的同地域公网文件直连地址换到私网；单独设置的 `DataConnection.DirectURL` 继续生效。公网网关若回执同地域的官方私网域名，SDK 可以直接生成私网数据地址。应用访问其他私网端口时可按 `https://<端口>-<实例ID>.<地域>-vpc.sandbox.aliyuncs.com` 构造地址。
 
 ## 使用出口 VPC
 

@@ -77,6 +77,8 @@ func TestPreviewNativeRequests(t *testing.T) {
 			switch ex.Action {
 			case "UpdateTemplate", "DeleteTemplate":
 				calls = append(calls, byAction["GetTemplate"])
+			case "UpdateApiKey", "ResetApiKey", "DeleteApiKey":
+				calls = append(calls, byAction["DescribeApiKey"])
 			}
 			calls = append(calls, ex)
 			for _, deny := range []bool{false, true} {
@@ -134,23 +136,11 @@ func TestPreviewNativeRequests(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					var method reflect.Value
-					switch ex.Action {
-					case "ListTeams":
-						method = reflect.ValueOf(c.listTeams)
-					case "GetTeam":
-						method = reflect.ValueOf(c.getTeam)
-					case "ListApiKeys":
-						method = reflect.ValueOf(c.listAPIKeys)
-					case "DescribeApiKey":
-						method = reflect.ValueOf(c.describeAPIKey)
-					default:
-						service := reflect.ValueOf(c.Resources).FieldByName(ex.Service)
-						if !service.IsValid() {
-							t.Fatal("missing resource", ex.Service)
-						}
-						method = service.MethodByName(ex.Method)
+					service := reflect.ValueOf(c.Resources).FieldByName(ex.Service)
+					if !service.IsValid() {
+						t.Fatal("missing resource", ex.Service)
 					}
+					method := service.MethodByName(ex.Method)
 					if !method.IsValid() {
 						t.Fatal("missing method", ex.Method)
 					}
@@ -185,6 +175,15 @@ func TestPreviewNativeRequests(t *testing.T) {
 					if err := json.Unmarshal(raw, &out); err != nil {
 						t.Fatal(err)
 					}
+					extras, err := json.Marshal(result[0].Elem().FieldByName("ExtraFields").Interface())
+					if err != nil {
+						t.Fatal(err)
+					}
+					var extraFields map[string]any
+					if err := json.Unmarshal(extras, &extraFields); err != nil {
+						t.Fatal(err)
+					}
+					out["extraFields"] = extraFields
 					for path, want := range ex.Expect {
 						if strings.HasPrefix(path, "apiMetadata.") {
 							continue
@@ -297,7 +296,7 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := c.listTeams(ctx, listTeamsRequest{QoS: Ptr("pro"), MaxResults: Ptr(int32(1)), PageNumber: Ptr(int32(1))})
+	page, err := c.Team.List(ctx, ListTeamsRequest{QoS: Ptr("pro"), MaxResults: Ptr(int32(1)), PageNumber: Ptr(int32(1))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +357,7 @@ func TestPreviewQoSAndTemplateRegistryFields(t *testing.T) {
 		updateBody["plan"] != "std" || obj(obj(updateBody["runtimeConfig"])["sandboxConfig"])["osType"] != "linux-amd64" {
 		t.Fatal("wrong source configuration or template plan")
 	}
-	key, err := c.describeAPIKey(ctx, describeAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "k"})
+	key, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr("team"), APIKeyID: "k"})
 	if err != nil || key.APIKey.TeamQoS == nil || *key.APIKey.TeamQoS != "pro" {
 		t.Fatal("key TeamQoS missing", err)
 	}
@@ -539,19 +538,96 @@ func TestCredentialPagesAndScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	page, err := c.listAPIKeys(ctx, listAPIKeysRequest{PageNumber: Ptr(int32(2))})
+	page, err := c.APIKey.List(ctx, ListAPIKeysRequest{PageNumber: Ptr(int32(2))})
 	if err != nil || len(page.APIKeys) != 1 || pointerValue(page.APIKeys[0].LastModifiedTime) != "time" ||
 		page.APIKeys[0].TeamID != nil || page.ResponseMetadata.EnvelopeFields["success"] != true {
 		t.Fatalf("account-scoped page: %v", err)
 	}
-	_, err = c.getTeam(ctx, getTeamRequest{TeamID: "t"})
+	_, err = c.Team.GetInfo(ctx, GetTeamRequest{TeamID: "t"})
 	var refused *APIError
 	if !errors.As(err, &refused) || refused.RequestID != "wire-id" {
 		t.Fatal("missing server error request ID", err)
 	}
 	before := len(actions)
-	if _, err = c.listAPIKeys(ctx, listAPIKeysRequest{TeamID: Ptr("")}); err == nil || len(actions) != before {
+	if _, err = c.APIKey.List(ctx, ListAPIKeysRequest{TeamID: Ptr("")}); err == nil || len(actions) != before {
 		t.Fatal("empty explicit scope became an account-level request")
+	}
+}
+
+func TestExplicitAPIKeyTeamMustMatchReceipt(t *testing.T) {
+	methods := []struct {
+		action string
+		call   func(*Client) (bool, error)
+	}{
+		{"CreateApiKey", func(c *Client) (bool, error) {
+			result, err := c.APIKey.Create(t.Context(), CreateAPIKeyRequest{TeamID: Ptr("target"), Name: Ptr("test")})
+			return result != nil, err
+		}},
+		{"DescribeApiKey", func(c *Client) (bool, error) {
+			result, err := c.APIKey.GetInfo(t.Context(), DescribeAPIKeyRequest{TeamID: Ptr("target"), APIKeyID: "key"})
+			return result != nil, err
+		}},
+		{"ListApiKeys", func(c *Client) (bool, error) {
+			result, err := c.APIKey.List(t.Context(), ListAPIKeysRequest{TeamID: Ptr("target")})
+			return result != nil, err
+		}},
+		{"UpdateApiKey", func(c *Client) (bool, error) {
+			result, err := c.APIKey.Update(t.Context(), UpdateAPIKeyRequest{TeamID: Ptr("target"), APIKeyID: "key"})
+			return result != nil, err
+		}},
+		{"ResetApiKey", func(c *Client) (bool, error) {
+			result, err := c.APIKey.Reset(t.Context(), ResetAPIKeyRequest{TeamID: Ptr("target"), APIKeyID: "key"})
+			return result != nil, err
+		}},
+		{"DeleteApiKey", func(c *Client) (bool, error) {
+			result, err := c.APIKey.Delete(t.Context(), DeleteAPIKeyRequest{TeamID: Ptr("target"), APIKeyID: "key"})
+			return result != nil, err
+		}},
+	}
+	for _, method := range methods {
+		for _, tc := range []struct {
+			name  string
+			value string
+		}{
+			{"missing", ""},
+			{"null", `,"teamID":null`},
+			{"foreign", `,"teamID":"other"`},
+		} {
+			t.Run(method.action+"/"+tc.name, func(t *testing.T) {
+				row := `{"apiKeyID":"key","apiKeyValue":"synthetic-key"` + tc.value + "}"
+				calls := 0
+				expected := method.action
+				if isPreviewAPIKeyMutation(expected) {
+					expected = "DescribeApiKey"
+				}
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					calls++
+					if action := r.Header.Get("X-Acs-Action"); action != expected {
+						t.Errorf("unexpected action %q, want %q", action, expected)
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("X-Acs-Request-Id", "scope-receipt")
+					if expected == "ListApiKeys" {
+						fmt.Fprintf(w, `{"apiKeys":[%s],"pageNumber":1,"pageSize":10,"total":1}`, row)
+					} else {
+						fmt.Fprintf(w, `{"apiKey":%s}`, row)
+					}
+				}))
+				defer server.Close()
+				client, err := NewClient(Config{Endpoint: server.URL, Credential: exampleRAM{}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var invalid *ContractError
+				hasResult, err := method.call(client)
+				if hasResult || !errors.As(err, &invalid) || invalid.Action != expected ||
+					invalid.RequestID != "scope-receipt" || strings.Contains(err.Error(), "synthetic-key") || calls != 1 {
+					t.Fatalf("scope rejection should keep only receipt context: result=%v err=%v calls=%d", hasResult, err, calls)
+				}
+			})
+		}
 	}
 }
 

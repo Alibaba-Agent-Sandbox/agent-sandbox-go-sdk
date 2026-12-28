@@ -28,10 +28,10 @@ if !errors.Is(err, io.EOF) { return err }
 
 | 需要调整的设置 | 在 `CallOptions` 中填写 |
 | --- | --- |
-| POP 地址 | `APIURL` 为地域 POP 地址。切换地域时提供目标的 `Credential`，或仅提供新地域的 `APIKey` 和 `APIKeyTeamID` 以使用对应的实例网关。标准地域 POP 自动确定网关。 |
-| Sandbox 网关 | `SandboxEndpoint` 为完整网关地址，或用 `Domain` 指定基础域名。显式切换网关时须同时提供对应 `APIKey`、`APIKeyTeamID`。 |
+| POP 地址 | `APIURL` 为地域 POP 地址。切换地域时提供目标的 `Credential`，或仅提供新地域的 `APIKey` 和 `APIKeyTeamID` 以使用对应的实例网关。标准公网 POP 可确定默认网关。仅在同一官方地域切换 POP 公私网地址时，保留已选的实例网关。 |
+| Sandbox 网关 | `SandboxEndpoint` 为完整网关地址，或用 `Domain` 指定基础域名。显式切换网关时提供目标网关的 `APIKey` 和 `APIKeyTeamID`。切换同地域官方网关时，也可用该地域的 RAM 凭据读取 Team 已有的 Key。 |
 | 认证 | `Credential` 使用 RAM 签名，Team Key 通过 `APIKey` 和 `APIKeyTeamID` 提供。只向派生客户端提供 Key 和 Team 时，该客户端只使用这把 Key。若还需调用原生 POP，请同时提供 `Credential`，或另取使用 RAM 的客户端。Team Key 适用的操作见[凭据配置](configuration.md#配置-team-api-key)。更换端点或身份时重新填写所需的自定义请求头。已有实例切换地域或 Team 时，使用新客户端按实例 ID 重新连接。 |
-| 超时和附加请求头 | `RequestTimeout` 使用 `*time.Duration`，指向 0 可关闭 SDK 超时，调用的 context 仍可取消。`APIHeaders` 按头名覆盖，认证、签名等专用头由 SDK 设置。 |
+| 超时和附加请求头 | `RequestTimeout` 使用 `*time.Duration`，指向 0 可关闭 SDK 超时，调用的 context 仍可取消。`APIHeaders` 按头名覆盖，认证、签名等专用头由 SDK 设置。一次创建的键可通过 `CreateSandboxRequest.IdempotencyKey` 设置。 |
 | 代理 | `Proxy: sandbox.Ptr("http://proxy.example:8080")` 设置 HTTP 代理，也支持 HTTPS、SOCKS5、SOCKS5H。传 `sandbox.Ptr("")` 可跳过已配置的代理和环境代理。注入同源 `APIClient` 后，创建或连接时提供的 `Connection.Proxy` 也用于本次控制请求。要在 Go 传输层调整代理，使用 SDK 内置传输或可配置的 `*http.Transport`。 |
 | 日志 | `Debug: sandbox.Ptr(true)` 记录 POP、实例网关和 envd 的方法、主机名、状态码，`Logger` 可指定日志器。传 `sandbox.Ptr(false)` 关闭强制诊断。指标方法自己的 `GetMetricsOptions.Debug` 保留 E2B 行为，值为 true 时直接返回空样本。 |
 | 重试 | `Retries: sandbox.Ptr(2)` 允许一次原始 GET 或实例 Connect，加上最多两次限流重试。服务需返回 429 和非负整数秒的 `Retry-After`，等待不得超过本次期限。指向 0 关闭此类重试。创建、更新、删除，以及 envd 命令和上传等写操作只提交一次。 |
@@ -81,7 +81,7 @@ for _, template := range page.Templates {
 
 同源的 `client.Sandbox.GetMetrics` 与实例的 `GetMetrics` 使用此 HTTP 客户端的请求头、Cookie 和超时。按次传入的 `RequestTimeout` 可覆盖超时。显式 `Proxy` 使用指定代理。查询另一个端点时请传入该端点的 Team API Key，原端点的客户端和 Cookie 仅用于原端点。
 
-已有实例可以直接调用 `sb.GetMetrics(ctx, nil)`。同一地域网关下，若未配置可用的 Team Key，SDK 可以用 RAM 凭据读取这个实例所属 Team 唯一有效的现有 Key，需有 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey` 权限。未查到现有 Key 时返回错误。仅按实例 ID 查询时，请显式提供指标端点对应的 Key。
+已有实例可以直接调用 `sb.GetMetrics(ctx, nil)`。同一地域网关下，若未配置可用的 Team Key，SDK 可以用 RAM 凭据读取这个实例所属 Team 唯一有效的现有 Key，需有 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey` 权限。未查到现有 Key 时返回错误。仅按实例 ID 查询时，请显式提供指标端点对应的 Key。沿用 `E2B_API_KEY` 时，`E2B_API_URL` 或 `E2B_DOMAIN` 必须对应已选网关。
 
 ### 配置代理
 

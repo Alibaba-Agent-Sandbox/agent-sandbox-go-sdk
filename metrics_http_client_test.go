@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,6 +42,65 @@ func TestMetricsUseTeamGatewayWithoutEnvd(t *testing.T) {
 	}
 	if _, err := (&Sandbox{}).GetMetrics(t.Context(), nil); !errors.Is(err, ErrDataUnavailable) {
 		t.Fatal(err)
+	}
+}
+
+func TestMetricsEnvironmentKeyRequiresTheSelectedGateway(t *testing.T) {
+	const pop = "sandbox-vpc.cn-hangzhou.aliyuncs.com"
+	const gateway = "https://api.cn-hangzhou-vpc.sandbox.aliyuncs.com"
+	t.Setenv("E2B_DEBUG", "")
+	t.Setenv("E2B_API_KEY", "ambient-key")
+	t.Setenv("E2B_API_URL", "")
+	t.Setenv("E2B_DOMAIN", "")
+	var calls int
+	hc := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.URL.String() != gateway+"/sandboxes/instance/metrics" || req.Header.Get("X-API-Key") != "ambient-key" || req.Header.Get("X-Access-Token") != "" {
+			t.Fatal("unexpected metrics route or credentials")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("[]")), Request: req}, nil
+	})}
+	client, err := NewClient(Config{Endpoint: pop, SandboxEndpoint: gateway, HTTPClient: hc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Sandbox.GetMetrics(t.Context(), "instance", nil); err == nil {
+		t.Error("key without an endpoint succeeded")
+	}
+	t.Setenv("E2B_DOMAIN", "cn-hangzhou.sandbox.aliyuncs.com")
+	if _, err := client.Sandbox.GetMetrics(t.Context(), "instance", nil); err == nil {
+		t.Error("key from a different endpoint succeeded")
+	}
+	if calls != 0 {
+		t.Error("a mismatched key was sent")
+	}
+	t.Setenv("E2B_DOMAIN", "cn-hangzhou-vpc.sandbox.aliyuncs.com")
+	if _, err := client.Sandbox.GetMetrics(t.Context(), "instance", nil); err != nil || calls != 1 {
+		t.Fatalf("matching environment origin: %d requests, %v", calls, err)
+	}
+	offline, err := client.Sandbox.FromConnection(
+		&SandboxConnectionResult{Sandbox: SandboxConnectionInfo{SandboxID: "instance"}},
+		DataConnection{Version: "0.6.1"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := offline.GetMetrics(t.Context(), nil); err == nil || calls != 1 {
+		t.Error("a handle without a known Team reused the environment key")
+	}
+
+	unselected, err := NewClient(Config{Endpoint: pop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("missing configured gateway used the environment endpoint")
+		io.WriteString(w, "[]")
+	}))
+	defer server.Close()
+	t.Setenv("E2B_API_URL", server.URL)
+	if _, err := unselected.Sandbox.GetMetrics(t.Context(), "instance", nil); err == nil {
+		t.Error("required a selected metrics gateway")
 	}
 }
 

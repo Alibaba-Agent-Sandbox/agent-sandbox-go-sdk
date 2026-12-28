@@ -8,11 +8,15 @@ Organize the user guide and method reference by the same tasks as the [Python SD
 
 Run these commands with Go 1.25 or newer. The generation check also uses Python 3 and gofmt during development.
 
-Run `python3 /path/to/matching-python-sdk/scripts/check_user_guide_parity.py /path/to/matching-python-sdk .` to compare user tasks, documented methods, examples and request IDs across both guides. Use the same service version. Run `python3 /path/to/matching-python-sdk/scripts/check_user_guide_fields.py /path/to/matching-python-sdk .` to check control input and response tables and the Python data method parameters.
+Run `python3 scripts/check_preview_guides.py /path/to/matching-python-sdk .` to compare user tasks, documented methods, examples, field tables and request IDs across both Preview guides.
+
+Use [the pinned API catalog](contracts/sandbox-api.json) to review changes to the published API. Compare new catalog files against this baseline before replacing it. If the regional projection changes, regenerate it by running the projection command below without `--check`.
 
 ```sh
 go mod verify
+python3 scripts/project_regional_operations.py --check contracts/sandbox-api.json contracts/regional-operations-2026-08-20.json
 python3 scripts/generate_controls.py
+python3 internal/native/generate.py --check /path/to/matching-python-sdk
 git diff --exit-code
 python3 scripts/check_docs.py
 go test ./...

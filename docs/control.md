@@ -1,4 +1,4 @@
-# 0.0.1-preview.1 方法手册与返回示例
+# Preview 方法手册与返回示例
 
 通过 `client.Sandbox`、`client.Template` 等对象调用云资源方法。传入 Go 结构体，先检查 `err`，再从返回对象读取字段。创建或连接实例后，用 `sb.Commands`、`sb.Files` 和 `sb.PTY` 操作该实例。示例输出中，尖括号代替资源标识等私有值。
 
@@ -23,6 +23,11 @@
 | [创建和管理存储卷](volume.md) | <a id="volume"></a>[Volume](volume.md#volume) · <a id="volumelistavailable"></a>[Volume.ListAvailable](volume.md#volumelistavailable) · <a id="volumecreate"></a>[Volume.Create](volume.md#volumecreate) · <a id="volumelist"></a>[Volume.List](volume.md#volumelist) · <a id="volumegetinfo"></a>[Volume.GetInfo](volume.md#volumegetinfo) |
 |  | <a id="volumeupdate"></a>[Volume.Update](volume.md#volumeupdate) · <a id="volumedelete"></a>[Volume.Delete](volume.md#volumedelete) |
 | [保存快照和恢复实例](snapshot.md) | <a id="snapshot"></a>[Snapshot](snapshot.md#snapshot) · <a id="snapshotcreate"></a>[Snapshot.Create](snapshot.md#snapshotcreate) · <a id="snapshotlist"></a>[Snapshot.List](snapshot.md#snapshotlist) · <a id="snapshotgetinfo"></a>[Snapshot.GetInfo](snapshot.md#snapshotgetinfo) · <a id="snapshotdelete"></a>[Snapshot.Delete](snapshot.md#snapshotdelete) |
+| [团队](team.md) | [Team.List](team.md#teamlist) · [Team.GetInfo](team.md#teamgetinfo) · [Team.Create](team.md#teamcreate) · [Team.Update](team.md#teamupdate) · [Team.Delete](team.md#teamdelete) |
+| [Team API Key](api-key.md) | [APIKey.List](api-key.md#apikeylist) · [APIKey.GetInfo](api-key.md#apikeygetinfo) · [APIKey.Create](api-key.md#apikeycreate) · [APIKey.Update](api-key.md#apikeyupdate) · [APIKey.Reset](api-key.md#apikeyreset) · [APIKey.Delete](api-key.md#apikeydelete) |
+| [团队配额](quota.md) | [Quota.List](quota.md#quotalist) · [Quota.GetInfo](quota.md#quotagetinfo) · [Quota.Update](quota.md#quotaupdate) · [Quota.Delete](quota.md#quotadelete) |
+| [资源组](resource-group.md) | [ResourceGroup.Change](resource-group.md#resourcegroupchange) |
+| [云监控](metrics.md) | [Metrics.GetInfo](metrics.md#metricsgetinfo) |
 
 ### 在实例中执行任务
 
@@ -82,9 +87,11 @@ if err != nil { return err }
 | `client.Template.GetInfo` 等方法的结果 `result` | `result.ResponseMetadata.RequestID` | `result.ResponseMetadata.StatusCode` 是 HTTP 状态码，`result.ResponseMetadata.Headers` 是 SDK 保留的响应头。业务字段在 `result.Template` 等具体对象上 |
 | `client.Sandbox.Create`、`Connect` 返回的实例 `sb` | `sb.Result.ResponseMetadata.RequestID` | `sb.Result` 保存创建或连接的回执，`sb.SandboxID` 是实例 ID。后续 `sb.GetInfo(ctx)` 等调用各自返回本次结果 |
 | `List`、`NextPage` 返回的页 `page` | `page.ResponseMetadata.RequestID` | `page.ResponseMetadata.StatusCode` 属于该页，条目在 `page.Volumes`、`page.Templates` 等字段中 |
-| 云服务错误 `apiErr`（`*sandbox.APIError`） | `apiErr.RequestID` | 可读 `apiErr.StatusCode`、`apiErr.Code`、`apiErr.Message` 和 `apiErr.Headers` |
+| 云服务错误 `apiErr`（`*sandbox.APIError`） | `apiErr.RequestID` | 可读 `apiErr.StatusCode`、`apiErr.Code`、`apiErr.ErrorCode`、`apiErr.Message` 和 `apiErr.Headers` |
 
-服务返回的业务码可从 `apiErr.Code` 读取字符串形式。从 `apiErr.RawCode` 可区分 JSON 字符串（`string`）和数字（`json.Number`）。服务省略业务码时这两个字段分别为 `""` 和 `nil`。HTTP 状态码单独从 `apiErr.StatusCode` 读取。
+服务返回的业务码可从 `apiErr.Code` 读取字符串形式。从 `apiErr.RawCode` 可区分 JSON 字符串（`string`）和数字（`json.Number`）。服务省略业务码时这两个字段分别为 `""` 和 `nil`。HTTP 状态码单独从 `apiErr.StatusCode` 读取。服务通过 `error_code` 返回的错误标识可从 `apiErr.ErrorCode` 读取。创建返回错误时，回执中可用于核对的实例 ID 可从 `apiErr.SandboxID` 读取。
+
+`retry, known := apiErr.ShouldRetry()` 可读服务给出的 `Should-Retry` 提示。已知且为 false 时停止自动重试。创建结果未知时，按[幂等键重试说明](sandbox.md#使用幂等键安全重试创建)核对资源。
 
 `ResponseMetadata.RequestID` 是字符串。SDK 优先取正文中的 `requestId` 或 `RequestId`，也能从 `x-acs-request-id`、`x-request-id` 响应头读取。服务未给出时得到空字符串。出参表中另列有 `RequestID *string` 的结果，也可以直接读 `result.RequestID`，先判断指针是否为 `nil`。业务结果码 `Code`、说明 `Message` 可能缺省。空正文的成功响应仍携带 HTTP 状态码和服务提供的请求 ID。
 
@@ -138,7 +145,7 @@ for ; err != io.EOF; page, err = page.NextPage(ctx) {
 
 | 错误类型 | 含义 | 可读取的字段 |
 | --- | --- | --- |
-| `*sandbox.APIError` | 云服务返回的错误 | `StatusCode`、`Code`、`RawCode`、`Message`、`RequestID`、`Headers`、`Details`、`AccessDeniedDetail` |
+| `*sandbox.APIError` | 云服务返回的错误 | `StatusCode`、`Code`、`RawCode`、`ErrorCode`、`Message`、`RequestID`、`SandboxID`、`Headers`、`Details`、`AccessDeniedDetail`、`ShouldRetry()` |
 | `*sandbox.UnsupportedError` | 当前 preview 无法执行所传选项 | `Action`、`Reason` |
 | `*sandbox.ControlValidationError` | 请求参数或返回字段不符合方法约定 | `Operation`、`Direction`、`Field`。请求阶段报错时尚未产生云端请求 ID |
 | `*sandbox.TemplateOperationError` | 多规格模板操作未完成 | 普通错误表示整次操作失败。需要核对云资源时读取 `TemplateID`（已知默认档）、`RemainingTemplateIDs`、`FailedTemplateID`、`MissingSizes`、`CreationMarker` 和 `RequestIDs`。可用 `errors.As` 检查 `Cause` 中保留的服务错误 |

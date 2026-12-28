@@ -21,7 +21,17 @@ go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 
 The second command should show module version `v0.0.1-preview.1`. Go also resolves the Alibaba Cloud `credentials-go` dependency. No separate install is needed.
 
-The [user guide (Chinese)](docs/README.md) covers templates, sandboxes, snapshots, and storage volumes.
+For the fixed tag, see the [matching user guide (Chinese)](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/tree/v0.0.1-preview.1/docs).
+
+### Install the current source
+
+Install from `main` to use the current preview's team administration, pre-stop hooks, sandbox creation idempotency keys, or updated PrivateLink routing. Go records the resolved version in `go.mod`.
+
+```bash
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
+```
+
+[Current source guide (Chinese)](docs/README.md)
 
 ## Create a sandbox from a template and run Python
 
@@ -81,6 +91,9 @@ Hello from the sandbox!
 | Create a template, check its build, or choose CPU and memory | [Templates](docs/template.md) · [Multi-size templates](docs/template.md#用同一个模板启动不同规格的实例) |
 | Start, reconnect to, pause, or release an instance | [Sandboxes](docs/sandbox.md) · [States](docs/sandbox.md#sandbox-状态) · [Snapshots](docs/snapshot.md) |
 | Work inside an instance | [Commands](docs/commands.md) · [Files](docs/files.md) · [Interactive terminals](docs/pty.md) · [Git](docs/git.md) |
+| Create or connect to an instance from a VPC | [PrivateLink access](docs/configuration.md#通过-privatelink-从-vpc-访问实例) |
+| Handle a creation timeout or retry | [Per-creation idempotency keys](docs/sandbox.md#使用幂等键安全重试创建) |
+| Manage teams and API keys, or query quotas and metrics | [Team administration](docs/README.md#团队与管理) |
 | Set up access or investigate a failed call | [Credentials and RAM permissions](docs/configuration.md) · [Client options](docs/client-options.md) · [Request IDs](docs/control.md#读取请求-id-和公共响应信息) |
 
 [Report an issue](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/issues) · [Contributing](CONTRIBUTING.md)

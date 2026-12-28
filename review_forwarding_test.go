@@ -224,9 +224,9 @@ func TestListNullCursorEndsPage(t *testing.T) {
 		name, items string
 		fetch       func(*Client) (any, error)
 	}{
-		{"Team", "teams", func(c *Client) (any, error) { return c.listTeams(t.Context(), listTeamsRequest{}) }},
+		{"Team", "teams", func(c *Client) (any, error) { return c.Team.List(t.Context(), ListTeamsRequest{}) }},
 		{"APIKey", "apiKeys", func(c *Client) (any, error) {
-			return c.listAPIKeys(t.Context(), listAPIKeysRequest{TeamID: Ptr("team")})
+			return c.APIKey.List(t.Context(), ListAPIKeysRequest{TeamID: Ptr("team")})
 		}},
 		{"Template", "templates", func(c *Client) (any, error) {
 			return c.Template.List(t.Context(), ListTemplatesRequest{TeamID: "team"})

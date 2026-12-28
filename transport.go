@@ -292,7 +292,10 @@ func (c *Client) do(req *http.Request) (wireResponse, any, error) {
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return r, nil, newAPIError(r.Metadata, m, http.StatusText(resp.StatusCode))
+		if err != nil {
+			data = nil
+		}
+		return r, data, newAPIError(r.Metadata, m, http.StatusText(resp.StatusCode))
 	}
 	if err != nil {
 		return r, nil, resourceContract(req.Method, "JSON response", r)
@@ -330,9 +333,13 @@ func newAPIError(meta ResponseMetadata, body map[string]any, fallbackMessage str
 		denied = body["AccessDeniedDetail"]
 	}
 	code, rawCode := serviceErrorCode(body)
+	errorCode := stringField(body, "error_code")
+	if rawCode == nil && errorCode != "" {
+		code, rawCode = errorCode, errorCode
+	}
 	return &APIError{
 		RawCode: rawCode, StatusCode: meta.StatusCode, Code: code, Message: message, RequestID: meta.RequestID,
-		Headers: meta.Headers, Details: details, AccessDeniedDetail: denied,
+		ErrorCode: errorCode, Headers: meta.Headers, Details: details, AccessDeniedDetail: denied,
 	}
 }
 
