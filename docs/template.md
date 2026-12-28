@@ -22,7 +22,7 @@
 
 ## 配置销毁前的钩子
 
-销毁前的钩子在沙箱内执行指定命令，可用于提交任务状态或保存数据。使用[当前源码](../README.md#安装当前源码)，按[从镜像创建模板](template-to-sandbox.md)准备地域、Team、镜像和凭据。示例镜像应包含可由 `/bin/sh` 读取执行的 `/opt/hooks/prestop.sh`。选择该 Team 中未使用的模板名。每项操作所需的 RAM 权限见[操作权限表](configuration.md#按方法授予权限)。
+销毁前的钩子在沙箱内执行指定命令，可用于提交任务状态或保存数据。使用[本版 SDK](../README.md#从源码安装)，按[从镜像创建模板](template-to-sandbox.md)准备地域、Team、镜像和凭据。示例镜像应包含可由 `/bin/sh` 读取执行的 `/opt/hooks/prestop.sh`。选择该 Team 中未使用的模板名。每项操作所需的 RAM 权限见[操作权限表](configuration.md#按方法授予权限)。
 
 下面将钩子执行时限设为 5 秒。省略 `TimeoutSeconds` 或使用 `sandbox.Null[int32]()` 时，服务默认给钩子 3 秒。
 

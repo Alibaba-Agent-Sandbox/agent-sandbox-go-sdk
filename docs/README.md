@@ -1,6 +1,6 @@
 # Agent Sandbox Go SDK 使用指南
 
-本指南适用于 `main` 上的 Preview 源码。[安装当前源码](../README.md#安装当前源码) · [v0.0.1-preview.1 使用指南](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/tree/v0.0.1-preview.1/docs)
+本指南适用于 `v0.0.1-preview.2`。[安装 SDK](../README.md#从源码安装)
 
 需要 Go 1.25 或更高版本。第一次使用时，跟随快速开始安装 SDK、配置 Team 凭据，从模板创建一个沙箱，运行程序后释放实例。[安装与快速开始](../README.md#从模板创建沙箱并运行-python) · [可运行示例](../examples/README.md)
 
@@ -8,7 +8,7 @@
 
 ## 第一次接入
 
-1. [安装当前源码](../README.md#安装当前源码)，确认本机语言版本满足要求。
+1. [安装 SDK](../README.md#从源码安装)，确认本机语言版本满足要求。
 2. [选择并配置凭据](configuration.md)：已有 Team Key 可启动现有模板；使用 `Template.Create` 从镜像创建模板还需要具备模板权限的 RAM 身份（AK/SK、STS 或运行平台角色）。先完成指南中的只读检查。
 3. [运行完整案例](template-to-sandbox.md)：从已有模板启动，或从镜像创建模板、等待就绪，再运行程序；最后核对规格并释放本次资源。
 

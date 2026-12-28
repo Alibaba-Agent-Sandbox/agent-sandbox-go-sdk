@@ -10,7 +10,7 @@
 mkdir sandbox-demo
 cd sandbox-demo
 go mod init example.com/sandbox-demo
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview.1
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview.2
 ```
 
 下面两段程序都可单独保存为一个 `.go` 文件执行。一个目录中有多个 `main` 时，按文中用 `go run existing.go` 或 `go run demo.go` 选择单个文件，不要用 `go run .`。也可从[示例目录](../examples/README.md)直接运行同一程序。

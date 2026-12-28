@@ -369,7 +369,7 @@ client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_END
 
 ### 用 SDK 创建或连接
 
-[安装当前源码](../README.md#安装当前源码)，在运行程序的 VPC 内设置沙箱所在地域的 `SANDBOX_TEAM_ID` 和已有的 `SANDBOX_API_KEY`。按模板 ID 创建或按实例 ID 连接都可以直接使用该 Team 的 Key，Key 须允许来自此 VPC 的请求。[获取 Team ID 和 Key](#配置-team-api-key)
+[安装 SDK](../README.md#从源码安装)，在运行程序的 VPC 内设置沙箱所在地域的 `SANDBOX_TEAM_ID` 和已有的 `SANDBOX_API_KEY`。按模板 ID 创建或按实例 ID 连接都可以直接使用该 Team 的 Key，Key 须允许来自此 VPC 的请求。[获取 Team ID 和 Key](#配置-team-api-key)
 
 - **连接已有实例。** 将 `SANDBOX_ID` 设为可从该 VPC 访问的运行中实例 ID，清除 `SANDBOX_TEMPLATE_ID`。程序运行一条测试命令，预期输出 `private-link-ready`，保留已有实例。
 - **新建测试实例。** 将 `SANDBOX_TEMPLATE_ID` 设为该 Team 下已就绪模板的 ID，清除 `SANDBOX_ID`。程序先打印本次任务标识，收到回执后打印实例 ID，写入并读回 `private-link-ready`，最后释放本次创建的实例。

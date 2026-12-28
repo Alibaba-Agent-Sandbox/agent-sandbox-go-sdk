@@ -12,24 +12,16 @@
 
 ## 从源码安装
 
-需要 Go 1.25 或更高版本。在项目的 `go.mod` 所在目录安装固定标签 `v0.0.1-preview.1`。新项目可先运行 `go mod init example.com/sandbox-app`。
+需要 Go 1.25 或更高版本。在项目的 `go.mod` 所在目录安装固定标签 `v0.0.1-preview.2`。新项目可先运行 `go mod init example.com/sandbox-app`。
 
 ```bash
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview.1
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview.2
 go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 ```
 
-第二条命令应显示模块版本 `v0.0.1-preview.1`。Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
+第二条命令应显示模块版本 `v0.0.1-preview.2`。Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
 
-使用固定标签时，请查阅[对应版本的使用指南](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/tree/v0.0.1-preview.1/docs)。
-
-### 安装当前源码
-
-要使用当前 Preview 源码中的团队管理、销毁前钩子、创建幂等键或新版 PrivateLink 路由，从 `main` 安装。在项目的 `go.mod` 所在目录运行下列命令。新项目先运行 `go mod init example.com/sandbox-app`。Go 会在 `go.mod` 中保存解析出的版本。
-
-```bash
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
-```
+<a id="安装当前源码"></a>
 
 [接入 PrivateLink 私网](docs/configuration.md#通过-privatelink-从-vpc-访问实例) · [处理创建超时](docs/sandbox.md#创建超时或断连后查找实例) · [配置销毁前的钩子](docs/template.md#配置销毁前的钩子) · [全部使用指南](docs/README.md)
 
@@ -81,6 +73,12 @@ fmt.Print(command.Stdout)
 ```text
 Hello from the sandbox!
 ```
+
+## 从 Preview.1 升级
+
+- 在调用 `Sandbox.Create` 时，通过 `CreateSandboxRequest.IdempotencyKey` 提供单次请求的键。删除客户端或通用请求选项中的 `Idempotency-Key`。公网兼容入口可能为重复提交创建多个实例。[创建超时与幂等重试](docs/sandbox.md#创建超时或断连后查找实例)
+- 按实例 ID 查询指标时，请使用所选网关的 Key。沿用环境中的 `E2B_API_KEY` 时，`E2B_API_URL` 或 `E2B_DOMAIN` 必须匹配所选网关。已有实例句柄可沿用创建或连接时的凭据。[实例指标配置](docs/client-options.md#实例指标)
+- 新字段加入了 `CreateSandboxRequest`、`TemplateRuntimeConfig`、`TemplateRuntimeUpdateConfig`、`Resources` 和 `APIError`。这些类型的结构体字面量请使用字段名。
 
 ## 文档与贡献
 
