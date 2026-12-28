@@ -30,26 +30,80 @@ func TestPrivatePOPRequiresAnExplicitSameRegionGateway(t *testing.T) {
 	}
 }
 
-func TestPrivateGatewayDoesNotBindPublicData(t *testing.T) {
+func TestPrivateControlOptionsKeepRegionalGatewaysScoped(t *testing.T) {
+	const publicPOP = "https://sandbox.cn-hangzhou.aliyuncs.com"
+	const privatePOP = "https://sandbox-vpc.cn-hangzhou.aliyuncs.com"
+	const privateGateway = "https://api.cn-hangzhou-vpc.sandbox.aliyuncs.com"
+	const customGateway = "https://api.team-gateway.example"
+	ram := exampleRAM{}
+
+	for _, tc := range []struct {
+		name, pop, gateway string
+		options            CallOptions
+		want               string
+	}{
+		{"private-gateway", publicPOP, privateGateway, CallOptions{APIURL: privatePOP, Credential: ram}, privateGateway},
+		{"custom-gateway", privatePOP, customGateway, CallOptions{APIURL: publicPOP, Credential: ram}, customGateway},
+		{"default-gateway", publicPOP, "", CallOptions{APIURL: privatePOP, Credential: ram}, ""},
+		{"ram-only", publicPOP, "", CallOptions{SandboxEndpoint: privateGateway}, privateGateway},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base, err := NewClient(Config{Endpoint: tc.pop, SandboxEndpoint: tc.gateway, Credential: ram, APIHeaders: http.Header{"X-Original": {"trace"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			view, err := base.WithOptions(tc.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if view.sandboxEndpoint != tc.want || !sameCredentialProvider(view.credential, ram) || view.apiKey != "" || len(view.headers) != 0 || base.headers.Get("X-Original") != "trace" {
+				t.Fatalf("incorrect endpoint or credential scope %q", view.sandboxEndpoint)
+			}
+		})
+	}
+
+	base, err := NewClient(Config{Endpoint: publicPOP, APIKey: "old-key", APIKeyTeamID: "team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, opts := range []CallOptions{
+		{SandboxEndpoint: privateGateway},
+		{SandboxEndpoint: customGateway, Credential: ram},
+		{APIURL: "https://sandbox.cn-beijing.aliyuncs.com", SandboxEndpoint: "https://api.cn-beijing-vpc.sandbox.aliyuncs.com", Credential: ram},
+	} {
+		if _, err := base.WithOptions(opts); err == nil {
+			t.Fatal("accepted an unprovisioned gateway or credential scope")
+		}
+	}
+	view, err := base.WithOptions(CallOptions{SandboxEndpoint: privateGateway, Credential: ram})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.apiKey != "" || view.keyTeam != "" || base.apiKey != "old-key" {
+		t.Fatal("changed or inherited a key from another gateway scope")
+	}
+}
+
+func TestPrivateGatewayRoutesByReceiptAndSelectedRegion(t *testing.T) {
 	const private = "cn-hangzhou-vpc.sandbox.aliyuncs.com"
 	const public = "cn-hangzhou.sandbox.aliyuncs.com"
 	for _, tc := range []struct {
 		gateway, domain string
-		bind            bool
+		want            string
 	}{
-		{private, public, false},
-		{private, strings.ToUpper(public), false},
-		{private, "CN-HANGZHOU-VPC.e2b.fc.aliyuncs.com", true},
-		{private, "CN-BEIJING-VPC.e2b.fc.aliyuncs.com", false},
-		{private, "cn-beijing.e2b.fc.aliyuncs.com", false},
-		{private, "cn-hangzhou.e2b.fc.aliyuncs.com", false},
-		{private, private, true},
-		{private, private + ".", false},
-		{public, private, true},
-		{"example.test", "example.test", true},
-		{"EXAMPLE.TEST:443", "example.test", true},
-		{"example.test:8443", "example.test", false},
-		{"example.test:8443", "example.test:8443", false},
+		{private, public, private},
+		{private, strings.ToUpper(public), private},
+		{private, "CN-HANGZHOU-VPC.e2b.fc.aliyuncs.com", "CN-HANGZHOU-VPC.e2b.fc.aliyuncs.com"},
+		{private, "CN-BEIJING-VPC.e2b.fc.aliyuncs.com", ""},
+		{private, "cn-beijing.e2b.fc.aliyuncs.com", ""},
+		{private, "cn-hangzhou.e2b.fc.aliyuncs.com", private},
+		{private, private, private},
+		{private, private + ".", ""},
+		{public, private, private},
+		{"example.test", "example.test", "example.test"},
+		{"EXAMPLE.TEST:443", "example.test", "example.test"},
+		{"example.test:8443", "example.test", ""},
+		{"example.test:8443", "example.test:8443", ""},
 	} {
 		t.Run(tc.gateway+"/"+tc.domain, func(t *testing.T) {
 			hc := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -106,23 +160,91 @@ func TestPrivateGatewayDoesNotBindPublicData(t *testing.T) {
 			for _, view := range []*Sandbox{sb, custom, exact, cleared} {
 				host, hostErr := view.GetHost(8080)
 				mcp, mcpErr := view.GetMCPURL()
-				if tc.bind {
-					if hostErr != nil || mcpErr != nil || host != "8080-inst."+tc.domain || mcp != "https://50005-inst."+tc.domain+"/mcp" {
+				if tc.want != "" {
+					if hostErr != nil || mcpErr != nil || host != "8080-inst."+tc.want || mcp != "https://50005-inst."+tc.want+"/mcp" {
 						t.Fatalf("lost business routes %q %q: %v %v", host, mcp, hostErr, mcpErr)
 					}
 				} else if !errors.Is(hostErr, ErrDataUnavailable) || !errors.Is(mcpErr, ErrDataUnavailable) {
 					t.Fatalf("unconfirmed business routes %q %q", host, mcp)
 				}
 			}
-			if tc.bind {
-				if url, err := sb.EnvdAPIURL(); err != nil || url != "https://49983-inst."+tc.domain {
-					t.Fatalf("instance origin %q: %v", url, err)
+			if tc.want != "" {
+				for _, get := range []func() (string, error){sb.EnvdAPIURL, sb.EnvdDirectURL, cleared.EnvdDirectURL} {
+					if url, err := get(); err != nil || url != "https://49983-inst."+tc.want {
+						t.Fatalf("instance origin %q: %v", url, err)
+					}
 				}
 				return
 			}
 			for _, get := range []func() (string, error){sb.EnvdAPIURL, sb.EnvdDirectURL, func() (string, error) { return sb.GetHost(8080) }} {
 				if url, err := get(); !errors.Is(err, ErrDataUnavailable) {
 					t.Fatalf("exposed an automatic public route %q: %v", url, err)
+				}
+			}
+		})
+	}
+}
+
+func TestPrivateEnvdOverrideSuppliesDefaultFileOrigin(t *testing.T) {
+	const public = "cn-hangzhou.sandbox.aliyuncs.com"
+	const private = "https://49983-inst.cn-hangzhou-vpc.sandbox.aliyuncs.com"
+	const files = "https://files.internal.example"
+	const shared = "https://shared.internal.example"
+	const gateway = "api.cn-hangzhou.e2b.fc.aliyuncs.com"
+	httpClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/health" {
+			if req.URL.String() != private+"/health" || req.Header.Get("X-Access-Token") != "instance-token" || req.Header.Get("X-API-Key") != "" {
+				t.Fatal("unexpected data route or credentials")
+			}
+			return &http.Response{StatusCode: 204, Body: http.NoBody, Request: req}, nil
+		}
+		if req.URL.Hostname() != gateway || req.Header.Get("X-API-Key") != "team-key" || req.Header.Get("X-Access-Token") != "" {
+			t.Fatal("unexpected control route or credentials")
+		}
+		status := 200
+		if req.URL.Path == "/sandboxes" {
+			status = 201
+		}
+		body := `{"sandboxID":"inst","domain":"` + public + `","envdVersion":"0.6.1","envdAccessToken":"instance-token"}`
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	c, err := NewClient(Config{Endpoint: "sandbox.cn-hangzhou.aliyuncs.com", APIKey: "team-key", APIKeyTeamID: "team", HTTPClient: httpClient})
+	if err != nil {
+		t.Fatal(err)
+	}
+	operations := map[string]func(*DataConnection) (*Sandbox, error){
+		"create": func(connection *DataConnection) (*Sandbox, error) {
+			return c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "team", TemplateID: Ptr("tpl"), Connection: connection})
+		},
+		"connect": func(connection *DataConnection) (*Sandbox, error) {
+			return c.Sandbox.Connect(t.Context(), ConnectSandboxRequest{TeamID: "team", SandboxID: "inst", Connection: connection})
+		},
+	}
+	for action, request := range operations {
+		t.Run(action, func(t *testing.T) {
+			for _, tc := range []struct{ envd, explicit, want string }{
+				{private, "", private}, {private, files, files}, {shared, "", "https://49983-inst." + public},
+			} {
+				sb, err := request(&DataConnection{URL: tc.envd, DirectURL: tc.explicit})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if sb.SandboxDomain() != public {
+					t.Fatal("changed the control receipt domain")
+				}
+				if addr, err := sb.GetHost(8080); err != nil || addr != "8080-inst."+public {
+					t.Fatalf("business route %s: %v", addr, err)
+				}
+				if addr, err := sb.EnvdAPIURL(); err != nil || addr != tc.envd {
+					t.Fatalf("envd origin %s: %v", addr, err)
+				}
+				if addr, err := sb.DownloadURL("/notes", nil); err != nil || !strings.HasPrefix(addr, tc.want+"/files?") {
+					t.Fatalf("incorrect signed file origin: %v", err)
+				}
+				if tc.envd == private {
+					if running, err := sb.IsRunning(t.Context()); !running || err != nil {
+						t.Fatal("private health request failed", err)
+					}
 				}
 			}
 		})

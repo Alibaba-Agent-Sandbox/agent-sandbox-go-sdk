@@ -55,11 +55,13 @@ SCHEMAS["TemplateBuildStep"].pop("oneOf")
 SCHEMAS["JuiceFSVolumeConfig"]["properties"]["token"].pop("writeOnly", None)
 EXCLUDE = {"CustomDomain", "ResourceGroup", "ResourceTag", "Metric", "ResourceUsage"}
 METHODS = {
+    "ChangeResourceGroup": "Change",
     "DeleteSandbox": "Kill",
     "ConnectSandbox": "Connect",
     "PauseSandbox": "Pause",
     "AllocateSandboxL4Endpoint": "AllocateL4Endpoint",
     "AppendSandboxMounts": "AppendMounts",
+    "ResetApiKey": "Reset",
 }
 INITIALISMS = {
     v.lower(): v
@@ -95,6 +97,7 @@ INITIALISMS = {
     )
 }
 NAMES = {
+    "E2BTeam": "Team",
     "E2BSnapshot": "Snapshot",
     "E2BVolume": "Volume",
     "PublicTemplate": "Template",
@@ -114,13 +117,11 @@ PROJECT = {
     "UpdateSandbox": ("sandbox", "SandboxInfo"),
     "AllocateSandboxL4Endpoint": ("endpoint", "L4EndpointInfo"),
 }
-# Signed credential lookups use the same protocol and pagination as resource
-# methods. Keep their Go methods, requests and response models package-private.
-CREDENTIAL_READS = {
-    "GetTeam": "getTeam", "ListTeams": "listTeams",
-    "ListApiKeys": "listAPIKeys", "DescribeApiKey": "describeAPIKey",
+NULL_INPUT = {
+    "CreateSandboxRequest": {"metadata", "envVars", "network"},
+    "CreateApiKeyInput": {"allowedVpcs"},
+    "UpdateApiKeyInput": {"ipWhitelist", "ipBlacklist", "allowedVpcs"},
 }
-CREDENTIAL_TYPES = {"E2BTeam": "teamInfo", "ApiKey": "apiKeyInfo", "IPConfig": "ipConfigInfo"}
 # These gateway response fields distinguish an omitted value from JSON null.
 NULL_OUTPUT = {
     "Sandbox": {"templateName", "resourceTags"},
@@ -142,6 +143,7 @@ SPARSE = {
     "PublicTemplateStatus": {"state"},
     "TemplateInfoResourceTagsItem": {"tagKey", "tagValue"},
     "SandboxPage": {"maxResults"},
+    "QuotaUpdateResult": {"usage"},
     "OSSVolumeConfig": {"endpoint"},
     "AgenticBucketVolumeConfig": {"agenticBucket", "bucketName", "endpoint"},
 }
@@ -247,6 +249,10 @@ def ops():
             if body:
                 props, required = body_fields(body)
                 for k, v in props.items():
+                    if o["operationId"] != "CreateSandbox" and k in NULL_INPUT.get(
+                        body.get("$ref", "").rsplit("/", 1)[-1], set()
+                    ):
+                        v = {**v, "nullable": True}
                     assert k not in fields
                     fields[k] = ("body", v, k in required, "")
             a = o["operationId"]
@@ -301,8 +307,6 @@ class Writer:
     def type(self, s, name, out):
         if "$ref" in s:
             n = ref(s)
-            if n in CREDENTIAL_TYPES:
-                return self.type(deref(s), CREDENTIAL_TYPES[n], out)
             return self.type(
                 deref(s), go_name(NAMES.get(n, n)) + ("Info" if out else ""), out
             )
@@ -405,7 +409,8 @@ class Writer:
 
 def normalized(s, mode, parent=None):
     if "$ref" in s:
-        return {"$ref": "#/$defs/" + mode + "_" + ref(s)}
+        shape = {"$ref": "#/$defs/" + mode + "_" + ref(s)}
+        return {"anyOf": [shape, {"type": "null"}]} if s.get("nullable") else shape
     x = copy.deepcopy(s)
     # Preserve wire types and dispatch choices. Business values are evaluated by the API.
     for key in ("pattern", "minimum", "maximum", "maxLength", "maxItems", "minItems",
@@ -432,6 +437,9 @@ def normalized(s, mode, parent=None):
             for k in ("alias", "clientID", "envdVersion", "memoryMB", "diskSizeMB", "accountID", "userID",
                       "sandboxIdleTimeoutInSeconds", "secure", "envdAccessToken"):
                 x["properties"][k] = {}
+    if mode == "in" and parent in NULL_INPUT:
+        for k in NULL_INPUT[parent]:
+            x["properties"][k]["nullable"] = True
     if mode != "in" and parent in NULL_OUTPUT:
         for k in NULL_OUTPUT[parent]:
             x["properties"][k]["nullable"] = True
@@ -474,9 +482,7 @@ def generate():
     table = []
     index = []
     for a, resource, method, verb, path, fs, body, body_req, success in ops():
-        if resource in ("Team", "APIKey") and (a not in CREDENTIAL_READS or verb != "GET"):
-            raise ValueError(f"unexpected credential operation: {a}")
-        g = CREDENTIAL_READS.get(a, go_name(a))
+        g = go_name(a)
         req = g + "Request"
         w.structs[req] = [
             w.field(g, k, shape, required, False)
@@ -484,7 +490,12 @@ def generate():
         ]
         if a == "CreateSandbox":
             # Client-side selection is resolved to one physical template before sending.
-            w.structs[req].extend([("CPU", "*float64", "-", False), ("MemorySize", "*int32", "-", False)])
+            w.structs[req].extend([
+                ("IdempotencyKey", "*string", "-", False),
+                ("NullFields", "CreateSandboxNullFields", "-", False),
+                ("CPU", "*float64", "-", False),
+                ("MemorySize", "*int32", "-", False),
+            ])
         if a in ("CreateSandbox", "ConnectSandbox"):
             w.structs[req].append(("Connection", "*DataConnection", "-", False))
         if a == "ConnectSandbox":
@@ -492,8 +503,6 @@ def generate():
         if a == "ListSandboxes":
             w.structs[req].append(("TemplateName", "*string", "-", False))
         code, shape = next(iter(success.items()))
-        if a in CREDENTIAL_READS:
-            resource = {"Team": "team", "APIKey": "apiKey"}[resource]
         ret = output_name(a, resource, method, shape)
         w.responses.add(ret)
         w.declare(deref(shape), ret, True)
@@ -560,12 +569,11 @@ def generate():
             spec.append("bodyRequired:true")
         table.append(jsonlit(a) + ":{" + ",".join(spec) + "},")
         methods.append((resource, method, a, req, ret, PROJECT.get(a), fs))
-        if a not in CREDENTIAL_READS:
-            index.append((a, resource, method, req, ret, fs))
+        index.append((a, resource, method, req, ret, fs))
     examples = json.loads((ROOT / "internal/contract/testdata/operations.json").read_text())
     expected = {case["action"] for case in examples}
-    generated = {row[0] for row in index}
-    if expected != generated or len(expected) != len(examples) or len(generated) != len(index):
+    generated = {row[2] for row in methods}
+    if expected != generated or len(expected) != len(examples) or len(generated) != len(methods):
         raise ValueError(f"missing, extra or duplicate public contract examples: {expected ^ generated}")
     deps = set()
 
@@ -590,7 +598,7 @@ def generate():
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$defs": {k: v for k, v in defs.items() if k in deps},
     }
-    resources = sorted({r for _, r, *_ in index})
+    resources = sorted({r for r, *_ in methods})
     lines = [BANNER, 'import "context"', "", "type Resources struct {"]
     lines.extend(r + " " + r + "Service" for r in resources)
     lines += ["}", "", "func newResources(c *Client) Resources { return Resources{"]
@@ -598,16 +606,6 @@ def generate():
     lines += ["}}", ""]
     lines.extend(f"type {r}Service struct {{ c *Client }}" for r in resources)
     for r, m, a, req, ret, proj, fs in methods:
-        if a in CREDENTIAL_READS:
-            name = CREDENTIAL_READS[a]
-            lines += ["", f"func (c *Client) {name}(ctx context.Context, req {req}) (*{ret}, error) {{",
-                      f"p,err:=prepareControl({jsonlit(a)}, req)", "if err!=nil { return nil,err }"]
-            if m == "List":
-                lines.append(f"return newPager[{ret}](c,p).nextPage(ctx)")
-            else:
-                lines.append(f'return fetchControlPage[{ret}](ctx,c,p,"")')
-            lines.append("}")
-            continue
         bind = a in ("CreateSandbox", "ConnectSandbox")
         dest = "Sandbox" if bind else proj[1] if proj else ret
         lines.extend(
@@ -620,6 +618,7 @@ def generate():
             ]
         )
         if a == "CreateSandbox":
+            lines.append("p.idempotencyKey = req.IdempotencyKey")
             lines.append("p.profileCPU,p.profileMemory = req.CPU,req.MemorySize")
         if bind:
             retries = "req.Retries" if a == "ConnectSandbox" else "nil"

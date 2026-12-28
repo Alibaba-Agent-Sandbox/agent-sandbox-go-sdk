@@ -48,6 +48,14 @@ func invokePreviewPOP(ctx context.Context, send nativePOPCall, action string, pa
 	if err != nil {
 		return wireResponse{}, err
 	}
+	// The current mutation URL contains only the Key ID. Verify the supplied
+	// Team with the read route before issuing a scoped mutation.
+	if isPreviewAPIKeyMutation(action) && path["teamId"] != "" {
+		checked, err := invokePreviewPOP(ctx, send, "DescribeApiKey", path, nil, nil)
+		if err != nil {
+			return checked, err
+		}
+	}
 	r, err := req.send(ctx, send)
 	if err != nil {
 		return r, err
@@ -156,6 +164,24 @@ func makePreviewPOPRequest(op native.Operation, action string, path map[string]s
 			}
 		}
 	}
+	if strings.HasSuffix(action, "TeamQuota") {
+		values["tagValue"] = values["teamId"]
+		delete(values, "teamId")
+		if v, ok := values["memorySize"]; ok {
+			n, valid := native.Int(v)
+			if n == -1024 {
+				return req, &UnsupportedError{Action: action, Reason: "MemorySize=-1024 would be sent as the unlimited marker -1"}
+			}
+			if !valid || (n != -1 && n%1024 != 0) {
+				return req, &UnsupportedError{Action: action, Reason: "MemorySize must be expressible in whole GB"}
+			}
+			if n != -1 {
+				n /= 1024
+			}
+			delete(values, "memorySize")
+			values["memoryGB"] = n
+		}
+	}
 	if action == "CreateVolume" || action == "UpdateVolume" {
 		mount := map[string]any{}
 		for _, k := range []string{"role", "vpcConfig"} {
@@ -208,7 +234,8 @@ func makePreviewPOPRequest(op native.Operation, action string, path map[string]s
 			delete(values, "nextToken")
 		}
 	}
-	if action == "DescribeApiKey" {
+	switch action {
+	case "DescribeApiKey", "UpdateApiKey", "ResetApiKey", "DeleteApiKey":
 		delete(values, "teamId")
 	}
 	for key, v := range values {
@@ -309,6 +336,15 @@ func (req previewPOPRequest) completeNumberedPage(r *wireResponse, data map[stri
 	return nil
 }
 
+func isPreviewAPIKeyMutation(action string) bool {
+	switch action {
+	case "UpdateApiKey", "ResetApiKey", "DeleteApiKey":
+		return true
+	default:
+		return false
+	}
+}
+
 func guardPreviewScope(action string, path map[string]string, payload map[string]any) error {
 	team := path["teamId"]
 	checkKey := func(value any) error {
@@ -316,7 +352,8 @@ func guardPreviewScope(action string, path map[string]string, payload map[string
 		if !ok {
 			return &ContractError{Action: action, Field: "$.apiKey"}
 		}
-		if returned, present := row["teamID"]; present && team != "" && returned != team {
+		returned, present := row["teamID"]
+		if team != "" && (present || !isPreviewAPIKeyMutation(action)) && returned != team {
 			return &ContractError{Action: action, Field: "$.apiKey.teamID"}
 		}
 		if id, ok := path["apiKeyId"]; ok && row["apiKeyID"] != id {
@@ -336,6 +373,7 @@ func guardPreviewScope(action string, path map[string]string, payload map[string
 					return err
 				}
 			}
+		case "DeleteApiKey":
 		default:
 			if err := checkKey(payload["apiKey"]); err != nil {
 				return err
@@ -345,13 +383,17 @@ func guardPreviewScope(action string, path map[string]string, payload map[string
 	if team == "" {
 		return nil
 	}
-	for _, k := range []string{"team", "volume", "snapshot"} {
+	for _, k := range []string{"team", "volume", "snapshot", "quota"} {
 		row, ok := payload[k].(map[string]any)
 		if !ok {
 			continue
 		}
-		if v, present := row["teamID"]; present && v != team {
-			return &ContractError{Action: action, Field: "$." + k + ".teamID"}
+		teamKey := "teamID"
+		if k == "quota" {
+			teamKey = "tagValue"
+		}
+		if v, present := row[teamKey]; present && v != team {
+			return &ContractError{Action: action, Field: "$." + k + "." + teamKey}
 		}
 		for _, id := range []string{"volumeId", "snapshotId", "templateId"} {
 			if expected, found := path[id]; found {

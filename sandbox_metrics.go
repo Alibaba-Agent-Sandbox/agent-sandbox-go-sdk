@@ -57,7 +57,7 @@ func sameMetricOrigin(a, b string) bool {
 
 // GetMetrics reads samples for the given ID, including a terminated instance's retained history.
 func (s SandboxService) GetMetrics(ctx context.Context, sandboxID string, options *GetMetricsOptions) ([]SandboxMetrics, error) {
-	return s.c.getMetrics(ctx, sandboxID, "", options)
+	return s.c.getMetrics(ctx, sandboxID, nil, options)
 }
 
 // GetMetrics reads samples from the Team gateway without connecting to envd.
@@ -65,10 +65,10 @@ func (s *Sandbox) GetMetrics(ctx context.Context, options *GetMetricsOptions) ([
 	if s == nil || s.client == nil {
 		return nil, ErrDataUnavailable
 	}
-	return s.client.getMetrics(ctx, s.SandboxID, s.TeamID, options)
+	return s.client.getMetrics(ctx, s.SandboxID, &s.TeamID, options)
 }
 
-func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMetricsOptions) ([]SandboxMetrics, error) {
+func (c *Client) getMetrics(ctx context.Context, id string, scope *string, options *GetMetricsOptions) ([]SandboxMetrics, error) {
 	if ctx == nil {
 		return nil, errors.New("sandbox: nil context")
 	}
@@ -83,11 +83,7 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 		return nil, errors.New("sandbox: metrics path requires a sandbox ID")
 	}
 	base, boundKey, boundTeam := c.metricBinding()
-	envURL := metricEnvironmentURL()
 	address := base
-	if address == "" {
-		address = envURL
-	}
 	if opts.Domain != nil && *opts.Domain != "" {
 		address = "https://api." + *opts.Domain
 	}
@@ -99,15 +95,13 @@ func (c *Client) getMetrics(ctx context.Context, id, team string, options *GetMe
 		return nil, errors.New("sandbox: get metrics requires a regional Team-key API origin")
 	}
 	same := sameMetricOrigin(address, base)
+	team := val(scope)
 	key := overrideValue(opts.APIKey, "")
 	if key == "" && same && (team == "" || team == boundTeam) {
 		key = boundKey
 	}
-	if key == "" && (sameMetricOrigin(envURL, address) || (envURL == "" && same)) {
-		candidate := os.Getenv("E2B_API_KEY")
-		if !same || team == "" || team == boundTeam || candidate != boundKey {
-			key = candidate
-		}
+	if key == "" && scope == nil && sameMetricOrigin(metricEnvironmentURL(), address) {
+		key = os.Getenv("E2B_API_KEY")
 	}
 	if key == "" && same && team != "" && boundKey == "" && c.credential != nil {
 		lookupCtx := ctx

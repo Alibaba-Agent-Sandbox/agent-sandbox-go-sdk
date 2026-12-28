@@ -29,6 +29,21 @@ type CallOptions struct {
 	Retries              *int
 }
 
+func standardHTTPS(u *url.URL) bool {
+	return u.Scheme == "https" && (u.Port() == "" || u.Port() == "443")
+}
+
+func officialPOPRegion(address string) string {
+	u, err := origin(address)
+	if err != nil || !standardHTTPS(u) {
+		return ""
+	}
+	if match := regionalPOP.FindStringSubmatch(strings.ToLower(u.Hostname())); match != nil {
+		return strings.TrimSuffix(match[2], "-vpc")
+	}
+	return ""
+}
+
 func regionalOrigins(endpoint, apiURL, gateway, domain string) (pop, instance, region string, err error) {
 	if endpoint == "" {
 		endpoint = apiURL
@@ -41,7 +56,7 @@ func regionalOrigins(endpoint, apiURL, gateway, domain string) (pop, instance, r
 		return "", "", "", errors.New("sandbox: Endpoint and APIURL select different origins")
 	}
 	popRegion := ""
-	if m := regionalPOP.FindStringSubmatch(strings.ToLower(u.Hostname())); u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") && len(m) > 0 {
+	if m := regionalPOP.FindStringSubmatch(strings.ToLower(u.Hostname())); standardHTTPS(u) && len(m) > 0 {
 		popRegion = m[2]
 		if m[1] == "" && !strings.HasSuffix(popRegion, "-vpc") {
 			region = popRegion
@@ -64,7 +79,7 @@ func regionalOrigins(endpoint, apiURL, gateway, domain string) (pop, instance, r
 			return "", "", "", err
 		}
 		instance = gw.String()
-		if m := regionalGateway.FindStringSubmatch(strings.ToLower(gw.Hostname())); gw.Scheme == "https" && (gw.Port() == "" || gw.Port() == "443") && len(m) > 0 {
+		if m := regionalGateway.FindStringSubmatch(strings.ToLower(gw.Hostname())); standardHTTPS(gw) && len(m) > 0 {
 			gr := strings.TrimSuffix(m[1], "-vpc")
 			if popRegion != "" && strings.TrimSuffix(popRegion, "-vpc") != gr {
 				return "", "", "", errors.New("sandbox: control endpoints are in different regions")
@@ -79,6 +94,14 @@ func regionalOrigins(endpoint, apiURL, gateway, domain string) (pop, instance, r
 
 func equalOrEmptyOrigin(a, b string) bool {
 	return a == b || sameMetricOrigin(a, b)
+}
+
+func (c *Client) hasSelectedGateway() bool {
+	if c.sandboxEndpoint == "" {
+		return false
+	}
+	_, implicit, _, _ := regionalOrigins(c.endpoint, "", "", "")
+	return !sameMetricOrigin(c.sandboxEndpoint, implicit)
 }
 
 func validTeamBinding(key, team string) bool {
@@ -102,7 +125,11 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 	if pop == "" {
 		pop = c.endpoint
 	}
-	if gw == "" && o.Domain == "" && sameMetricOrigin(pop, c.endpoint) {
+	popChanged := !sameMetricOrigin(c.endpoint, pop)
+	popRegion := officialPOPRegion(pop)
+	sameRegion := popRegion != "" && popRegion == officialPOPRegion(c.endpoint)
+	explicitGateway := gw != "" || o.Domain != ""
+	if !explicitGateway && (!popChanged || sameRegion && c.hasSelectedGateway()) {
 		gw = c.sandboxEndpoint
 	}
 	var err error
@@ -110,16 +137,17 @@ func (c *Client) WithOptions(o CallOptions) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	popChanged := !sameMetricOrigin(c.endpoint, v.endpoint)
 	gatewayChanged := !equalOrEmptyOrigin(c.sandboxEndpoint, v.sandboxEndpoint)
 	if popChanged && o.Credential == nil && o.APIKey == "" {
 		return nil, errors.New("sandbox: a different POP origin requires an explicit Credential or a bound Team key")
 	}
-	if gatewayChanged && (o.SandboxEndpoint != "" || o.Domain != "") && o.APIKey == "" {
-		return nil, errors.New("sandbox: a different explicit sandbox gateway requires its APIKey and APIKeyTeamID")
-	}
 	if !validTeamBinding(o.APIKey, o.APIKeyTeamID) {
 		return nil, errors.New("sandbox: configure APIKey and APIKeyTeamID together")
+	}
+	reuseRAM := !popChanged && c.apiKey == "" && c.credential != nil && !c.useTeamKeyResources
+	localRAM := (o.Credential != nil || reuseRAM) && sameRegion && popRegion == strings.TrimSuffix(v.region, "-vpc")
+	if gatewayChanged && explicitGateway && o.APIKey == "" && !localRAM {
+		return nil, errors.New("sandbox: a different explicit sandbox gateway requires its APIKey and APIKeyTeamID")
 	}
 	if popChanged || gatewayChanged || o.Credential != nil {
 		v.apiKey, v.keyTeam = "", ""

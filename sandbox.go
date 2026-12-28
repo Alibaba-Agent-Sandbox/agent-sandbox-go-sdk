@@ -4,10 +4,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/internal/envd"
 )
 
 // Sandbox is one existing instance and its data connection. SandboxID identifies the
@@ -41,6 +42,9 @@ func (c *Client) bindSandbox(r wireResponse, action, team string) (*Sandbox, err
 	}
 	if data.DirectURL == "" {
 		data.DirectURL = envdURL
+		if sameRegionPrivateEnvd(id, data.URL, verifiedDomain) {
+			data.DirectURL = data.URL
+		}
 	}
 	if issued := r.EnvdVersion; issued != "" {
 		if data.Version != "" && data.Version != issued {
@@ -67,12 +71,33 @@ func (c *Client) automaticRoute(id, domain string) (string, string) {
 		return "", ""
 	}
 	m := instanceDomain.FindStringSubmatch(strings.ToLower(domain))
-	// A private gateway must never select a public data route automatically.
+	if len(m) > 0 && c.region == m[1]+"-vpc" {
+		privateDomain := c.region + ".sandbox.aliyuncs.com"
+		if sameMetricOrigin(c.sandboxEndpoint, "https://api."+privateDomain) {
+			// A replay can report the public suffix saved on the first request.
+			return privateDomain, "https://49983-" + id + "." + privateDomain
+		}
+	}
+	// An automatic private route must never fall back to a public origin.
 	regional := len(m) > 0 && c.region != "" && (m[1] == c.region || strings.TrimSuffix(m[1], "-vpc") == c.region)
 	if regional || (!strings.Contains(domain, ":") && strings.EqualFold(strings.TrimSuffix(c.sandboxEndpoint, ":443"), "https://api."+domain)) {
 		return domain, "https://49983-" + id + "." + domain
 	}
 	return "", ""
+}
+
+func sameRegionPrivateEnvd(id, raw, automaticDomain string) bool {
+	public := instanceDomain.FindStringSubmatch(strings.ToLower(automaticDomain))
+	if public == nil {
+		return false
+	}
+	u, err := dataOrigin(raw)
+	if err != nil || !standardHTTPS(u) {
+		return false
+	}
+	label, suffix, _ := strings.Cut(strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), ".")
+	private := instanceDomain.FindStringSubmatch(suffix)
+	return label == "49983-"+strings.ToLower(id) && private != nil && private[1] == public[1]+"-vpc"
 }
 
 // FromConnection builds a handle from an existing service receipt and explicit

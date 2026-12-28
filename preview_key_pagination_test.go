@@ -177,7 +177,7 @@ func TestNumberedPagesPreserveRowsAndUseReturnedPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	teams, err := c.listTeams(ctx, listTeamsRequest{PageNumber: Ptr(int32(8))})
+	teams, err := c.Team.List(ctx, ListTeamsRequest{PageNumber: Ptr(int32(8))})
 	if err != nil || len(teams.Teams) != 2 || val(teams.NextToken) != "2" || teams.ResponseMetadata.EnvelopeFields["pageNumber"] != int64(1) {
 		t.Fatal(teams, err)
 	}
@@ -185,13 +185,13 @@ func TestNumberedPagesPreserveRowsAndUseReturnedPage(t *testing.T) {
 	if _, err = teams.NextPage(ctx); !errors.As(err, &repeated) || repeated.Reason != "repeated cursor" {
 		t.Fatal(err)
 	}
-	for _, start := range []listTeamsRequest{{PageNumber: Ptr(int32(2))}, {NextToken: Some("2")}} {
-		page, err := c.listTeams(ctx, start)
+	for _, start := range []ListTeamsRequest{{PageNumber: Ptr(int32(2))}, {NextToken: Some("2")}} {
+		page, err := c.Team.List(ctx, start)
 		if !errors.As(err, &repeated) || repeated.LastResult != nil || len(page.Teams) != 2 {
 			t.Fatal("expected both private rows but no page on the exported error", err)
 		}
 	}
-	keys, err := c.listAPIKeys(ctx, listAPIKeysRequest{TeamID: Ptr("t")})
+	keys, err := c.APIKey.List(ctx, ListAPIKeysRequest{TeamID: Ptr("t")})
 	if err != nil || len(keys.APIKeys) != 1 || keys.NextToken != nil || keys.ResponseMetadata.EnvelopeFields["total"] != int64(0) {
 		t.Fatal(keys, err)
 	}
@@ -230,13 +230,13 @@ func TestPreviewNumberedPagesUseServiceTotalsPastPage10000(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			q := listTeamsRequest{MaxResults: Ptr(int32(1))}
-			first, err := c.listTeams(t.Context(), q)
+			q := ListTeamsRequest{MaxResults: Ptr(int32(1))}
+			first, err := c.Team.List(t.Context(), q)
 			if err != nil || val(first.NextToken) != "2" {
 				t.Fatal(err)
 			}
 			q.NextToken = Some("9999")
-			before, err := c.listTeams(t.Context(), q)
+			before, err := c.Team.List(t.Context(), q)
 			if err != nil || val(before.NextToken) != "10000" {
 				t.Fatalf("page 9999: %v, %v", before, err)
 			}
@@ -253,13 +253,13 @@ func TestPreviewNumberedPagesUseServiceTotalsPastPage10000(t *testing.T) {
 			if _, err := last.NextPage(t.Context()); !errors.Is(err, io.EOF) {
 				t.Fatal(err)
 			}
-			keys := listAPIKeysRequest{TeamID: Ptr("team"), MaxResults: Ptr(int32(1))}
-			k, err := c.listAPIKeys(t.Context(), keys)
+			keys := ListAPIKeysRequest{TeamID: Ptr("team"), MaxResults: Ptr(int32(1))}
+			k, err := c.APIKey.List(t.Context(), keys)
 			if err != nil || val(k.NextToken) != "2" {
 				t.Fatal(err)
 			}
 			keys.NextToken = Some("10000")
-			got, err := c.listAPIKeys(t.Context(), keys)
+			got, err := c.APIKey.List(t.Context(), keys)
 			want := int32(5)
 			if total > 10_000 {
 				if err != nil || val(got.NextToken) != "10001" {

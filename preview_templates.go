@@ -112,6 +112,10 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 		if k == "sandboxConfig" {
 			continue
 		}
+		if k == "lifecycleHookConfig" {
+			runtime[k] = v
+			continue
+		}
 		key, ok := previewRuntimeNames[k]
 		if !ok {
 			return nil, fmt.Errorf("unrecognized template runtime field %s", k)

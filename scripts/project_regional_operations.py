@@ -1,4 +1,4 @@
-"""Project the six regional POP operations used by the SDK from the official catalog."""
+"""Project the eight regional POP operations used by the SDK from the official catalog."""
 import argparse
 import hashlib
 import json
@@ -7,8 +7,8 @@ from pathlib import Path
 OPERATIONS = {
     "ListCustomDomains": "CustomDomain", "CreateCustomDomain": "CustomDomain",
     "GetCustomDomain": "CustomDomain", "UpdateCustomDomain": "CustomDomain",
-    "DeleteCustomDomain": "CustomDomain",
-    "GetResourceUsage": "ResourceUsage",
+    "DeleteCustomDomain": "CustomDomain", "ChangeResourceGroup": "ResourceGroup",
+    "GetMetricData": "Metrics", "GetResourceUsage": "ResourceUsage",
 }
 
 
@@ -44,6 +44,8 @@ def project(data):
             where, schema = param["in"], shape(param["schema"])
             if where == "body":
                 op["requestBody"] = {"content": {"application/json": {"schema": schema}}}
+                if action == "ChangeResourceGroup":
+                    op["requestBody"]["required"] = True
             else:
                 field = {"name": param["name"], "in": where, "schema": schema}
                 if where == "path" or param.get("required") or param["schema"].get("required"):
@@ -60,10 +62,10 @@ def project(data):
             for key in ("pageNumber", "pageSize"):
                 op["parameters"].append({"name": key, "in": "query", "schema": {"type": "integer"}})
                 op["responses"]["200"]["content"]["application/json"]["schema"]["properties"][key] = {"type": "integer"}
-        if action in ("ListCustomDomains", "DeleteCustomDomain", "GetResourceUsage"):
+        if action in ("ListCustomDomains", "DeleteCustomDomain", "GetMetricData", "GetResourceUsage"):
             # The regional catalog documents a string business code of "200" on success.
             op["x-sdk-success-code"] = "200"
-        if action in ("ListCustomDomains", "GetResourceUsage"):
+        if action in ("ListCustomDomains", "GetMetricData", "GetResourceUsage"):
             properties = op["responses"]["200"]["content"]["application/json"]["schema"]["properties"]
             properties.update(success={"type": "boolean"}, httpStatusCode={"type": "integer"})
         verb, = original["methods"]
@@ -76,5 +78,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("catalog", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument("--check", action="store_true", help="compare the projected contract without changing it")
     args = p.parse_args()
-    args.output.write_text(json.dumps(project(args.catalog.read_bytes()), indent=2) + "\n")
+    projected = json.dumps(project(args.catalog.read_bytes()), indent=2) + "\n"
+    if args.check:
+        if args.output.read_text() != projected:
+            raise SystemExit(f"stale regional API projection: {args.output}")
+    else:
+        args.output.write_text(projected)

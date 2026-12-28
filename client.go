@@ -170,7 +170,7 @@ func validatedAPIHeaders(current, headers http.Header) (http.Header, error) {
 		}
 		switch lower {
 		case "authorization", "proxy-authorization", "host", "cookie", "content-type", "content-length",
-			"transfer-encoding", "connection", "x-api-key", "x-access-token", "e2b-traffic-access-token",
+			"transfer-encoding", "connection", "idempotency-key", "x-api-key", "x-access-token", "e2b-traffic-access-token",
 			"e2b-sandbox-id", "e2b-sandbox-port",
 			"x-acs-action", "x-acs-version", "x-acs-date", "x-acs-security-token", "x-acs-accesskey-id",
 			"x-acs-bearer-token", "x-acs-credentials-provider", "x-acs-zero-trust-idtoken", "x-acs-ram-auth-context":
@@ -225,13 +225,35 @@ type APIError struct {
 	RawCode                  any
 	StatusCode               int
 	Code, Message, RequestID string
-	Headers                  http.Header
-	Details                  any
-	AccessDeniedDetail       any
+	// ErrorCode is the gateway's independent error_code, if supplied.
+	ErrorCode string
+	// SandboxID is the creation receipt's instance ID when consistent with the request.
+	SandboxID          string
+	Headers            http.Header
+	Details            any
+	AccessDeniedDetail any
 }
 
 func (e *APIError) Error() string {
 	return fmt.Sprintf("sandbox: cloud request failed (HTTP %d)", e.StatusCode)
+}
+
+// ShouldRetry returns the service's retry hint and whether it was explicit.
+func (e *APIError) ShouldRetry() (retry bool, known bool) {
+	allTrue := true
+	for _, header := range e.Headers.Values("Should-Retry") {
+		for _, value := range strings.Split(header, ",") {
+			switch strings.ToLower(strings.TrimSpace(value)) {
+			case "false":
+				return false, true
+			case "true":
+				known = true
+			default:
+				allTrue = false
+			}
+		}
+	}
+	return known && allTrue, known && allTrue
 }
 
 // UnsupportedError identifies a requested option the selected service cannot honor.
@@ -254,7 +276,8 @@ func (e *ContractError) Error() string {
 	return fmt.Sprintf("sandbox: invalid %s response at %s", e.Action, e.Field)
 }
 
-func (c *Client) call(ctx context.Context, action string, path map[string]string, query url.Values, body map[string]any) (wireResponse, error) {
+func (c *Client) call(ctx context.Context, req controlRequest) (wireResponse, error) {
+	action, path, query, body := req.action, req.path, req.query, req.body
 	if ctx == nil {
 		return wireResponse{}, errors.New("sandbox: nil context")
 	}
@@ -276,7 +299,7 @@ func (c *Client) call(ctx context.Context, action string, path map[string]string
 	}
 	switch action {
 	case "CreateSandbox", "ConnectSandbox", "ListSandboxes", "GetSandbox", "UpdateSandbox", "PauseSandbox", "DeleteSandbox", "AllocateSandboxL4Endpoint", "AppendSandboxMounts":
-		return c.previewSandbox(ctx, action, path, query, body)
+		return c.previewSandbox(ctx, action, path, query, body, req.idempotencyKey)
 	}
 	return invokePreviewPOP(ctx, c.pop, action, path, query, body)
 }

@@ -118,7 +118,8 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	if c.keyTeam != "" && c.keyTeam != team {
 		return wireResponse{}, errors.New("sandbox: Team must match the configured credential")
 	}
-	if !explicit && (name == "" || strings.Contains(name, ":")) {
+	keyed := p.idempotencyKey != nil
+	if !explicit && (name == "" || strings.Contains(name, ":") || keyed && c.useTeamKeyResources) {
 		return p.physical(ctx, c)
 	}
 	if p.body["snapshotName"] != nil || p.body["snapshotId"] != nil {
@@ -131,16 +132,17 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	var detail wireResponse
 	var err error
 	if name != "" {
+		allowNameFallback := !explicit && !keyed
 		seed, err = c.lookupNativeName(ctx, team, name, false, explicit)
 		if err != nil {
 			var api *APIError
-			if !explicit && (unsignedCredentialFailure(err) || errors.As(err, &api) && (api.StatusCode == 401 || api.StatusCode == 403)) {
+			if allowNameFallback && (unsignedCredentialFailure(err) || errors.As(err, &api) && (api.StatusCode == 401 || api.StatusCode == 403)) {
 				return p.physical(ctx, c)
 			}
 			return wireResponse{}, err
 		}
 		if seed == nil {
-			if !explicit {
+			if allowNameFallback {
 				return p.physical(ctx, c)
 			}
 			return wireResponse{}, errors.New("sandbox: template name must match exactly one template in the specified Team")

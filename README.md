@@ -21,7 +21,17 @@ go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 
 第二条命令应显示模块版本 `v0.0.1-preview.1`。Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
 
-在[使用指南](docs/README.md)中查看模板、沙箱、快照和存储卷的操作步骤与示例。
+使用固定标签时，请查阅[对应版本的使用指南](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/tree/v0.0.1-preview.1/docs)。
+
+### 安装当前源码
+
+要使用当前 Preview 源码中的团队管理、销毁前钩子、创建幂等键或新版 PrivateLink 路由，从 `main` 安装。Go 会在 `go.mod` 中保存解析出的版本。
+
+```bash
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
+```
+
+[当前源码的使用指南](docs/README.md)
 
 ## 从模板创建沙箱并运行 Python
 
@@ -81,6 +91,9 @@ Hello from the sandbox!
 | 创建模板、查看构建状态、选择 CPU 和内存 | [模板](docs/template.md) · [多规格模板](docs/template.md#用同一个模板启动不同规格的实例) |
 | 启动实例、重连、暂停、释放或从快照恢复 | [沙箱](docs/sandbox.md) · [实例状态](docs/sandbox.md#sandbox-状态) · [快照](docs/snapshot.md) |
 | 在实例内运行程序、读写文件和使用版本控制 | [命令](docs/commands.md) · [文件](docs/files.md) · [交互终端](docs/pty.md) · [Git](docs/git.md) |
+| 从 VPC 创建或连接实例 | [PrivateLink 接入](docs/configuration.md#通过-privatelink-从-vpc-访问实例) |
+| 处理创建超时或重试 | [每次创建的幂等键](docs/sandbox.md#使用幂等键安全重试创建) |
+| 管理团队和 API Key、查看配额和监控数据 | [团队与管理](docs/README.md#团队与管理) |
 | 配置访问权限、调整请求选项或排查失败 | [凭据与 RAM 权限](docs/configuration.md) · [客户端选项](docs/client-options.md) · [查询请求 ID](docs/control.md#读取请求-id-和公共响应信息) |
 
 [提交问题](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/issues) · [贡献指南](CONTRIBUTING.md)

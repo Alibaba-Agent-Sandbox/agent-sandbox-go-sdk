@@ -137,7 +137,7 @@ func (p *pager[T]) nextPage(ctx context.Context, headers ...http.Header) (*T, er
 		// A sandbox operation can fail while looking up credentials. Only
 		// the caller's own resource page belongs on the exported error.
 		switch any(page).(type) {
-		case *apiKeyPage, *teamPage:
+		case *APIKeyPage, *TeamPage:
 		default:
 			failure.LastResult = page
 		}

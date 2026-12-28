@@ -20,6 +20,52 @@
 
 使用 `Template.Build` 或 `Template.BuildInBackground` 提交构建时，可以保存返回的模板 ID 和构建 ID，凭这两个 ID 逐次读取构建日志。[编写构建配置](#模板构建配方) · [查询构建状态](#templategetbuildstatus) · [打印构建日志](#打印模板构建日志)
 
+## 配置销毁前的钩子
+
+销毁前的钩子在沙箱内执行指定命令，可用于提交任务状态或保存数据。使用[当前源码](../README.md#安装当前源码)，按[从镜像创建模板](template-to-sandbox.md)准备地域、Team、镜像和凭据。示例镜像应包含可由 `/bin/sh` 读取执行的 `/opt/hooks/prestop.sh`。选择该 Team 中未使用的模板名。每项操作所需的 RAM 权限见[操作权限表](configuration.md#按方法授予权限)。
+
+```go
+hook := &sandbox.TemplateLifecycleHookConfig{
+    PreStop: &sandbox.TemplateLifecycleHookPreStop{
+        Exec: &sandbox.TemplateLifecycleHookExec{
+            Command: []string{"/bin/sh", "/opt/hooks/prestop.sh"},
+        },
+        TimeoutSeconds: sandbox.Some(int32(5)),
+    },
+}
+result, err := client.Template.Create(ctx, sandbox.CreateTemplateRequest{
+    TeamID: sandbox.Ptr(teamID),
+    Name: "worker-hook-test",
+    BuildConfig: sandbox.TemplateBuildConfig{Image: image},
+    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeConfig{LifecycleHookConfig: hook}),
+})
+if err != nil {
+    return err
+}
+fmt.Println(result.Template.TemplateID, result.ResponseMetadata.RequestID)
+```
+
+给已有模板设置时，使用该模板的 ID，并确认它的镜像已包含所用脚本。
+
+```go
+result, err := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
+    TeamID: teamID, TemplateID: templateID,
+    RuntimeConfig: sandbox.Some(sandbox.TemplateRuntimeUpdateConfig{LifecycleHookConfig: hook}),
+})
+if err != nil {
+    return err
+}
+fmt.Println(result.Template.TemplateID, result.ResponseMetadata.RequestID)
+```
+
+如需核实执行，可让脚本向外部存储写入一条本次测试专用的记录，并为它提供访问目标位置所需的最小权限。
+
+1. 用回执的模板 ID 查询状态。模板就绪后，从该 ID 创建测试实例。模板回执不返回钩子字段。
+2. 确认测试记录尚未出现，保存实例 ID，再调用 `sb.Kill(ctx)`。给删除请求留出钩子执行时间。删除返回超时时，可以[查询原实例](sandbox.md#sandboxgetinfo)核对状态。
+3. 在实例之外读回测试记录。测试结束后清理本次创建的模板和记录。
+
+[创建钩子字段](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-createtemplatelifecyclehookconfig) · [更新钩子字段](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-publicupdatetemplatelifecyclehookconfig)
+
 ## Template
 
 ### Template.List
@@ -269,7 +315,7 @@ for _, size := range result.Template.Profiles {
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
 | `TeamID` | `*string` | 非必填 | 单次创建普通模板或 Layer 时，省略会使用账号的默认 Team。多规格模板必须指定 Team ID。创建需要 sandbox:CreateTemplate，多规格还需 sandbox:ListTemplates，清理已建档需 sandbox:DeleteTemplate |
-| `Name` | `string` | 必填 | Team 内唯一的模板名。多规格模板需填写非空名称，服务按各档完整名称校验 |
+| `Name` | `string` | 必填 | Team 内的模板名，名称格式由服务校验。创建多规格模板时使用非空公开名称，服务按各档实际名称校验 |
 | `RuntimeConfig` | `Optional[TemplateRuntimeConfig]` | 非必填 | 普通模板的 CPU、内存与网络。创建 Layer 时传 null 与省略运行配置等价，仍会提交指定的源镜像等设置 |
 | `RuntimeConfig.CPU` | `*float64` | 非必填 | vCPU 核数，可含小数。服务决定可用规格 |
 | `RuntimeConfig.MemorySize` | `*int32` | 非必填 | 内存容量（MB），例如 `8192` |
@@ -286,6 +332,11 @@ for _, size := range result.Template.Profiles {
 | `RuntimeConfig.LogConfig` | `*CreateTemplateLogConfig` | 非必填 | 日志投递位置 |
 | `RuntimeConfig.LogConfig.Project` | `*string` | 非必填 | 日志服务 Project 名称 |
 | `RuntimeConfig.LogConfig.Logstore` | `*string` | 非必填 | 日志服务 Logstore 名称 |
+| `RuntimeConfig.LifecycleHookConfig` | `*TemplateLifecycleHookConfig` | 非必填 | 沙箱的销毁前钩子配置。见[配置销毁前的钩子](#配置销毁前的钩子) |
+| `RuntimeConfig.LifecycleHookConfig.PreStop` | `*TemplateLifecycleHookPreStop` | 非必填 | 沙箱销毁前执行的操作 |
+| `RuntimeConfig.LifecycleHookConfig.PreStop.Exec` | `*TemplateLifecycleHookExec` | 必填 | 设置 PreStop 时提供执行配置 |
+| `RuntimeConfig.LifecycleHookConfig.PreStop.Exec.Command` | `[]string` | 必填 | 设置 PreStop 时填写。第一项为可执行文件，其余项为参数。创建模板时传空切片表示不设置钩子 |
+| `RuntimeConfig.LifecycleHookConfig.PreStop.TimeoutSeconds` | `Optional[int32]` | 非必填 | 钩子时限，单位秒。服务要求正整数，省略或显式传 null 时默认 3 秒 |
 | `BuildConfig` | `TemplateBuildConfig` | 非必填 | 普通模板与 Layer 均可提交源镜像设置、构建动作或[通过代码生成的构建配置](#模板构建配方)。零值省略，`sandbox.EmptyTemplateBuildConfig()` 显式发送空构建对象 |
 | `BuildConfig.Image` | `string` | 非必填 | 源镜像地址。需要显式发送空字符串时可用 `sandbox.TemplateBuildConfig{}.WithImage("")` |
 | `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |
@@ -426,6 +477,11 @@ for _, size := range result.Template.Profiles {
 | `RuntimeConfig.LogConfig` | `Optional[PublicUpdateTemplateLogConfig]` | 非必填 | 日志投递位置 |
 | `RuntimeConfig.LogConfig.Project` | `Optional[string]` | 非必填 | 日志服务 Project 名称 |
 | `RuntimeConfig.LogConfig.Logstore` | `Optional[string]` | 非必填 | 日志服务 Logstore 名称 |
+| `RuntimeConfig.LifecycleHookConfig` | `*TemplateLifecycleHookConfig` | 非必填 | 沙箱的销毁前钩子配置。见[配置销毁前的钩子](#配置销毁前的钩子) |
+| `RuntimeConfig.LifecycleHookConfig.PreStop` | `*TemplateLifecycleHookPreStop` | 非必填 | 沙箱销毁前执行的操作 |
+| `RuntimeConfig.LifecycleHookConfig.PreStop.Exec` | `*TemplateLifecycleHookExec` | 必填 | 设置 PreStop 时提供执行配置 |
+| `RuntimeConfig.LifecycleHookConfig.PreStop.Exec.Command` | `[]string` | 必填 | 设置 PreStop 时填写。第一项为可执行文件，其余项为参数 |
+| `RuntimeConfig.LifecycleHookConfig.PreStop.TimeoutSeconds` | `Optional[int32]` | 非必填 | 钩子时限，单位秒。服务要求正整数，省略或显式传 null 时默认 3 秒 |
 | `BuildConfig` | `Optional[TemplateBuildUpdateConfig]` | 非必填 | 只设置本次修改的构建字段。用 `sandbox.Null[sandbox.TemplateBuildUpdateConfig]()` 提交 `null` |
 | `BuildConfig.Image` | `Optional[string]` | 非必填 | 镜像地址 |
 | `BuildConfig.RegistryType` | `*string` | 非必填 | 源镜像仓库类型，支持 `oci`、`acr`、`acree`。 |

@@ -13,17 +13,17 @@ import pathlib
 import sys
 import urllib.request
 
-# Include the private read-only credential operations in the native adapter.
+# Use the same preview operation selection for the exported API and its native adapter.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'scripts'))
-from generate_controls import SCHEMAS as public_defs, deref, normalized, ops as preview_operations
+from generate_controls import SCHEMAS as public_defs, deref, normalized, ops as public_operations
 
-REVISION = 'eb8b91d83bb13b9bb338878b78d9bc262ab5349d'
+REVISION = 'eed628121bea2c86f4614a467a9f59272e7229b0'
 HASHES = {
-    '_native_schema.py': '354e87f7658f9272b246814706833393883c0c27667e117517ab3ef065a94bbe',
-    '_native_template_schema.py': 'e9fead5c15171849fa04bfa5c253ac548cd660a2c93943965788577a250d4e1e',
-    'control_routes.tsv': '87656031eb89044559fb3bbbce8f47099cc9943715290c6ac71e489af778601f',
-    'control_results.json': '116edd42c8e92cdc6bde587f73ce8b7a47b7d432d7938770a3bf3704d276d24a',
+    '_native_schema.py': '385c12535cb040d425687d6fbf530c08137670a2cb284cd8a1ebf25496f8550d',
+    '_native_template_schema.py': '4df8de29ceaf4b1d3548e59cdab1a5f97d784933e134d33f19edd68689c2796c',
+    'control_routes.tsv': '50222586b04c10dfbd9536582a8edd0301e3837a430d2aafea9da8c71bc6b982',
+    'control_results.json': '588f27aba7907aeb33a1e4942ce55c94ebcd9c2446d5c281e26ef333bf038243',
 }
 
 
@@ -74,6 +74,11 @@ mount["role"] = normalized(public_defs["UpdateVolumeInput"]["properties"]["role"
 for name in ("CreateTemplateRuntimeConfig", "PublicUpdateTemplateRuntimeConfig"):
     properties = native_defs[name]["properties"]
     properties["vpcBindings"] = {"anyOf": [properties["vpcBindings"], {"type": "null"}]}
+# The public hook accepts an omitted timeout, an integer, or JSON null.
+for name in ("CreateTemplateLifecycleHookConfig", "PublicUpdateTemplateLifecycleHookConfig"):
+    properties = native_defs[name]["properties"]["preStop"]["properties"]
+    properties["timeoutSeconds"] = {"anyOf": [properties["timeoutSeconds"], {"type": "null"}]}
+
 
 
 def flatten(shape):
@@ -111,7 +116,9 @@ def flatten(shape):
 
 used = {}
 ops = {}
-for action, _, method, _, _, fields, _, _, responses in preview_operations():
+for public_action, _, method, _, _, fields, _, _, responses in public_operations():
+    action = {'GetTeamQuota': 'DescribeQuota', 'UpdateTeamQuota': 'UpdateQuota',
+              'DeleteTeamQuota': 'DeleteQuota'}.get(public_action, public_action)
     if action not in native_ops:
         continue
     current = native_ops[action]
@@ -125,7 +132,7 @@ for action, _, method, _, _, fields, _, _, responses in preview_operations():
                         if field.get('type') == 'array')
     if action not in extra_ops:
         op['response'] = flatten(response)
-    ops[action] = op
+    ops[public_action] = op
 
 while any(s is None for s in used.values()):
     for key in list(used):
@@ -202,9 +209,6 @@ for row in csv.DictReader(io.StringIO(read_source('tests/fixtures/control_routes
     example = results[row['response']]
     parts = row['resource_method'].split('.')
     arguments = canonical(json.loads(row['arguments']))
-    # The pinned examples request page 1. Make that choice explicit in the public input.
-    if row['action'] in ('ListTeams', 'ListApiKeys'):
-        arguments['pageNumber'] = 1
     routes.append({
         'service': 'APIKey' if parts[0] == 'ApiKey' else parts[0],
         'method': ''.join(x.capitalize() for x in parts[1].split('_')),

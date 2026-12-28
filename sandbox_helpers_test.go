@@ -151,7 +151,8 @@ func TestMetricsRejectsWrongBoundTeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = client.getMetrics(context.Background(), "instance", "this-team", nil)
+	bound := &Sandbox{client: client, SandboxID: "instance", TeamID: "this-team"}
+	_, err = bound.GetMetrics(context.Background(), nil)
 	if err == nil || !strings.Contains(err.Error(), "Team API key") {
 		t.Fatal(err)
 	}
