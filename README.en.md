@@ -25,13 +25,13 @@ For the fixed tag, see the [matching user guide (Chinese)](https://github.com/Al
 
 ### Install the current source
 
-Install from `main` to use the current preview's team administration, pre-stop hooks, sandbox creation idempotency keys, or updated PrivateLink routing. Go records the resolved version in `go.mod`.
+Install from `main` to use the current preview's team administration, pre-stop hooks, sandbox creation idempotency keys, or updated PrivateLink routing. Run the command below in the directory containing your project's `go.mod`. In a new project, run `go mod init example.com/sandbox-app` first. Go records the resolved version in `go.mod`.
 
 ```bash
 go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
 ```
 
-[Current source guide (Chinese)](docs/README.md)
+[Connect through PrivateLink (Chinese)](docs/configuration.md#通过-privatelink-从-vpc-访问实例) · [Handle sandbox creation timeouts (Chinese)](docs/sandbox.md#创建超时或断连后查找实例) · [Configure a pre-stop hook (Chinese)](docs/template.md#配置销毁前的钩子) · [All guides (Chinese)](docs/README.md)
 
 ## Create a sandbox from a template and run Python
 
@@ -92,7 +92,7 @@ Hello from the sandbox!
 | Start, reconnect to, pause, or release an instance | [Sandboxes](docs/sandbox.md) · [States](docs/sandbox.md#sandbox-状态) · [Snapshots](docs/snapshot.md) |
 | Work inside an instance | [Commands](docs/commands.md) · [Files](docs/files.md) · [Interactive terminals](docs/pty.md) · [Git](docs/git.md) |
 | Create or connect to an instance from a VPC | [PrivateLink access](docs/configuration.md#通过-privatelink-从-vpc-访问实例) |
-| Handle a creation timeout or retry | [Per-creation idempotency keys](docs/sandbox.md#使用幂等键安全重试创建) |
+| Handle a creation timeout or retry | [Find an instance after a timeout](docs/sandbox.md#创建超时或断连后查找实例) · [Retry on an idempotency-enabled gateway](docs/sandbox.md#使用幂等键安全重试创建) |
 | Manage teams and API keys, or query quotas and metrics | [Team administration](docs/README.md#团队与管理) |
 | Set up access or investigate a failed call | [Credentials and RAM permissions](docs/configuration.md) · [Client options](docs/client-options.md) · [Request IDs](docs/control.md#读取请求-id-和公共响应信息) |
 

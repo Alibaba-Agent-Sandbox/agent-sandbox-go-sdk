@@ -24,6 +24,8 @@
 
 销毁前的钩子在沙箱内执行指定命令，可用于提交任务状态或保存数据。使用[当前源码](../README.md#安装当前源码)，按[从镜像创建模板](template-to-sandbox.md)准备地域、Team、镜像和凭据。示例镜像应包含可由 `/bin/sh` 读取执行的 `/opt/hooks/prestop.sh`。选择该 Team 中未使用的模板名。每项操作所需的 RAM 权限见[操作权限表](configuration.md#按方法授予权限)。
 
+下面将钩子执行时限设为 5 秒。省略 `TimeoutSeconds` 或使用 `sandbox.Null[int32]()` 时，服务默认给钩子 3 秒。
+
 ```go
 hook := &sandbox.TemplateLifecycleHookConfig{
     PreStop: &sandbox.TemplateLifecycleHookPreStop{
@@ -61,10 +63,21 @@ fmt.Println(result.Template.TemplateID, result.ResponseMetadata.RequestID)
 如需核实执行，可让脚本向外部存储写入一条本次测试专用的记录，并为它提供访问目标位置所需的最小权限。
 
 1. 用回执的模板 ID 查询状态。模板就绪后，从该 ID 创建测试实例。模板回执不返回钩子字段。
-2. 确认测试记录尚未出现，保存实例 ID，再调用 `sb.Kill(ctx)`。给删除请求留出钩子执行时间。删除返回超时时，可以[查询原实例](sandbox.md#sandboxgetinfo)核对状态。
+2. 确认测试记录尚未出现，保存实例 ID，再调用 `sb.Kill`。删除请求需要等钩子执行，示例用 `WithRequestTimeout` 为该调用设置 30 秒请求时限。父级 `ctx` 的截止时间仍然生效。删除返回超时时，可以[查询原实例](sandbox.md#sandboxgetinfo)核对状态。
+
+   ```go
+   killCtx, err := sandbox.WithRequestTimeout(ctx, 30*time.Second)
+   if err != nil {
+       return err
+   }
+   if _, err := sb.Kill(killCtx); err != nil {
+       return err
+   }
+   ```
+
 3. 在实例之外读回测试记录。测试结束后清理本次创建的模板和记录。
 
-验证模板更新时，让新旧脚本写入不同的标记。等模板就绪后，用新建实例核实新标记，再依赖新钩子处理生产任务。
+杭州实测中，`Template.Update` 成功、`Template.GetInfo` 显示 `ready` 后，新建实例仍曾执行旧钩子。验证更新时，让新旧脚本写入不同标记，用新建实例核实新标记后再切换生产任务。若仍记录到旧钩子，或需要按模板 ID 切换，使用 `Template.Create` 新建带新钩子的模板。验证新模板后，再用它的 `TemplateID` 创建实例。
 
 [创建钩子字段](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-createtemplatelifecyclehookconfig) · [更新钩子字段](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-publicupdatetemplatelifecyclehookconfig)
 

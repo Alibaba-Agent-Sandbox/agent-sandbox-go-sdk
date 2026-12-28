@@ -91,7 +91,7 @@ if err != nil { return err }
 
 服务返回的业务码可从 `apiErr.Code` 读取字符串形式。从 `apiErr.RawCode` 可区分 JSON 字符串（`string`）和数字（`json.Number`）。服务省略业务码时这两个字段分别为 `""` 和 `nil`。HTTP 状态码单独从 `apiErr.StatusCode` 读取。服务通过 `error_code` 返回的错误标识可从 `apiErr.ErrorCode` 读取。创建返回错误时，回执中可用于核对的实例 ID 可从 `apiErr.SandboxID` 读取。
 
-`retry, known := apiErr.ShouldRetry()` 可读服务给出的 `Should-Retry` 提示。已知且为 false 时停止自动重试。创建结果未知时，按[幂等键重试说明](sandbox.md#使用幂等键安全重试创建)核对资源。
+`retry, known := apiErr.ShouldRetry()` 可读服务给出的 `Should-Retry` 提示。已知且为 false 时停止自动重试。创建结果未知时，先按[查找实例](sandbox.md#创建超时或断连后查找实例)核对资源。
 
 `ResponseMetadata.RequestID` 是字符串。SDK 优先取正文中的 `requestId` 或 `RequestId`，也能从 `x-acs-request-id`、`x-request-id` 响应头读取。服务未给出时得到空字符串。出参表中另列有 `RequestID *string` 的结果，也可以直接读 `result.RequestID`，先判断指针是否为 `nil`。业务结果码 `Code`、说明 `Message` 可能缺省。空正文的成功响应仍携带 HTTP 状态码和服务提供的请求 ID。
 

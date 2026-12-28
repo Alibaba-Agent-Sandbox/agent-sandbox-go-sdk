@@ -365,15 +365,24 @@ client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_END
 
 需要限制实例的公网入站时，在模板上绑定入站 VPC，再从该模板创建实例。需要限制某个 Team Key 的管控访问时，也给该 Key 绑定来源 VPC。[按绑定的 VPC 限制访问](https://help.aliyun.com/zh/agent-sandbox/restrict-sandbox-access-to-bound-vpcs)
 
-### 用 Go 连接已有实例
+<a id="用-go-连接已有实例"></a>
 
-[安装当前源码](../README.md#安装当前源码)，从客户端 VPC 运行。把沙箱所在地域的 Team ID、该 Team 已有的 API Key 明文和实例 ID 分别设为 `SANDBOX_TEAM_ID`、`SANDBOX_API_KEY`、`SANDBOX_ID`。已有实例应允许从此 VPC 访问。[获取 Team ID 和 Key](#配置-team-api-key)
+### 用 SDK 创建或连接
+
+[安装当前源码](../README.md#安装当前源码)，在运行程序的 VPC 内设置沙箱所在地域的 `SANDBOX_TEAM_ID` 和已有的 `SANDBOX_API_KEY`。按模板 ID 创建或按实例 ID 连接都可以直接使用该 Team 的 Key，Key 须允许来自此 VPC 的请求。[获取 Team ID 和 Key](#配置-team-api-key)
+
+- **连接已有实例。** 将 `SANDBOX_ID` 设为可从该 VPC 访问的运行中实例 ID，清除 `SANDBOX_TEMPLATE_ID`。程序运行一条测试命令，预期输出 `private-link-ready`，保留已有实例。
+- **新建测试实例。** 将 `SANDBOX_TEMPLATE_ID` 设为该 Team 下已就绪模板的 ID，清除 `SANDBOX_ID`。程序先打印本次任务标识，收到回执后打印实例 ID，写入并读回 `private-link-ready`，最后释放本次创建的实例。
+
+将下列代码保存为 `main.go`，在客户端 VPC 内运行 `go run .`。`Endpoint` 用于模板等 RAM 管理 API，`SandboxEndpoint` 用于实例管控。示例用 `WithOptions` 为该客户端关闭环境代理，使实例管控、命令和文件请求直连。
 
 ```go
 package main
 
 import (
 	"context"
+	"crypto/rand"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -383,19 +392,23 @@ import (
 )
 
 func main() {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	if err := connect(ctx); err != nil {
+	if err := checkPrivateLink(ctx); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func connect(ctx context.Context) error {
+func checkPrivateLink(ctx context.Context) (err error) {
 	teamID := os.Getenv("SANDBOX_TEAM_ID")
 	key := os.Getenv("SANDBOX_API_KEY")
 	sandboxID := os.Getenv("SANDBOX_ID")
-	if teamID == "" || key == "" || sandboxID == "" {
-		return fmt.Errorf("set SANDBOX_TEAM_ID, SANDBOX_API_KEY, and SANDBOX_ID")
+	templateID := os.Getenv("SANDBOX_TEMPLATE_ID")
+	if teamID == "" || key == "" {
+		return errors.New("set SANDBOX_TEAM_ID and SANDBOX_API_KEY")
+	}
+	if (sandboxID == "") == (templateID == "") {
+		return errors.New("set exactly one of SANDBOX_ID and SANDBOX_TEMPLATE_ID")
 	}
 	client, err := sandbox.NewClient(sandbox.Config{
 		Endpoint:        "sandbox-vpc.cn-hangzhou.aliyuncs.com",
@@ -407,30 +420,71 @@ func connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
-		TeamID: teamID, SandboxID: sandboxID,
+	client, err = client.WithOptions(sandbox.CallOptions{Proxy: sandbox.Ptr("")})
+	if err != nil {
+		return err
+	}
+	if sandboxID != "" {
+		sb, err := client.Sandbox.Connect(ctx, sandbox.ConnectSandboxRequest{
+			TeamID: teamID, SandboxID: sandboxID,
+		})
+		if err != nil {
+			return err
+		}
+		result, err := sb.Commands.Run(ctx, "printf 'private-link-ready\n'", nil)
+		if err != nil {
+			return err
+		}
+		fmt.Print(result.Stdout)
+		return nil
+	}
+	taskID := rand.Text()
+	fmt.Println("task_id:", taskID)
+	sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
+		TeamID:     teamID,
+		TemplateID: sandbox.Ptr(templateID),
+		Timeout:    sandbox.Ptr(int32(120)),
+		Metadata:   map[string]string{"task_id": taskID},
 	})
 	if err != nil {
 		return err
 	}
-	result, err := sb.Commands.Run(ctx, "printf 'private-link-ready\n'", nil)
+	fmt.Println(sb.SandboxID)
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if _, releaseErr := sb.Kill(cleanup); releaseErr != nil {
+			err = errors.Join(err, fmt.Errorf("release sandbox %s: %w", sb.SandboxID, releaseErr))
+		}
+	}()
+	const path = "/tmp/private-link-check.txt"
+	const want = "private-link-ready"
+	if _, err := sb.Files.Write(ctx, path, want, nil); err != nil {
+		return err
+	}
+	result, err := sb.Files.Read(ctx, path, nil)
 	if err != nil {
 		return err
 	}
-	fmt.Print(result.Stdout)
+	if result.Text != want {
+		return errors.New("sandbox file content differs from what was written")
+	}
+	fmt.Println(result.Text)
 	return nil
 }
 ```
 
-将代码保存到项目的 `main.go`，在客户端 VPC 中运行 `go run .`。预期输出是 `private-link-ready`。如需新建测试实例，在同一个客户端上用已就绪模板 ID 和 Team ID [创建沙箱](sandbox.md#创建实例运行命令与清理)，写入并读回一个文件，完成后释放本次创建的实例。
+若创建回执丢失，保留程序打印的任务标识，按[查找实例](sandbox.md#创建超时或断连后查找实例)核对创建结果。若程序报告释放失败，使用打印的实例 ID [查询并释放](sandbox.md#sandboxkill)。
 
-`Endpoint` 用于模板等 RAM 管理 API，`SandboxEndpoint` 用于实例管控。选择官方私网网关时，同地域的官方公网回执也可用于生成私网的 envd、文件直连和业务端口地址。`sb.SandboxDomain()` 保留服务回执原值。通过 `sb.EnvdAPIURL()`、`sb.EnvdDirectURL()` 和 `sb.GetHost(port)` 查看生效地址。若回执域名无法核对，检查地域和服务配置，或显式提供可信的 [实例数据地址](data.md#手动指定实例地址)。实例私网请求没有自动公网回退。使用私网管控入口时，数据请求也走私网。
+选择官方私网网关时，同地域的官方公网回执也可用于生成私网的 envd、文件直连和业务端口地址。`sb.SandboxDomain()` 保留服务回执原值。通过 `sb.EnvdAPIURL()`、`sb.EnvdDirectURL()` 和 `sb.GetHost(port)` 查看生效地址。若回执域名无法核对，检查地域和服务配置，或显式提供可信的 [实例数据地址](data.md#手动指定实例地址)。实例私网请求失败时返回原错误。
 
-在同一台客户端排错时，先检查管控域名是否解析到终端节点，以及 Team Key 的归属、地域和来源 VPC。实例创建或连接成功后，再检查数据域名是否解析到预期内网地址，并用真实命令或文件操作核对。如果程序通过代理访问外网，给私网服务域名配置直连。访问受保护的业务端口时，用 `sb.GetHost(port)` 得到地址，并通过 HTTP 头 `e2b-traffic-access-token` 发送 `sb.TrafficAccessToken()`。受保护实例的[文件签名链接](sandbox.md#downloadurl)仍需实例令牌，日志中请避免保留令牌或已签名的链接。仅用于测试的终端节点确认无其他客户端依赖后可删除，避免继续计费。
+在同一台客户端排错时，先检查管控域名是否解析到终端节点，以及 Team Key 的归属、地域和来源 VPC。实例创建或连接成功后，再检查数据域名是否解析到预期内网地址，并用实际命令或文件操作核对。`Config.Proxy` 留空时使用默认代理行为。若客户端沿用环境代理，也可在启动 Go 程序前将实际使用的私网主机加入 `NO_PROXY`。例如，添加 `sandbox-vpc.cn-hangzhou.aliyuncs.com,.cn-hangzhou-vpc.sandbox.aliyuncs.com` 可让杭州的私网管控和数据域名绕过环境代理。
+
+访问受保护的业务端口时，用 `sb.GetHost(port)` 得到地址，并通过 HTTP 头 `e2b-traffic-access-token` 发送 `sb.TrafficAccessToken()`。发起业务请求的 HTTP 客户端也应直连私网域名。受保护实例的[文件签名链接](sandbox.md#downloadurl)仍需实例令牌，日志中请避免保留令牌或已签名的链接。仅用于测试的终端节点确认无其他客户端依赖后可删除，避免继续计费。
 
 ### 公网管控配合私网实例数据
 
-客户端运行在模板绑定的 VPC 中，且 Team Key 允许通过公网入口访问时，可以单独选择私网数据地址。用公网 POP `sandbox.cn-hangzhou.aliyuncs.com` 初始化客户端，取得实例句柄后按以下方式给 envd 请求和文件直连使用同一个私网地址。把 `region` 设为实例所在地域。
+客户端运行在模板绑定的 VPC 中，且 Team Key 允许通过公网入口访问时，可以单独选择私网数据地址。用公网 POP `sandbox.cn-hangzhou.aliyuncs.com` 初始化客户端，取得实例句柄后按以下方式给 envd 请求和文件直连使用同一个私网地址。把 `region` 设为实例所在地域。如果公网管控仍需通过环境代理，在启动 Go 程序前把私网数据域名后缀加入 `NO_PROXY`，可同时保留公网管控的代理设置。
 
 ```go
 region := "cn-hangzhou"
@@ -447,7 +501,9 @@ if err != nil {
 fmt.Print(result.Stdout)
 ```
 
-也可以在连接已有实例时，将上述该实例的官方 HTTPS 49983 地址填入 `DataConnection.URL`。匹配这一路由时，SDK 会将自动生成的同地域公网文件直连地址换到私网；单独设置的 `DataConnection.DirectURL` 继续生效。公网网关若回执同地域的官方私网域名，SDK 可以直接生成私网数据地址。应用访问其他私网端口时可按 `https://<端口>-<实例ID>.<地域>-vpc.sandbox.aliyuncs.com` 构造地址。
+也可以在连接已有实例时，将上述该实例的官方 HTTPS 49983 地址填入 `DataConnection.URL`。匹配这一路由时，SDK 会将自动生成的同地域公网文件直连地址换到私网。单独设置的 `DataConnection.DirectURL` 继续生效。
+
+`privateSB.GetHost(port)` 和 `privateSB.GetMCPURL()` 仍按网关及原回执生成，回执为公网域名时两者仍返回公网地址。以同一实例的私网地址访问应用和 MCP 时，可分别使用 `fmt.Sprintf("https://8080-%s.%s", sb.SandboxID, domain)` 和 `fmt.Sprintf("https://50005-%s.%s/mcp", sb.SandboxID, domain)`，其中 `8080` 按实际应用端口替换。公网网关若返回同地域官方私网域名，SDK 可直接使用该回执生成私网地址。若希望 SDK 自动将同地域的公网域名回执映射到私网地址，按上一节配置 PrivateLink 管控入口。
 
 ## 使用出口 VPC
 

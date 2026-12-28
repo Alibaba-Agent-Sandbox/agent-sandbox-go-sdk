@@ -47,7 +47,6 @@ func TestCreateSandboxSendsOnlyItsOwnIdempotencyKey(t *testing.T) {
 		want map[string]any
 	}{
 		{nil, func(*CreateSandboxRequest) {}, nil},
-		{Ptr(""), func(*CreateSandboxRequest) {}, nil},
 		{Ptr("unlisted:KEY"), func(r *CreateSandboxRequest) {
 			r.NullFields = CreateSandboxNullFields{Metadata: true, EnvVars: true, Network: true}
 		}, map[string]any{"metadata": nil, "envVars": nil, "network": nil}},
@@ -96,11 +95,13 @@ func TestCreateSandboxSendsOnlyItsOwnIdempotencyKey(t *testing.T) {
 			t.Fatal("sent a key in the request body")
 		}
 	}
-	req.IdempotencyKey = Ptr("cannot\nsend")
-	_, err = c.Sandbox.Create(t.Context(), req)
-	var invalid *ControlValidationError
-	if !errors.As(err, &invalid) || len(recorded) != 0 {
-		t.Fatalf("invalid HTTP header reached service: %v", err)
+	for _, key := range []string{"", " padded ", "cannot\nsend"} {
+		req.IdempotencyKey = Ptr(key)
+		_, err = c.Sandbox.Create(t.Context(), req)
+		var invalid *ControlValidationError
+		if !errors.As(err, &invalid) || invalid.Field != "$.header.Idempotency-Key" || len(recorded) != 0 {
+			t.Fatalf("expected a local header error for %q without a request, got %v", key, err)
+		}
 	}
 }
 
