@@ -12,24 +12,16 @@ Start with the [quickstart](#create-a-sandbox-from-a-template-and-run-python), o
 
 ## Install from source
 
-Use Go 1.25 or later. In the directory containing your project's `go.mod`, install the fixed `v0.0.1-preview.1` tag. For a new project, first run `go mod init example.com/sandbox-app`.
+Use Go 1.25 or later. In the directory containing your project's `go.mod`, install the fixed `v0.0.1-preview.2` tag. For a new project, first run `go mod init example.com/sandbox-app`.
 
 ```bash
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview.1
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview.2
 go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 ```
 
-The second command should show module version `v0.0.1-preview.1`. Go also resolves the Alibaba Cloud `credentials-go` dependency. No separate install is needed.
+The second command should show module version `v0.0.1-preview.2`. Go also resolves the Alibaba Cloud `credentials-go` dependency. No separate install is needed.
 
-For the fixed tag, see the [matching user guide (Chinese)](https://github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk/tree/v0.0.1-preview.1/docs).
-
-### Install the current source
-
-Install from `main` to use the current preview's team administration, pre-stop hooks, sandbox creation idempotency keys, or updated PrivateLink routing. Run the command below in the directory containing your project's `go.mod`. In a new project, run `go mod init example.com/sandbox-app` first. Go records the resolved version in `go.mod`.
-
-```bash
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@main
-```
+<a id="install-the-current-source"></a>
 
 [Connect through PrivateLink (Chinese)](docs/configuration.md#通过-privatelink-从-vpc-访问实例) · [Handle sandbox creation timeouts (Chinese)](docs/sandbox.md#创建超时或断连后查找实例) · [Configure a pre-stop hook (Chinese)](docs/template.md#配置销毁前的钩子) · [All guides (Chinese)](docs/README.md)
 
@@ -81,6 +73,12 @@ Output from a Hangzhou instance
 ```text
 Hello from the sandbox!
 ```
+
+## Upgrade from Preview.1
+
+- Set `CreateSandboxRequest.IdempotencyKey` for each eligible `Sandbox.Create` call. Remove `Idempotency-Key` from client defaults and general request options. Repeated submissions to a public compatibility endpoint can create multiple instances. [Creation timeouts and idempotent retries (Chinese)](docs/sandbox.md#创建超时或断连后查找实例)
+- When querying metrics by sandbox ID, use a Team API key for the selected gateway. If you use `E2B_API_KEY`, set `E2B_API_URL` or `E2B_DOMAIN` to match that gateway. An existing sandbox handle can reuse credentials from creation or connection. [Instance metrics configuration (Chinese)](docs/client-options.md#实例指标)
+- `CreateSandboxRequest`, `TemplateRuntimeConfig`, `TemplateRuntimeUpdateConfig`, `Resources`, and `APIError` have new fields. Use named fields in composite literals for these types.
 
 ## Documentation and contributing
 

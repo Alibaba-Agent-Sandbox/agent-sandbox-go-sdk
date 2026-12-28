@@ -283,7 +283,7 @@ if !errors.Is(err, io.EOF) {
 
 #### 使用幂等键安全重试创建
 
-[安装当前源码](../README.md#安装当前源码)后，`Sandbox.Create` 可用 `IdempotencyKey` 发送本次创建专用的请求头。使用以下流程前，先在目标地域和 Team 的隔离环境验证，对同一网关发送同键同参请求得到相同实例 ID。测试结束后释放创建的实例。
+[安装 SDK](../README.md#从源码安装)后，`Sandbox.Create` 可用 `IdempotencyKey` 发送本次创建专用的请求头。使用以下流程前，先在目标地域和 Team 的隔离环境验证，对同一网关发送同键同参请求得到相同实例 ID。测试结束后释放创建的实例。
 
 **首次创建前，准备并保存一次请求。** 用控制台提供的实际模板 ID 选择固定规格，省略 `CPU` 和 `MemorySize`。将 `creation` 连同首次发送时间、地域和网关地址保存到业务任务记录。请单独保存键，直接将 `CreateSandboxRequest` 序列化为 JSON 时不包含 `IdempotencyKey`。
 
@@ -1213,7 +1213,7 @@ if err != nil { return err }
 fmt.Println(len(samples) > 0 && samples[0].CPUCount > 0 && samples[0].MemTotal > 0)
 ```
 
-杭州已有采样的实例实际输出为 `true`。查询已终止实例可用 `client.Sandbox.GetMetrics(ctx, sandboxID, options)`。此操作使用实例所在地域的 Team API Key，可以通过 `APIParams.APIKey` 或 `E2B_API_KEY` 提供。实例句柄可用创建、连接时指定的 Team ID 或已有回执中的 Team ID，通过 RAM 只读查询唯一有效且可读取的 Key，需 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。单凭实例 ID 查询时需已有 Key。两种入口均从 Team 网关读取指标，无需连接 envd。
+杭州已有采样的实例实际输出为 `true`。查询已终止实例可用 `client.Sandbox.GetMetrics(ctx, sandboxID, options)`。此操作使用实例所在地域的 Team API Key，可以通过 `APIParams.APIKey` 提供。按 ID 查询时也可使用 `E2B_API_KEY`，此时 `E2B_API_URL` 或 `E2B_DOMAIN` 必须匹配已选网关。实例句柄可用创建、连接时指定的 Team ID 或已有回执中的 Team ID，通过 RAM 只读查询唯一有效且可读取的 Key，需 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。单凭实例 ID 查询时需已有 Key。两种入口均从 Team 网关读取指标，无需连接 envd。
 
 ## Sandbox 状态
 
