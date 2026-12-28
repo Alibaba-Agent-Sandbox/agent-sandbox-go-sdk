@@ -329,9 +329,9 @@ func (c *Client) controlContext(ctx context.Context) (*Client, context.Context, 
 func (p controlRequest) execute(ctx context.Context, c *Client) (receipt wireResponse, failure error) {
 	if p.idempotencyKey != nil {
 		key := *p.idempotencyKey
-		// net/http trims outer optional whitespace. Reject values the transport
-		// cannot send intact so a different key is never sent.
-		if strings.Trim(key, " \t") != key || !httpguts.ValidHeaderFieldValue(key) {
+		// An intermediary can drop an empty header, and net/http trims outer
+		// optional whitespace. Reject values that could change the supplied key.
+		if key == "" || strings.Trim(key, " \t") != key || !httpguts.ValidHeaderFieldValue(key) {
 			return wireResponse{}, &ControlValidationError{p.action, "request", "$.header.Idempotency-Key"}
 		}
 	}

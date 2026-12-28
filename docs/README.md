@@ -19,7 +19,7 @@
 | 想做什么 | 使用指南 |
 | --- | --- |
 | 从镜像创建模板、查看构建日志、给构建版本设置标签 | [Template 模板](template.md) · [选择 CPU 和内存规格](template.md#用同一个模板启动不同规格的实例) · [配置销毁前的钩子](template.md#配置销毁前的钩子) |
-| <a id="创建实例运行命令与清理"></a>从就绪模板启动实例，按实例 ID 连接、暂停或释放 | [Sandbox 沙箱](sandbox.md) · [判断实例状态](sandbox.md#sandbox-状态) · [用幂等键重试创建](sandbox.md#使用幂等键安全重试创建) |
+| <a id="创建实例运行命令与清理"></a>从就绪模板启动实例，按实例 ID 连接、暂停或释放 | [Sandbox 沙箱](sandbox.md) · [判断实例状态](sandbox.md#sandbox-状态) · [创建超时后找回实例](sandbox.md#创建超时或断连后查找实例) |
 | <a id="从快照恢复文件"></a>保存当前实例，并从同一快照启动另一个实例 | [Snapshot 快照](snapshot.md#从快照恢复文件) |
 | 创建存储卷、挂载到正在运行的实例 | [Volume 存储卷](volume.md) · [给实例追加挂载](sandbox.md#sandboxappendmounts) |
 

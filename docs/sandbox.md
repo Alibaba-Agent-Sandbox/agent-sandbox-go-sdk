@@ -2,7 +2,7 @@
 
 用就绪模板的 ID 创建沙箱后，保存返回的实例 ID，其他进程可以用它连接同一个沙箱。用完后调用实例的终止方法释放计算资源。[选择模板](template.md) · [暂停、恢复与终止状态](#sandbox-状态)
 
-[配置凭据](configuration.md) · [处理创建超时](#使用幂等键安全重试创建) · [读取请求 ID](control.md#读取请求-id-和公共响应信息)
+[配置凭据](configuration.md) · [创建超时后找回实例](#创建超时或断连后查找实例) · [读取请求 ID](control.md#读取请求-id-和公共响应信息)
 
 **创建、重连、结束实例**　[`Create`](#sandboxcreate)、[`Connect`](#sandboxconnect)、[`Pause`](#sandboxpause)、[`Kill`](#sandboxkill)
 
@@ -76,7 +76,7 @@ fmt.Print(result.Stdout)
 | `TemplateName` | `*string` | 非必填 | 模板名称或 `名称:构建标签`。按受管公开名称选规格时需要模板列表权限。列表缺少规格时还需读取详情 |
 | `SnapshotID` | `*string` | 非必填 | 快照 ID，按原值提交，由实例服务解析 |
 | `SnapshotName` | `*string` | 非必填 | 快照限定名，使用 `TeamName/name[:tag]` |
-| `IdempotencyKey` | `*string` | 非必填 | 本次创建的 `Idempotency-Key` 请求头。省略时不发送。见[重试创建](#使用幂等键安全重试创建) |
+| `IdempotencyKey` | `*string` | 非必填 | 本次创建的 `Idempotency-Key` 请求头。`nil` 不发送，显式空字符串会在发请求前被拒绝。见[幂等重试](#使用幂等键安全重试创建) |
 | `Timeout` | `*int32` | 非必填 | 实例运行时限，单位秒。服务决定有效范围和省略时的行为 |
 | `OnTimeout` | `*string` | 非必填 | 到期动作。`"kill"` 终止，`"pause"` 请求完整暂停，`"pause_filesystem"` 请求只保留文件系统。省略时由服务采用默认值 |
 | `AutoPauseMemory` | `*bool` | 非必填 | 本次超时暂停是否保留内存。true、false 按原值提交，省略交由服务。`OnTimeout="pause_filesystem"` 自带 false，与显式 true 冲突 |
@@ -231,45 +231,115 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 | `endpoint, err := sb.AllocateL4Endpoint(ctx, 8080, nil)` | `*sandbox.L4EndpointInfo`，从 `endpoint.Host` 和 `endpoint.Port` 读取私网地址。[分配 TCP 端点](#sandboxallocatel4endpoint) |
 | `result, err := sb.Kill(ctx)` | `*sandbox.OperationSuccessResult`，从 `result.ResponseMetadata` 读取释放请求的响应信息。[释放实例](#sandboxkill) |
 
-### 使用幂等键安全重试创建
+#### 创建超时或断连后查找实例
 
-`Sandbox.Create` 支持为单次创建设置 `IdempotencyKey`。极速版公开网关目前不支持按键去重，超时或断连后重复提交可能新建并计费多台实例。确认目标地域和入口已启用创建幂等后，再按下文使用同键重试。[极速版兼容说明](https://help.aliyun.com/zh/agent-sandbox/e2b-compatibility-explanation)
+即使客户端没有收到完整响应，沙箱仍可能已经创建。极速版公开网关目前不支持按幂等键去重，重复提交可能新建并计费多台实例。[极速版兼容说明](https://help.aliyun.com/zh/agent-sandbox/e2b-compatibility-explanation)
 
-在首次发送前生成并保存一个小写 UUID，随业务任务一并保存首次发送时间、地域、Team、网关入口和创建参数。下面的 `creationKey` 是读取到的已保存键。`templateID` 使用控制台提供的实际模板 ID，避免模板名对应的构建或规格变化。
+沿用[快速开始](#创建实例运行命令与清理)中的客户端和资源 ID。为每次逻辑创建生成一个唯一任务标识，在发出请求前将它连同地域、Team、网关地址、模板 ID 和创建时间存入业务任务记录，并将同一标识写入 `Metadata`。示例中的 `rand.Text` 来自 `crypto/rand`。
 
 ```go
-req := sandbox.CreateSandboxRequest{
+taskID := rand.Text()
+// 将 taskID 和本次创建条件保存到任务记录后，再发送请求。
+sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
     TeamID: teamID,
     TemplateID: sandbox.Ptr(templateID),
-    Timeout: sandbox.Ptr(int32(180)),
-    IdempotencyKey: sandbox.Ptr(creationKey),
-}
-sb, err := client.Sandbox.Create(ctx, req)
+    Metadata: map[string]string{"task_id": taskID},
+    Timeout: sandbox.Ptr(int32(600)),
+})
 if err != nil {
     var apiErr *sandbox.APIError
+    var contractErr *sandbox.ContractError
     if errors.As(err, &apiErr) {
-        retry, known := apiErr.ShouldRetry()
-        fmt.Println(apiErr.StatusCode, apiErr.ErrorCode, apiErr.RequestID, apiErr.SandboxID, retry, known)
+        fmt.Println(apiErr.RequestID, apiErr.SandboxID)
+    } else if errors.As(err, &contractErr) {
+        fmt.Println(contractErr.RequestID, contractErr.SandboxID)
     }
     return err
 }
 fmt.Println(sb.SandboxID)
 ```
 
-SDK 不会生成键或自动重发创建请求。全局和附加请求头留给各次调用共用的设置，创建键通过 `CreateSandboxRequest.IdempotencyKey` 单独传入。网关要求键含 1 到 255 个小写 ASCII 字母、数字或连字符。有效期由支持幂等的网关从首次认领起计，通常为 24 小时。请在有效期内保持原入口、Team、地域、资源组和参数。Go SDK 使用 `POST /sandboxes` 创建。跨客户端重试时也应沿用最初的 HTTP 路径。
+创建成功后保存 `sb.SandboxID`。结果未确认时，优先保存错误中收到的请求 ID 和实例 ID。已知实例 ID 时，用 `client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{TeamID: teamID, SandboxID: sandboxID})` 核对实例。没有实例 ID 时，从任务记录取回原 `taskID`，用原地域和 Team 发出下面的查询。如果创建请求的 context 已超时或被取消，使用新的查询 context。
+
+```go
+page, err := client.Sandbox.List(ctx, sandbox.ListSandboxesRequest{
+    TeamID: teamID,
+    Metadata: map[string]string{"task_id": taskID},
+})
+for err == nil {
+    for _, item := range page.Sandboxes {
+        if item.SandboxID != nil && item.Metadata["task_id"] == taskID {
+            fmt.Println(*item.SandboxID)
+        }
+    }
+    page, err = page.NextPage(ctx)
+}
+if !errors.Is(err, io.EOF) {
+    return err
+}
+```
+
+读到 `io.EOF` 为止，包括返回空列表但仍有续页的情况。暂时找不到匹配时可稍后再查，仍无法确认时可凭创建时间、请求 ID 和任务标识联系支持。找到并核实实例后，用该 ID [重连](#sandboxconnect)或[释放](#sandboxkill)。
+
+#### 使用幂等键安全重试创建
+
+[安装当前源码](../README.md#安装当前源码)后，`Sandbox.Create` 可用 `IdempotencyKey` 发送本次创建专用的请求头。使用以下流程前，先在目标地域和 Team 的隔离环境验证，对同一网关发送同键同参请求得到相同实例 ID。测试结束后释放创建的实例。
+
+**首次创建前，准备并保存一次请求。** 用控制台提供的实际模板 ID 选择固定规格，省略 `CPU` 和 `MemorySize`。将 `creation` 连同首次发送时间、地域和网关地址保存到业务任务记录。请单独保存键，直接将 `CreateSandboxRequest` 序列化为 JSON 时不包含 `IdempotencyKey`。
+
+```go
+type creationRecord struct {
+    TeamID, TemplateID, TaskID, Key string
+    TimeoutSeconds int32
+}
+creation := creationRecord{
+    TeamID: teamID,
+    TemplateID: templateID,
+    TaskID: rand.Text(),
+    Key: strings.ToLower(rand.Text()),
+    TimeoutSeconds: 600,
+}
+// 将 creation 保存到任务记录后，再发送请求。
+```
+
+**发送请求。** 首次发送和后续重试均从任务记录载入已保存的 `creation`，沿用原地域、Team 和网关。重试时只执行这一步。
+
+```go
+sb, err := client.Sandbox.Create(ctx, sandbox.CreateSandboxRequest{
+    TeamID: creation.TeamID,
+    TemplateID: sandbox.Ptr(creation.TemplateID),
+    Metadata: map[string]string{"task_id": creation.TaskID},
+    Timeout: sandbox.Ptr(creation.TimeoutSeconds),
+    IdempotencyKey: sandbox.Ptr(creation.Key),
+})
+if err != nil {
+    var apiErr *sandbox.APIError
+    if errors.As(err, &apiErr) {
+        retry, known := apiErr.ShouldRetry()
+        fmt.Println(apiErr.StatusCode, apiErr.Code, apiErr.ErrorCode, apiErr.RequestID, apiErr.SandboxID, retry, known)
+    }
+    return err
+}
+fmt.Println(sb.SandboxID, sb.Result.ResponseMetadata.RequestID)
+```
+
+SDK 每次调用只提交一次创建请求。网关要求键含 1 到 255 个小写 ASCII 字母、数字或连字符。支持幂等的网关从首次认领开始保留键，通常为 24 小时。保存收到的实例 ID，任务结束后用 [`sb.Kill(ctx)`](#sandboxkill) 释放实例。应用应限制重试次数和总时长，在键有效期或业务期限结束前停止。客户端的请求超时控制每次 HTTP 等待，创建参数 `Timeout` 控制实例寿命。
 
 | 收到的结果 | 如何处理 |
 | --- | --- |
-| 创建成功并取得实例 ID | 保存实例 ID，停止重试 |
-| 连接中断、客户端超时，或 `504` 表示创建结果未知 | 如果响应明确要求停止重试，先核对资源。已确认当前入口支持幂等时，可用原键和原参数退避重试 |
+| 首次成功或重放返回 `201` | 保存实例 ID，停止重试。需要当前状态时按实例 ID 查询 |
+| 断连或客户端超时，且未收到完整响应 | 在已验证的入口上，于键有效期内按原键和原参数退避重试。换键或去掉键可能新建实例 |
 | `409 idempotency_in_progress`，且 `Should-Retry: true` | 等待后用原键和原参数重试。若有 `Retry-After`，按服务给出的时间等待 |
-| `409 idempotency_request_mismatch` 或 `409` 且明确要求停止重试 | 核对首次请求的入口和参数，以及原实例是否已创建 |
+| `409 idempotency_request_mismatch` | 停止自动重试。核对首次请求的入口、路径、资源组和创建参数，并核对原实例 |
+| `504` 且网关报告创建结果未确认，例如 `create_outcome_unknown` | 停止自动重试。保存请求 ID 和收到的实例 ID，先核对资源，即使网关未提供 `Should-Retry` |
 | `422 idempotency_outcome_unknown`、携带 `Should-Retry: false` 的 `499` 或其他明确要求停止重试的响应 | 停止自动重试，核对原实例 |
-| `503` 或其他错误给出 `Should-Retry: true` | 在有效期内按原键退避重试，同时限制重试次数与总时长 |
+| 临时错误且 `Should-Retry: true`，例如可重试的 `429` 或 `503` | 在有效期内按原键和原参数退避重试。通过 `apiErr.Headers.Get("Retry-After")` 读取服务提供的等待时间 |
 
-网关按首次请求比较重试参数。对象字段顺序可以变化，数组顺序和原始查询串应保持一致。对于 `Metadata`、`EnvVars` 和 `Network`，省略及 JSON null 等价，显式空对象会改变匹配结果。Go 用 `nil` 省略，用空映射或空的网络配置传空对象；需要显式 JSON null 时，在对应字段为 `nil` 的同时将 `NullFields` 中对应的标记设为 true。
+`ShouldRetry()` 返回重试提示和提示是否明确。第二个返回值为 `false` 时，按上表判断当前状态，避免仅凭 `5xx` 自动重试。使用 Team Key 且未显式配置 RAM `Credential` 时，按名称且不选规格的带键请求把模板名称或别名交给网关。显式配置 [RAM 凭据](configuration.md#配置-ram-凭据)可通过区域 POP 解析多规格逻辑名称。需要跨进程或凭据配置重试时，从首次调用起就使用同一个实际 `TemplateID`。
 
-没有收到完整回执、键已到期或网关无法确认结果时，先用收到的实例 ID [查询详情](#sandboxgetinfo)。没有实例 ID 时，通过[实例列表](#sandboxlist)按 Team 和业务上下文核对，必要时向支持提供请求 ID。换键会发起新的创建操作。回执可能包含访问令牌，保存需要的实例和请求 ID 即可。
+Go SDK 使用 `POST /sandboxes`。跨客户端重试时保持首次调用的 HTTP 路径、资源组、查询串和创建参数。对于 `Metadata`、`EnvVars` 和 `Network`，网关将省略及 JSON null 视为等价，显式空对象会改变匹配结果。Go 用 `nil` 省略，用空映射或空的网络配置传空对象。需要发送 JSON null 时，在对应字段为 `nil` 的同时将 `NullFields` 中对应的标记设为 `true`。
+
+网关无法确认结果或键已到期时，按[查找实例](#创建超时或断连后查找实例)核对原资源，再决定是否发起新的逻辑创建。回执可能包含访问令牌，排查时只需记录请求 ID、实例 ID 和任务标识。
 
 ### Sandbox.List
 
