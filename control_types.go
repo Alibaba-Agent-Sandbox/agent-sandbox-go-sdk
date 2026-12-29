@@ -98,6 +98,7 @@ type controlRequest struct {
 	listQueryJSON  []byte
 	templateAnchor string // Physical ID used only to resolve multi-size membership.
 	templateSource *sandboxListSource
+	teamKey        string
 	action         string
 	path           map[string]string
 	query          url.Values

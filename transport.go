@@ -36,8 +36,8 @@ func (e *unsentControlError) Error() string {
 }
 func (e *unsentControlError) Unwrap() error { return e.error }
 func unsignedCredentialFailure(err error) bool {
-	e, ok := err.(*unsentControlError)
-	return ok && errors.Is(e, errRAMCredential)
+	var e *unsentControlError
+	return errors.As(err, &e) && errors.Is(e, errRAMCredential)
 }
 
 type signingCredential struct {

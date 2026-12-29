@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"math/big"
+	"net/http"
 	"net/url"
 	"strings"
 )
@@ -57,12 +58,17 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 				}
 				actual := stringField(row, "name")
 				match := physicalProfileName.FindStringSubmatch(actual)
-				if actual != name && (len(match) == 0 || match[1] != name || match[4] != "_d" || !hasProfileMarker(row)) {
+				managedDefault := len(match) > 0 && match[1] == name && match[4] == "_d" && hasProfileMarker(row)
+				if actual != name && !managedDefault {
 					continue
 				}
-				if selectingSize {
+				if selectingSize || (managedDefault && hasValidProfileTags(row)) {
 					row, err = c.selectionCandidate(ctx, team, row, nil)
 					if err != nil {
+						var api *APIError
+						if !selectingSize && errors.As(err, &api) && api.StatusCode == http.StatusNotFound {
+							continue
+						}
 						return nil, err
 					}
 				}
@@ -108,6 +114,7 @@ func (c *Client) lookupNativeName(ctx context.Context, team, name string, manage
 func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wireResponse, error) {
 	team := p.path["teamId"]
 	id, name := stringField(p.body, "templateId"), stringField(p.body, "templateName")
+	hasName := keyPresent(p.body, "templateName")
 	if (p.profileCPU == nil) != (p.profileMemory == nil) {
 		return wireResponse{}, errors.New("sandbox: CPU and MemorySize must be supplied together")
 	}
@@ -118,33 +125,75 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 	if c.keyTeam != "" && c.keyTeam != team {
 		return wireResponse{}, errors.New("sandbox: Team must match the configured credential")
 	}
-	keyed := p.idempotencyKey != nil
-	if !explicit && (name == "" || strings.Contains(name, ":") || keyed && c.useTeamKeyResources) {
-		return p.physical(ctx, c)
-	}
 	if p.body["snapshotName"] != nil || p.body["snapshotId"] != nil {
 		if explicit {
 			return wireResponse{}, &UnsupportedError{p.action, "snapshot recovery does not accept CPU or MemorySize"}
 		}
 		return p.physical(ctx, c)
 	}
+	if strings.TrimSpace(team) == "" || c.apiKey != "" && c.keyTeam != team {
+		return wireResponse{}, errors.New("sandbox: Team must match the configured credential")
+	}
+	if c.sandboxEndpoint == "" {
+		return wireResponse{}, &UnsupportedError{p.action, "a custom control origin requires SandboxEndpoint"}
+	}
+	if _, err := legacyCreate(p.body); err != nil {
+		return wireResponse{}, err
+	}
+	keyed := p.idempotencyKey != nil
 	var seed map[string]any
 	var detail wireResponse
 	var err error
-	if name != "" {
-		allowNameFallback := !explicit && !keyed
-		seed, err = c.lookupNativeName(ctx, team, name, false, explicit)
-		if err != nil {
-			var api *APIError
-			if allowNameFallback && (unsignedCredentialFailure(err) || errors.As(err, &api) && (api.StatusCode == 401 || api.StatusCode == 403)) {
+	if !explicit {
+		if !hasName {
+			return p.physical(ctx, c)
+		}
+		if !keyed {
+			r1, err1 := p.physical(ctx, c)
+			if err1 == nil {
+				return r1, nil
+			}
+			var api1 *APIError
+			if !errors.As(err1, &api1) || api1.StatusCode != http.StatusNotFound || r1.teamKey == "" || name == "" || c.useTeamKeyResources {
+				return r1, err1
+			}
+			var err2 error
+			seed, err2 = c.lookupNativeName(ctx, team, name, true, false)
+			if err2 != nil {
+				var api2 *APIError
+				if unsignedCredentialFailure(err2) || errors.As(err2, &api2) && (api2.StatusCode == http.StatusUnauthorized || api2.StatusCode == http.StatusForbidden || api2.StatusCode == http.StatusBadRequest) {
+					return r1, err1
+				}
+				return wireResponse{}, err2
+			}
+			if seed == nil {
+				return r1, err1
+			}
+			p.teamKey = r1.teamKey
+			id = stringField(seed, "templateId")
+		} else {
+			if name == "" || c.useTeamKeyResources {
 				return p.physical(ctx, c)
 			}
+			seed, err = c.lookupNativeName(ctx, team, name, true, false)
+			if err != nil {
+				var api *APIError
+				if errors.As(err, &api) && api.StatusCode == http.StatusBadRequest {
+					return p.physical(ctx, c)
+				}
+				return wireResponse{}, err
+			}
+			if seed == nil {
+				return p.physical(ctx, c)
+			}
+			id = stringField(seed, "templateId")
+		}
+	} else if hasName {
+		seed, err = c.lookupNativeName(ctx, team, name, false, true)
+		if err != nil {
 			return wireResponse{}, err
 		}
 		if seed == nil {
-			if allowNameFallback {
-				return p.physical(ctx, c)
-			}
 			return wireResponse{}, errors.New("sandbox: template name must match exactly one template in the specified Team")
 		}
 		id = stringField(seed, "templateId")
@@ -245,7 +294,7 @@ func (c *Client) sandboxListSource(ctx context.Context, team, requested string, 
 	if set != nil {
 		def, name = set.members[0].TemplateID, set.name
 		ids = map[string]string{}
-		names = map[string]bool{name: true}
+		names = map[string]bool{}
 		for _, m := range set.members {
 			if m.TemplateID == "" {
 				return sandboxListSource{}, profileOperationError(set.members, errors.New("one or more template sizes are missing"))

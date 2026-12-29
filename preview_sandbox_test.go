@@ -358,13 +358,21 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 	ctx := t.Context()
 	const uuid = "77121e9d-88d4-4bae-aef4-6d6ec715262e"
 	for _, tc := range []struct {
-		req  CreateSandboxRequest
-		want string
+		req   CreateSandboxRequest
+		field string
+		want  string
 	}{
-		{CreateSandboxRequest{SnapshotID: Ptr(uuid)}, uuid}, {CreateSandboxRequest{SnapshotID: Ptr("opaque-id")}, "opaque-id"}, {CreateSandboxRequest{SnapshotName: Ptr("Team/name:tag")}, "Team/name:tag"},
-		{CreateSandboxRequest{TemplateID: Ptr(uuid)}, uuid}, {CreateSandboxRequest{TemplateID: Ptr("qual/looks")}, "qual/looks"},
-		{CreateSandboxRequest{TemplateName: Ptr("ordinary:tag")}, "ordinary:tag"},
-		{CreateSandboxRequest{TemplateID: Ptr("")}, ""}, {CreateSandboxRequest{TemplateName: Ptr("")}, ""},
+		{CreateSandboxRequest{SnapshotID: Ptr(uuid)}, "templateID", uuid},
+		{CreateSandboxRequest{SnapshotID: Ptr("opaque-id")}, "templateID", "opaque-id"},
+		{CreateSandboxRequest{SnapshotName: Ptr("Team/name:tag")}, "templateID", "Team/name:tag"},
+		{CreateSandboxRequest{TemplateID: Ptr(uuid)}, "templateID", uuid},
+		{CreateSandboxRequest{TemplateID: Ptr("qual/looks")}, "templateID", "qual/looks"},
+		{CreateSandboxRequest{TemplateName: Ptr("ordinary")}, "templateName", "ordinary"},
+		{CreateSandboxRequest{TemplateName: Ptr("ordinary:tag")}, "templateName", "ordinary:tag"},
+		{CreateSandboxRequest{TemplateName: Ptr("registry.example.com/team/image")}, "templateName", "registry.example.com/team/image"},
+		{CreateSandboxRequest{TemplateName: Ptr("registry.example.com/team/image:v1")}, "templateName", "registry.example.com/team/image:v1"},
+		{CreateSandboxRequest{TemplateID: Ptr("")}, "templateID", ""},
+		{CreateSandboxRequest{TemplateName: Ptr("")}, "templateName", ""},
 	} {
 		tc.req.TeamID, tc.req.Timeout = team, Ptr(int32(0))
 		sb, err := c.Sandbox.Create(ctx, tc.req)
@@ -372,8 +380,12 @@ func TestPublicGatewaySandboxSelectorsAndOptions(t *testing.T) {
 			t.Fatal(err)
 		}
 		body := requests[len(requests)-1]
-		if body["templateID"] != tc.want || body["timeout"] != float64(0) || body["secure"] != true || sb.Result.ResponseMetadata.RequestID != "from-gateway" || pointerValue(sb.Result.RequestID) != "from-gateway" {
-			t.Fatal(tc.want, body, sb.Result)
+		other := "templateName"
+		if tc.field == "templateName" {
+			other = "templateID"
+		}
+		if !keyPresent(body, tc.field) || body[tc.field] != tc.want || keyPresent(body, other) || body["timeout"] != float64(0) || body["secure"] != true || sb.Result.ResponseMetadata.RequestID != "from-gateway" || pointerValue(sb.Result.RequestID) != "from-gateway" {
+			t.Fatal(tc.field, tc.want, body, sb.Result)
 		}
 	}
 	ref := "Bearer ${fc.sandbox.identity.oauth.userFederation:delegate}"

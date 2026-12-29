@@ -224,6 +224,19 @@ func (f *templateHTTPFixture) serve(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == "POST" && r.URL.Path == "/sandboxes":
 			template := stringField(body, "templateID")
+			if _, byName := body["templateName"]; byName {
+				requestedName := stringField(body, "templateName")
+				for id, row := range f.templates {
+					if stringField(row, "name") == requestedName && row["templateType"] != "layer" {
+						template = id
+						break
+					}
+				}
+				if template == "" {
+					f.rejected(w, 404)
+					return
+				}
+			}
 			f.selected = append(f.selected, template)
 			if status := f.fail["create sandbox"]; status != 0 {
 				f.rejected(w, status)

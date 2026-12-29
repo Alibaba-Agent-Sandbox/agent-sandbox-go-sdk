@@ -210,6 +210,7 @@ type wireResponse struct {
 	regionalSandboxItems bool
 	sandboxExtensions    []map[string]any
 	sourceTemplateID     string
+	teamKey              string
 	Body                 map[string]any
 	Metadata             ResponseMetadata
 	envdAuthDisabled     bool
@@ -299,7 +300,7 @@ func (c *Client) call(ctx context.Context, req controlRequest) (wireResponse, er
 	}
 	switch action {
 	case "CreateSandbox", "ConnectSandbox", "ListSandboxes", "GetSandbox", "UpdateSandbox", "PauseSandbox", "DeleteSandbox", "AllocateSandboxL4Endpoint", "AppendSandboxMounts":
-		return c.previewSandbox(ctx, action, path, query, body, req.idempotencyKey)
+		return c.previewSandbox(ctx, action, path, query, body, req.idempotencyKey, req.teamKey)
 	}
 	return invokePreviewPOP(ctx, c.pop, action, path, query, body)
 }

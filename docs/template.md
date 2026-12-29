@@ -1295,7 +1295,7 @@ fmt.Println(out.Stdout)
 
 SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档暂时不可见时返回 `*sandbox.TemplateOperationError`。其他档暂时缺失、构建失败或规格发生变化时，仍可启动已核实的目标档。若同一真实 ID 出现在不同规格且涉及目标档，SDK 会在创建实例前报错。
 
-省略规格且使用 `TemplateName` 时，`名称:构建标签` 会直接交给实例服务。对于不带构建标签的名称，SDK 尝试在该 Team 查找受管模板。如果没有匹配项、没有可用的 RAM 凭据，或查询返回 HTTP 401、403，SDK 按原名向实例服务请求一次。其他查询错误直接返回。指定 CPU 和内存时必须能读到匹配的模板规格。
+省略规格且使用 `TemplateName` 时，未携带 `IdempotencyKey` 的调用会先按原名向实例服务发送 `templateName`；若成功或返回非 404 错误则直接返回。仅当实例服务返回 HTTP 404 时，SDK 才在该 Team 查找受管多规格默认档并用默认档真实 ID 启动；没有匹配项、仅配置 Team Key、没有可用的 RAM 凭据或查询返回 HTTP 400、401、403 时，原样返回首次 404 错误。携带 `IdempotencyKey` 且配置了 RAM 凭据时，SDK 会前置单次查询受管多规格默认档，命中发默认档真实 ID、未命中发 `templateName`，保证同一个幂等键只提交一次创建请求。指定 CPU 和内存时必须能读到匹配的模板规格。
 
 无法确认多规格归属的模板项不会用于推导公开名称；省略规格时，调用者填写的物理名称仍交给实例服务处理。
 
@@ -1386,7 +1386,7 @@ for _, p := range info.Template.Profiles {
 | 按受管公开名称查默认档或指定规格 | `sandbox:ListTemplates`。指定规格且列表缺少 CPU 或内存时，还需 `sandbox:GetTemplate` |
 | 按 ID 查询或选规格，模板只有一档（含用 `[]` 创建的默认档） | `sandbox:GetTemplate` |
 | 用默认档 ID 并指定默认规格启动 | `sandbox:GetTemplate` |
-| 传真实模板 ID 或带构建标签的名称，省略规格直接启动 | 使用所属 Team 的 API Key，无须模板读取权限 |
+| 传真实模板 ID 或实例网关可直接识别的 `TemplateName`，省略规格直接启动 | 使用所属 Team 的 API Key，无须模板读取权限 |
 | 两档及以上，按 ID 查询所有档、从非默认档 ID 选档或从默认档 ID 启动另一档 | `sandbox:GetTemplate`、`sandbox:ListTemplates` |
 | 按 ID 更新或删除整个模板 | `sandbox:GetTemplate`，以及 `sandbox:UpdateTemplate` 或 `sandbox:DeleteTemplate`。两档及以上还需 `sandbox:ListTemplates` |
 | 按实例 ID 查询、重连、更新、暂停或终止 | 使用所属 Team 的 API Key，无须模板权限 |
