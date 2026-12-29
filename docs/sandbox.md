@@ -57,7 +57,7 @@ fmt.Print(result.Stdout)
 
 **入参**
 
-用 `TemplateID`、`TemplateName`、`SnapshotID`、`SnapshotName` 中的一项选择启动来源。省略规格时，直接传物理 ID 会启动对应档位，传受管模板的公开名称会启动已核实的默认档。
+用 `TemplateID`、`TemplateName`、`SnapshotID`、`SnapshotName` 中的一项选择启动来源。省略规格时，传 `TemplateID` 按填写的 ID 直接启动；传 `TemplateName` 先按原名（`templateName`）提交给实例网关，网关返回 HTTP 404 时再按受管多规格模板名称查找默认档并启动。
 
 `CPU` 和 `MemorySize` 用来选择已有的云模板。例如，指定 `CPU: sandbox.Ptr(0.5), MemorySize: sandbox.Ptr(int32(2048))` 时，SDK 会查找两项都匹配的模板，用该模板的真实 ID 启动实例。找不到匹配规格时不会创建实例。要设置新规格，请先[创建模板](template.md#templatecreate)。
 
@@ -73,7 +73,7 @@ fmt.Print(result.Stdout)
 | `Connection.Logger` | `*slog.Logger` | 非必填 | 记录本次控制请求及新句柄的请求日志 |
 | `TeamID` | `string` | 必填 | Team ID |
 | `TemplateID` | `*string` | 非必填 | 模板 ID。选规格需 sandbox:GetTemplate。用默认档 ID 启动默认档只查该 ID。需要查其他档时还需 sandbox:ListTemplates。省略规格也可传当前 Team 可用的模板别名 |
-| `TemplateName` | `*string` | 非必填 | 模板名称或 `名称:构建标签`。按受管公开名称选规格时需要模板列表权限。列表缺少规格时还需读取详情 |
+| `TemplateName` | `*string` | 非必填 | 模板名称、`名称:构建标签` 或服务支持的镜像名称，按 `templateName` 提交。省略规格时，网关返回 404 后才用 `sandbox:ListTemplates` 查找受管多规格默认档（带 `IdempotencyKey` 且配置 RAM 时前置单次查找）；选规格或列表缺少规格时分别需要 `sandbox:ListTemplates` 和 `sandbox:GetTemplate` |
 | `SnapshotID` | `*string` | 非必填 | 快照 ID，按原值提交，由实例服务解析 |
 | `SnapshotName` | `*string` | 非必填 | 快照限定名，使用 `TeamName/name[:tag]` |
 | `IdempotencyKey` | `*string` | 非必填 | 本次创建的 `Idempotency-Key` 请求头。`nil` 不发送，显式空字符串会在发请求前被拒绝。见[幂等重试](#使用幂等键安全重试创建) |
@@ -335,7 +335,7 @@ SDK 每次调用只提交一次创建请求。网关要求键含 1 到 255 个�
 | `422 idempotency_outcome_unknown`、携带 `Should-Retry: false` 的 `499` 或其他明确要求停止重试的响应 | 停止自动重试，核对原实例 |
 | 临时错误且 `Should-Retry: true`，例如可重试的 `429` 或 `503` | 在有效期内按原键和原参数退避重试。通过 `apiErr.Headers.Get("Retry-After")` 读取服务提供的等待时间 |
 
-`ShouldRetry()` 返回重试提示和提示是否明确。第二个返回值为 `false` 时，按上表判断当前状态，避免仅凭 `5xx` 自动重试。使用 Team Key 且未显式配置 RAM `Credential` 时，按名称且不选规格的带键请求把模板名称或别名交给网关。显式配置 [RAM 凭据](configuration.md#配置-ram-凭据)可通过区域 POP 解析多规格逻辑名称。需要跨进程或凭据配置重试时，从首次调用起就使用同一个实际 `TemplateID`。
+`ShouldRetry()` 返回重试提示和提示是否明确。第二个返回值为 `false` 时，按上表判断当前状态，避免仅凭 `5xx` 自动重试。使用 Team Key 且未显式配置 RAM `Credential` 时，按名称且不选规格的带键请求直接把 `templateName` 交给网关。显式配置 [RAM 凭据](configuration.md#配置-ram-凭据)时，带键请求会前置单次查询受管多规格默认档，命中则发默认档真实 `templateID`，未命中则原样发 `templateName`，保证每次调用只发一次创建写请求。需要跨进程或凭据配置重试时，从首次调用起就使用同一个实际 `TemplateID`。
 
 Go SDK 使用 `POST /sandboxes`。跨客户端重试时保持首次调用的 HTTP 路径、资源组、查询串和创建参数。对于 `Metadata`、`EnvVars` 和 `Network`，网关将省略及 JSON null 视为等价，显式空对象会改变匹配结果。Go 用 `nil` 省略，用空映射或空的网络配置传空对象。需要发送 JSON null 时，在对应字段为 `nil` 的同时将 `NullFields` 中对应的标记设为 `true`。
 

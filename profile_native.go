@@ -84,6 +84,34 @@ func hasProfileMarker(row map[string]any) bool {
 	})
 }
 
+func hasValidProfileTags(row map[string]any) bool {
+	if !hasProfileMarker(row) {
+		return false
+	}
+	id, manifest, _, err := profileTags(row)
+	if err != nil || id == "" || manifest == "" {
+		return false
+	}
+	seen := map[TemplateSize]bool{}
+	var prev TemplateSize
+	for i, spec := range strings.Split(manifest, ".") {
+		c, m, ok := strings.Cut(spec, "x")
+		var size TemplateSize
+		ec := json.Unmarshal([]byte(strings.Replace(c, "p", ".", 1)), &size.CPU)
+		mem, em := strconv.ParseInt(m, 10, 32)
+		size.MemorySize = int32(mem)
+		if !ok || ec != nil || em != nil || seen[size] || size.encoded("x") != spec {
+			return false
+		}
+		if i > 1 && (prev.CPU > size.CPU || prev.CPU == size.CPU && prev.MemorySize > size.MemorySize) {
+			return false
+		}
+		seen[size] = true
+		prev = size
+	}
+	return true
+}
+
 func nativeMemberAt(row map[string]any, action, path string) (*nativeTemplateSet, int, error) {
 	invalid := func(field string) error { return &ContractError{Action: action, Field: path + "." + field} }
 	cloudName := stringField(row, "name")

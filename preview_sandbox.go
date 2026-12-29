@@ -45,35 +45,63 @@ func encodeValue(v any) string                   { b, _ := json.Marshal(v); retu
 const replacementsHeader = "fc.sandbox.network.header-value-replacements"
 
 func legacyNetwork(values map[string]any) map[string]any {
-	for _, entry := range obj(values["rules"]) {
-		rules, _ := entry.([]any)
-		for _, rule := range rules {
-			tr := obj(obj(rule)["transform"])
-			if tr == nil {
+	if values == nil {
+		return nil
+	}
+	out := maps.Clone(values)
+	if rawRules := obj(out["rules"]); rawRules != nil {
+		clonedRules := make(map[string]any, len(rawRules))
+		for host, entry := range rawRules {
+			rules, ok := entry.([]any)
+			if !ok {
+				clonedRules[host] = entry
 				continue
 			}
-			h := obj(tr["headers"])
-			if h == nil {
-				h = map[string]any{}
+			clonedList := make([]any, len(rules))
+			for i, rule := range rules {
+				ruleMap := obj(rule)
+				if ruleMap == nil {
+					clonedList[i] = rule
+					continue
+				}
+				ruleCopy := maps.Clone(ruleMap)
+				if rawTr := obj(ruleCopy["transform"]); rawTr != nil {
+					tr := maps.Clone(rawTr)
+					rawHeaders := obj(tr["headers"])
+					var h map[string]any
+					if rawHeaders != nil {
+						h = maps.Clone(rawHeaders)
+					}
+					if v, ok := tr["headerValueReplacements"]; ok {
+						if h == nil {
+							h = map[string]any{}
+						}
+						h[replacementsHeader] = encodeValue(v)
+						delete(tr, "headerValueReplacements")
+					}
+					if v, ok := tr["tlsSkipVerify"]; ok {
+						if h == nil {
+							h = map[string]any{}
+						}
+						h["fc.sandbox.network.tls-skip-verify"] = fmt.Sprint(v)
+						delete(tr, "tlsSkipVerify")
+					}
+					if h != nil {
+						tr["headers"] = h
+					}
+					ruleCopy["transform"] = tr
+				}
+				clonedList[i] = ruleCopy
 			}
-			if v, ok := tr["headerValueReplacements"]; ok {
-				h[replacementsHeader] = encodeValue(v)
-				delete(tr, "headerValueReplacements")
-			}
-			if v, ok := tr["tlsSkipVerify"]; ok {
-				h["fc.sandbox.network.tls-skip-verify"] = fmt.Sprint(v)
-				delete(tr, "tlsSkipVerify")
-			}
-			if len(h) > 0 {
-				tr["headers"] = h
-			}
+			clonedRules[host] = clonedList
 		}
+		out["rules"] = clonedRules
 	}
-	if v, ok := values["allowInternetAccess"]; ok {
-		values["allow_internet_access"] = v
-		delete(values, "allowInternetAccess")
+	if v, ok := out["allowInternetAccess"]; ok {
+		out["allow_internet_access"] = v
+		delete(out, "allowInternetAccess")
 	}
-	return values
+	return out
 }
 
 // legacyOAuth attaches the configuration to the gateway's identity rule. The
@@ -94,31 +122,36 @@ func legacyOAuth(oauth, network map[string]any) error {
 		}
 		headers["fc.sandbox.identity.oauth.m2m.options"] = encodeValue(providers)
 	}
-	rules := obj(network["rules"])
 	for field, suffix := range map[string]string{"userId": "userId", "jwt": "jwt", "authorizationState": "state", "callbackUrl": "callbackUrl"} {
 		if v, ok := oauth[field]; ok {
 			headers["fc.sandbox.identity.oauth.userFederation."+suffix] = v
 		}
 	}
 	if len(headers) > 0 {
+		rules := maps.Clone(obj(network["rules"]))
 		if rules == nil {
 			rules = map[string]any{}
-			network["rules"] = rules
 		}
 		items, _ := rules["@fc.sandbox.identity"].([]any)
-		rules["@fc.sandbox.identity"] = append(items, map[string]any{"transform": map[string]any{"headers": headers}})
+		rules["@fc.sandbox.identity"] = append(slices.Clone(items), map[string]any{"transform": map[string]any{"headers": headers}})
+		network["rules"] = rules
 	}
 	return nil
 }
 
 func legacyCreate(b map[string]any) (map[string]any, error) {
 	out := map[string]any{"secure": true}
-	var source string
-	for _, k := range []string{"templateId", "templateName", "snapshotId", "snapshotName"} {
-		if v, ok := b[k].(string); ok {
-			source = v
-			break
+	if v, ok := b["templateName"].(string); ok {
+		out["templateName"] = v
+	} else {
+		var source string
+		for _, k := range []string{"templateId", "snapshotId", "snapshotName"} {
+			if v, ok := b[k].(string); ok {
+				source = v
+				break
+			}
 		}
+		out["templateID"] = source
 	}
 	for _, k := range []string{"envVars", "timeout", "volumeMounts", "secure", "mcp", "autoPauseMemory"} {
 		if v, ok := b[k]; ok {
@@ -199,11 +232,10 @@ func legacyCreate(b map[string]any) (map[string]any, error) {
 	} else if keyPresent(b, "network") && b["network"] == nil {
 		out["network"] = nil
 	}
-	out["templateID"] = source
 	return out, nil
 }
 
-func (c *Client) previewSandbox(ctx context.Context, action string, p map[string]string, q url.Values, b map[string]any, idempotencyKey *string) (wireResponse, error) {
+func (c *Client) previewSandbox(ctx context.Context, action string, p map[string]string, q url.Values, b map[string]any, idempotencyKey *string, resolvedKey ...string) (wireResponse, error) {
 	var r wireResponse
 	team, id := p["teamId"], p["sandboxId"]
 	if strings.TrimSpace(team) == "" || c.apiKey != "" && c.keyTeam != team {
@@ -281,6 +313,9 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 		return r, err
 	}
 	key := c.apiKey
+	if key == "" && len(resolvedKey) > 0 {
+		key = resolvedKey[0]
+	}
 	if key == "" {
 		key, err = c.teamKey(ctx, team)
 		if err != nil {
@@ -307,6 +342,7 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 	} else {
 		r, data, err = c.do(req)
 	}
+	r.teamKey = key
 	if err != nil {
 		var api *APIError
 		if action == "CreateSandbox" && errors.As(err, &api) {

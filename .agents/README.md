@@ -2,6 +2,7 @@
 
 The Go SDK maintainers keep designs under `design/` and API decisions under `notes/`. Customer examples and their results belong in [the resource guides](../docs/README.md). Record executed checks in the pull request and keep detailed output outside the checkout or as CI artifacts.
 
+- [Sandbox creation templateName forwarding and managed-default fallback](notes/implemented/2026-12-29-sandbox-create-template-name.md)
 - [Pin the Go Preview.2 release](notes/implemented/2026-12-28-preview-2.md)
 
 - [Preview private access and creation recovery](notes/implemented/2026-12-28-preview-user-workflows.md)

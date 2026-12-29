@@ -280,18 +280,24 @@ func TestMalformedProfileNameKeepsOriginalGatewayName(t *testing.T) {
 	const physical = "abx_owned_1_2048_d"
 	var submitted map[string]any
 	gatewayCalls := 0
+	listCalls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Acs-Request-ID", "profile-name")
 		if r.URL.Path == "/sandboxes" {
 			gatewayCalls++
 			submitted = nil
 			json.NewDecoder(r.Body).Decode(&submitted)
-			w.WriteHeader(400)
+			w.WriteHeader(404)
 			fmt.Fprint(w, `{"code":"NameRejected","message":"service decides"}`)
 			return
 		}
 		if r.Header.Get("X-Acs-Action") != "ListTemplates" {
-			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			t.Errorf("unexpected request %s %s (action %s)", r.Method, r.URL, r.Header.Get("X-Acs-Action"))
+		}
+		listCalls++
+		if r.URL.Query().Get("prefix") == "abx_owned_" {
+			fmt.Fprint(w, `{"templates":[{"templateID":"tagged","teamID":"team","name":"`+physical+`","resourceTags":[{"tagKey":"abx-profile-set","tagValue":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}]}`)
+			return
 		}
 		fmt.Fprint(w, `{"templates":[{"templateID":"tagged","teamID":"team","name":"`+physical+`","runtimeConfig":{"cpu":1,"memorySize":2048},"resourceTags":[{"tagKey":"abx-profile-set","tagValue":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}]}`)
 	}))
@@ -303,9 +309,12 @@ func TestMalformedProfileNameKeepsOriginalGatewayName(t *testing.T) {
 	for _, name := range []string{physical, "owned"} {
 		_, err := c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "team", TemplateName: Ptr(name)})
 		var api *APIError
-		if !errors.As(err, &api) || api.Code != "NameRejected" || api.RequestID != "profile-name" || submitted["templateID"] != name {
+		if !errors.As(err, &api) || api.StatusCode != 404 || api.Code != "NameRejected" || api.RequestID != "profile-name" || submitted["templateName"] != name || keyPresent(submitted, "templateID") {
 			t.Fatal("original name did not reach service", submitted, err)
 		}
+	}
+	if gatewayCalls != 2 || listCalls != 2 {
+		t.Fatalf("unexpected fallback calls: gateway=%d list=%d", gatewayCalls, listCalls)
 	}
 	_, err = c.Sandbox.Create(t.Context(), CreateSandboxRequest{TeamID: "team", TemplateName: Ptr(physical), CPU: Ptr(1.0), MemorySize: Ptr(int32(2048))})
 	var invalid *ContractError
