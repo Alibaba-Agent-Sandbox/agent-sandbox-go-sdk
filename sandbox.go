@@ -70,7 +70,7 @@ func (c *Client) automaticRoute(id, domain string) (string, string) {
 	if !instanceID.MatchString(id) {
 		return "", ""
 	}
-	m := instanceDomain.FindStringSubmatch(strings.ToLower(domain))
+	m := matchInstanceDomain(domain)
 	if len(m) > 0 && c.region == m[1]+"-vpc" {
 		privateDomain := c.region + ".sandbox.aliyuncs.com"
 		if sameMetricOrigin(c.sandboxEndpoint, "https://api."+privateDomain) {
@@ -87,7 +87,7 @@ func (c *Client) automaticRoute(id, domain string) (string, string) {
 }
 
 func sameRegionPrivateEnvd(id, raw, automaticDomain string) bool {
-	public := instanceDomain.FindStringSubmatch(strings.ToLower(automaticDomain))
+	public := matchInstanceDomain(automaticDomain)
 	if public == nil {
 		return false
 	}
@@ -96,7 +96,7 @@ func sameRegionPrivateEnvd(id, raw, automaticDomain string) bool {
 		return false
 	}
 	label, suffix, _ := strings.Cut(strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), ".")
-	private := instanceDomain.FindStringSubmatch(suffix)
+	private := matchInstanceDomain(suffix)
 	return label == "49983-"+strings.ToLower(id) && private != nil && private[1] == public[1]+"-vpc"
 }
 
@@ -141,7 +141,7 @@ func (s *Sandbox) bindData(connection DataConnection, bound bool) (*Sandbox, err
 	hostDomain, receiptPort, _ := strings.Cut(domain, ":")
 	hostDomain = strings.TrimSuffix(hostDomain, ".")
 	region := ""
-	if issued := instanceDomain.FindStringSubmatch(hostDomain); issued != nil {
+	if issued := matchInstanceDomain(hostDomain); issued != nil {
 		region = strings.TrimSuffix(issued[1], "-vpc")
 	}
 
@@ -156,7 +156,7 @@ func (s *Sandbox) bindData(connection DataConnection, bound bool) (*Sandbox, err
 		}
 		host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 		label, suffix, hasSuffix := strings.Cut(host, ".")
-		regional := instanceDomain.FindStringSubmatch(suffix)
+		regional := matchInstanceDomain(suffix)
 		if regional != nil {
 			location := strings.TrimSuffix(regional[1], "-vpc")
 			if region != "" && region != location {
@@ -276,6 +276,14 @@ func (s *Sandbox) Connect(ctx context.Context, req ConnectSandboxRequest) (*Sand
 	next, err := view.Sandbox.Connect(ctx, req)
 	if err != nil {
 		return nil, err
+	}
+	if s.Result != nil && next.Result != nil {
+		if prevName, ok := s.Result.Sandbox.TemplateName.Get(); ok && prevName != "" {
+			if m := physicalProfileName.FindStringSubmatch(val(next.Result.Sandbox.TemplateID)); len(m) > 0 && m[1] == prevName {
+				next.Result.Sandbox.TemplateID = s.Result.Sandbox.TemplateID
+				next.Result.Sandbox.TemplateName = s.Result.Sandbox.TemplateName
+			}
+		}
 	}
 	s.Runtime, s.Result, s.client = next.Runtime, next.Result, next.client
 	return s, nil

@@ -420,7 +420,7 @@ def normalized(s, mode, parent=None):
         x.pop("minLength", None)
     if mode != "in" or parent not in ("templateType", "LifecycleOnTimeout"):
         x.pop("enum", None)
-    if mode != "in" or x.get("format") in ("uri", "uuid"):
+    if mode != "in" or x.get("format") in ("uri", "uuid", "date-time"):
         x.pop("format", None)
     if mode == "preview":
         # Retain required identities while allowing the sparse current-service receipts.
@@ -458,9 +458,6 @@ def normalized(s, mode, parent=None):
         forbidden = [k for k, v in props.items() if v.get("writeOnly")]
         if forbidden:
             x["required"] = [k for k in x.get("required", []) if k not in forbidden]
-            x.setdefault("allOf", []).extend(
-                {"not": {"required": [k]}} for k in forbidden
-            )
     if x.get("nullable"):
         del x["nullable"]
         return {"anyOf": [x, {"type": "null"}]}

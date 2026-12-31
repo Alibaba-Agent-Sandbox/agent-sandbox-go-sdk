@@ -49,7 +49,11 @@ type Client struct {
 var regionalPOP = regexp.MustCompile(`^sandbox(-vpc)?\.([a-z0-9-]+)\.aliyuncs\.com$`)
 var regionalGateway = regexp.MustCompile(`^api\.([a-z0-9-]+)\.(?:e2b\.fc|sandbox)\.aliyuncs\.com$`)
 var instanceDomain = regexp.MustCompile(`^([a-z0-9-]+)\.(?:e2b\.fc|sandbox)\.aliyuncs\.com$`)
-var instanceID = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+var instanceID = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
+
+func matchInstanceDomain(host string) []string {
+	return instanceDomain.FindStringSubmatch(strings.ToLower(host))
+}
 
 func origin(raw string) (*url.URL, error) {
 	if raw == "" || strings.ContainsAny(raw, "?#\\ \t\r\n") {

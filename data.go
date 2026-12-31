@@ -127,7 +127,7 @@ func newRuntime(client *http.Client, id, domain, version, origin, token, traffic
 		c := owner[0]
 		r.requestTimeout = c.connection.RequestTimeout
 		r.userAgent = c.headers.Get("User-Agent")
-		if (c.connection.Proxy != "" || c.directProxy) && origin == "https://49983-"+id+"."+domain && instanceDomain.MatchString(strings.ToLower(domain)) {
+		if (c.connection.Proxy != "" || c.directProxy) && strings.EqualFold(origin, "https://49983-"+id+"."+domain) && matchInstanceDomain(domain) != nil {
 			if base, ok := hc.Transport.(*http.Transport); ok {
 				streamHTTP.Transport = http1StreamPool(base)
 			}
@@ -169,17 +169,16 @@ func (r *Runtime) checkIdentity() error {
 }
 
 var envdSuffix = regexp.MustCompile(`^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$`)
-var envdPythonPrerelease = regexp.MustCompile(`^(\d+\.\d+\.\d+)(a|b|rc)(\d+)$`)
+var envdPythonPrerelease = regexp.MustCompile(`^(\d+(?:\.\d+)+)(a|b|rc)(\d+)$`)
 
 // The provider checks build aliases before binding. A prerelease precedes its final version.
-func envdVersionParts(v string) ([3]int, bool, bool) {
-	var numbers [3]int
+func envdCompareParts(v string) ([]int, bool, bool) {
 	var build string
 	var hasBuild bool
 	v = strings.TrimPrefix(v, "v")
 	v, build, hasBuild = strings.Cut(v, "+")
 	if hasBuild && !envdSuffix.MatchString(build) {
-		return numbers, false, false
+		return nil, false, false
 	}
 	// The Python SDK also accepts compact prerelease spellings when a caller
 	// supplies an envd version explicitly. Keep their pre-release ordering.
@@ -189,45 +188,64 @@ func envdVersionParts(v string) ([3]int, bool, bool) {
 	base, suffix, pre := strings.Cut(v, "-")
 	if pre {
 		if !envdSuffix.MatchString(suffix) {
-			return numbers, false, false
+			return nil, false, false
 		}
 		for _, part := range strings.Split(suffix, ".") {
 			if len(part) > 1 && part[0] == '0' && strings.Trim(part, "0123456789") == "" {
-				return numbers, false, false
+				return nil, false, false
 			}
 		}
 	}
 	parts := strings.Split(base, ".")
-	if len(parts) != 3 || (pre && suffix == "") {
-		return numbers, false, false
+	if len(parts) < 2 || (pre && suffix == "") {
+		return nil, false, false
 	}
+	numbers := make([]int, len(parts))
 	for i, p := range parts {
 		if p == "" || (len(p) > 1 && p[0] == '0') {
-			return numbers, false, false
+			return nil, false, false
 		}
 		for _, c := range p {
 			if c < '0' || c > '9' {
-				return numbers, false, false
+				return nil, false, false
 			}
 		}
 		n, err := strconv.ParseUint(p, 10, 31)
 		if err != nil {
-			return numbers, false, false
+			return nil, false, false
 		}
 		numbers[i] = int(n)
 	}
 	return numbers, pre, true
 }
 
+func envdVersionParts(v string) ([3]int, bool, bool) {
+	var numbers [3]int
+	all, pre, ok := envdCompareParts(v)
+	if !ok {
+		return numbers, false, false
+	}
+	copy(numbers[:], all)
+	return numbers, pre, true
+}
+
 func (r *Runtime) supports(required string) bool {
-	got, pre, ok := envdVersionParts(r.version)
+	got, pre, ok := envdCompareParts(r.version)
 	if !ok {
 		return false
 	}
-	need, _, _ := envdVersionParts(required)
-	for i := range got {
-		if got[i] != need[i] {
-			return got[i] > need[i]
+	need, _, _ := envdCompareParts(required)
+	limit := max(len(got), len(need))
+	for i := range limit {
+		var gv, nv int
+		if i < len(got) {
+			gv = got[i]
+		}
+		if i < len(need) {
+			nv = need[i]
+		}
+		if gv != nv {
+			return gv > nv
 		}
 	}
 	return !pre

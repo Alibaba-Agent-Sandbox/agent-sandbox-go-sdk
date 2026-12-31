@@ -31,7 +31,7 @@ go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 
 将杭州 Team 的 ID 设为 `SANDBOX_TEAM_ID`。将该 Team 已就绪且带有 Python 3 的 Linux 模板 ID 设为 `SANDBOX_TEMPLATE_ID`，省略时示例使用 `base`。也可以先创建自己的模板。[用 Go 创建模板](docs/template.md#templatecreate) · [控制台创建模板](https://help.aliyun.com/zh/agent-sandbox/console-management-custom-templates)
 
-已有 Team API Key 时，将其设为 `SANDBOX_API_KEY`。也可以配置有权查询并读取该 Team 唯一有效 Key 的 RAM 身份。如已在应用中取得 AK/SK，可[构造凭据并传入 `Credential: cred`](docs/configuration.md#配置-ram-凭据)，无需设置凭据环境变量。
+已有 Team API Key 时，将其设为 `SANDBOX_API_KEY`。也可以配置有权查询并读取该 Team 有效 Key 的 RAM 身份。如已在应用中取得 AK/SK，可[构造凭据并传入 `Credential: cred`](docs/configuration.md#配置-ram-凭据)，无需设置凭据环境变量。
 
 示例默认访问杭州，其他地域用 `SANDBOX_ENDPOINT` 指定地域 POP 地址。
 
@@ -76,7 +76,7 @@ Hello from the sandbox!
 
 ## 从 Preview.1 升级
 
-- 在调用 `Sandbox.Create` 时，通过 `CreateSandboxRequest.IdempotencyKey` 提供单次请求的键。删除客户端或通用请求选项中的 `Idempotency-Key`。公网兼容入口可能为重复提交创建多个实例。[创建超时与幂等重试](docs/sandbox.md#创建超时或断连后查找实例)
+- 在调用 `Sandbox.Create` 时，通过 `CreateSandboxRequest.IdempotencyKey` 提供单次请求的键。删除客户端或通用请求选项中的 `Idempotency-Key`。未携带幂等键或网关未启用幂等去重时，重复提交可能创建多个实例。[创建超时与幂等重试](docs/sandbox.md#创建超时或断连后查找实例)
 - 按实例 ID 查询指标时，请使用所选网关的 Key。沿用环境中的 `E2B_API_KEY` 时，`E2B_API_URL` 或 `E2B_DOMAIN` 必须匹配所选网关。已有实例句柄可沿用创建或连接时的凭据。[实例指标配置](docs/client-options.md#实例指标)
 - 新字段加入了 `CreateSandboxRequest`、`TemplateRuntimeConfig`、`TemplateRuntimeUpdateConfig`、`Resources` 和 `APIError`。这些类型的结构体字面量请使用字段名。
 

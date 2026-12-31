@@ -27,12 +27,12 @@ func validTeamKey(k APIKeyInfo, team string) (bool, error) {
 	if val(k.TeamID) != team || val(k.APIKeyID) == "" {
 		return false, &TeamKeyError{"key identity or Team was not confirmed"}
 	}
-	switch val(k.Status) {
-	case "inactive":
-		return false, nil
-	case "active":
-	default:
+	status := val(k.Status)
+	if status == "" {
 		return false, &TeamKeyError{"unknown Team key status"}
+	}
+	if status != "active" {
+		return false, nil
 	}
 	if expiry := val(k.ExpireTime); expiry != "" {
 		if !keyExpiry.MatchString(expiry) {
@@ -55,7 +55,7 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 		return "", err
 	}
 	seen := map[string]bool{}
-	selected := ""
+	var candidates []string
 	var pages int64
 	total := int64(-1)
 	for ; !errors.Is(err, io.EOF); page, err = page.NextPage(ctx) {
@@ -80,34 +80,38 @@ func (c *Client) teamKey(ctx context.Context, team string) (string, error) {
 			}
 			seen[id] = true
 			if active {
-				if selected != "" {
-					return "", &TeamKeyError{"multiple active Team keys; configure APIKey and APIKeyTeamID"}
-				}
-				selected = id
+				candidates = append(candidates, id)
 			}
 		}
 	}
 	if int64(len(seen)) != total {
 		return "", &TeamKeyError{"incomplete Team key listing"}
 	}
-	if selected == "" {
+	if len(candidates) == 0 {
 		return "", &TeamKeyError{"no active key; configure a Team key or call APIKey.Create explicitly"}
 	}
-	r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr(team), APIKeyID: selected})
-	if err != nil {
-		return "", err
+	var lastErr error
+	for _, selected := range candidates {
+		r, err := c.APIKey.GetInfo(ctx, DescribeAPIKeyRequest{TeamID: Ptr(team), APIKeyID: selected})
+		if err != nil {
+			return "", err
+		}
+		k := r.APIKey
+		ok, err := validTeamKey(k, team)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if !ok || val(k.APIKeyID) != selected {
+			lastErr = &TeamKeyError{"Team key does not match selected identity and status"}
+			continue
+		}
+		value, mask := val(k.APIKeyValue), val(k.APIKeyMask)
+		if !printableToken(value) || strings.Contains(value, "*") || value == mask {
+			lastErr = &TeamKeyError{"Team key plaintext unavailable; configure an explicit key"}
+			continue
+		}
+		return value, nil
 	}
-	k := r.APIKey
-	ok, err := validTeamKey(k, team)
-	if err != nil {
-		return "", err
-	}
-	if !ok || val(k.APIKeyID) != selected {
-		return "", &TeamKeyError{"Team key does not match selected identity and status"}
-	}
-	value, mask := val(k.APIKeyValue), val(k.APIKeyMask)
-	if !printableToken(value) || strings.Contains(value, "*") || value == mask {
-		return "", &TeamKeyError{"Team key plaintext unavailable; configure an explicit key"}
-	}
-	return value, nil
+	return "", lastErr
 }

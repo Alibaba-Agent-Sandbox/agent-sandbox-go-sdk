@@ -234,7 +234,7 @@ func (c *Client) getMetrics(ctx context.Context, id string, scope *string, optio
 		return nil, &ContractError{Action: "GetMetrics", Field: "sample array"}
 	}
 	for _, row := range rows {
-		for _, field := range []string{"timestamp", "timestampUnix", "cpuCount", "cpuUsedPct", "memCache", "memUsed", "memTotal", "diskUsed", "diskTotal"} {
+		for _, field := range []string{"timestamp", "cpuCount", "cpuUsedPct", "memCache", "memUsed", "memTotal", "diskUsed", "diskTotal"} {
 			if obj(row)[field] == nil {
 				return nil, &ContractError{Action: "GetMetrics", Field: field}
 			}

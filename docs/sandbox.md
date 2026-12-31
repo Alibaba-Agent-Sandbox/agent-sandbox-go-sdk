@@ -16,7 +16,7 @@
 
 运行前，设置目标 Team 的 ID（`SANDBOX_TEAM_ID`）和该 Team 中已就绪的 Linux 模板 ID（`SANDBOX_TEMPLATE_ID`）。在 [Agent Sandbox 控制台](https://console.aliyun.com/sandbox)选择对应地域和 Team，复制 Team ID，也可以向管理员索取。已有这个 Team 的 API Key 时，通过运行环境设置 `SANDBOX_API_KEY`。
 
-本例按模板 ID 启动并省略 CPU 和内存，不需要模板读取权限。仅配置 RAM 时，在 Team 中查找已有 Key 需要 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。SDK 会尝试使用唯一有效且能读取完整值的 Key。找不到、找到多个或只能读到掩码时，请配置所选的 Key。[配置 Team API Key](configuration.md)
+本例按模板 ID 启动并省略 CPU 和内存，不需要模板读取权限。仅配置 RAM 时，在 Team 中查找已有 Key 需要 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。SDK 会按顺序使用首个有效且能读取完整明文的 Key。没有有效 Key 或详情只能读到掩码时，请显式配置所选的 Key。[配置 Team API Key](configuration.md)
 
 ```go
 teamID := os.Getenv("SANDBOX_TEAM_ID")
@@ -80,7 +80,7 @@ fmt.Print(result.Stdout)
 | `Timeout` | `*int32` | 非必填 | 实例运行时限，单位秒。服务决定有效范围和省略时的行为 |
 | `OnTimeout` | `*string` | 非必填 | 到期动作。`"kill"` 终止，`"pause"` 请求完整暂停，`"pause_filesystem"` 请求只保留文件系统。省略时由服务采用默认值 |
 | `AutoPauseMemory` | `*bool` | 非必填 | 本次超时暂停是否保留内存。true、false 按原值提交，省略交由服务。`OnTimeout="pause_filesystem"` 自带 false，与显式 true 冲突 |
-| `AutoResume` | `*bool` | 非必填 | 显式传值会作为网关的 `autoResume.enabled` 提交。杭州创建时设为 true 并省略 OnTimeout，或配合 OnTimeout="kill"，均收到带请求 ID 的 400。需要自动恢复时可搭配 OnTimeout="pause" |
+| `AutoResume` | `*bool` | 非必填 | 显式传值会作为网关的 `autoResume.enabled` 提交。需要自动恢复时可搭配 `OnTimeout="pause"`；服务拒绝的参数组合会返回 `*sandbox.APIError` 并附带请求 ID |
 | `Metadata` | `map[string]string` | 非必填 | 字符串键值对。仅当需要发送 JSON null 时，省略映射并设置 `NullFields.Metadata`。可传现网的 `fc.sandbox.storage.*` 挂载配置、`fc.sandbox.auth.role`、`layerTemplateMounts` 等值。选档不会向元数据添加字段。结构化参数和元数据写入同一键时，以结构化参数为准，例如 `SandboxID` 优先于 `Metadata["fc.sandbox.id"]`。其他键按原值提交 |
 | `Secure` | `*bool` | 非必填 | 是否要求 envd 实例令牌。默认 true，业务端口的访问由网络策略控制 |
 | `LayerTemplateMounts` | `[]LayerTemplateMount` | 非必填 | 要挂载的 Layer 模板。同时传入 `Metadata["layerTemplateMounts"]` 时，以该结构化配置为准 |
@@ -91,13 +91,13 @@ fmt.Print(result.Stdout)
 | `EnvVars` | `map[string]string` | 非必填 | 实例环境变量。仅当需要发送 JSON null 时，省略映射并设置 `NullFields.EnvVars` |
 | `Network` | `*SandboxNetworkCreate` | 非必填 | 网络策略。仅当需要发送 JSON null 时，省略配置并设置 `NullFields.Network`。AllowPublicTraffic 设为 false 时，访问业务端口需要令牌 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
-| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州创建时只传该网络字段返回 400，同时显式设置 AllowInternetAccess 和 AllowPublicTraffic 后返回 201。SDK 按传入值提交，该次网关到实例仍使用 HTTP |
+| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。SDK 按传入值原样提交，必填组合与实际转发协议由服务端决定 |
 | `Network.AllowPublicTraffic` | `*bool` | 非必填 | 是否允许匿名访问实例的公网业务端口 |
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.MaskRequestHost` | `*string` | 非必填 | 转发到实例时使用的 Host 模板 |
 | `Network.Rules` | `map[string][]HTTPHeaderRule` | 非必填 | 以目标主机为键。同一主机的多条规则按输入顺序提交，也可提交空规则。服务身份规则可用 `@fc.sandbox.identity` |
-| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 实例出站代理。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 实例出站代理。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null，由服务端校验是否启用。 |
 | `Network.EgressProxy.Address` | `*string` | 非必填 | 实例出站流量使用的 SOCKS5 代理地址 |
 | `Network.EgressProxy.Username` | `*string` | 非必填 | 代理认证用户名 |
 | `Network.EgressProxy.Password` | `*string` | 非必填 | 代理认证密码 |
@@ -233,7 +233,7 @@ fmt.Println(sb.Result.ResponseMetadata.StatusCode, sb.Result.ResponseMetadata.Re
 
 #### 创建超时或断连后查找实例
 
-即使客户端没有收到完整响应，沙箱仍可能已经创建。极速版公开网关目前不支持按幂等键去重，重复提交可能新建并计费多台实例。[极速版兼容说明](https://help.aliyun.com/zh/agent-sandbox/e2b-compatibility-explanation)
+即使客户端没有收到完整响应，沙箱仍可能已经创建。未携带幂等键或网关未启用幂等去重时，重复提交可能新建多台实例。[极速版兼容说明](https://help.aliyun.com/zh/agent-sandbox/e2b-compatibility-explanation)
 
 沿用[快速开始](#创建实例运行命令与清理)中的客户端和资源 ID。为每次逻辑创建生成一个唯一任务标识，在发出请求前将它连同地域、Team、网关地址、模板 ID 和创建时间存入业务任务记录，并将同一标识写入 `Metadata`。示例中的 `rand.Text` 来自 `crypto/rand`。
 
@@ -335,7 +335,7 @@ SDK 每次调用只提交一次创建请求。网关要求键含 1 到 255 个�
 | `422 idempotency_outcome_unknown`、携带 `Should-Retry: false` 的 `499` 或其他明确要求停止重试的响应 | 停止自动重试，核对原实例 |
 | 临时错误且 `Should-Retry: true`，例如可重试的 `429` 或 `503` | 在有效期内按原键和原参数退避重试。通过 `apiErr.Headers.Get("Retry-After")` 读取服务提供的等待时间 |
 
-`ShouldRetry()` 返回重试提示和提示是否明确。第二个返回值为 `false` 时，按上表判断当前状态，避免仅凭 `5xx` 自动重试。使用 Team Key 且未显式配置 RAM `Credential` 时，按名称且不选规格的带键请求直接把 `templateName` 交给网关。显式配置 [RAM 凭据](configuration.md#配置-ram-凭据)时，带键请求会前置单次查询受管多规格默认档，命中则发默认档真实 `templateID`，未命中则原样发 `templateName`，保证每次调用只发一次创建写请求。需要跨进程或凭据配置重试时，从首次调用起就使用同一个实际 `TemplateID`。
+`ShouldRetry()` 返回重试提示和提示是否明确。第二个返回值为 `false` 时，按上表判断当前状态，避免仅凭 `5xx` 自动重试。使用 Team Key 且未配置 RAM `Credential` 时，按名称且不选规格的带键请求直接把 `templateName` 交给网关。配置了[可用的 RAM 凭据](configuration.md#配置-ram-凭据)时，带键请求会前置单次查询受管多规格默认档，命中则发默认档真实 `templateID`，未命中（或本地无可用 RAM 签名凭据）则原样发 `templateName`，保证每次调用只发一次创建写请求。需要跨进程或凭据配置重试时，从首次调用起就使用同一个实际 `TemplateID`。
 
 Go SDK 使用 `POST /sandboxes`。跨客户端重试时保持首次调用的 HTTP 路径、资源组、查询串和创建参数。对于 `Metadata`、`EnvVars` 和 `Network`，网关将省略及 JSON null 视为等价，显式空对象会改变匹配结果。Go 用 `nil` 省略，用空映射或空的网络配置传空对象。需要发送 JSON null 时，在对应字段为 `nil` 的同时将 `NullFields` 中对应的标记设为 `true`。
 
@@ -355,14 +355,14 @@ Go SDK 使用 `POST /sandboxes`。跨客户端重试时保持首次调用的 HTT
 | `TemplateName` | `*string` | 非必填 | 云模板名称，保留大小写。单独按名称查询时也可用多规格模板的公开名。 |
 | `MaxResults` | `*int` | 非必填 | 请求的每页条数。省略时使用服务默认值 |
 | `ResourceTags` | `[]ResourceTag` | 非必填 | 全部标签应匹配。省略 `Metadata` 时，空切片 `[]sandbox.ResourceTag{}` 也会发送到区域 POP。 |
-| `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键。在杭州查询时，省略键会收到服务端的 `InvalidParameter` |
+| `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键，按原值提交给服务端校验 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值。省略时匹配该键下的所有值，`sandbox.Ptr("")` 只匹配空值 |
 | `Metadata` | `map[string]string` | 非必填 | 按实例元数据键值筛选。非空时不能与模板条件或非空资源标签同传。翻页时沿用相同条件 |
 | `Order` | `*string` | 非必填 | 按启动时间的排序请求，如 `asc`、`desc`。每页沿用 |
 | `StartedAfter` | `*string` | 非必填 | ISO 8601 时间字符串，如 `2026-12-01T00:00:00+08:00`。可用 `t.Format(time.RFC3339Nano)` 设置 |
 | `State` | `[]string` | 非必填 | 省略时使用服务默认范围，区域 POP 可能返回已终止的实例。查历史终态请显式传 `[]string{"terminated"}` |
 
-`Order` 和 `StartedAfter` 随每页交给服务。杭州实测传入未来时间仍可返回较早实例，更换排序方向也可得到相同顺序。
+`Order` 和 `StartedAfter` 随每页原样提交给服务端。
 
 例如，查询带有 `stage` 标签的已终止实例。若只查测试环境，在筛选项中再填 `TagValue: sandbox.Ptr("test")`。
 
@@ -567,9 +567,9 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 | `Network.AllowOut` | `[]string` | 非必填 | 允许出站访问的目标列表 |
 | `Network.DenyOut` | `[]string` | 非必填 | 禁止出站访问的目标列表 |
 | `Network.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
-| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组。杭州运行中显式更新端口返回 204，该次网关到实例的连接仍使用 HTTP |
+| `Network.HTTPSPorts` | `[]int` | 非必填 | 提交到网关的 HTTPS 端口列表，空切片提交空数组，按传入值提交给服务端 |
 | `Network.Rules` | `Optional[map[string][]HTTPHeaderRule]` | 非必填 | 以目标主机为键。同一主机的多条规则按输入顺序提交，也可提交空规则。服务身份规则可用 `@fc.sandbox.identity` |
-| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 实例出站代理。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null。杭州对配置代理地址的请求返回 400 及请求 ID。 |
+| `Network.EgressProxy` | `Optional[SandboxEgressProxyConfig]` | 非必填 | 实例出站代理。用 `sandbox.Some(sandbox.SandboxEgressProxyConfig{})` 发送空对象，用 `sandbox.Null[sandbox.SandboxEgressProxyConfig]()` 发送 null，由服务端校验是否启用。 |
 | `Network.EgressProxy.Address` | `*string` | 非必填 | 实例出站流量使用的 SOCKS5 代理地址 |
 | `Network.EgressProxy.Username` | `*string` | 非必填 | 代理认证用户名 |
 | `Network.EgressProxy.Password` | `*string` | 非必填 | 代理认证密码 |
@@ -582,13 +582,13 @@ Timeout 和 Network 每次只能修改一项。成功时返回的 SandboxInfo �
 
 使用 `sandbox.Null[map[string][]sandbox.HTTPHeaderRule]()` 请求清空网络规则。给运行中的实例增加挂载使用 `sb.AppendMounts`。
 
-暂停后刚重连时，更新网络可能收到 HTTP 409。请先查看这次请求的错误信息和实例状态，确认实例可用后按需重新提交完整策略。SDK 不自动重发更新。
+服务端因实例状态冲突等原因拒绝更新（如返回 HTTP 409）时，SDK 不自动重发更新；请先查看这次请求的错误信息和实例状态，确认实例就绪后按需重新提交完整策略。
 
 **出参**
 
 返回 `*sandbox.SandboxInfo`。
 
-HTTP 204 表示更新成功，响应没有实例详情。请求 ID 和状态码在 `result.ResponseMetadata` 中。`result.Network` 为 `nil`，不能直接访问其子字段。读取当前网络设置时，另调 [Sandbox.GetInfo](#sandboxgetinfo)。
+服务返回 HTTP 204（或空回执对象）时表示更新成功且响应不含实例详情（`result.Network` 为 `nil`）；服务返回 HTTP 200 及实例详情时按返回内容填充字段。请求 ID 和状态码在 `result.ResponseMetadata` 中。读取最新网络设置时，可调用 [Sandbox.GetInfo](#sandboxgetinfo)。
 
 ```go
 detail, err := client.Sandbox.GetInfo(ctx, sandbox.GetSandboxRequest{TeamID: teamID, SandboxID: sandboxID})
@@ -738,9 +738,7 @@ fmt.Println(result.ResponseMetadata.StatusCode, result.ResponseMetadata.RequestI
 204 <请求 ID>
 ```
 
-挂载成功后，可用实例的文件接口读取挂载目录中的对象。缺少 OSS 执行角色时，服务曾返回 HTTP 409。模板缺少存储客户端时，服务曾返回 HTTP 400。
-
-实例暂停并重连后，即使详情已显示 `running` 且 envd 健康，追加挂载仍可能返回 HTTP 409 `sandbox must be running`。用 `errors.As` 取得 `*sandbox.APIError` 后，从 `apiErr.RequestID` 读取这次挂载请求的 ID。
+挂载成功后，可用实例的文件接口读取挂载目录中的对象。实例状态、执行角色权限或模板依赖不满足挂载条件时，服务端会返回错误；用 `errors.As` 取得 `*sandbox.APIError` 后，可从 `apiErr.StatusCode`、`apiErr.Message` 和 `apiErr.RequestID` 读取状态码、错误信息与本次挂载请求的 ID。
 
 ### Sandbox.Pause
 
@@ -986,7 +984,7 @@ placeholder, err := sandbox.Secret.Fill("development.reader")
 
 将示例的 `iam` 交给 Sandbox 创建请求，即可递交受众和令牌类型。实例网关决定是否签发令牌。
 
-示例里的 `placeholder` 为 `${e2b.secrets.development.reader}`。仅在应用运行时能够解析 E2B Secret 占位符时使用。本方法只生成字符串，极速版尚无原生 Secret 管理和运行时替换的验证。名称须非空，并且不能包含花括号或控制字符。
+示例里的 `placeholder` 为 `${e2b.secrets.development.reader}`。仅在目标运行时支持解析 E2B Secret 占位符时使用。本方法在本地生成占位字符串；名称须非空，并且不能包含花括号或控制字符。
 
 ## Sandbox 数据方法
 
@@ -1213,7 +1211,7 @@ if err != nil { return err }
 fmt.Println(len(samples) > 0 && samples[0].CPUCount > 0 && samples[0].MemTotal > 0)
 ```
 
-杭州已有采样的实例实际输出为 `true`。查询已终止实例可用 `client.Sandbox.GetMetrics(ctx, sandboxID, options)`。此操作使用实例所在地域的 Team API Key，可以通过 `APIParams.APIKey` 提供。按 ID 查询时也可使用 `E2B_API_KEY`，此时 `E2B_API_URL` 或 `E2B_DOMAIN` 必须匹配已选网关。实例句柄可用创建、连接时指定的 Team ID 或已有回执中的 Team ID，通过 RAM 只读查询唯一有效且可读取的 Key，需 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。单凭实例 ID 查询时需已有 Key。两种入口均从 Team 网关读取指标，无需连接 envd。
+已有采样的实例实际输出为 `true`。查询已终止实例可用 `client.Sandbox.GetMetrics(ctx, sandboxID, options)`。此操作使用实例所在地域的 Team API Key，可以通过 `APIParams.APIKey` 提供。按 ID 查询时也可使用 `E2B_API_KEY`，此时 `E2B_API_URL` 或 `E2B_DOMAIN` 必须匹配已选网关。实例句柄可用创建、连接时指定的 Team ID 或已有回执中的 Team ID，通过 RAM 只读查询有效且可读取明文的 Key，需 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey`。单凭实例 ID 查询时需已有 Key。两种入口均从 Team 网关读取指标，无需连接 envd。
 
 ## Sandbox 状态
 
