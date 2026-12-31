@@ -12,14 +12,14 @@
 
 ## 从源码安装
 
-需要 Go 1.25 或更高版本。在项目的 `go.mod` 所在目录安装固定标签 `v0.0.1-preview.2`。新项目可先运行 `go mod init example.com/sandbox-app`。
+需要 Go 1.25 或更高版本。在项目的 `go.mod` 所在目录安装固定标签 `v0.0.1-preview.3`。新项目可先运行 `go mod init example.com/sandbox-app`。
 
 ```bash
-go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview.2
+go get github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk@v0.0.1-preview.3
 go list -m github.com/Alibaba-Agent-Sandbox/agent-sandbox-go-sdk
 ```
 
-第二条命令应显示模块版本 `v0.0.1-preview.2`。Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
+第二条命令应显示模块版本 `v0.0.1-preview.3`。Go 会一并下载阿里云凭据库 `credentials-go`，无需单独安装。
 
 <a id="安装当前源码"></a>
 
