@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -162,13 +163,31 @@ func (c *Client) teamSnapshot(ctx context.Context, action string, p map[string]s
 		r.Body["requestId"] = r.Metadata.RequestID
 	}
 	snapshot := func(row any) (map[string]any, error) {
-		m := obj(row)
+		raw := obj(row)
+		if raw == nil {
+			return nil, resourceContract(action, "snapshotID", r)
+		}
+		m := maps.Clone(raw)
 		id := stringField(m, "snapshotID")
 		if id == "" {
 			return nil, resourceContract(action, "snapshotID", r)
 		}
 		delete(m, "snapshotID")
 		m["snapshotId"] = id
+		for _, pair := range [][2]string{
+			{"teamID", "teamId"},
+			{"sourceSandboxID", "sourceSandboxId"},
+			{"sandboxID", "sourceSandboxId"},
+			{"resourceGroupID", "resourceGroupId"},
+			{"userID", "userId"},
+		} {
+			if v, ok := m[pair[0]]; ok {
+				if v != nil && m[pair[1]] == nil {
+					m[pair[1]] = v
+				}
+				delete(m, pair[0])
+			}
+		}
 		return m, nil
 	}
 	switch action {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"os"
 	"regexp"
@@ -234,9 +235,13 @@ func (s *nativeTemplateSet) discover(ctx context.Context, c *Client, team string
 				}
 				continue
 			}
-			if len(selectedNames) > 0 && slices.Contains(selectedNames, name) {
+			if len(selectedNames) == 0 || slices.Contains(selectedNames, name) {
 				row, err = c.selectionCandidate(ctx, team, row, s.rows)
 				if err != nil {
+					var api *APIError
+					if displayOnly && errors.As(err, &api) && api.StatusCode == http.StatusNotFound {
+						continue
+					}
 					return err
 				}
 			}

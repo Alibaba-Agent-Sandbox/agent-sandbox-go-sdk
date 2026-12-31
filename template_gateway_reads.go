@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -47,14 +48,34 @@ func (s TemplateService) catalogRequest(ctx context.Context, team, method, path 
 	return c.teamResourceHTTP(ctx, team, method, path, query, body)
 }
 
-// Exists probes the regional alias endpoint. As in E2B, a 403 from the alias
+// Exists probes the regional alias endpoint and, on 404 with RAM credentials,
+// also checks SDK-managed multi-size templates. As in E2B, a 403 from the alias
 // lookup means the alias exists but its owner is inaccessible.
 func (s TemplateService) Exists(ctx context.Context, req TemplateExistsRequest) (bool, error) {
-	r, data, err := s.catalogRequest(ctx, req.TeamID, http.MethodGet, "/templates/aliases/"+escapeID(req.Name), nil, nil)
+	if req.Name == "" {
+		return false, errors.New("sandbox: empty path field name")
+	}
+	c, ctx, cancel, err := s.c.controlContext(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer cancel()
+	r, data, err := c.teamResourceHTTP(ctx, req.TeamID, http.MethodGet, "/templates/aliases/"+escapeID(req.Name), nil, nil)
 	if err != nil {
 		switch r.Metadata.StatusCode {
 		case http.StatusNotFound:
-			return false, nil
+			if c.useTeamKeyResources {
+				return false, nil
+			}
+			seed, lookupErr := c.lookupNativeName(ctx, req.TeamID, req.Name, true, false)
+			if lookupErr != nil {
+				var api *APIError
+				if unsignedCredentialFailure(lookupErr) || errors.As(lookupErr, &api) && (api.StatusCode == http.StatusBadRequest || api.StatusCode == http.StatusUnauthorized || api.StatusCode == http.StatusForbidden) {
+					return false, nil
+				}
+				return false, lookupErr
+			}
+			return seed != nil, nil
 		case http.StatusForbidden:
 			return true, nil
 		}

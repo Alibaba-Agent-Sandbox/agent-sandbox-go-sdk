@@ -15,7 +15,7 @@ cd agent-sandbox-go-sdk
 | --- | --- |
 | `SANDBOX_ENDPOINT` | 所用地域的 POP 主机名，例如 `sandbox.cn-hangzhou.aliyuncs.com` |
 | `SANDBOX_TEAM_ID` | 在极速版控制台选择相应地域和 Team，复制 Team ID，或向管理员索取 |
-| `SANDBOX_API_KEY` | 可选；由目标 Team 管理员提供的完整 Key。省略时，实例操作需要 RAM 身份有权读取该 Team 唯一有效的已有 Key |
+| `SANDBOX_API_KEY` | 可选；由目标 Team 管理员提供的完整 Key。省略时，实例操作需要 RAM 身份有权读取该 Team 有效且可读明文的已有 Key |
 | `ALIBABA_CLOUD_ACCESS_KEY_ID`、`ALIBABA_CLOUD_ACCESS_KEY_SECRET` | 使用 RAM 用户 AccessKey 时，在启动程序前设置；使用默认角色凭据时按凭据指南配置 |
 | `ALIBABA_CLOUD_SECURITY_TOKEN` | 使用 STS 时与同次签发的临时 AK/SK 配套；长期 AK/SK 不设置此变量 |
 | `SANDBOX_TEMPLATE_ID` | 已就绪模板的真实 ID；从已有模板启动时使用 |
@@ -35,7 +35,7 @@ cd agent-sandbox-go-sdk
 | 在沙箱中运行 Python | `go run ./examples/quickstart` | 创建实例，写入并运行 Python 文件，打印 `Hello from the sandbox!`，最后释放本次创建的实例。 |
 | 查看已有模板的规格 | `go run ./examples/template-profiles` | 打印默认档的模板 ID 和各档的 CPU、内存、模板 ID 与构建状态。这是只读查询。 |
 
-快速开始需要 `SANDBOX_TEAM_ID`。用 `SANDBOX_TEMPLATE_ID` 指定 Team 中已就绪且包含 Python 3 的 Linux 模板，省略时使用 `base`。已有该 Team 的 API Key 时，设置 `SANDBOX_API_KEY`。仅使用 RAM 凭据时，身份需要查询并读取该 Team 中唯一有效的 Key。按真实模板 ID 启动且省略规格时，可直接使用该 ID。示例默认访问杭州，其他地域设置 `SANDBOX_ENDPOINT`。[配置 Team API Key](../docs/configuration.md#配置-team-api-key)
+快速开始需要 `SANDBOX_TEAM_ID`。用 `SANDBOX_TEMPLATE_ID` 指定 Team 中已就绪且包含 Python 3 的 Linux 模板，省略时使用 `base`。已有该 Team 的 API Key 时，设置 `SANDBOX_API_KEY`。仅使用 RAM 凭据时，身份需要查询并读取该 Team 中有效且可读明文的 Key。按真实模板 ID 启动且省略规格时，可直接使用该 ID。示例默认访问杭州，其他地域设置 `SANDBOX_ENDPOINT`。[配置 Team API Key](../docs/configuration.md#配置-team-api-key)
 
 查询模板规格时须设置 `SANDBOX_ENDPOINT`、`SANDBOX_TEAM_ID` 和要查询的真实模板 ID `SANDBOX_TEMPLATE_ID`，并配置 RAM 凭据。[各类模板的读取权限](../docs/template.md#ram-权限)
 

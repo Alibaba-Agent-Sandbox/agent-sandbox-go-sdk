@@ -448,10 +448,22 @@ func (c *Client) previewSandbox(ctx context.Context, action string, p map[string
 			return r, bad("receipt")
 		}
 	case "UpdateSandbox":
-		if status != 204 || data != nil {
+		if (status == 204 && data == nil) || (status == 200 && m != nil && len(m) == 0) {
+			r.Body = map[string]any{"sandbox": map[string]any{}}
+		} else if status == 200 && m != nil {
+			row, e := sandboxRecord(m, id, team, false, false)
+			if e != nil {
+				return r, e
+			}
+			extra := gatewayExtraFields(m)
+			if token, present := m["envdAccessToken"]; present {
+				extra["envdAccessToken"] = token
+			}
+			r.sandboxExtensions = []map[string]any{extra}
+			r.Body = map[string]any{"sandbox": row}
+		} else {
 			return r, bad("receipt")
 		}
-		r.Body = map[string]any{"sandbox": map[string]any{}}
 	}
 	return r, nil
 }

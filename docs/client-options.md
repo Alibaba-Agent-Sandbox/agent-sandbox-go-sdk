@@ -83,7 +83,7 @@ for _, template := range page.Templates {
 
 同源的 `client.Sandbox.GetMetrics` 与实例的 `GetMetrics` 使用此 HTTP 客户端的请求头、Cookie 和超时。按次传入的 `RequestTimeout` 可覆盖超时。显式 `Proxy` 使用指定代理。查询另一个端点时请传入该端点的 Team API Key，原端点的客户端和 Cookie 仅用于原端点。
 
-已有实例可以直接调用 `sb.GetMetrics(ctx, nil)`。同一地域网关下，若未配置可用的 Team Key，SDK 可以用 RAM 凭据读取这个实例所属 Team 唯一有效的现有 Key，需有 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey` 权限。未查到现有 Key 时返回错误。仅按实例 ID 查询时，请显式提供指标端点对应的 Key。沿用 `E2B_API_KEY` 时，`E2B_API_URL` 或 `E2B_DOMAIN` 必须对应已选网关。
+已有实例可以直接调用 `sb.GetMetrics(ctx, nil)`。同一地域网关下，若未配置可用的 Team Key，SDK 可以用 RAM 凭据读取这个实例所属 Team 可读取明文的现有有效 Key，需有 `sandbox:ListApiKeys` 和 `sandbox:DescribeApiKey` 权限。未查到可用 Key 时返回错误。仅按实例 ID 查询时，请显式提供指标端点对应的 Key。沿用 `E2B_API_KEY` 时，`E2B_API_URL` 或 `E2B_DOMAIN` 必须对应已选网关。
 
 ### 配置代理
 

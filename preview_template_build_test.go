@@ -54,9 +54,11 @@ func TestTemplateCreateBuildPresence(t *testing.T) {
 					t.Fatal(err)
 				}
 				source := obj(obj(wire["runtimeConfig"])["sandboxConfig"])
+				_, hasGeneration := source["generation"]
+				_, hasRuntime := wire["runtimeConfig"]
 				actions, hasActions := wire["buildConfig"]
 				image, hasImage := source["image"]
-				if source["generation"] != float64(2) || hasImage != (tc.image != nil) || !reflect.DeepEqual(image, tc.image) || hasActions != (tc.actions != nil) || !reflect.DeepEqual(actions, tc.actions) {
+				if hasGeneration || hasRuntime != (tc.image != nil) || hasImage != (tc.image != nil) || !reflect.DeepEqual(image, tc.image) || hasActions != (tc.actions != nil) || !reflect.DeepEqual(actions, tc.actions) {
 					t.Errorf("unexpected request for %s: %#v", tc.name, wire)
 				}
 			}

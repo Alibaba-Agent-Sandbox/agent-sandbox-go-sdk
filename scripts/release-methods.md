@@ -2,7 +2,7 @@
 
 Run these opt-in integration tests from the module root with Go 1.25 or later. The default unit test run skips them. They create billable resources and require an isolated Team with appropriate RAM access. See [credentials and endpoints](../docs/configuration.md) and [other live checks](../CONTRIBUTING.md).
 
-Provide `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and RAM credentials through the environment. Set `SANDBOX_API_KEY` to an existing key for that Team or grant permission to resolve its only readable active key. The historical metrics query by ID requires a Team key supplied through `SANDBOX_API_KEY` or `E2B_API_KEY`. No test here creates an API key.
+Provide `SANDBOX_ENDPOINT`, `SANDBOX_TEAM_ID` and RAM credentials through the environment. Set `SANDBOX_API_KEY` to an existing key for that Team or grant permission to resolve an active, readable key on the Team. The historical metrics query by ID requires a Team key supplied through `SANDBOX_API_KEY` or `E2B_API_KEY`. No test here creates an API key.
 
 | Subtest | Additional inputs and checks |
 | --- | --- |

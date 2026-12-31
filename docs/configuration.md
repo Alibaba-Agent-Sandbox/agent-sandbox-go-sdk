@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 用已就绪的真实模板 ID 创建实例、执行命令、读写文件并释放 | 该 Team 的 API Key 明文及 Team ID | `APIKey` + `APIKeyTeamID`；见[配置 Team API Key](#配置-team-api-key) |
 | 使用 `Template.Create/List/GetInfo/Update/Delete` 或管理团队、API Key、配额、卷等云资源 | RAM 用户的 AK/SK，或角色签发的 STS 临时凭据，并授予相应操作权限 | 默认凭据链或 `Credential`；见[配置 RAM 凭据](#配置-ram-凭据) |
-| 同一个程序创建模板，再从该模板启动实例 | RAM 凭据和指定的 Team Key；也可授权 RAM 读取该 Team 的唯一有效已有 Key | 两种凭据可以同时配置；见[同时使用 RAM 和 Team Key](#同时使用-ram-和-team-key) |
+| 同一个程序创建模板，再从该模板启动实例 | RAM 凭据和指定的 Team Key；也可授权 RAM 读取该 Team 的有效已有 Key | 两种凭据可以同时配置；见[同时使用 RAM 和 Team Key](#同时使用-ram-和-team-key) |
 | 执行命令或访问实例文件 | 创建或重连返回的实例访问令牌 | `sb.Commands`、`sb.Files`、`sb.PTY` 自动使用，无需手动复制 |
 | 从外部 HTTP 客户端访问受保护的业务端口 | 实例的业务流量令牌 | `sb.TrafficAccessToken()`，放入 `e2b-traffic-access-token` 请求头 |
 
@@ -214,7 +214,7 @@ func main() {
 | `ResourceGroup.Change` | `sandbox:ChangeResourceGroup` | `acs:sandbox:{regionId}:{accountId}:teams/{TeamID}` |
 | `Metrics.GetInfo` | `sandbox:GetMetricData` | `*` |
 | 按指定 Team ID 查找已有的 API Key | `sandbox:ListApiKeys` | `*` |
-| 读取该 Team 唯一有效 Key 的详情 | `sandbox:DescribeApiKey` | `*` |
+| 读取该 Team 有效 Key 的详情 | `sandbox:DescribeApiKey` | `*` |
 | `Sandbox.List` 按模板名称、模板 ID 或资源标签查询 | 使用地域 POP 的实例列表读取权限。官方控制台权限表列为 `sandbox:ListSandboxesInner` | 官方控制台列出的 Team 范围为 `acs:sandbox:<region>:<account-id>:teams/<team-id>/templates/*/*` |
 | `Sandbox.List` 单独按非空模板 ID 识别模板 | `sandbox:GetTemplate`。多规格模板有两档及以上时还需 `sandbox:ListTemplates` | `*` |
 | `Sandbox.List` 按公开名查找多规格模板成员 | `sandbox:ListTemplates`、`sandbox:GetTemplate` | `*` |
@@ -244,7 +244,7 @@ func main() {
 | 要做什么 | 需要的凭据与范围 |
 | --- | --- |
 | 查询模板别名、通过 `Template.Build` 或 `Template.BuildInBackground` 构建模板、读取或修改构建标签、查询构建日志及状态 | 当前 Team 的 API Key。用 RAM 寻找已有 Key 时需上文的 Key 查询权限。 |
-| 列举物理模板 `Template.ListAvailable`、卷清单 `Volume.ListAvailable` | 绑定当前 Team 的 Key。也可用 RAM 查找该 Team 的唯一有效 Key，所需权限见上方最小策略 |
+| 列举物理模板 `Template.ListAvailable`、卷清单 `Volume.ListAvailable` | 绑定当前 Team 的 Key。也可用 RAM 查找该 Team 的有效 Key，所需权限见上方最小策略 |
 | 从运行实例创建快照 `Snapshot.Create`、按来源或名称列举 `Snapshot.List`、删除快照 `Snapshot.Delete` | 绑定当前 Team 的 Key，或有相应快照权限的 RAM 身份 |
 | 带资源标签创建快照、按标签筛选快照、查询快照完整详情 `Snapshot.GetInfo` | RAM，所需快照 Action 及资源范围见上表 |
 | 按标签列模板与卷、管理多规格模板 `Template.List`、查看卷配置 `Volume.List` | RAM，所需模板或卷 Action 及范围见上表 |
@@ -318,11 +318,11 @@ client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_END
 
 已按前文设置 RAM 凭据环境变量时，继续把 `APIKey` 和 `APIKeyTeamID` 传入同一个客户端即可。POP 模板管理使用 RAM 签名，实例操作使用显式 Key。若不提供 `APIKey`，才会进入下面的已有 Key 查找流程。团队、配额、监控和 API Key 管理按各自的 RAM Action 授权。显式 Key 无效时，不会静默换另一把 Key 重试。
 
-只配置 RAM 凭据时，SDK 按需使用 `sandbox:ListApiKeys` 权限查找目标 Team 已启用且未过期的 Key。若只有一把，SDK 再使用 `sandbox:DescribeApiKey` 权限获取当前明文。没有有效 Key 时返回 `*sandbox.TeamKeyError`。若有多把有效 Key，或详情只返回掩码，请显式配置要使用的 Key 明文和 Team ID。
+只配置 RAM 凭据时，SDK 按需使用 `sandbox:ListApiKeys` 权限查找目标 Team 已启用且未过期的 Key，并按顺序使用 `sandbox:DescribeApiKey` 权限读取首个可获取完整明文的 Key。没有有效且可读明文的 Key 时返回 `*sandbox.TeamKeyError`；需要固定使用特定 Key 或详情只返回掩码时，请显式配置 `APIKey` 和 `APIKeyTeamID`。
 
 自动查找只读，不会创建、重置或缓存 Key。需要新 Key 时，请联系 Team 管理员或在[控制台创建并保存 Key](https://help.aliyun.com/zh/agent-sandbox/getting-started/create-api-key)。
 
-传真实模板 ID 并省略 `CPU`、`MemorySize` 时，直接使用所属 Team 的 API Key 启动该档，无须读取模板。按 ID 选规格需要 `sandbox:GetTemplate`。如果要从其他档找到默认档，或从默认档找到另一档，还需 `sandbox:ListTemplates`。只按名称启动时，若没有模板读取权限，SDK 将该名称交给实例服务解析。按受管名称选择 CPU 和内存时需要 `sandbox:ListTemplates`，列表缺少目标规格时还需 `sandbox:GetTemplate`。[多规格模板与权限](template.md#用同一个模板启动不同规格的实例)
+传真实模板 ID 并省略 `CPU`、`MemorySize` 时，直接使用所属 Team 的 API Key 启动该档，无须读取模板。按 ID 选规格需要 `sandbox:GetTemplate`。如果要从其他档找到默认档，或从默认档找到另一档，还需 `sandbox:ListTemplates`。只按名称启动且省略规格时，常规调用先直接将 `templateName` 提交给实例服务，仅在实例服务返回 HTTP 404 时通过 `sandbox:ListTemplates` 查找受管多规格默认档（携带 `IdempotencyKey` 且配置了可用 RAM 凭据时前置单次查找）。按名称选择 CPU 和内存时需要 `sandbox:ListTemplates`，列表缺少目标规格时还需 `sandbox:GetTemplate`。[多规格模板与权限](template.md#用同一个模板启动不同规格的实例)
 
 配置私网 TCP 访问时，需要先开通相应服务，Team Key 还需要 `sandbox.runtime.vpc.configure` 权限。给端口分配地址还需要 `sandbox-endpoint:allocate` 权限。[四层端点](sandbox.md#sandboxallocatel4endpoint)
 
@@ -335,7 +335,7 @@ client, err := sandbox.NewClient(sandbox.Config{Endpoint: os.Getenv("SANDBOX_END
 | 本地找不到 RAM 凭据 | 检查启动进程是否继承了凭据环境变量，或是否传入 `Credential`。`.env` 文件不会被自动读取 |
 | POP 请求返回 403 | 保留错误中的请求 ID，核对当前 RAM 用户/角色、地域以及失败操作对应的 Action 和资源范围。Team Key 不会补足 RAM 权限 |
 | STS 认证失败或过期 | 确认 AK、SK、Security Token 属于同一组且未到期；更新凭据来源后重新构造客户端 |
-| `*sandbox.TeamKeyError` | 确认 Team ID，已有 Key 是否有效、是否唯一且详情可读明文；多把 Key 时显式选择一把 |
+| `*sandbox.TeamKeyError` | 确认 Team ID，已有 Key 是否有效且详情可读明文；需要固定 Key 或详情只有掩码时显式配置指定 Key |
 | 网关返回 401/403 | 检查 Key 明文、Team 绑定、有效状态、过期时间及 IP/VPC 限制。不要填 APIKey ID、掩码或 RAM AccessKey ID |
 | 能创建实例但命令/文件访问失败 | 保留实例 ID，检查客户端到实例数据地址的网络、代理与证书。重连已有实例取得新句柄，不必再创建 |
 

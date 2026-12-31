@@ -69,7 +69,8 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedLookup(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 		case "DescribeApiKey":
 			described.Add(1)
-			if !strings.HasSuffix(req.URL.Path, "/issued") {
+			isSecond := strings.HasSuffix(req.URL.Path, "/second")
+			if !strings.HasSuffix(req.URL.Path, "/issued") && !(detailStatus.Load() == multipleKeys && isSecond) {
 				t.Errorf("described an unexpected key path %q", req.URL.Path)
 			}
 			switch status := detailStatus.Load(); status {
@@ -82,6 +83,12 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedLookup(t *testing.T) {
 				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","expireTime":"2000-01-01T00:00:00Z"}}`)
 			case masked:
 				io.WriteString(w, `{"apiKey":{"teamID":"team","apiKeyID":"issued","status":"active","apiKeyValue":"e2b_loca****ture"}}`)
+			case multipleKeys:
+				id := "issued"
+				if isSecond {
+					id = "second"
+				}
+				fmt.Fprintf(w, `{"apiKey":{"teamID":"team","apiKeyID":%q,"status":"active","apiKeyValue":"e2b_loca****ture"}}`, id)
 			case wrongTeam:
 				io.WriteString(w, `{"apiKey":{"teamID":"other","apiKeyID":"issued","status":"active"}}`)
 			case wrongID:
@@ -131,7 +138,11 @@ func TestPreviewKeyReselectionAndRecoveryFromUnsignedLookup(t *testing.T) {
 	}
 	for _, status := range []int32{inactive, expired, masked, wrongTeam, wrongID, multipleKeys, displayOnly, invalidHeader, missing, maskedOnly, 403, 404} {
 		lists, details := listed.Load(), described.Load()
-		if status != multipleKeys && status != missing {
+		switch status {
+		case missing:
+		case multipleKeys:
+			details += 2
+		default:
 			details++
 		}
 		detailStatus.Store(status)

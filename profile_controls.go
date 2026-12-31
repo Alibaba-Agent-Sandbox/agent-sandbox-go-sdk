@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"slices"
 )
@@ -82,7 +83,21 @@ func (c *Client) checkProfileNames(ctx context.Context, team, name string, membe
 		}
 		for index, item := range r.Body["templates"].([]any) {
 			row := obj(item)
+			if taken[stringField(row, "name")] {
+				return errors.New("sandbox: a template already uses this name or one of the generated names")
+			}
 			if match := physicalProfileName.FindStringSubmatch(stringField(row, "name")); len(match) > 0 && match[1] == name {
+				if hasValidProfileTags(row) {
+					hydrated, err := c.selectionCandidate(ctx, team, row, nil)
+					if err != nil {
+						var api *APIError
+						if errors.As(err, &api) && api.StatusCode == http.StatusNotFound {
+							continue
+						}
+						return err
+					}
+					row = hydrated
+				}
 				set, _, err := p.listedMember(r, row, index)
 				if err != nil {
 					return err
@@ -90,9 +105,6 @@ func (c *Client) checkProfileNames(ctx context.Context, team, name string, membe
 				if set != nil && set.name == name {
 					return errors.New("sandbox: a multi-size template already uses this name")
 				}
-			}
-			if taken[stringField(row, "name")] {
-				return errors.New("sandbox: a template already uses this name or one of the generated names")
 			}
 		}
 		next := stringField(r.Body, "nextToken")

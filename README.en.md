@@ -31,7 +31,7 @@ For a first run, follow the [credential setup guide (Chinese)](docs/configuratio
 
 Set `SANDBOX_TEAM_ID` to your Hangzhou team ID. Set `SANDBOX_TEMPLATE_ID` to the ID of a ready Linux template in that team that includes Python 3, or leave it unset to use `base`. You can also create your own template. [Create a template in Go (Chinese)](docs/template.md#templatecreate) · [Console instructions](https://help.aliyun.com/en/agent-sandbox/console-management-custom-templates)
 
-If you have a Team API key, set `SANDBOX_API_KEY` to its value. You can also use a RAM identity with permission to find and read the team's only active, unexpired key. If your app already has an AccessKey pair, [create a credential and pass `Credential: cred` (Chinese)](docs/configuration.md#配置-ram-凭据) without setting credential environment variables.
+If you have a Team API key, set `SANDBOX_API_KEY` to its value. You can also use a RAM identity with permission to find and read an active, unexpired key on the team. If your app already has an AccessKey pair, [create a credential and pass `Credential: cred` (Chinese)](docs/configuration.md#配置-ram-凭据) without setting credential environment variables.
 
 The example uses Hangzhou by default. Set `SANDBOX_ENDPOINT` to the regional POP endpoint to change regions.
 
@@ -76,7 +76,7 @@ Hello from the sandbox!
 
 ## Upgrade from Preview.1
 
-- Set `CreateSandboxRequest.IdempotencyKey` for each eligible `Sandbox.Create` call. Remove `Idempotency-Key` from client defaults and general request options. Repeated submissions to a public compatibility endpoint can create multiple instances. [Creation timeouts and idempotent retries (Chinese)](docs/sandbox.md#创建超时或断连后查找实例)
+- Set `CreateSandboxRequest.IdempotencyKey` for each eligible `Sandbox.Create` call. Remove `Idempotency-Key` from client defaults and general request options. Without an idempotency key or on a gateway without idempotent deduplication enabled, repeated submissions can create multiple instances. [Creation timeouts and idempotent retries (Chinese)](docs/sandbox.md#创建超时或断连后查找实例)
 - When querying metrics by sandbox ID, use a Team API key for the selected gateway. If you use `E2B_API_KEY`, set `E2B_API_URL` or `E2B_DOMAIN` to match that gateway. An existing sandbox handle can reuse credentials from creation or connection. [Instance metrics configuration (Chinese)](docs/client-options.md#实例指标)
 - `CreateSandboxRequest`, `TemplateRuntimeConfig`, `TemplateRuntimeUpdateConfig`, `Resources`, and `APIError` have new fields. Use named fields in composite literals for these types.
 

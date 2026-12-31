@@ -122,7 +122,6 @@ var compiledSchemas = sync.OnceValues(func() (map[string]schemas, error) {
 		return nil, err
 	}
 	c := jsonschema.NewCompiler()
-	c.AssertFormat()
 	if err := c.AddResource(uri, document); err != nil {
 		return nil, err
 	}

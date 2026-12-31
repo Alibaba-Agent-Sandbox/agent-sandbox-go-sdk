@@ -72,7 +72,7 @@ client, err := sandbox.NewClient(sandbox.Config{
 if err != nil { return err }
 ```
 
-创建和连接实例使用所属 Team 的 API Key。你可以直接配置已有 Key，也可以让获授权的 RAM 身份查询该 Team 唯一有效且能读到完整值的 Key。创建云模板、查询卷配置等操作使用 RAM 凭据签名。按模板筛选实例、用 Team Key 提交构建时，请查看对应方法的权限要求。[各操作需要的凭据与权限](configuration.md)
+创建和连接实例使用所属 Team 的 API Key。你可以直接配置已有 Key，也可以让获授权的 RAM 身份查询该 Team 有效且能读到完整明文的 Key。创建云模板、查询卷配置等操作使用 RAM 凭据签名。按模板筛选实例、用 Team Key 提交构建时，请查看对应方法的权限要求。[各操作需要的凭据与权限](configuration.md)
 
 以下片段放在返回 `error` 的 Go 函数中，`ctx` 是调用者传入的 `context.Context`。资源 ID、名称、标签和镜像地址使用自己的值。自定义控制请求头可用 `client.WithAPIHeaders(headers)`。
 

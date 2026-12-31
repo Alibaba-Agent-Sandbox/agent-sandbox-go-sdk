@@ -77,7 +77,7 @@ fmt.Println(result.Template.TemplateID, result.ResponseMetadata.RequestID)
 
 3. 在实例之外读回测试记录。测试结束后清理本次创建的模板和记录。
 
-杭州实测中，`Template.Update` 成功、`Template.GetInfo` 显示 `ready` 后，新建实例仍曾执行旧钩子。验证更新时，让新旧脚本写入不同标记，用新建实例核实新标记后再切换生产任务。若仍记录到旧钩子，或需要按模板 ID 切换，使用 `Template.Create` 新建带新钩子的模板。验证新模板后，再用它的 `TemplateID` 创建实例。
+验证更新时，可让新旧脚本写入不同标记，用新建实例核实新标记后再切换生产任务；如需按模板 ID 灰度切换，可使用 `Template.Create` 新建带新钩子的模板并用新 `TemplateID` 创建实例。
 
 [创建钩子字段](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-createtemplatelifecyclehookconfig) · [更新钩子字段](https://help.aliyun.com/zh/agent-sandbox/api-sandbox-2026-08-20-publicupdatetemplatelifecyclehookconfig)
 
@@ -325,7 +325,7 @@ for _, size := range result.Template.Profiles {
 
 创建时若提供 `Copy` 或 `EnvdInject`，服务文档要求同时填写该动作的 `Enabled`。SDK 保留省略状态，是否接受由服务决定。
 
-创建成功表示已取得模板 ID。要确认构建结果，请读取 `Template.GetInfo` 的 `result.Template.Status.State` 和 `result.Template.Status.Reason.Message`（如有）。例如，杭州一次使用 0.5 核、2048 MB 的请求返回了模板 ID，随后构建状态为 `error`，原因是该运行时要求整数核。
+创建成功表示已取得模板 ID。要确认构建结果，请读取 `Template.GetInfo` 的 `result.Template.Status.State` 和 `result.Template.Status.Reason.Message`（如有）。
 
 | 入参 | Go 类型 | 填写条件 | 含义和取值 |
 | --- | --- | --- | --- |
@@ -335,7 +335,7 @@ for _, size := range result.Template.Profiles {
 | `RuntimeConfig.CPU` | `*float64` | 非必填 | vCPU 核数，可含小数。服务决定可用规格 |
 | `RuntimeConfig.MemorySize` | `*int32` | 非必填 | 内存容量（MB），例如 `8192` |
 | `RuntimeConfig.SandboxConfig` | `*TemplateGenerationConfig` | 非必填 | 模板的实例代际配置 |
-| `RuntimeConfig.SandboxConfig.Generation` | `*int32` | 非必填 | 普通模板的实例代际，1 表示一代，2 表示二代。创建省略时 SDK 使用第二代。 |
+| `RuntimeConfig.SandboxConfig.Generation` | `*int32` | 非必填 | 实例代际，1 表示一代，2 表示二代。省略时不发送该字段，由服务端决定默认代际。 |
 | `RuntimeConfig.DiskSize` | `*int32` | 非必填 | 磁盘容量，单位 MB |
 | `RuntimeConfig.AllowInternetAccess` | `*bool` | 非必填 | 默认是否允许实例访问互联网 |
 | `RuntimeConfig.EgressVPCConfig` | `*CreateTemplateVPCConfig` | 非必填 | 实例的出站 VPC 配置 |
@@ -393,9 +393,9 @@ for _, size := range result.Template.Profiles {
 | `ResourceTags` | `[]CreateTemplateResourceTagsItem` | 非必填 | 自定义资源标签。多规格模板保留 `abx-profile-set`、`abx-profile-sizes` 两个标签键 |
 | `ResourceTags[].TagKey` | `*string` | 非必填 | 标签键 |
 | `ResourceTags[].TagValue` | `*string` | 非必填 | 标签值 |
-| `TemplateType` | `*string` | 非必填 | 省略或传 `"default"` 创建普通模板。传 `"layer"` 创建 Layer 模板，账号未开通 Layer 时返回 403。其他字符串原样提交，由服务判断是否支持。仅普通模板启用多规格和默认代际 |
+| `TemplateType` | `*string` | 非必填 | 省略或传 `"default"` 创建普通模板。传 `"layer"` 创建 Layer 模板，账号未开通 Layer 时返回 403。其他字符串原样提交，由服务判断是否支持。仅普通模板启用多规格 |
 
-普通模板省略代际时，SDK 发送第二代。仅填写源镜像时，SDK 将其发送到 `runtimeConfig.sandboxConfig.image`，服务可采用默认构建行为。普通模板与 Layer 均可提交本表的构建字段。SDK 将 `Copy`、`EnvdInject` 和 `InstallStorageClients` 发送到原生 `buildConfig`，将 `Steps` 发送到 `runtimeConfig.sandboxConfig.steps`。构建参数和目标镜像、代际、系统的组合由地域服务判定，服务拒绝时可从 `*sandbox.APIError` 读取错误码和请求 ID。
+仅填写源镜像时，SDK 将其发送到 `runtimeConfig.sandboxConfig.image`，服务可采用默认构建行为。普通模板与 Layer 均可提交本表的构建字段。SDK 将 `Copy`、`EnvdInject` 和 `InstallStorageClients` 发送到原生 `buildConfig`，将 `Steps` 发送到 `runtimeConfig.sandboxConfig.steps`。构建参数和目标镜像、代际、系统的组合由地域服务判定，服务拒绝时可从 `*sandbox.APIError` 读取错误码和请求 ID。
 
 **出参**
 
@@ -596,7 +596,7 @@ fmt.Println(result.Template.TemplateID, result.ResponseMetadata.StatusCode)
 
 **修改镜像复制配置时的服务错误**
 
-要同时指定源镜像和源仓库类型，填写 `BuildConfig.Image` 和 `BuildConfig.RegistryType`。`BuildConfig.Copy.Image` 填写复制目标。以下 Go 调用只传 `OSType` 和 `Copy.Enabled=false`，杭州服务对这组输入返回了错误。
+要同时指定源镜像和源仓库类型，填写 `BuildConfig.Image` 和 `BuildConfig.RegistryType`。`BuildConfig.Copy.Image` 填写复制目标。以下 Go 调用只传 `OSType` 和 `Copy.Enabled=false`，服务端拒绝无效组合时可通过 `*sandbox.APIError` 读取状态码与错误码。
 
 ```go
 _, updateErr := client.Template.Update(ctx, sandbox.UpdateTemplateRequest{
@@ -684,7 +684,7 @@ if result.Message != nil {
 | `page.NextToken` | `*string` | 可缺 | 取自响应头 `X-Next-Token`。缺省为 `nil`。缺省或空字符串表示已结束 |
 | `page.ResponseMetadata` | `ResponseMetadata` | 必返 | 本次 HTTP 状态和公共响应头。服务提供请求 ID 时可从这里读取 |
 
-每项的 `templateID` 可用于启动实例。杭州回包还提供了 `aliases`、`names`、`public`、`cpuCount`、`memoryMB`、`diskSizeMB`、`buildID`、`buildStatus`、`buildCount`、`spawnCount`、`envdVersion`、`createdAt`、`updatedAt`、`lastSpawnedAt`、`createdBy`、`accountID`、`userID`。请按字段是否存在读取。
+每项的 `templateID` 可用于启动实例。服务端回包中还可能包含 `aliases`、`names`、`public`、`cpuCount`、`memoryMB`、`diskSizeMB`、`buildID`、`buildStatus`、`buildCount`、`spawnCount`、`envdVersion`、`createdAt`、`updatedAt`、`lastSpawnedAt`、`createdBy`、`accountID`、`userID` 等字段，请按字段是否存在读取。
 
 通过 `page.ResponseMetadata.RequestID` 读取本次请求 ID。
 
@@ -704,7 +704,7 @@ fmt.Println(len(page.Items), page.NextToken != nil && *page.NextToken != "", pag
 
 ### Template.Exists
 
-查询地域模板别名是否存在。该别名路径返回 403 时按 E2B 约定返回 true，404 返回 false。获取 Team Key 失败或其他服务错误可从 `*sandbox.APIError` 读取状态及请求 ID。
+查询地域模板别名是否存在。该别名路径返回 403 时按 E2B 约定返回 true；返回 404 时，若配置了可用的 RAM 凭据且并非仅使用显式 Team Key，SDK 还会检查同 Team 下是否存在受管多规格模板，未命中时返回 false。获取 Team Key 失败或其他服务错误可从 `*sandbox.APIError` 读取状态及请求 ID。
 
 **入参**
 
@@ -730,7 +730,7 @@ fmt.Println(v)
 
 ### Template.AliasExists
 
-查询地域模板别名是否存在。该别名路径返回 403 时按 E2B 约定返回 true，404 返回 false。获取 Team Key 失败或其他服务错误可从 `*sandbox.APIError` 读取状态及请求 ID。
+查询地域模板别名是否存在。该别名路径返回 403 时按 E2B 约定返回 true；返回 404 时，若配置了可用的 RAM 凭据且并非仅使用显式 Team Key，SDK 还会检查同 Team 下是否存在受管多规格模板，未命中时返回 false。获取 Team Key 失败或其他服务错误可从 `*sandbox.APIError` 读取状态及请求 ID。
 
 **入参**
 
@@ -778,7 +778,7 @@ fmt.Println(v)
 | `SkipCache` | `bool` | 非必填 | 跳过构建缓存，默认 false |
 | `OnBuildLogs` | `func(slog.Record)` | 非必填 | 回调读取 Time、Level、Message，也可传入 sandbox.DefaultBuildLogger(nil) |
 
-通过客户端或单次请求设置 HTTP 请求头和超时。COPY 需要上传时使用服务签发的 URL 和头。上传缺省时限为一小时，显式请求时限优先。杭州一次 COPY 请求获得了缓存命中回执，随后服务拒绝了该模板的构建步骤，启动请求返回 400。
+通过客户端或单次请求设置 HTTP 请求头和超时。COPY 需要上传时使用服务签发的 URL 和头。上传缺省时限为一小时，显式请求时限优先。
 
 **出参**
 
@@ -840,7 +840,7 @@ fmt.Println(result.RequestMetadata.StatusCode, result.ResponseMetadata.StatusCod
 | `SkipCache` | `bool` | 非必填 | 跳过构建缓存，默认 false |
 | `OnBuildLogs` | `func(slog.Record)` | 非必填 | 回调读取 Time、Level、Message，也可传入 sandbox.DefaultBuildLogger(nil) |
 
-通过客户端或单次请求设置 HTTP 请求头和超时。COPY 需要上传时使用服务签发的 URL 和头。上传缺省时限为一小时，显式请求时限优先。杭州一次 COPY 请求获得了缓存命中回执，随后服务拒绝了该模板的构建步骤，启动请求返回 400。
+通过客户端或单次请求设置 HTTP 请求头和超时。COPY 需要上传时使用服务签发的 URL 和头。上传缺省时限为一小时，显式请求时限优先。
 
 **出参**
 
@@ -922,9 +922,9 @@ fmt.Println(v.Status, len(v.LogEntries), v.ResponseMetadata.StatusCode, v.Respon
 
 ### Template.GetTags
 
-查询 `default` 对应的源构建时，把模板的物理 ID 传给 `TemplateID`。查询新分配的标签时，改传同一模板的名称，省略 `:标签` 后缀。杭州同一个模板按 ID 只查到 `default`，按名称能查到新增标签。两次查询中 `default` 的 `buildID` 可能不同。
+查询 `default` 对应的源构建时，把模板的物理 ID 传给 `TemplateID`。查询按名称分配的构建标签时，可传入同一模板的名称（省略 `:标签` 后缀）。两次查询中 `default` 的 `buildID` 可能不同。
 
-核对新增标签时，将它的 `buildID` 与源构建 ID 及分配回执中的构建 ID 比较。杭州服务曾接受带有未分配或已移除标签的实例创建请求，仅凭创建成功无法确定实例使用了哪个构建。
+核对新增标签时，可将它的 `buildID` 与源构建 ID 及分配回执中的构建 ID 比较。
 
 **入参**
 
@@ -1090,7 +1090,7 @@ fmt.Println(v.ResponseMetadata.StatusCode, v.ResponseMetadata.RequestID != "")
 
 复制符号链接时，`ResolveSymlinks: sandbox.Ptr(true)` 会读取目标内容，包括当前用户有权限读取的上下文外文件。省略或传 `sandbox.Ptr(false)` 会保留链接本身。选中指向目录的链接时，两种设置都会将目录子项加入归档。悬空链接可保留，要求读取其目标时会在准备上传归档时报文件不存在。
 
-`cfg.ToJSON()` 会为 COPY 读取本机文件并计算哈希。SDK 在申请构建前读取本地文件并计算哈希。请在上传完成前保持文件不变。需要上传时，归档内容与缓存查询的哈希不一致会中止本次构建，不会上传变化后的内容。杭州一次 COPY 查询返回缓存已存在，随后服务拒绝了构建步骤并返回 400。已启用的构建步骤和可用基础模板由地域服务决定。
+`cfg.ToJSON()` 会为 COPY 读取本机文件并计算哈希。SDK 在申请构建前读取本地文件并计算哈希。请在上传完成前保持文件不变。需要上传时，归档内容与缓存查询的哈希不一致会中止本次构建，不会上传变化后的内容。已启用的构建步骤和可用基础模板由地域服务决定。
 
 以下方法在本机生成构建配置。传入镜像标签可以使用镜像仓库提供的其他版本，构建时由构建服务拉取镜像、执行步骤。
 
@@ -1299,7 +1299,7 @@ SDK 核对传入 ID 对应的档、默认档和所选档。默认档或所选档
 
 无法确认多规格归属的模板项不会用于推导公开名称；省略规格时，调用者填写的物理名称仍交给实例服务处理。
 
-`sb.SandboxID` 是新实例 ID。已核实多规格模板时，`*sb.Result.Sandbox.TemplateID` 是默认档 ID，选择其他档仅影响本次启动。省略规格并按真实 ID 直接启动时，`sb.Result.Sandbox.TemplateID` 取自服务回执，可能是云模板名，也可能为 `nil`。可用 Team 内唯一的 `TemplateName` 代替 `TemplateID`。按实例 ID 查询或重连只需要 Team Key，返回实例服务提供的模板标识。
+`sb.SandboxID` 是新实例 ID。已核实多规格模板（含选档或按名称回退受管默认档）时，`*sb.Result.Sandbox.TemplateID` 是默认档 ID，对同一实例句柄调用 `sb.Connect` 会保留已归一化的 `(TemplateID, TemplateName)`。省略规格并按真实 ID 直接启动时，`sb.Result.Sandbox.TemplateID` 取自服务回执，可能是云模板名，也可能为 `nil`。可用 Team 内唯一的 `TemplateName` 代替 `TemplateID`。按实例 ID 查询或重连只需要 Team Key，返回实例服务提供的模板标识。
 
 调用方提供的 `Metadata` 保留原始键值。
 
@@ -1376,7 +1376,7 @@ for _, p := range info.Template.Profiles {
 
 ### RAM 权限
 
-下表中的模板和 Key 管理操作的 RAM 资源范围均为 `"*"`，请求中填写目标 `TeamID`。启动实例还需要所属 Team 的 API Key，可显式传入，也可用 RAM 凭据查询唯一有效且可读取完整值的既有 Key。[Sandbox API 授权元数据](https://api.aliyun.com/meta/v1/products/Sandbox/versions/2026-08-20/api-docs.json)
+下表中的模板和 Key 管理操作的 RAM 资源范围均为 `"*"`，请求中填写目标 `TeamID`。启动实例还需要所属 Team 的 API Key，可显式传入，也可用 RAM 凭据查询有效且可读取完整明文的既有 Key。[Sandbox API 授权元数据](https://api.aliyun.com/meta/v1/products/Sandbox/versions/2026-08-20/api-docs.json)
 
 | 功能 | RAM Action |
 | --- | --- |

@@ -178,7 +178,7 @@ func (c *Client) nativeProfileLaunch(ctx context.Context, p controlRequest) (wir
 			seed, err = c.lookupNativeName(ctx, team, name, true, false)
 			if err != nil {
 				var api *APIError
-				if errors.As(err, &api) && api.StatusCode == http.StatusBadRequest {
+				if unsignedCredentialFailure(err) || errors.As(err, &api) && api.StatusCode == http.StatusBadRequest {
 					return p.physical(ctx, c)
 				}
 				return wireResponse{}, err

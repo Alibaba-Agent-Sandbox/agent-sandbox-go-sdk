@@ -86,6 +86,17 @@ func (c *Client) visibleTemplates(ctx context.Context, team string, rows []any, 
 	out := make([]any, 0, len(rows))
 	for _, raw := range rows {
 		row := obj(raw)
+		if physicalProfileName.MatchString(stringField(row, "name")) && hasValidProfileTags(row) {
+			hydrated, err := c.selectionCandidate(ctx, team, row, nil)
+			if err != nil {
+				var api *APIError
+				if errors.As(err, &api) && api.StatusCode == http.StatusNotFound {
+					continue
+				}
+				return nil, err
+			}
+			row = hydrated
+		}
 		// POP already validated the row. Display it as-is if it cannot be grouped.
 		set, i, _ := nativeMember(row)
 		if set != nil {

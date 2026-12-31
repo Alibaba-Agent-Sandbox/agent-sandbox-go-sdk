@@ -126,8 +126,6 @@ func previewTemplateBody(action, team string, public map[string]any) (map[string
 	sandbox := previewSubset(build, previewBuildFields...)
 	if generation, set := obj(values["sandboxConfig"])["generation"]; set {
 		sandbox["generation"] = generation
-	} else if create && ordinary {
-		sandbox["generation"] = 2
 	}
 	registry, hasRegistry := build["registryConfig"]
 	netKey := "networkConfig"
